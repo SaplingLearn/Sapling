@@ -82,6 +82,9 @@ FLASHCARD_SET_NAME = "MATRIX-FLASHCARD-SET-4be1 only A saved this"
 #: A Library folder of A's (the rich seed has none), in COURSE_SHARED.
 FOLDER_ID = "rich-matrix-folder-a"
 FOLDER_NAME = "MATRIX-FOLDER-0d5e only A filed this"
+#: An open Graph Mode plan item of A's (the rich seed has none), on the node
+#: `node_ids` probes: B's DELETE of that id must leave this row as it is.
+PLAN_ITEM_ID = "rich-matrix-plan-item-a"
 #: A lesson artifact the Tutor made for A (the Tutor's artifacts pane, §13 A154).
 ARTIFACT_ID = "rich-matrix-artifact-a"
 ARTIFACT_TOPIC = "MATRIX-ARTIFACT-5e2d only A asked for this sheet"
@@ -211,6 +214,11 @@ ID_SOURCES: dict[str, IdSource] = {
     "node_id": _owned(_NODE),
     "concept_node_id": _owned(_NODE),
     "anchor_node_id": _owned(_NODE),
+    "node_ids": _owned(_NODE, many=True),   # /api/graph-mode/{user_id}/plan: the concepts planned
+    # Graph Mode's tools name concepts on the caller's own map.
+    "target_id": _owned(_NODE),             # /api/graph-mode/{user_id}/route
+    "concept_id": _owned(_NODE),            # /api/graph-mode/{user_id}/trace
+    "pretend_ids": _owned(_NODE, many=True),  # /api/graph-mode/{user_id}/what-if
     "assignment_id": _owned(_ASSIGNMENT),
     "assignment_ids": _owned(_ASSIGNMENT, many=True),
     "assessment_id": _owned(_ASSIGNMENT),   # /api/study/{id}/readiness: an exam or assignment row
@@ -415,9 +423,23 @@ RESOURCE_EXPECT: dict[tuple[str, str], tuple[tuple[int, ...], str]] = {
         ((409,), "the review surface's stale-day 409 (services/loop/reports.py::_served_review_"
                  "item): A's session id is not B's derived review id, refused before the item "
                  "id is read"),
+    # POST /plan needs no entry: A's node is not on B's map, so it is the
+    # default 404 (ConceptNotFound) with the flag on, and the router's own 404
+    # with it off.
+    ("POST", "/api/graph-mode/{user_id}/what-if"):
+        ((200, 404), "200 with nothing opened: the answer is computed over B's own map, and an "
+                     "id that is not on it is not pretended (A's node is never read). 404 while "
+                     "the lane runs with `graph_mode` off: the whole router 404s"),
+    ("DELETE", "/api/graph-mode/{user_id}/plan"):
+        ((200, 404), "200 with B's own plan, unchanged: an id that is not in B's plan is not "
+                     "an error, and only B's rows are read or deleted (A's item on that node "
+                     "is fingerprinted). 404 while the lane runs with `graph_mode` off: the "
+                     "whole router 404s"),
 }
 
-#: Swap cases whose correct answer is not 403.
+#: Swap cases whose correct answer is not 403. Graph Mode's routes are not
+#: here: routes/graph_mode.py::_refuse_a_swap answers a swap 403 before the
+#: router's flag 404, so they are judged like every other self route.
 SWAP_EXPECT: dict[tuple[str, str], tuple[tuple[int, ...], str]] = {
     ("POST", "/api/feedback"): ((200,), "body.user_id is ignored; the row is attributed to the session"),
     ("POST", "/api/issue-reports"): ((200,), "body.user_id is ignored; the row is attributed to the session"),

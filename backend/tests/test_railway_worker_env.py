@@ -23,7 +23,8 @@ RAILWAY_TS = BACKEND.parent / ".railway" / "railway.ts"
 
 #: Modules a worker imports and runs: boot (worker/__main__.py::boot, config),
 #: the database + crypto layer, the job handlers (document.process,
-#: document.index, course_context.refresh, jobs.prune) and what they call.
+#: document.index, course_context.refresh, graph.bridges.refresh, jobs.prune)
+#: and what they call.
 WORKER_PATH_MODULES = (
     "config.py",
     "agents/_providers.py",
@@ -42,6 +43,8 @@ WORKER_PATH_MODULES = (
     "services/document_pipeline.py",
     "services/document_indexing.py",
     "services/course_context_service.py",
+    "services/graph_mode/*.py",
+    "agents/concept_bridges.py",
     "services/rag_service.py",
     "services/chunk_visibility.py",
     "services/durable.py",
@@ -95,8 +98,10 @@ EXCLUDED = {
     "SAPLING_FUNCTION_HANDLERS": "E2E function mode only, never set on Railway",
 }
 
-#: Agent tasks a worker runs (document.process, page OCR, course context).
+#: Agent tasks a worker runs (document.process, page OCR, course context,
+#: Graph Mode bridges).
 WORKER_AGENT_TASKS = {"classifier", "summary", "concepts", "syllabus", "ocr_vision",
+                      "concept_bridges",
                       # learning loop: check_items.document drafts and checks items
                       "check_items", "check_items_verify", "check_items_solve"}
 

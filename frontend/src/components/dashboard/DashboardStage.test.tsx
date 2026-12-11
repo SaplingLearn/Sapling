@@ -9,12 +9,16 @@ import { render, screen, cleanup, fireEvent, within, act } from "@testing-librar
 type StubProps = {
   zoomControlsSlot?: HTMLElement | null; colorMode?: string; bleed?: object; tooltip?: boolean;
   nodes: GraphNode[]; onNodeClick?: (n: GraphNode) => void; onNodeHover?: (n: GraphNode | null) => void;
+  openOn?: { view: { scale: number } } | null;
 };
 vi.mock("../graph/KnowledgeGraph", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../graph/KnowledgeGraph")>()),
   KnowledgeGraph: (p: StubProps) => (
     <>
-      <div data-testid="graph-stub" data-color-mode={p.colorMode} data-bleed={JSON.stringify(p.bleed)} data-tooltip={String(p.tooltip)} />
+      <div
+        data-testid="graph-stub" data-color-mode={p.colorMode} data-bleed={JSON.stringify(p.bleed)} data-tooltip={String(p.tooltip)}
+        data-open-on={p.openOn ? String(p.openOn.view.scale) : ""}
+      />
       {p.nodes.map((n) => (
         <svg key={n.id}>
           <g
@@ -38,14 +42,25 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn(async () => ({ attempts: [] })) }));
 vi.mock("@/lib/quizV2/api", () => ({ fetchQuizV2History: vi.fn(async () => ({ sessions: [] })) }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+let flags: Record<string, string> = {};
+vi.mock("@/context/FlagsContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/context/FlagsContext")>()),
+  useFlag: (k: string) => flags[k] ?? "off",
+}));
 vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 
-import type { GraphNode } from "@/lib/data";
+import type { GraphEdge, GraphNode } from "@/lib/data";
 import { DashboardStage, PANELS_EXIT_MS, PANELS_STORAGE_KEY, STAGE_BLEED } from "./DashboardStage";
 import { PEEK_DELAY_MS } from "./useStageConcepts";
 import { GRAPH_COLOR_STORAGE_KEY } from "../graph/KnowledgeGraph";
+import { ACTIVE_SEMESTER_STORAGE_KEY } from "@/lib/useActiveSemester";
+import { markExitToDashboard, readDashboardOrigin } from "@/lib/graphMode/href";
+import { arriveOnDashboard, handBack } from "@/lib/graphMode/handoff";
+import type { HandOff } from "@/lib/graph/lastGraph";
 
+const graphModeLink = () => screen.getByTestId("dashboard-graph-mode");
 const graphColorMode = () => screen.getByTestId("graph-stub").getAttribute("data-color-mode");
 const graphBleed = () => JSON.parse(screen.getByTestId("graph-stub").getAttribute("data-bleed") ?? "null");
 
@@ -54,7 +69,11 @@ const focus = {
   zoomRequest: null, zoomedCourse: null, zoomToCourse: vi.fn(),
 };
 
-function renderStage(nodes: GraphNode[] = [], recording?: React.ComponentProps<typeof DashboardStage>["recording"]) {
+function renderStage(
+  nodes: GraphNode[] = [],
+  recording?: React.ComponentProps<typeof DashboardStage>["recording"],
+  edges: GraphEdge[] = [],
+) {
   render(
     <DashboardStage
       hero={<h1>Good morning, Rich</h1>}
@@ -62,7 +81,7 @@ function renderStage(nodes: GraphNode[] = [], recording?: React.ComponentProps<t
       suggest={null}
       panels={<div data-testid="today-column">streak, plan, courses</div>}
       nodes={nodes}
-      edges={[]}
+      edges={edges}
       highlightId={undefined}
       focus={focus}
       conceptCount={13}
@@ -75,7 +94,11 @@ function renderStage(nodes: GraphNode[] = [], recording?: React.ComponentProps<t
   );
 }
 
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  window.localStorage.clear();
+  flags = {};
+  push.mockReset();
+});
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -204,6 +227,58 @@ describe("DashboardStage", () => {
     expect(toggle.compareDocumentPosition(zoom) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByTestId("dashboard-stage-fullscreen")).toBeNull();
   });
+  it("with graph_mode on, the bar's Graph Mode link sits on one line: icon then label", () => {
+    flags = { graph_mode: "on" };
+    renderStage();
+    const link = within(screen.getByTestId("dashboard-stage-bar")).getByTestId("dashboard-graph-mode");
+    expect(link.getAttribute("href")).toBe("/dashboard/graph");
+    expect(link).toHaveTwStyle({ display: "inline-flex", alignItems: "center", width: "auto" });
+  });
+  it("shows no Graph Mode link with the flag off", () => {
+    renderStage();
+    expect(screen.queryByTestId("dashboard-graph-mode")).toBeNull();
+  });
+  it("the Graph Mode link carries the open card, the term and the search", () => {
+    flags = { graph_mode: "on" };
+    window.localStorage.setItem(ACTIVE_SEMESTER_STORAGE_KEY, "Fall 2025");
+    const recursion: GraphNode = {
+      id: "a", name: "Recursion", subject: "CS101", color: "#4f6bed", mastery_tier: "learning", mastery_score: 0.4, course_id: "c1",
+    };
+    renderStage([recursion]);
+    // Nothing open and nothing typed: only the term rides along.
+    expect(graphModeLink().getAttribute("href")).toBe("/dashboard/graph?semester=Fall+2025");
+
+    fireEvent.click(screen.getByTestId("graph-node"));
+    expect(graphModeLink().getAttribute("href")).toBe("/dashboard/graph?node=a&semester=Fall+2025");
+
+    fireEvent.change(screen.getByTestId("stage-search-input"), { target: { value: "rec" } });
+    expect(graphModeLink().getAttribute("href")).toBe("/dashboard/graph?node=a&semester=Fall+2025&q=rec");
+  });
+  it("clicking the Graph Mode link remembers the URL we are leaving, not the one Exit will point at", () => {
+    flags = { graph_mode: "on" };
+    const recursion: GraphNode = {
+      id: "a", name: "Recursion", subject: "CS101", color: "#4f6bed", mastery_tier: "learning", mastery_score: 0.4, course_id: "c1",
+    };
+    window.history.replaceState(null, "", "/dashboard");
+    renderStage([recursion]);
+    fireEvent.click(screen.getByTestId("graph-node"));
+    fireEvent.click(graphModeLink());
+    // The open card is component state, not URL: `router.back()` would land on
+    // a bare /dashboard. Storing "/dashboard?node=a" here would make Exit
+    // compare equal and go back to a dashboard with no concept open.
+    expect(readDashboardOrigin()).toBe("/dashboard");
+  });
+
+  it("remembers the query the dashboard really carries, so a deep-linked card can be gone back to", () => {
+    flags = { graph_mode: "on" };
+    const recursion: GraphNode = {
+      id: "a", name: "Recursion", subject: "CS101", color: "#4f6bed", mastery_tier: "learning", mastery_score: 0.4, course_id: "c1",
+    };
+    window.history.replaceState(null, "", "/dashboard?node=a");
+    renderStage([recursion]);
+    fireEvent.click(graphModeLink());
+    expect(readDashboardOrigin()).toBe("/dashboard?node=a");
+  });
   it("a node peeks its card on hover (the graph's own tooltip off), and a click opens that same card", () => {
     vi.useFakeTimers();
     const recursion: GraphNode = {
@@ -223,6 +298,89 @@ describe("DashboardStage", () => {
     expect(card).toHaveAttribute("data-card-state", "open");
     fireEvent.click(within(card).getByRole("button", { name: "Close" }));
     expect(screen.queryByTestId("stage-concept-card")).toBeNull();
+  });
+
+  describe("the concept card at rest (Graph Mode's facts only with graph_mode on)", () => {
+    const base: GraphNode = {
+      id: "a", name: "Loops", subject: "CS101", color: "#4f6bed", mastery_tier: "learning", mastery_score: 0.4, course_id: "c1",
+    };
+    const next: GraphNode = { ...base, id: "b", name: "Recursion" };
+    const needs: GraphEdge[] = [{ source: "a", target: "b", relationship_type: "prerequisite" } as GraphEdge];
+    const openRecursion = () => {
+      fireEvent.click(screen.getAllByTestId("graph-node").find((g) => g.getAttribute("data-node-id") === "b")!);
+      return screen.getByTestId("stage-concept-card");
+    };
+
+    it("with the flag off draws the server's tier line, no status tile and no Needed first row", () => {
+      renderStage([base, next], undefined, needs);
+      const card = openRecursion();
+      const status = within(card).getByTestId("stage-concept-card-status");
+      expect(status.textContent).toMatch(/^Learning · /);
+      expect(status.className).toBe("mt-1.5 text-xs text-text-dim");
+      expect(within(card).queryByTestId("stage-concept-card-links")).toBeNull();
+    });
+
+    it("with the flag on reads the concept as Graph Mode does", () => {
+      flags = { graph_mode: "on" };
+      renderStage([base, next], undefined, needs);
+      const card = openRecursion();
+      expect(within(card).getByTestId("stage-concept-card-links").textContent).toBe("Needed first 1");
+    });
+  });
+
+  it("back from Graph Mode's Exit, focus returns to the Graph Mode link; any other arrival leaves it", () => {
+    flags = { graph_mode: "on" };
+    renderStage();
+    expect(document.activeElement).not.toBe(graphModeLink());
+    cleanup();
+    markExitToDashboard();
+    renderStage();
+    expect(document.activeElement).toBe(graphModeLink());
+  });
+
+  it("the Graph Mode link's page change is dropped when the dashboard goes first", () => {
+    flags = { graph_mode: "on" };
+    withMotion();
+    renderStage();
+    fireEvent.click(graphModeLink());
+    cleanup();
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(push).not.toHaveBeenCalled();
+
+    renderStage();
+    fireEvent.click(graphModeLink());
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(push).toHaveBeenCalledWith("/dashboard/graph");
+  });
+
+  it("back from a morph, the graph opens on the frame recorded at the click; any other arrival plans its own", () => {
+    const box = { left: 0, top: 0, width: 800, height: 600 };
+    const frame = { size: { width: 800, height: 600 }, view: { tx: 12, ty: -4, scale: 0.7 }, places: new Map([["a", { x: 1, y: 2 }]]) };
+    const h = {
+      at: performance.now(), window: { w: 1024, h: 768 }, semester: "", node: null, q: "", colorMode: "course",
+      drawing: document.createElementNS("http://www.w3.org/2000/svg", "svg"), svg: box, stage: box, panel: null,
+      view: { tx: 0, ty: 0, scale: 1 }, nodes: new Map(), links: [], frame,
+    } as HandOff;
+    handBack("morph", h);
+    renderStage();
+    expect(screen.getByTestId("graph-stub").getAttribute("data-open-on")).toBe("0.7");
+    cleanup();
+
+    // A fade carries no frame, and the next visit has none to read.
+    handBack("fade", h);
+    renderStage();
+    expect(screen.getByTestId("graph-stub").getAttribute("data-open-on")).toBe("");
+    cleanup();
+    renderStage();
+    expect(screen.getByTestId("graph-stub").getAttribute("data-open-on")).toBe("");
+    // Leave nothing behind for later tests.
+    arriveOnDashboard(document.createElement("div"));
+  });
+
+  it("a recording shows no Graph Mode link even with the flag on", () => {
+    flags = { graph_mode: "on" };
+    renderStage([], { history: { attempts: [], sessions: [] } as never, cardContainer: null });
+    expect(screen.queryByTestId("dashboard-graph-mode")).toBeNull();
   });
 
   it("search sits first in the bar", () => {

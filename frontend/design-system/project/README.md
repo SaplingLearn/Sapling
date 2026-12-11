@@ -56,6 +56,43 @@ Do not use: gradient text, purple-to-blue gradients, neon or cyan accents, "AI-p
 - `--font-gummi`: font plumbing (see Type)
 - `--medium-stroke`: font plumbing (see Type)
 - `--surface-stage`: not a token this format holds
+- `--gm-stage`: not a token this format holds
+- `--gm-px`: not a token this format holds
+- `--gm-stroke`: not a token this format holds
+- `--gm-stroke-arc`: not a token this format holds
+- `--gm-stroke-lasso`: not a token this format holds
+- `--gm-blur`: not a token this format holds
+- `--gm-fs-mini`: not a token this format holds
+- `--gm-fs-tiny`: not a token this format holds
+- `--gm-fs-note`: not a token this format holds
+- `--gm-fs-label`: not a token this format holds
+- `--gm-fs-bubble`: not a token this format holds
+- `--gm-fs-title`: not a token this format holds
+- `--gm-perspective`: not a token this format holds
+- `--gm-floor-lens`: not a token this format holds
+- `--gm-orbit-lens`: not a token this format holds
+- `--gm-floor-dots`: not a token this format holds
+- `--gm-floor-step`: not a token this format holds
+- `--gm-floor-mask`: not a token this format holds
+- `--gm-scroll-mask`: not a token this format holds
+- `--gm-loss-hatch`: not a token this format holds
+- `--gm-rise`: not a token this format holds
+- `--gm-text-halo-sm`: not a token this format holds
+- `--gm-text-halo-md`: not a token this format holds
+- `--gm-text-halo-lg`: not a token this format holds
+- `--gm-shadow-bubble`: not a token this format holds
+- `--gm-shadow-chip`: not a token this format holds
+- `--gm-shadow-tag`: not a token this format holds
+- `--gm-shadow-tile`: not a token this format holds
+- `--gm-shadow-step`: not a token this format holds
+- `--gm-shadow-seg`: not a token this format holds
+- `--gm-shadow-tab`: not a token this format holds
+- `--gm-shadow-menu`: not a token this format holds
+- `--gm-shadow-toast`: not a token this format holds
+- `--gm-shadow-well`: not a token this format holds
+- `--gm-shadow-avatar`: not a token this format holds
+- `--gm-shadow-dot`: not a token this format holds
+- `--gm-shadow-lasso`: not a token this format holds
 - `--quiz-shadow-pop`: not a token this format holds
 - `--font-inter`: font plumbing (see Type)
 - `--sp-1`: not a token this format holds

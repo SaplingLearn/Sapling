@@ -1,0 +1,1481 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sapling Graph Mode</title>
+<script src="./_runtime/offline.js"></script>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="./_runtime/fonts/fonts.css" rel="stylesheet">
+<style>
+body{margin:0}
+.gm{--ink:#1a1814;--dim:#3f3b31;--mut:#6f6857;--glass:rgba(253,252,249,.66);--glass2:rgba(253,252,249,.86);--line:rgba(42,39,31,.10);--halo:#faf8f3;--fog:rgba(250,248,243,.66);--grid:rgba(68,93,34,.20);--stage:radial-gradient(58% 54% at 40% 56%,rgba(244,205,160,.26),rgba(244,214,180,.10) 46%,rgba(255,255,255,0) 76%),radial-gradient(46% 42% at 6% 2%,rgba(226,190,196,.34),rgba(255,255,255,0) 72%),radial-gradient(56% 66% at 100% 100%,rgba(197,215,178,.55),rgba(255,255,255,0) 72%),linear-gradient(160deg,#fbf7ef,#faf8f3 50%,#f4f3ea)}
+.gm.dusk{--ink:#f4f1ea;--dim:#ddd6c6;--mut:#b9b1a0;--glass:rgba(25,37,11,.55);--glass2:rgba(25,37,11,.82);--line:rgba(244,241,234,.14);--halo:#19250b;--fog:rgba(25,37,11,.66);--grid:rgba(197,215,178,.16);--stage:radial-gradient(70% 64% at 50% 46%,#2b3b19,#19250b 58%,#0f1608)}
+@keyframes ring{0%{transform:scale(.75);opacity:.8}100%{transform:scale(2.3);opacity:0}}
+@keyframes rise{0%{transform:translateY(4px);opacity:0}25%{opacity:1}100%{transform:translateY(-34px);opacity:0}}
+@keyframes fall{0%{transform:translateY(0);opacity:0}25%{opacity:.85}100%{transform:translateY(26px);opacity:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes shake{0%,82%,100%{transform:translateX(0)}85%{transform:translateX(-2px)}88%{transform:translateX(2px)}91%{transform:translateX(-1.5px)}94%{transform:translateX(1px)}}
+@keyframes halo{0%,100%{opacity:.35;transform:scale(1)}50%{opacity:.75;transform:scale(1.18)}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+@keyframes caret{50%{opacity:0}}
+@keyframes glow{0%,100%{opacity:.5;transform:scale(.9)}50%{opacity:1;transform:scale(1.1)}}
+@keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@keyframes drift{0%,100%{transform:translate(0,0)}50%{transform:translate(10px,-14px)}}
+.ring{position:absolute;border-radius:50%;animation:ring 2.8s cubic-bezier(.22,1,.36,1) infinite}
+.mote{position:absolute;width:4px;height:4px;border-radius:50%}
+.ui{opacity:0;pointer-events:none;translate:0 18px;transition:opacity .6s cubic-bezier(.22,1,.36,1),translate .9s cubic-bezier(.22,1,.36,1)}
+.ui.on{opacity:1;pointer-events:auto;translate:0 0}
+.dash{transition:opacity .35s cubic-bezier(.4,0,1,1),translate .45s cubic-bezier(.4,0,1,1)}
+.dash.off{opacity:0;translate:28px 0;pointer-events:none}
+.bob{animation:bob 7s ease-in-out infinite}
+button{font:inherit;color:inherit}
+button:focus-visible,input:focus-visible{outline:2px solid #597536;outline-offset:2px}
+.reply:hover{background:rgba(89,117,54,.12)}
+@keyframes dot{0%,100%{opacity:.3;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}
+@keyframes pop{0%{opacity:0;transform:translateY(6px) scale(.97)}100%{opacity:1;transform:none}}.row:hover{background:rgba(42,39,31,.05)}
+a{color:#445D22}a:hover{color:#384E19}
+.pane{background:var(--fog);border:0;border-radius:24px;box-shadow:0 0 44px 30px var(--fog);text-shadow:0 0 10px var(--halo),0 0 4px var(--halo),0 0 2px var(--halo)}
+.pane .sheen,.pane .edge{display:none}
+/* Lenses (top left) and what the lens found (top right) sit on real panels */
+.pane.card{background:var(--glass2);border:1px solid var(--line);border-radius:18px;box-shadow:0 12px 32px rgba(42,39,31,.10),0 1px 2px rgba(42,39,31,.06);text-shadow:none;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.pane.card.mini{border-radius:14px}
+.gm.dusk .pane.card{box-shadow:0 12px 32px rgba(0,0,0,.35),0 1px 2px rgba(0,0,0,.3)}
+.sheen{position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(115deg,rgba(255,255,255,0) 35%,rgba(255,255,255,.34) 48%,rgba(255,255,255,0) 60%);background-size:260% 100%;mix-blend-mode:soft-light}
+.edge{position:absolute;left:14px;right:14px;top:-1px;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.95),transparent)}
+.rail-b{position:relative;width:40px;height:40px;border:0;border-radius:12px;background:rgba(255,255,255,.34);display:grid;place-items:center;cursor:pointer}
+.rail-b:hover{background:rgba(255,255,255,.7)}
+.badge{position:absolute;right:-2px;top:-2px;min-width:14px;height:14px;padding:0 3px;border-radius:7px;font-size:9px;font-weight:700;line-height:14px;color:#fff;text-align:center;box-shadow:0 0 0 1.5px rgba(255,255,255,.9)}
+.sech{display:flex;align-items:center;gap:6px;width:100%;padding:7px 8px;border:0;background:transparent;border-radius:8px;cursor:pointer;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--mut);text-align:left}
+.sech:hover{background:rgba(42,39,31,.05);color:var(--dim)}
+.lrow{display:flex;align-items:center;gap:9px;width:100%;padding:5px 8px;border-radius:8px;cursor:pointer;font-size:12.5px;text-align:left;background:transparent}
+.lrow:hover,.unext:hover{background:rgba(42,39,31,.05)}
+.go{width:30px;height:30px;flex:none;padding:0;border:1px solid var(--line);border-radius:50%;background:transparent;color:var(--dim);display:grid;place-items:center;cursor:pointer;transition:background .2s,color .2s,border-color .2s}.unext:hover .go,.go:focus-visible{background:#445D22;border-color:#445D22;color:#fff}
+.clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.tilt{transition:transform .55s cubic-bezier(.22,1,.36,1),opacity .6s cubic-bezier(.22,1,.36,1),translate .9s cubic-bezier(.22,1,.36,1)}
+.mini{position:absolute;display:flex;align-items:center;gap:10px;padding:5px 5px 5px 14px;border-radius:14px}
+.ph{margin:0;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--mut);white-space:nowrap}
+.cmp{width:26px;height:26px;flex:none;border:0;border-radius:7px;background:transparent;cursor:pointer;display:grid;place-items:center;color:var(--mut)}
+.cmp:hover{background:rgba(42,39,31,.07);color:var(--ink)}
+.tb{width:32px;height:32px;border:0;border-radius:8px;background:transparent;cursor:pointer;display:grid;place-items:center}
+.tb:hover{background:rgba(42,39,31,.07)}
+/* each panel sits at its own depth (--d) in one shared 3D space: it turns toward the pointer, sways when the map moves, and pushes in or out as you zoom */
+.lean-l,.lean-r,.lean-b{--d:1;--h:0;--bx:0deg;--by:0deg;transform:translate3d(calc(var(--px,0) * var(--d) * 1px),calc(var(--py,0) * var(--d) * 1px),calc(var(--pz,0) * var(--d) * 1px)) rotateX(calc((var(--rx,0) * var(--d) * 1deg + var(--bx)) * (1 - var(--h)))) rotateY(calc((var(--ry,0) * var(--d) * 1deg + var(--by)) * (1 - var(--h))))}
+.lean-l{transform-origin:left center;--by:7deg}
+.lean-r{transform-origin:right center;--by:-7deg}
+.lean-b{transform-origin:center bottom;--bx:10deg}
+.tilt.lean-l,.tilt.lean-r,.tilt.lean-b{transition:opacity .6s cubic-bezier(.22,1,.36,1),translate .9s cubic-bezier(.22,1,.36,1)}
+</style>
+</helmet>
+<div class="gm {{theme}}" ref="{{rootRef}}" onWheel="{{onWheel}}" onPointerMove="{{onMove}}" onPointerUp="{{onUp}}" onPointerLeave="{{onUp}}" style="position: relative; width: 100vw; height: 100vh; overflow: hidden; background: var(--stage); font-family: 'SUSE', system-ui, sans-serif; color: var(--ink); user-select: none; -webkit-user-select: none">
+
+<!-- Ground: a dotted plane under the graph, Graph Mode only -->
+<div aria-hidden="true" class="ui {{onCls}}" style="position: absolute; left: -300px; right: -300px; bottom: -330px; height: 760px; transform: perspective(900px) rotateX(66deg) translate({{par.gx}}px, 0px); background-image: radial-gradient(var(--grid) 1.3px, transparent 1.7px); background-size: 34px 34px; -webkit-mask-image: linear-gradient(to top, #000 15%, transparent 78%); mask-image: linear-gradient(to top, #000 15%, transparent 78%)"></div>
+<div aria-hidden="true" class="ui {{onCls}}" style="position: absolute; left: 50%; top: 52%; width: 1180px; height: 1180px; margin: -590px 0 0 -590px; border-radius: 50%; border: 1px solid var(--line); transform: perspective(1400px) rotateX(72deg)"></div>
+<sc-for list="{{motes}}" as="m" hint-placeholder-count="16">
+<div aria-hidden="true" class="ui {{onCls}}" style="position: absolute; left: {{m.px}}%; top: {{m.py}}%; width: {{m.s}}px; height: {{m.s}}px; border-radius: 50%; background: #a1bc83; opacity: .5; animation: drift {{m.d}}s ease-in-out {{m.dl}}s infinite"></div>
+</sc-for>
+
+<!-- The world: the graph plane. Tilts and parallaxes in Graph Mode -->
+<div onPointerDown="{{panDown}}" style="position: absolute; left: {{ox}}px; top: {{oy}}px; width: 1440px; height: 900px; transform-origin: 720px 450px; transform: {{worldT}}; cursor: {{worldCur}}">
+<sc-for list="{{regions}}" as="g" hint-placeholder-count="4"><div aria-hidden="true" style="position: absolute; left: {{g.x}}px; top: {{g.y}}px; width: {{g.d}}px; height: {{g.d}}px; margin: {{g.m}}px 0 0 {{g.m}}px; border-radius: 50%; background: radial-gradient(closest-side, {{g.c}}, transparent); opacity: {{g.o}}; transition: opacity .8s"></div></sc-for>
+<div aria-hidden="true" style="position: absolute; left: {{spot.x}}px; top: {{spot.y}}px; width: 420px; height: 420px; margin: -210px 0 0 -210px; border-radius: 50%; background: radial-gradient(closest-side, {{spot.c}}, transparent); opacity: {{spot.o}}; transition: opacity .6s"></div>
+<svg aria-hidden="true" width="1440" height="900" style="position: absolute; left: 0; top: 0; overflow: visible">
+<path d="{{la0.d}}" style="fill: none; stroke: {{la0.c}}; stroke-width: {{lwA}}; stroke-opacity: {{la0.o}}; transition: stroke-opacity .4s"></path>
+<path d="{{la1.d}}" style="fill: none; stroke: {{la1.c}}; stroke-width: {{lwA}}; stroke-opacity: {{la1.o}}; transition: stroke-opacity .4s"></path>
+<path d="{{la2.d}}" style="fill: none; stroke: {{la2.c}}; stroke-width: {{lwA}}; stroke-opacity: {{la2.o}}; transition: stroke-opacity .4s"></path>
+<path d="{{la3.d}}" style="fill: none; stroke: {{la3.c}}; stroke-width: {{lwA}}; stroke-opacity: {{la3.o}}; transition: stroke-opacity .4s"></path>
+<path d="{{le0.d}}" style="fill: none; stroke: {{le0.c}}; stroke-width: {{lwE}}; stroke-linecap: butt; stroke-opacity: {{le0.o}}; transition: stroke-opacity .4s"></path>
+<path d="{{le1.d}}" style="fill: none; stroke: {{le1.c}}; stroke-width: {{lwE}}; stroke-linecap: butt; stroke-opacity: {{le1.o}}; transition: stroke-opacity .4s"></path>
+<path d="{{le2.d}}" style="fill: none; stroke: {{le2.c}}; stroke-width: {{lwE}}; stroke-linecap: butt; stroke-opacity: {{le2.o}}; transition: stroke-opacity .4s"></path>
+<path d="{{le3.d}}" style="fill: none; stroke: {{le3.c}}; stroke-width: {{lwE}}; stroke-linecap: butt; stroke-opacity: {{le3.o}}; transition: stroke-opacity .4s"></path>
+<path d="{{lf.d}}" style="fill: none; stroke: {{lf.c}}; stroke-width: 4.6; stroke-linecap: round; stroke-opacity: .9"></path>
+<path d="{{lu.d}}" style="fill: none; stroke: #9a6b2f; stroke-width: {{lu.w}}; stroke-linecap: round; stroke-opacity: .8"></path>
+<path d="{{ld.d}}" style="fill: none; stroke: #3e6f8a; stroke-width: {{ld.w}}; stroke-linecap: round; stroke-opacity: .8"></path>
+<path d="{{br.d}}" style="fill: none; stroke: rgba(253,250,242,.9); stroke-width: {{br.wc}}; stroke-linecap: round; opacity: {{br.o}}; transition: opacity .3s"></path>
+<path d="{{br.d}}" style="fill: none; stroke: #a87a3e; stroke-width: {{br.w}}; stroke-linecap: round; stroke-dasharray: {{br.da}}; stroke-dashoffset: {{br.off}}; opacity: {{br.o}}; transition: opacity .3s"></path>
+<path d="{{br.ar}}" style="fill: #8a6430; stroke: #8a6430; stroke-width: {{br.w}}; stroke-linejoin: round; opacity: {{br.o}}; transition: opacity .3s"></path>
+<path d="{{wp.d}}" style="fill: none; stroke: #3a7d4e; stroke-width: {{wp.w}}; stroke-linecap: round; stroke-dasharray: {{wp.da}}; stroke-dashoffset: {{wp.off}}; opacity: {{wp.o}}; transition: opacity .4s"></path>
+<path d="{{rp.d}}" style="fill: none; stroke: rgba(253,252,247,.95); stroke-width: {{rp.w2}}; stroke-linecap: round; stroke-linejoin: round; opacity: {{rp.o}}; transition: opacity .4s"></path>
+<path d="{{rp.d}}" style="fill: none; stroke: #445D22; stroke-width: {{rp.w}}; stroke-linecap: round; stroke-linejoin: round; opacity: {{rp.o}}; transition: opacity .4s"></path>
+<path d="{{tr.d}}" style="fill: none; stroke: rgba(180,86,44,.18); stroke-width: {{tr.w2}}; stroke-linecap: round; stroke-linejoin: round; opacity: {{tr.o}}; transition: opacity .4s"></path>
+<path d="{{tr.d}}" style="fill: none; stroke: #b4562c; stroke-width: {{tr.w}}; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: {{tr.da}}; stroke-dashoffset: {{tr.off}}; opacity: {{tr.o}}; transition: opacity .4s"></path>
+<circle r="9" cx="{{p0.x}}" cy="{{p0.y}}" style="fill: {{p0.c}}; opacity: {{p0.h}}"></circle>
+<circle r="3.6" cx="{{p0.x}}" cy="{{p0.y}}" style="fill: {{p0.c}}; opacity: {{p0.o}}"></circle>
+<circle r="9" cx="{{p1.x}}" cy="{{p1.y}}" style="fill: {{p1.c}}; opacity: {{p1.h}}"></circle>
+<circle r="3.6" cx="{{p1.x}}" cy="{{p1.y}}" style="fill: {{p1.c}}; opacity: {{p1.o}}"></circle>
+<circle r="9" cx="{{p2.x}}" cy="{{p2.y}}" style="fill: {{p2.c}}; opacity: {{p2.h}}"></circle>
+<circle r="3.6" cx="{{p2.x}}" cy="{{p2.y}}" style="fill: {{p2.c}}; opacity: {{p2.o}}"></circle>
+<circle r="9" cx="{{p3.x}}" cy="{{p3.y}}" style="fill: {{p3.c}}; opacity: {{p3.h}}"></circle>
+<circle r="3.6" cx="{{p3.x}}" cy="{{p3.y}}" style="fill: {{p3.c}}; opacity: {{p3.o}}"></circle>
+</svg>
+
+<sc-for list="{{nodes}}" as="n" hint-placeholder-count="44">
+<div style="position: absolute; left: 0; top: 0; transform: translate({{n.x}}px, {{n.y}}px); opacity: {{n.vis}}; transition: opacity .45s">
+<sc-if value="{{n.fxGrow}}" hint-placeholder-val="{{ false }}">
+<div aria-hidden="true" class="ring" style="left: {{n.rn}}px; top: {{n.rn}}px; width: {{n.rd}}px; height: {{n.rd}}px; border: 1.5px solid #3a7d4e"></div>
+<div aria-hidden="true" class="ring" style="left: {{n.rn}}px; top: {{n.rn}}px; width: {{n.rd}}px; height: {{n.rd}}px; border: 1.5px solid #3a7d4e; animation-delay: 1.4s"></div>
+<div aria-hidden="true" class="mote" style="left: {{n.m1}}px; top: {{n.mt}}px; background: #7ea055; animation: rise 2.6s ease-out infinite"></div>
+<div aria-hidden="true" class="mote" style="left: -2px; top: {{n.mt}}px; background: #3a7d4e; animation: rise 2.6s ease-out .9s infinite"></div>
+<div aria-hidden="true" class="mote" style="left: {{n.m2}}px; top: {{n.mt}}px; background: #a1bc83; animation: rise 2.6s ease-out 1.7s infinite"></div>
+</sc-if>
+<sc-if value="{{n.fxFade}}" hint-placeholder-val="{{ false }}">
+<div aria-hidden="true" style="position: absolute; left: {{n.rn}}px; top: {{n.rn}}px; width: {{n.rd}}px; height: {{n.rd}}px; border-radius: 50%; border: 1.5px dashed #8a8372; opacity: .85; animation: spin 16s linear infinite"></div>
+<div aria-hidden="true" class="mote" style="left: {{n.m1}}px; top: {{n.mb}}px; background: #b9b1a0; animation: fall 3.2s ease-in infinite"></div>
+<div aria-hidden="true" class="mote" style="left: {{n.m2}}px; top: {{n.mb}}px; background: #8a8372; animation: fall 3.2s ease-in 1.6s infinite"></div>
+</sc-if>
+<sc-if value="{{n.fxKnot}}" hint-placeholder-val="{{ false }}">
+<div aria-hidden="true" style="position: absolute; left: {{n.rn}}px; top: {{n.rn}}px; width: {{n.rd}}px; height: {{n.rd}}px; border-radius: 50%; border: 2px solid #b25855; opacity: .55; animation: halo 1.8s ease-in-out infinite"></div>
+<div aria-hidden="true" class="ring" style="left: {{n.rn}}px; top: {{n.rn}}px; width: {{n.rd}}px; height: {{n.rd}}px; border: 1.5px solid #b25855; animation-duration: 3.2s"></div>
+</sc-if>
+<sc-if value="{{n.fxSpin}}" hint-placeholder-val="{{ false }}">
+<div aria-hidden="true" style="position: absolute; left: {{n.rn}}px; top: {{n.rn}}px; width: {{n.rd}}px; height: {{n.rd}}px; border-radius: 50%; border: 2.5px solid transparent; border-top-color: #b4562c; border-right-color: #b4562c; animation: spin 1.2s linear infinite; box-sizing: border-box"></div>
+<div aria-hidden="true" style="position: absolute; left: {{n.rn2}}px; top: {{n.rn2}}px; width: {{n.rd2}}px; height: {{n.rd2}}px; border-radius: 50%; border: 1.5px solid transparent; border-bottom-color: #b4562c; opacity: .6; animation: spin 2.4s linear infinite reverse; box-sizing: border-box"></div>
+</sc-if>
+<sc-if value="{{n.fxPlateau}}" hint-placeholder-val="{{ false }}">
+<div aria-hidden="true" style="position: absolute; left: {{n.rn2}}px; top: {{n.rn2}}px; width: {{n.rd2}}px; height: {{n.rd2}}px; border-radius: 50%; background: radial-gradient(closest-side, rgba(200,155,94,.55), rgba(200,155,94,0)); animation: halo 4.5s ease-in-out infinite"></div>
+</sc-if>
+<sc-if value="{{n.fxReady}}" hint-placeholder-val="{{ false }}">
+<div aria-hidden="true" class="ring" style="left: {{n.rn}}px; top: {{n.rn}}px; width: {{n.rd}}px; height: {{n.rd}}px; border: 2px solid #3e6f8a; animation-duration: 2.2s"></div>
+<div aria-hidden="true" class="mote" style="left: {{n.m2}}px; top: {{n.m1}}px; background: #3e6f8a; animation: glow 1.6s ease-in-out infinite"></div>
+<div aria-hidden="true" class="mote" style="left: {{n.m1}}px; top: {{n.m2}}px; background: #3e6f8a; animation: glow 1.6s ease-in-out .8s infinite"></div>
+</sc-if>
+<sc-if value="{{n.ghost}}" hint-placeholder-val="{{ false }}">
+<div aria-hidden="true" style="position: absolute; left: {{n.gn}}px; top: {{n.gn}}px; width: {{n.gd}}px; height: {{n.gd}}px; border-radius: 50%; border: {{n.bw}}px dashed #8a8372; box-sizing: border-box; opacity: .85"></div>
+</sc-if>
+<sc-if value="{{n.sel}}" hint-placeholder-val="{{ false }}">
+<div aria-hidden="true" style="position: absolute; left: {{n.rn}}px; top: {{n.rn}}px; width: {{n.rd}}px; height: {{n.rd}}px; border-radius: 50%; border: {{n.bw}}px solid #597536; box-sizing: border-box; box-shadow: 0 0 0 {{n.bw}}px rgba(161,188,131,.35)"></div>
+</sc-if>
+<div style="position: absolute; left: 0; top: 0; animation: {{n.anim}}">
+<svg aria-hidden="true" width="2" height="2" style="position: absolute; left: 0; top: 0; overflow: visible; filter: {{n.filter}}; transition: filter .6s">
+<path d="{{n.d}}" style="fill: {{n.fill}}; fill-opacity: {{n.op}}; stroke: {{n.fill}}; stroke-opacity: {{n.so}}; stroke-width: {{n.sw}}; stroke-linejoin: round"></path>
+</svg>
+</div>
+<sc-if value="{{n.hasSt}}" hint-placeholder-val="{{ true }}">
+<div aria-hidden="true" style="position: absolute; left: {{n.sx}}px; top: {{n.sy}}px; width: 0; height: 0; transform: scale({{n.sk}}); pointer-events: none">
+<div style="position: absolute; left: -10px; top: -10px; width: 20px; height: 20px; border-radius: 6px; background: {{n.sbg}}; box-shadow: 0 0 0 1.5px {{n.sbd}}, 0 2px 5px rgba(26,24,20,.2); display: grid; place-items: center; transform: scale({{n.sp}}); transition: transform .25s"><svg width="14" height="14" viewBox="0 0 24 24" style="fill: {{n.sfill}}; stroke: {{n.sfg}}; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="{{n.sd}}"></path></svg></div>
+</div>
+</sc-if>
+<button type="button" aria-label="{{n.name}}" onPointerDown="{{n.down}}" onPointerEnter="{{n.enter}}" onPointerLeave="{{n.leave}}" style="position: absolute; left: {{n.hn}}px; top: {{n.hn}}px; width: {{n.hd}}px; height: {{n.hd}}px; border-radius: 50%; border: 0; padding: 0; background: transparent; cursor: grab; touch-action: none"></button>
+<sc-if value="{{n.hub}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; top: {{n.ly}}px; transform: translateX(-50%); white-space: nowrap; font-family: 'Aleo', serif; font-weight: 600; font-size: {{n.fs}}px; color: {{n.lc}}; pointer-events: none; text-shadow: 0 0 6px var(--halo), 0 0 2px var(--halo)">{{n.label}}</div>
+<sc-if value="{{n.hasBadge}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; top: {{n.by}}px; transform: translateX(-50%); white-space: nowrap; font-size: {{n.bfs}}px; font-weight: 700; color: {{n.bc}}; padding: {{n.bp}}; border-radius: 999px; background: {{n.bbg}}; pointer-events: none">{{n.badge}}</div>
+</sc-if>
+</sc-if>
+<sc-if value="{{n.concept}}" hint-placeholder-val="{{ true }}">
+<div style="position: absolute; left: 0; top: {{n.ly}}px; transform: translateX(-50%); white-space: nowrap; font-size: {{n.fs}}px; font-weight: {{n.fw}}; color: var(--dim); opacity: {{n.lo}}; pointer-events: none; text-shadow: 0 0 6px var(--halo), 0 0 2px var(--halo); transition: opacity .3s">{{n.label}}</div>
+</sc-if>
+</div>
+</sc-for>
+
+<!-- Clov, the Tutor: flies to whatever it is talking about -->
+<div aria-hidden="true" style="position: absolute; left: 0; top: 0; transform: translate({{bud.x}}px, {{bud.y}}px) scale({{bud.k}}); opacity: {{bud.o}}; transition: opacity .6s; pointer-events: none">
+<div style="position: absolute; left: -21px; top: -21px; width: 42px; height: 42px; border-radius: 50%; background: radial-gradient(closest-side, rgba(161,188,131,.6), rgba(161,188,131,0)); animation: glow 3s ease-in-out infinite"></div>
+<svg width="20" height="20" viewBox="0 0 25 25" style="position: absolute; left: -10px; top: -10px; overflow: visible; transform: rotate({{bud.rot}}deg); filter: drop-shadow(0 2px 4px rgba(41,60,14,.35))">
+<path d="{{cloverD}}" style="fill: #597536; stroke: #445D22; stroke-width: .35"></path>
+</svg>
+</div>
+</div>
+
+<!-- Overlay: text that rides on the graph, same tilt, never scaled -->
+<div style="position: absolute; left: {{ox}}px; top: {{oy}}px; width: 1440px; height: 900px; transform-origin: 720px 450px; transform: {{overT}}; pointer-events: none">
+<sc-for list="{{brLabels}}" as="b" hint-placeholder-count="3">
+<div style="position: absolute; left: {{b.x}}px; top: {{b.y}}px; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: {{b.bg}}; border: 1px solid {{b.bd}}; box-shadow: 0 2px 8px rgba(26,24,20,.1); white-space: nowrap; font-size: 11.5px; font-weight: {{b.w}}; color: {{b.c}}; animation: pop .25s cubic-bezier(.22,1,.36,1)"><span style="display: {{b.dot}}; width: 7px; height: 7px; border-radius: 50%; background: {{b.cc}}"></span>{{b.t}}</div>
+</sc-for>
+<sc-for list="{{routePins}}" as="p" hint-placeholder-count="3">
+<div aria-hidden="true" style="position: absolute; left: {{p.x}}px; top: {{p.y}}px; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; background: #445D22; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; box-shadow: 0 0 0 2px #fdfcf9, 0 2px 6px rgba(26,24,20,.25); opacity: {{p.o}}; font-variant-numeric: tabular-nums">{{p.t}}<svg width="11" height="11" viewBox="0 0 24 24" style="display: {{p.flag}}; fill: #fff; stroke: #fff; stroke-width: 2.4; stroke-linejoin: round"><path d="M6 21V4h11l-2 4 2 4H6"></path></svg></div>
+</sc-for>
+<sc-for list="{{whispers}}" as="w" hint-placeholder-count="10">
+<div style="position: absolute; left: {{w.x}}px; top: {{w.y}}px; display: flex; align-items: center; gap: 5px; white-space: nowrap; font-size: {{w.fs}}px; font-weight: 600; color: {{w.c}}; opacity: {{w.o}}; transition: opacity .45s; text-shadow: 0 0 8px var(--halo), 0 0 3px var(--halo), 0 0 1px var(--halo)">
+<span>{{w.t}}</span>
+</div>
+</sc-for>
+
+<sc-if value="{{hover.show}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: {{hover.x}}px; top: {{hover.y}}px; width: 236px; transform: {{hover.tf}}; padding: 12px 14px; border-radius: 14px; background: var(--glass2); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(26,24,20,.12); display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 600; color: var(--mut); letter-spacing: .04em; text-transform: uppercase"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{hover.cc}}"></span>{{hover.course}}</div>
+<div style="font-family: 'Aleo', serif; font-size: 17px; font-weight: 600; line-height: 1.2">{{hover.name}}</div>
+<div style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums">{{hover.pct}}</span><span style="font-size: 12.5px; color: var(--dim)">{{hover.ladder}}</span><span style="margin-left: auto; font-size: 12.5px; font-weight: 600; color: {{hover.dc}}">{{hover.delta}}</span></div>
+<div style="font-size: 12px; color: var(--mut)">{{hover.seen}}</div>
+<sc-if value="{{hover.hasNeeds}}" hint-placeholder-val="{{ true }}"><div style="display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--dim)"><span aria-hidden="true" style="width: 14px; height: 3px; flex: none; border-radius: 2px; background: #9a6b2f"></span><span>{{hover.needs}}</span></div></sc-if>
+<sc-if value="{{hover.hasLeads}}" hint-placeholder-val="{{ true }}"><div style="display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--dim)"><span aria-hidden="true" style="width: 14px; height: 3px; flex: none; border-radius: 2px; background: #3e6f8a"></span><span>{{hover.leads}}</span></div></sc-if>
+<div style="display: flex; align-items: flex-start; gap: 8px; margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--line)"><span aria-hidden="true" style="width: 20px; height: 20px; flex: none; border-radius: 6px; background: {{hover.tile.sbg}}; box-shadow: 0 0 0 1.5px {{hover.tile.sbd}}; display: grid; place-items: center"><svg width="14" height="14" viewBox="0 0 24 24" style="fill: {{hover.tile.sfill}}; stroke: {{hover.tile.sfg}}; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="{{hover.tile.sd}}"></path></svg></span><span style="font-size: 12px; line-height: 1.4; color: var(--dim)"><b style="color: {{hover.stC}}">{{hover.st}}.</b> {{hover.stWhy}}</span></div>
+</div>
+</sc-if>
+
+</div>
+
+<!-- ===== Dashboard chrome (today's stage). Leaves when the panels hide ===== -->
+<div class="dash {{offCls}}" style="position: absolute; left: 40px; top: 34px; max-width: 600px">
+<h1 style="margin: 0; font-family: 'Aleo', serif; font-size: 42px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15">Good evening</h1>
+<p style="margin: 8px 0 0; font-family: 'Aleo', serif; font-size: 16px; font-style: italic; color: var(--dim); line-height: 1.55">“The roots of education are bitter, but the fruit is sweet.”</p>
+</div>
+
+<div class="dash {{offCls}}" style="position: absolute; top: 30px; right: 24px; width: 360px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: flex-end; gap: 8px">
+<button type="button" aria-label="Upload a document" style="width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line); background: #fdfcf9; display: grid; place-items: center; color: #3f3b31; cursor: pointer"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"></path></svg></button>
+<button type="button" style="height: 36px; padding: 0 14px; border-radius: 10px; border: 0; background: #597536; color: #fff; font-size: 13px; font-weight: 600; cursor: pointer">Start a session</button>
+</div>
+<div style="padding: 16px 18px; border-radius: 16px; background: #fdfcf9; border: 1px solid rgba(42,39,31,.10); box-shadow: 0 1px 2px rgba(26,24,20,.05); color: #1a1814">
+<div style="display: flex; align-items: baseline; justify-content: space-between"><span style="font-size: 12px; font-weight: 600; color: #6f6857">Streak</span><span style="font-size: 12px; color: #6f6857">Best 11</span></div>
+<div style="font-family: 'Aleo', serif; font-size: 28px; font-weight: 600; margin-top: 2px">5 days</div>
+<div style="display: flex; gap: 8px; margin-top: 10px">
+<sc-for list="{{streak}}" as="d" hint-placeholder-count="7">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10.5px; color: #6f6857"><span style="width: 22px; height: 22px; border-radius: 50%; background: {{d.bg}}; border: 1px solid {{d.bd}}"></span>{{d.l}}</div>
+</sc-for>
+</div>
+</div>
+<div style="padding: 16px 18px; border-radius: 16px; background: #fdfcf9; border: 1px solid rgba(42,39,31,.10); box-shadow: 0 1px 2px rgba(26,24,20,.05); color: #1a1814; display: flex; flex-direction: column; gap: 10px">
+<span style="font-size: 12px; font-weight: 600; color: #6f6857">Today's plan</span>
+<div style="display: flex; gap: 10px; align-items: flex-start; font-size: 13px"><span style="width: 14px; height: 14px; margin-top: 2px; border-radius: 50%; border: 1.5px solid #b9b1a0; flex: none"></span><span>Review Proof Techniques<br><span style="color: #6f6857; font-size: 12px">CS 131 · retention check due</span></span></div>
+<div style="display: flex; gap: 10px; align-items: flex-start; font-size: 13px"><span style="width: 14px; height: 14px; margin-top: 2px; border-radius: 50%; border: 1.5px solid #b9b1a0; flex: none"></span><span>Binary Search Trees<br><span style="color: #6f6857; font-size: 12px">CS 112 · open misconception</span></span></div>
+<div style="display: flex; gap: 10px; align-items: flex-start; font-size: 13px"><span style="width: 14px; height: 14px; margin-top: 2px; border-radius: 50%; border: 1.5px solid #b9b1a0; flex: none"></span><span>PS6: Memoization and Dynamic Programming<br><span style="color: #6f6857; font-size: 12px">CS 111 · due [DATE]</span></span></div>
+</div>
+<div style="padding: 16px 18px; border-radius: 16px; background: #fdfcf9; border: 1px solid rgba(42,39,31,.10); box-shadow: 0 1px 2px rgba(26,24,20,.05); color: #1a1814; display: flex; flex-direction: column; gap: 9px">
+<div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: #6f6857"><span>Courses</span><a href="#" style="font-weight: 600">Manage →</a></div>
+<sc-for list="{{courseRows}}" as="c" hint-placeholder-count="4">
+<div style="display: flex; align-items: center; gap: 9px; font-size: 13px"><span style="width: 9px; height: 9px; border-radius: 50%; background: {{c.color}}; flex: none"></span><span style="width: 56px; font-weight: 600">{{c.short}}</span><span style="flex: 1; height: 5px; border-radius: 3px; background: #ebe6dc; overflow: hidden"><span style="display: block; height: 100%; width: {{c.pct}}%; background: {{c.color}}"></span></span><span style="width: 34px; text-align: right; color: #6f6857; font-variant-numeric: tabular-nums">{{c.pct}}%</span></div>
+</sc-for>
+</div>
+</div>
+
+<section aria-label="Your knowledge graph" class="dash {{offCls}}" style="position: absolute; left: 40px; bottom: 28px; display: flex; flex-direction: column; gap: 10px">
+<p style="margin: 0; font-family: 'Aleo', serif; font-size: 20px; line-height: 1.2">40 concepts across 4 courses</p>
+<button type="button" aria-pressed="{{masteryOn}}" onClick="{{toggleColor}}" style="align-self: flex-start; margin-left: -8px; padding: 4px 8px; border-radius: 10px; border: 1px solid transparent; background: transparent; cursor: pointer; display: flex; gap: 16px; font-size: 14px; font-weight: 500; color: var(--dim)">
+<sc-for list="{{tiers}}" as="t" hint-placeholder-count="4"><span style="display: flex; align-items: center; gap: 6px"><span style="width: 9px; height: 9px; border-radius: 50%; background: {{t.c}}; opacity: {{t.o}}"></span>{{t.l}}</span></sc-for>
+</button>
+</section>
+
+<div class="dash {{offCls}}" style="position: absolute; right: 196px; bottom: 26px; display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px; background: #445D22; color: #fff; font-size: 12.5px; font-weight: 600; box-shadow: 0 6px 18px rgba(68,93,34,.3)">Hide the panels to open Graph Mode<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></div>
+
+<!-- ===== Graph Mode UI: the graph is a map you pan and zoom; four glass panels and a tool bar sit around its edges ===== -->
+<!-- Clov's pointer: a ring on each concept it is talking about, and a line back to its message -->
+<div aria-hidden="true" class="ui {{onCls}}" style="position: absolute; left: {{ox}}px; top: {{oy}}px; width: 1440px; height: 900px; pointer-events: none">
+<sc-for list="{{pnt.rings}}" as="q" hint-placeholder-count="3">
+<div style="position: absolute; left: {{q.x}}px; top: {{q.y}}px; width: {{q.d}}px; height: {{q.d}}px; margin: {{q.m}}px 0 0 {{q.m}}px; border-radius: 50%; border: 1.8px dashed #597536; box-sizing: border-box; box-shadow: 0 0 0 4px rgba(161,188,131,.22), 0 0 14px 4px rgba(161,188,131,.28); opacity: {{q.o}}; transform: rotate({{q.rot}}deg); transition: opacity .45s"></div>
+</sc-for>
+</div>
+<svg aria-hidden="true" class="ui {{onCls}}" width="1440" height="900" style="position: absolute; left: {{ox}}px; top: {{oy}}px; overflow: visible; pointer-events: none">
+<path d="{{pnt.d}}" style="fill: none; stroke: #597536; stroke-width: 1.5; stroke-dasharray: 1 5; stroke-linecap: round; opacity: {{pnt.lo}}; transition: opacity .35s"></path>
+<circle cx="{{pnt.ex}}" cy="{{pnt.ey}}" r="3.5" style="fill: #597536; opacity: {{pnt.lo}}; transition: opacity .35s"></circle>
+<circle cx="{{pnt.sx}}" cy="{{pnt.sy}}" r="3.5" style="fill: #fdfcf9; stroke: #597536; stroke-width: 1.6; opacity: {{pnt.lo}}; transition: opacity .35s"></circle>
+<path d="{{lasso.d}}" style="fill: rgba(89,117,54,.07); stroke: #597536; stroke-width: 1.8; stroke-dasharray: 6 5; stroke-linejoin: round; opacity: {{lasso.o}}"></path>
+</svg>
+
+<!-- The cockpit: every panel leans in around its outer edge. Each corner has its own 1440x900 box pinned to that corner, with the vanishing point where the prototype has it (720,450 in that box), so a panel looks exactly as it does at 1440x900 on any screen -->
+<div style="position: absolute; inset: 0; pointer-events: none; --px: {{hud.px}}; --py: {{hud.py}}; --pz: {{hud.pz}}; --rx: {{hud.rx}}; --ry: {{hud.ry}}">
+
+<div data-corner="top-left" style="position: absolute; left: 0; top: 0; width: 1440px; height: 900px; perspective: 1500px; perspective-origin: 720px 450px; pointer-events: none">
+<!-- Top-left: lenses. Each one asks the whole map a question no single course page can answer -->
+<sc-if value="{{pWeek.full}}" hint-placeholder-val="{{ true }}">
+<section aria-label="Lenses" class="ui {{onCls}} pane card tilt lean-l" onPointerEnter="{{hv.week.in}}" onPointerLeave="{{hv.week.out}}" style="--h: {{hv.week.h}}; --d: 1; position: absolute; left: 20px; top: 20px; width: 244px; padding: 11px 8px 8px; transition-delay: .05s">
+<div aria-hidden="true" class="sheen" style="background-position: {{sheenX}}% 0"></div><div aria-hidden="true" class="edge"></div>
+<div style="display: flex; align-items: center; gap: 6px; padding: 0 2px 0 6px"><h2 class="ph">Lenses</h2><span style="margin-left: auto"></span><button type="button" class="cmp" aria-label="Compress Lenses" title="Compress" onClick="{{pWeek.tg}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"></path></svg></button></div>
+<div style="display: flex; flex-direction: column; gap: 2px; margin-top: 5px">
+<sc-for list="{{lensRows}}" as="l" hint-placeholder-count="3">
+<button type="button" class="lrow" aria-pressed="{{l.on}}" onClick="{{l.click}}" style="padding: 6px 7px; gap: 10px; border: 0; background: {{l.bg}}; box-shadow: {{l.ring}}">
+<span aria-hidden="true" style="width: 30px; height: 30px; flex: none; border-radius: 9px; display: grid; place-items: center; background: {{l.soft}}"><svg width="15" height="15" viewBox="0 0 24 24" style="fill: none; stroke: {{l.c}}; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="{{l.icon}}"></path></svg></span>
+<span style="display: flex; flex-direction: column; min-width: 0; line-height: 1.3"><span style="font-size: 13px; font-weight: 600">{{l.name}}</span><span style="font-size: 11.5px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.sub}}</span></span>
+</button>
+</sc-for>
+</div>
+</section>
+</sc-if>
+<sc-if value="{{pWeek.mini}}" hint-placeholder-val="{{ false }}">
+<div role="group" aria-label="Lenses, compressed" class="ui {{onCls}} pane card tilt mini lean-l" onPointerEnter="{{hv.week.in}}" onPointerLeave="{{hv.week.out}}" style="--h: {{hv.week.h}}; --d: 1; left: 20px; top: 20px; gap: 4px; padding-left: 12px">
+<div aria-hidden="true" class="sheen" style="background-position: {{sheenX}}% 0"></div><div aria-hidden="true" class="edge"></div>
+<h2 class="ph" style="margin-right: 4px">Lens</h2>
+<sc-for list="{{lensRows}}" as="l" hint-placeholder-count="3">
+<button type="button" class="rail-b" aria-pressed="{{l.on}}" aria-label="{{l.name}}" title="{{l.name}} · {{l.sub}}" onClick="{{l.click}}" style="width: 34px; height: 34px; border-radius: 10px; background: {{l.railBg}}; box-shadow: {{l.ring}}"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" style="fill: none; stroke: {{l.c}}; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="{{l.icon}}"></path></svg></button>
+</sc-for>
+<button type="button" class="cmp" aria-label="Open Lenses" title="Open" onClick="{{pWeek.tg}}" style="margin-left: 2px"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"></path></svg></button>
+</div>
+</sc-if>
+
+</div>
+<div data-corner="bottom-left" style="position: absolute; left: 0; bottom: 0; width: 1440px; height: 900px; perspective: 1500px; perspective-origin: 720px 450px; pointer-events: none">
+<!-- Bottom-left: the map. Where everything is, and the part you are looking at -->
+<sc-if value="{{pMap.full}}" hint-placeholder-val="{{ true }}">
+<section aria-label="Map" class="ui {{onCls}} pane tilt lean-l" onPointerEnter="{{hv.map.in}}" onPointerLeave="{{hv.map.out}}" style="--h: {{hv.map.h}}; --d: .75; position: absolute; left: 20px; bottom: 20px; width: 236px; padding: 10px 10px 10px; transition-delay: .15s">
+<div aria-hidden="true" class="sheen" style="background-position: {{sheenX}}% 0"></div><div aria-hidden="true" class="edge"></div>
+<div style="display: flex; align-items: center; gap: 6px"><div role="tablist" aria-label="Map panel" style="display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(42,39,31,.06)"><button type="button" role="tab" aria-selected="{{mt.map}}" onClick="{{mt.toMap}}" class="ph" style="height: 22px; padding: 0 9px; border: 0; border-radius: 6px; background: {{mt.mapBg}}; box-shadow: {{mt.mapSh}}; cursor: pointer">Map</button><button type="button" role="tab" aria-selected="{{mt.key}}" onClick="{{mt.toKey}}" class="ph" style="height: 22px; padding: 0 9px; border: 0; border-radius: 6px; background: {{mt.keyBg}}; box-shadow: {{mt.keySh}}; cursor: pointer">Key</button></div><span style="margin-left: auto"></span><button type="button" class="cmp" aria-label="Compress Map" title="Compress" onClick="{{pMap.tg}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"></path></svg></button></div>
+<sc-if value="{{mt.key}}" hint-placeholder-val="{{ false }}">
+<div role="group" aria-label="What the icons mean" style="display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 216px; margin-top: 7px">
+<sc-for list="{{keyRows}}" as="k" hint-placeholder-count="9">
+<button type="button" aria-pressed="{{k.on}}" title="{{k.name}}: {{k.hint}}" onClick="{{k.click}}" onPointerEnter="{{k.enter}}" onPointerLeave="{{k.leave}}" style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 7px 0 4px; border: 0; border-radius: 8px; background: {{k.bg}}; box-shadow: {{k.ring}}; cursor: pointer; text-align: left; font: inherit; color: var(--ink); opacity: {{k.o}}">
+<span aria-hidden="true" style="width: 20px; height: 20px; flex: none; border-radius: 6px; background: {{k.sbg}}; box-shadow: 0 0 0 1.5px {{k.sbd}}; display: grid; place-items: center"><svg width="14" height="14" viewBox="0 0 24 24" style="fill: {{k.sfill}}; stroke: {{k.sfg}}; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="{{k.sd}}"></path></svg></span>
+<span style="flex: 1; min-width: 0; font-size: 12px; font-weight: 600; white-space: nowrap">{{k.name}}</span><span style="font-size: 11.5px; color: var(--mut); font-variant-numeric: tabular-nums">{{k.n}}</span>
+</button>
+</sc-for>
+</div>
+<p style="margin: 8px 2px 0; font-size: 11px; line-height: 1.4; color: var(--dim)">{{mt.foot}}</p>
+</sc-if>
+<sc-if value="{{mt.map}}" hint-placeholder-val="{{ true }}">
+<div role="button" tabindex="0" aria-label="Map of all your courses. Click a spot to go there." onClick="{{mm.click}}" style="position: relative; width: 216px; height: 148px; margin-top: 7px; border-radius: 10px; overflow: hidden; cursor: pointer; background: rgba(42,39,31,.045); box-shadow: inset 0 0 0 1px rgba(42,39,31,.06)">
+<sc-for list="{{mm.dots}}" as="d" hint-placeholder-count="44"><span aria-hidden="true" style="position: absolute; left: {{d.x}}px; top: {{d.y}}px; width: {{d.d}}px; height: {{d.d}}px; margin: {{d.m}}px 0 0 {{d.m}}px; border-radius: 50%; background: {{d.c}}; opacity: {{d.o}}"></span></sc-for>
+<sc-for list="{{mm.hubs}}" as="h" hint-placeholder-count="4"><span aria-hidden="true" style="position: absolute; left: {{h.x}}px; top: {{h.y}}px; transform: translate(-50%, 6px); font-size: 9.5px; font-weight: 700; color: {{h.c}}; white-space: nowrap">{{h.t}}</span></sc-for>
+<span aria-hidden="true" style="position: absolute; left: {{mm.vx}}px; top: {{mm.vy}}px; width: {{mm.vw}}px; height: {{mm.vh}}px; border-radius: 4px; border: 1.5px solid #597536; background: rgba(89,117,54,.08)"></span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 4px 11px; margin-top: 8px; padding: 0 2px">
+<sc-for list="{{legend}}" as="g" hint-placeholder-count="4"><span style="display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--dim)"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{g.c}}; opacity: {{g.o}}"></span>{{g.l}}</span></sc-for>
+</div>
+</sc-if>
+</section>
+</sc-if>
+<sc-if value="{{pMap.mini}}" hint-placeholder-val="{{ false }}">
+<div role="group" aria-label="Map, compressed" class="ui {{onCls}} pane tilt mini lean-l" onPointerEnter="{{hv.map.in}}" onPointerLeave="{{hv.map.out}}" style="--h: {{hv.map.h}}; --d: .75; left: 20px; bottom: 20px">
+<div aria-hidden="true" class="sheen" style="background-position: {{sheenX}}% 0"></div><div aria-hidden="true" class="edge"></div>
+<h2 class="ph">Map</h2>
+<button type="button" class="cmp" aria-label="Open Map" title="Open" onClick="{{pMap.tg}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"></path></svg></button>
+</div>
+</sc-if>
+
+</div>
+<div data-corner="top-right" style="position: absolute; right: 0; top: 0; width: 1440px; height: 900px; perspective: 1500px; perspective-origin: 720px 450px; pointer-events: none">
+<!-- Top-right: what the chosen lens found. Pointing at a row has Clov circle it on the map -->
+<sc-if value="{{pNext.full}}" hint-placeholder-val="{{ true }}">
+<section aria-label="{{det.title}}" class="ui {{onCls}} pane card tilt lean-r" onPointerEnter="{{hv.next.in}}" onPointerLeave="{{hv.next.out}}" style="--h: {{hv.next.h}}; --d: 1.2; position: absolute; right: 20px; top: 20px; width: 304px; padding: 11px 8px 8px; transition-delay: .1s">
+<div aria-hidden="true" class="sheen" style="background-position: {{sheenX}}% 0"></div><div aria-hidden="true" class="edge"></div>
+<div style="display: flex; align-items: center; gap: 6px; padding: 0 2px 0 6px"><h2 class="ph">{{det.title}}</h2><span style="margin-left: auto; font-size: 11px; color: var(--mut); white-space: nowrap">{{det.meta}}</span><button type="button" class="cmp" aria-label="Compress {{det.title}}" title="Compress" onClick="{{pNext.tg}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"></path></svg></button></div>
+
+<sc-if value="{{det.ready}}" hint-placeholder-val="{{ true }}">
+<div style="height: 4px"></div>
+<sc-for list="{{rd.rows}}" as="u" hint-placeholder-count="5">
+<div class="unext" data-row="{{u.i}}" onPointerEnter="{{u.enter}}" onPointerLeave="{{u.leave}}" style="display: flex; align-items: center; gap: 10px; padding: 5px 6px; border-radius: 10px">
+<button type="button" onClick="{{u.point}}" style="flex: 1; min-width: 0; border: 0; padding: 0; background: transparent; text-align: left; cursor: pointer; display: flex; flex-direction: column; line-height: 1.3"><span style="font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{u.name}}</span><span style="display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--mut); white-space: nowrap"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{u.cc}}"></span>{{u.course}} · {{u.pct}} · <span style="color: {{u.oc}}; font-weight: 600">{{u.opens}}</span></span></button>
+<button type="button" class="go" aria-label="{{u.cta}} {{u.name}}" title="{{u.cta}}" onClick="{{u.go}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></button>
+</div>
+</sc-for>
+</sc-if>
+
+<sc-if value="{{det.exam}}" hint-placeholder-val="{{ false }}">
+<div role="group" aria-label="Pick an exam" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 6px 4px 0">
+<sc-for list="{{ex.chips}}" as="c" hint-placeholder-count="4">
+<button type="button" aria-pressed="{{c.on}}" aria-label="{{c.t}}, {{c.d}}" title="{{c.t}} · {{c.d}}" onClick="{{c.pick}}" style="display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 2px; border-radius: 9px; border: 1px solid {{c.bd}}; background: {{c.bg}}; cursor: pointer; line-height: 1.25"><span style="display: flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 700; color: var(--ink); white-space: nowrap"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{c.cc}}"></span>{{c.s}}</span><span style="font-size: 10.5px; color: var(--mut); white-space: nowrap">{{c.date}}</span></button>
+</sc-for>
+</div>
+<p style="margin: 10px 6px 4px; font-size: 12.5px; line-height: 1.4; color: var(--dim)">{{ex.head}}</p>
+<sc-for list="{{ex.rows}}" as="u" hint-placeholder-count="4">
+<div class="unext" data-row="{{u.i}}" onPointerEnter="{{u.enter}}" onPointerLeave="{{u.leave}}" style="display: flex; align-items: center; gap: 10px; padding: 5px 6px; border-radius: 10px">
+<button type="button" onClick="{{u.point}}" aria-label="{{u.name}}: {{u.from}} now, {{u.to}} {{u.by}}" style="flex: 1; min-width: 0; border: 0; padding: 0; background: transparent; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 5px; line-height: 1.25"><span style="display: flex; align-items: baseline; gap: 8px"><span style="flex: 1; min-width: 0; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{u.name}}</span><span style="flex: none; font-size: 11.5px; color: var(--mut); font-variant-numeric: tabular-nums">{{u.from}} → <b style="color: #8a5a3a">{{u.to}}</b></span></span><span aria-hidden="true" style="position: relative; display: block; height: 7px; margin: 2px 0; border-radius: 4px; background: rgba(42,39,31,.08)"><span style="position: absolute; left: 0; top: 0; bottom: 0; width: {{u.toW}}%; background: {{u.cc}}; border-radius: 4px 0 0 4px"></span><span style="position: absolute; left: {{u.toW}}%; top: 0; bottom: 0; width: {{u.lossW}}%; background: repeating-linear-gradient(135deg, rgba(178,120,80,.55) 0 2px, rgba(178,120,80,.15) 2px 4px); border-radius: 0 4px 4px 0"></span></span></button>
+<button type="button" class="go" aria-label="Refresh {{u.name}}" title="Refresh" onClick="{{u.go}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></button>
+</div>
+</sc-for>
+<sc-if value="{{ex.empty}}" hint-placeholder-val="{{ false }}"><p style="margin: 4px 6px; font-size: 12px; line-height: 1.45; color: var(--dim)">{{ex.emptyText}}</p></sc-if>
+
+</sc-if>
+
+<sc-if value="{{det.bridge}}" hint-placeholder-val="{{ false }}">
+<p style="margin: 3px 6px 5px; font-size: 12px; line-height: 1.45; color: var(--dim)">Point at one to see it on the map.</p>
+<sc-for list="{{bg.rows}}" as="u" hint-placeholder-count="5">
+<div class="unext" data-row="{{u.i}}" onPointerEnter="{{u.enter}}" onPointerLeave="{{u.leave}}" style="display: flex; align-items: center; gap: 10px; padding: 5px 6px; border-radius: 10px">
+<button type="button" onClick="{{u.point}}" style="flex: 1; min-width: 0; border: 0; padding: 0; background: transparent; text-align: left; cursor: pointer; display: flex; flex-direction: column; line-height: 1.3"><span style="display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden"><span style="width: 7px; height: 7px; flex: none; border-radius: 50%; background: {{u.toC}}"></span><span style="overflow: hidden; text-overflow: ellipsis">{{u.to}}</span><span style="flex: none; font-size: 11.5px; font-weight: 500; color: var(--mut)">{{u.toP}}</span></span><span style="display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--mut); white-space: nowrap; overflow: hidden"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" style="flex: none; fill: none; stroke: #8a6430; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round"><path d="M4 18c3-7 6-10 11-10M12 5l3 3-3 3"></path></svg><span style="overflow: hidden; text-overflow: ellipsis">from {{u.via}}</span><span style="flex: none">· {{u.viaMeta}}</span></span></button>
+<button type="button" class="go" aria-label="Learn {{u.to}}" title="Learn" onClick="{{u.go}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></button>
+</div>
+</sc-for>
+</sc-if>
+</section>
+</sc-if>
+<sc-if value="{{pNext.mini}}" hint-placeholder-val="{{ false }}">
+<div role="group" aria-label="{{det.title}}, compressed" class="ui {{onCls}} pane card tilt mini lean-r" onPointerEnter="{{hv.next.in}}" onPointerLeave="{{hv.next.out}}" style="--h: {{hv.next.h}}; --d: 1.2; right: 20px; top: 20px">
+<div aria-hidden="true" class="sheen" style="background-position: {{sheenX}}% 0"></div><div aria-hidden="true" class="edge"></div>
+<h2 class="ph">{{det.title}}</h2><span style="font-size: 12px; color: var(--mut); white-space: nowrap">{{det.meta}}</span>
+<button type="button" class="cmp" aria-label="Open {{det.title}}" title="Open" onClick="{{pNext.tg}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"></path></svg></button>
+</div>
+</sc-if>
+
+</div>
+<div data-corner="bottom-right" style="position: absolute; right: 0; bottom: 0; width: 1440px; height: 900px; perspective: 1500px; perspective-origin: 720px 450px; pointer-events: none">
+<!-- Bottom-right: Clov. The conversation; it circles what it is talking about -->
+<sc-if value="{{bub.open}}" hint-placeholder-val="{{ true }}">
+<aside aria-label="Clov, your tutor" class="ui {{onCls}} pane tilt lean-r" onPointerEnter="{{hv.clov.in}}" onPointerLeave="{{hv.clov.out}}" style="--h: {{hv.clov.h}}; --d: 1.45; position: absolute; right: 20px; bottom: 20px; width: 320px; height: 420px; display: flex; flex-direction: column; overflow: hidden; transition-delay: .2s">
+<div aria-hidden="true" class="sheen" style="background-position: {{sheenX}}% 0"></div><div aria-hidden="true" class="edge"></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 11px 10px 4px 14px">
+<span aria-hidden="true" style="width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 40% 35%, rgba(161,188,131,.6), rgba(161,188,131,.16)); flex: none"><svg width="20" height="20" viewBox="0 0 25 25" style="overflow: visible"><path d="{{cloverD}}" style="fill: #597536; stroke: #445D22; stroke-width: .35"></path></svg></span>
+<div style="display: flex; flex-direction: column; min-width: 0; line-height: 1.3">
+<h2 style="margin: 0; font-family: 'Aleo', serif; font-size: 16px; font-weight: 600">Clov</h2>
+<span style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--mut); white-space: nowrap; overflow: hidden"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" style="flex: none; fill: none; stroke: #597536; stroke-width: 2.4; stroke-dasharray: 3 3"><circle cx="12" cy="12" r="8"></circle></svg><span style="overflow: hidden; text-overflow: ellipsis">Circling {{bub.about}}</span></span>
+</div>
+<button type="button" class="cmp" aria-label="Compress Clov" title="Compress" onClick="{{closeBubble}}" style="margin-left: auto"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"></path></svg></button>
+</div>
+<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 12px 12px 8px; -webkit-mask-image: linear-gradient(transparent, #000 36px); mask-image: linear-gradient(transparent, #000 36px)">
+
+<sc-if value="{{bub.hasQ}}" hint-placeholder-val="{{ false }}">
+<div style="align-self: flex-end; max-width: 240px; margin-top: 4px; padding: 8px 13px; border-radius: 16px 16px 5px 16px; background: #445D22; color: #fff; font-size: 13.5px; line-height: 1.4">{{bub.q}}</div>
+</sc-if>
+<sc-if value="{{bub.typing}}" hint-placeholder-val="{{ false }}">
+<div data-now="1" role="status" aria-label="Clov is typing" style="align-self: flex-start; margin-top: 4px; padding: 12px 14px; border-radius: 16px 16px 16px 5px; background: #fdfcf9; border: 1px solid var(--line); display: flex; gap: 4px">
+<span style="width: 6px; height: 6px; border-radius: 50%; background: #597536; animation: dot 1s ease-in-out infinite"></span><span style="width: 6px; height: 6px; border-radius: 50%; background: #597536; animation: dot 1s ease-in-out .15s infinite"></span><span style="width: 6px; height: 6px; border-radius: 50%; background: #597536; animation: dot 1s ease-in-out .3s infinite"></span>
+</div>
+</sc-if>
+<sc-for list="{{bub.says}}" as="b" hint-placeholder-count="2">
+<div data-now="{{b.now}}" style="align-self: flex-start; max-width: 276px; margin-top: {{b.mt}}; padding: 9px 13px; border-radius: 16px 16px 16px 5px; background: rgba(255,255,255,.72); border: 1px solid rgba(255,255,255,.8); box-shadow: 0 4px 14px rgba(26,24,20,.07); font-family: 'Aleo', serif; font-size: 14px; line-height: 1.5; color: var(--ink); animation: pop .35s cubic-bezier(.22,1,.36,1)">{{b.text}}<span aria-hidden="true" style="display: {{b.caret}}; width: 2px; height: 14px; margin-left: 2px; vertical-align: -2px; background: #597536; animation: caret 1s steps(1) infinite"></span></div>
+</sc-for>
+<div style="display: flex; padding: 0 2px; opacity: {{bub.ro}}; transition: opacity .4s"><button type="button" onClick="{{nextMsg}}" style="display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; border: 0; border-radius: 7px; background: transparent; font-size: 11.5px; font-weight: 600; color: var(--mut); cursor: pointer">Another tip<svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round"><path d="M9 6l6 6-6 6"></path></svg></button></div>
+<div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px">
+<sc-for list="{{bub.chips}}" as="c" hint-placeholder-count="2">
+<button type="button" class="reply" onClick="{{c.go}}" style="padding: 7px 12px; border-radius: 16px 16px 5px 16px; border: 1px solid rgba(68,93,34,.42); background: transparent; color: #445D22; font-size: 12.5px; font-weight: 600; cursor: pointer; animation: pop .35s cubic-bezier(.22,1,.36,1)">{{c.l}}</button>
+</sc-for>
+</div>
+</div>
+
+<div style="padding: 6px 12px 12px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: center; gap: 4px; padding: 3px 3px 3px 13px; border-radius: 14px; background: rgba(255,255,255,.7); border: 1px solid rgba(255,255,255,.85); box-shadow: 0 2px 8px rgba(26,24,20,.06)">
+<label for="gm-ask" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message Clov about your graph</label>
+<input id="gm-ask" type="text" value="{{draft}}" onChange="{{onDraft}}" onKeyDown="{{onAskKey}}" placeholder="Ask Clov, or click anywhere on the map" autocomplete="off" style="flex: 1; min-width: 0; height: 32px; border: 0; background: transparent; font: inherit; font-size: 13px; color: var(--ink); outline: none">
+<button type="button" aria-label="Send" onClick="{{ask}}" style="width: 30px; height: 30px; flex: none; border: 0; border-radius: 50%; background: #445D22; color: #fff; cursor: pointer; display: grid; place-items: center"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round"><path d="M12 19V5M5 12l7-7 7 7"></path></svg></button>
+</div>
+</div>
+</aside>
+</sc-if>
+<sc-if value="{{bub.closed}}" hint-placeholder-val="{{ false }}">
+<div class="ui {{onCls}} pane tilt mini lean-r" onPointerEnter="{{hv.clov.in}}" onPointerLeave="{{hv.clov.out}}" style="--h: {{hv.clov.h}}; --d: 1.45; right: 20px; bottom: 20px; padding: 5px 14px 5px 5px; border-radius: 26px">
+<div aria-hidden="true" class="sheen" style="background-position: {{sheenX}}% 0"></div><div aria-hidden="true" class="edge"></div>
+<button type="button" aria-label="Open Clov" onClick="{{openBubble}}" style="display: flex; align-items: center; gap: 10px; border: 0; padding: 0; background: transparent; cursor: pointer; text-align: left">
+<span aria-hidden="true" style="position: relative; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 40% 35%, rgba(161,188,131,.75), rgba(161,188,131,.2)); box-shadow: 0 0 0 4px rgba(161,188,131,.18)"><svg width="22" height="22" viewBox="0 0 25 25" style="overflow: visible"><path d="{{cloverD}}" style="fill: #597536; stroke: #445D22; stroke-width: .35"></path></svg><span style="position: absolute; right: 0; top: 0; width: 10px; height: 10px; border-radius: 50%; background: #3a7d4e; box-shadow: 0 0 0 2px #fdfcf9; animation: glow 2s ease-in-out infinite"></span></span>
+<span style="display: flex; flex-direction: column; line-height: 1.25"><span style="font-family: 'Aleo', serif; font-size: 15px; font-weight: 600">Clov</span><span style="font-size: 11.5px; color: var(--mut)">Ask about your graph</span></span>
+</button>
+</div>
+</sc-if>
+
+</div>
+<div data-corner="bottom-centre" style="position: absolute; left: 50%; bottom: 0; margin-left: -720px; width: 1440px; height: 900px; perspective: 1500px; perspective-origin: 720px 450px; pointer-events: none">
+<!-- Above the tool bar: what you circled, ready to quiz together -->
+<sc-if value="{{sel.show}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; right: 0; bottom: 74px; display: flex; justify-content: center; pointer-events: none">
+<div role="group" aria-label="Circled concepts" class="ui {{onCls}} pane tilt lean-b" onPointerEnter="{{hv.bar.in}}" onPointerLeave="{{hv.bar.out}}" style="--h: {{hv.bar.h}}; --d: .6; position: relative; display: flex; align-items: center; gap: 10px; padding: 5px 5px 5px 14px; border-radius: 14px; animation: pop .35s cubic-bezier(.22,1,.36,1)">
+<span style="display: flex; flex-direction: column; line-height: 1.25"><span style="font-size: 13px; font-weight: 600">{{sel.n}} concepts circled</span><span style="display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--mut); white-space: nowrap"><sc-for list="{{sel.dots}}" as="d" hint-placeholder-count="2"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{d.c}}"></span>{{d.t}}</sc-for></span></span>
+<button type="button" onClick="{{sel.quiz}}" style="height: 32px; padding: 0 13px; border: 0; border-radius: 9px; background: #445D22; color: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap">Mixed quiz · {{sel.q}} questions</button>
+<button type="button" class="cmp" aria-label="Clear the circle" title="Clear" onClick="{{sel.clear}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+</div>
+</sc-if>
+
+<!-- Above the tool bar: what-if, pretend you mastered something and see what opens -->
+<sc-if value="{{wc.show}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; right: 0; bottom: 74px; display: flex; justify-content: center; pointer-events: none">
+<div role="group" aria-label="What if" class="ui {{onCls}} pane tilt lean-b" onPointerEnter="{{hv.bar.in}}" onPointerLeave="{{hv.bar.out}}" style="--h: {{hv.bar.h}}; --d: .6; position: relative; display: flex; align-items: center; gap: 12px; padding: 7px 7px 7px 14px; border-radius: 14px; animation: pop .35s cubic-bezier(.22,1,.36,1)">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" style="flex: none; fill: none; stroke: #3a7d4e; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round"><path d="M4 20 14 10M15 3v4M13 5h4M19.5 9v3M18 10.5h3M8.5 4.5v2M7.5 5.5h2"></path></svg>
+<sc-if value="{{wc.none}}" hint-placeholder-val="{{ true }}"><span style="display: flex; flex-direction: column; line-height: 1.3"><span style="font-size: 13px; font-weight: 600">What if you mastered…</span><span style="font-size: 11.5px; color: var(--mut)">Click any concept on the map to pretend. Nothing is saved.</span></span></sc-if>
+<sc-if value="{{wc.some}}" hint-placeholder-val="{{ false }}">
+<span style="display: flex; flex-direction: column; gap: 4px; line-height: 1.3">
+<span style="display: flex; align-items: center; gap: 5px; white-space: nowrap"><span style="font-size: 13px; font-weight: 600; margin-right: 3px">If you mastered</span>
+<sc-for list="{{wc.chips}}" as="c" hint-placeholder-count="1"><button type="button" onClick="{{c.drop}}" title="Take it back" style="display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 6px 0 8px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.7); font-size: 11.5px; font-weight: 600; color: var(--ink); cursor: pointer"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{c.cc}}"></span>{{c.name}}<svg aria-hidden="true" width="9" height="9" viewBox="0 0 24 24" style="fill: none; stroke: var(--mut); stroke-width: 3; stroke-linecap: round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></sc-for>
+</span>
+<span style="font-size: 11.5px; color: var(--mut); white-space: nowrap"><b style="color: {{wc.oc}}">{{wc.opens}}</b> · {{wc.courses}}</span>
+</span>
+<button type="button" onClick="{{wc.plan}}" style="height: 32px; padding: 0 13px; border: 0; border-radius: 9px; background: #445D22; color: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap">Add to plan</button>
+</sc-if>
+<button type="button" onClick="{{wc.done}}" style="height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: transparent; font-size: 12.5px; font-weight: 600; color: var(--ink); cursor: pointer">Done</button>
+</div>
+</div>
+</sc-if>
+
+<!-- Above the tool bar: the route you asked for -->
+<sc-if value="{{rc.show}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; right: 0; bottom: 74px; display: flex; justify-content: center; pointer-events: none">
+<div role="group" aria-label="Route to {{rc.to}}" class="ui {{onCls}} pane tilt lean-b" onPointerEnter="{{hv.bar.in}}" onPointerLeave="{{hv.bar.out}}" style="--h: {{hv.bar.h}}; --d: .6; position: relative; display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 14px; border-radius: 14px; animation: pop .35s cubic-bezier(.22,1,.36,1)">
+<span style="display: flex; flex-direction: column; gap: 5px; min-width: 0">
+<span style="display: flex; align-items: baseline; gap: 8px; white-space: nowrap"><span style="font-size: 13px; font-weight: 600">Route to {{rc.to}}</span><span style="font-size: 11.5px; color: var(--mut)">{{rc.meta}}</span></span>
+<span style="display: flex; align-items: center; gap: 6px; white-space: nowrap">
+<sc-for list="{{rc.stops}}" as="st" hint-placeholder-count="3">
+<svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" style="display: {{st.arr}}; fill: none; stroke: var(--mut); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round"><path d="M9 5l7 7-7 7"></path></svg>
+<span onPointerEnter="{{st.enter}}" onPointerLeave="{{st.leave}}" style="display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--dim); cursor: default"><span aria-hidden="true" style="width: 17px; height: 17px; flex: none; border-radius: 50%; background: #445D22; color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center">{{st.i}}<svg width="9" height="9" viewBox="0 0 24 24" style="display: {{st.flag}}; fill: #fff; stroke: #fff; stroke-width: 2.4; stroke-linejoin: round"><path d="M6 21V4h11l-2 4 2 4H6"></path></svg></span>{{st.name}}<span style="color: var(--mut); font-size: 11px">{{st.min}}</span></span>
+</sc-for>
+</span>
+</span>
+<button type="button" onClick="{{rc.start}}" style="height: 32px; padding: 0 13px; border: 0; border-radius: 9px; background: #445D22; color: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap">Start {{rc.first}}</button>
+<button type="button" class="cmp" aria-label="Clear the route" title="Clear" onClick="{{rc.clear}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+</div>
+</sc-if>
+
+<!-- Bottom-centre: the map's tool bar -->
+<div style="position: absolute; left: 0; right: 0; bottom: 18px; display: flex; justify-content: center; pointer-events: none">
+<div role="toolbar" aria-label="Map tools" class="ui {{onCls}} pane tilt lean-b" onPointerEnter="{{hv.bar.in}}" onPointerLeave="{{hv.bar.out}}" style="--h: {{hv.bar.h}}; --d: .55; position: relative; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 13px; transition-delay: .25s; color: var(--dim)">
+<div aria-hidden="true" class="sheen" style="background-position: {{sheenX}}% 0"></div><div aria-hidden="true" class="edge"></div>
+<sc-if value="{{srch.show}}" hint-placeholder-val="{{ false }}">
+<div role="listbox" id="gm-find-list" aria-label="Matching concepts" style="position: absolute; left: 0; bottom: calc(100% + 10px); width: 300px; padding: 6px; border-radius: 14px; background: var(--glass2); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(26,24,20,.12); text-shadow: none; color: var(--ink); animation: pop .25s cubic-bezier(.22,1,.36,1)">
+<sc-for list="{{srch.items}}" as="it" hint-placeholder-count="4">
+<button type="button" role="option" aria-selected="{{it.on}}" class="lrow" onClick="{{it.pick}}" onPointerEnter="{{it.enter}}" onPointerLeave="{{it.leave}}" style="border: 0; gap: 9px; padding: 7px 8px; background: {{it.bg}}"><span style="width: 8px; height: 8px; flex: none; border-radius: 50%; background: {{it.cc}}"></span><span style="flex: 1; min-width: 0; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.name}}</span><span style="font-size: 11.5px; color: var(--mut); white-space: nowrap; font-variant-numeric: tabular-nums">{{it.meta}}</span></button>
+</sc-for>
+<sc-if value="{{srch.none}}" hint-placeholder-val="{{ false }}"><div style="padding: 8px; font-size: 12.5px; color: var(--mut)">No concept matches “{{srch.q}}”</div></sc-if>
+</div>
+</sc-if>
+<sc-if value="{{srch.closed}}" hint-placeholder-val="{{ true }}">
+<button type="button" class="tb" aria-label="Search concepts" title="Search concepts ( / )" onClick="{{srch.openIt}}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg></button>
+</sc-if>
+<sc-if value="{{srch.open}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 2px 0 9px; border-radius: 8px; background: rgba(255,255,255,.78); box-shadow: inset 0 0 0 1.5px #597536; text-shadow: none">
+<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" style="flex: none; fill: none; stroke: #597536; stroke-width: 2.4; stroke-linecap: round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+<label for="gm-find" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Find a concept</label>
+<input id="gm-find" ref="{{srchRef}}" type="text" role="combobox" aria-expanded="{{srch.show}}" aria-controls="gm-find-list" value="{{srch.q}}" onChange="{{srch.onQ}}" onKeyDown="{{srch.onKey}}" placeholder="Find a concept" autocomplete="off" style="width: 170px; height: 30px; border: 0; background: transparent; font: inherit; font-size: 13px; color: var(--ink); outline: none">
+<button type="button" class="cmp" aria-label="Close search" title="Close (Esc)" onClick="{{srch.close}}" style="width: 24px; height: 24px"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+</sc-if>
+<button type="button" class="tb" aria-pressed="{{wiOn}}" aria-label="What if I mastered…" title="What if I mastered… (click concepts to pretend)" onClick="{{wiTg}}" style="background: {{wiBg}}; color: {{wiC}}"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round"><path d="M4 20 14 10M15 3v4M13 5h4M19.5 9v3M18 10.5h3M8.5 4.5v2M7.5 5.5h2"></path></svg></button>
+<button type="button" class="tb" aria-pressed="{{lassoOn}}" aria-label="Circle concepts to quiz together" title="Circle concepts to quiz together" onClick="{{lassoTg}}" style="background: {{lassoBg}}; color: {{lassoC}}"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round"><path d="M8.5 15.6C5.2 14.8 3 12.6 3 10c0-3.3 4-6 9-6s9 2.7 9 6-4 6-9 6c-1.2 0-2.4-.2-3.5-.4M8.5 15.6c-1.6.2-2.5 1.2-2.2 2.2.4 1.2 2.3.9 2.4-.4M8.7 17.4C8.5 19 7.4 20.3 6 21"></path></svg></button>
+<button type="button" class="tb" aria-pressed="{{panelsShown}}" aria-label="{{toggleLabel}}" title="{{toggleLabel}}" onClick="{{toggleMode}}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M15 4v16"></path></svg></button>
+<button type="button" class="tb" aria-pressed="{{allMini}}" aria-label="{{cmpAllLabel}}" title="{{cmpAllLabel}}" onClick="{{cmpAll}}" style="background: {{cmpAllBg}}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round"><path d="{{cmpAllIcon}}"></path></svg></button>
+<span aria-hidden="true" style="width: 1px; height: 16px; margin: 0 3px; background: var(--line)"></span>
+<button type="button" class="tb" aria-label="Zoom out" onClick="{{zoomOut}}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round"><path d="M5 12h14"></path></svg></button>
+<span aria-live="polite" style="min-width: 38px; text-align: center; font-size: 11.5px; font-weight: 600; color: var(--mut); font-variant-numeric: tabular-nums">{{zoomPct}}</span>
+<button type="button" class="tb" aria-label="Zoom in" onClick="{{zoomIn}}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round"><path d="M5 12h14M12 5v14"></path></svg></button>
+<button type="button" class="tb" aria-label="See the whole map" title="See the whole map" onClick="{{overview}}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg></button>
+<span aria-hidden="true" style="width: 1px; height: 16px; margin: 0 3px; background: var(--line)"></span>
+<div role="group" aria-label="Colour the dots by" style="display: grid; grid-template-columns: 1fr 1fr; padding: 2px; border-radius: 9px; background: rgba(42,39,31,.06)">
+<button type="button" aria-pressed="{{courseOn}}" onClick="{{colourCourse}}" style="height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: {{courseBg}}; font-size: 12px; font-weight: 600; cursor: pointer; box-shadow: {{courseSh}}">Course</button>
+<button type="button" aria-pressed="{{masteryOn}}" onClick="{{colourMastery}}" style="height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: {{masteryBg}}; font-size: 12px; font-weight: 600; cursor: pointer; box-shadow: {{masterySh}}">Mastery</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+<!-- Dashboard: the stage's bar, bottom-right -->
+<div class="dash {{offCls}}" style="position: absolute; right: 24px; bottom: 18px; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 10px; background: #fdfcf9; border: 1px solid rgba(42,39,31,.10); box-shadow: 0 4px 14px rgba(26,24,20,.10); color: #3f3b31">
+<button type="button" aria-label="Search concepts" style="width: 32px; height: 32px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; display: grid; place-items: center"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg></button>
+<span aria-hidden="true" style="width: 1px; height: 16px; background: rgba(42,39,31,.10)"></span>
+<button type="button" aria-pressed="{{panelsShown}}" aria-label="{{toggleLabel}}" title="{{toggleLabel}}" onClick="{{toggleMode}}" style="width: 32px; height: 32px; border: 0; border-radius: 7px; background: {{toggleBg}}; cursor: pointer; display: grid; place-items: center; box-shadow: {{toggleRing}}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M15 4v16"></path></svg></button>
+<span aria-hidden="true" style="width: 1px; height: 16px; background: rgba(42,39,31,.10)"></span>
+<button type="button" aria-label="Zoom out" onClick="{{zoomOut}}" style="width: 32px; height: 32px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; display: grid; place-items: center"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round"><path d="M5 12h14"></path></svg></button>
+<span aria-live="polite" style="min-width: 38px; text-align: center; font-size: 11.5px; font-weight: 600; color: var(--mut); font-variant-numeric: tabular-nums">{{zoomPct}}</span>
+<button type="button" aria-label="Zoom in" onClick="{{zoomIn}}" style="width: 32px; height: 32px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; display: grid; place-items: center"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round"><path d="M5 12h14M12 5v14"></path></svg></button>
+</div>
+
+<sc-if value="{{toast.show}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="position: absolute; left: 50%; top: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; padding: 9px 16px; border-radius: 999px; background: #293c0e; color: #f2f6ee; font-size: 13px; font-weight: 500; box-shadow: 0 10px 26px rgba(25,37,11,.3)"><span style="width: 7px; height: 7px; border-radius: 50%; background: #a1bc83"></span>{{toast.text}}</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"atmosphere":{"editor":"enum","options":["Daylight","Dusk"],"default":"Daylight"},"opensIn":{"editor":"enum","options":["Dashboard","Graph Mode"],"default":"Graph Mode"},"drift":{"editor":"range","min":0,"max":2,"step":0.1,"default":1},"$preview":{"width":1440,"height":900}}'>
+// Clov's clover (frontend/src/components/BrandIcons.tsx, viewBox 0 0 25 25)
+var CLOVER = 'M24.72,11.96v-.02l.02-.11.02-.11c.01-.1,0-.21-.02-.33l-.04-.18-.03-.18c-.03-.13-.06-.25-.11-.37l-.12-.34c-.05-.11-.09-.22-.14-.34l-.07-.16-.07-.17c-.05-.11-.11-.23-.17-.33l-.1-.16-.09-.15c-.07-.11-.15-.21-.23-.3l-.12-.14-.12-.13c-.08-.09-.16-.18-.23-.27l-.12-.14-.11-.14c-.09-.11-.2-.2-.32-.26l-.16-.08-.17-.09c-.11-.05-.21-.1-.31-.16l-.16-.09-.16-.09c-.11-.06-.22-.11-.34-.16l-.17-.06-.17-.06c-.11-.04-.23-.08-.35-.12l-.17-.06-.17-.05c-.13-.04-.26-.07-.39-.08h-.18s-.18-.03-.18-.03c-.13-.01-.26,0-.39.02l-.19.02-.18.03c-.08.01-.16.01-.25.01,0-.08,0-.15.02-.23v-.18s.03-.18.03-.18c.01-.13.01-.26-.01-.39l-.02-.18-.03-.18c-.01-.13-.03-.25-.06-.37l-.03-.18-.04-.18c-.03-.12-.07-.25-.12-.37l-.07-.16-.07-.17c-.04-.11-.09-.22-.14-.33l-.07-.17-.07-.16c-.05-.12-.11-.23-.17-.34l-.1-.16-.09-.15c-.07-.11-.14-.21-.22-.31l-.12-.15-.11-.14c-.09-.1-.19-.19-.31-.26l-.15-.1-.16-.1c-.1-.06-.19-.13-.28-.2l-.14-.12-.15-.11c-.1-.08-.21-.15-.33-.21l-.17-.07-.16-.07c-.12-.06-.25-.1-.38-.12l-.18-.03-.18-.03c-.12-.02-.24-.04-.35-.06l-.18-.03-.18-.04c-.12-.02-.24-.04-.36-.06l-.18-.02-.18-.03c-.13-.02-.25-.03-.38-.02h-.18s-.19.02-.19.02c-.06,0-.11,0-.14.01-.02,0-.04,0-.05.01-.01,0-.02,0-.04.01,0,0-.02.01-.03.03-.01,0-.01.01-.03.01h-.21c-.08.01-.17.02-.3.02l-.18.02h-.18c-.13.02-.26.05-.38.1l-.17.06-.17.07c-.11.04-.22.09-.33.12l-.34.12c-.13.05-.24.1-.35.17l-.15.1-.16.09c-.11.07-.21.15-.3.24l-.13.12-.13.13c-.09.08-.18.17-.26.26l-.13.13-.12.13c-.09.09-.17.18-.24.28l-.11.15-.1.14c-.08.11-.14.22-.2.33l-.16.32c-.06.11-.11.23-.14.35l-.06.17-.05.18c-.04.11-.07.23-.09.35l-.04.18-.04.17c-.02.12-.04.24-.06.36l-.03.18-.03.18c-.02.13-.04.25-.04.38v.36c0,.11,0,.22,0,.33h-.05l-.18-.02-.18-.02c-.12-.02-.25-.02-.38-.02l-.36.02c-.13,0-.26.02-.39.06l-.17.05-.18.05c-.11.03-.22.05-.33.07l-.19.02-.18.02c-.14.02-.27.07-.39.14l-.15.11-.15.1c-.1.06-.2.12-.3.17l-.17.07-.17.08c-.12.06-.23.13-.33.22l-.13.12-.14.13c-.09.08-.18.17-.26.26l-.26.26c-.09.1-.16.2-.23.31l-.1.16-.09.15c-.07.11-.13.22-.18.33l-.08.17-.07.16c-.05.12-.1.23-.14.35l-.06.17-.07.17c-.04.12-.07.24-.1.37l-.03.17-.03.18c-.03.12-.05.25-.06.37l-.04.36c-.02.13-.02.26,0,.39v.18s.02.18.02.18c.01.12.01.24.01.35v.37c-.01.13,0,.26.04.39l.05.18.04.17c.04.13.08.24.12.36l.07.17.07.17c.04.11.09.22.15.33l.07.16.08.16c.05.11.1.22.16.33l.08.16.08.17c.05.12.13.23.21.33l.12.13.12.14c.09.1.18.19.28.27l.15.11.14.11c.1.08.2.15.3.22l.15.1.15.11c.1.07.22.13.33.18l.17.07.17.08c.11.04.22.09.33.14l.17.08.16.07c.13.06.26.09.4.1h.18s.18.02.18.02c.12,0,.25.01.37.01h.36c.12,0,.24,0,.36,0h.18s.18.01.18.01c.04.01.08.01.11.01v.09l-.02.36c-.01.13,0,.26.02.39l.03.18.03.18c.02.12.03.23.04.35v.18s.03.18.03.18c0,.13.03.26.06.38l.05.18.04.18c.04.13.09.25.16.36l.1.16.09.15c.07.11.13.21.18.31l.09.16.09.16c.06.12.13.22.22.32l.12.14.11.14c.09.1.18.19.27.27l.28.24c.1.08.2.16.31.22l.16.09.15.09c.11.06.21.12.32.18l.16.09.15.09c.12.07.24.12.37.15l.17.04.18.04c.12.03.24.06.35.08l.18.04.18.04c.12.03.24.04.37.05l.36.02c.12,0,.25,0,.37,0h.18s.18,0,.18,0c.13-.01.25-.01.37-.02h.36c.12-.02.24-.03.37-.04l.17-.03.18-.03c.13-.01.25-.04.37-.08l.17-.06.17-.06c.12-.04.23-.08.35-.12l.17-.07.17-.06c.12-.05.24-.11.34-.2l.14-.11.15-.11c.09-.08.19-.16.28-.24l.26-.24c.09-.08.18-.16.27-.25l.13-.12.14-.12c.09-.09.18-.2.24-.31l.1-.16.09-.15c.06-.11.13-.21.19-.32l.09-.15.09-.16c.07-.12.11-.24.14-.38l.04-.18.03-.18.06-.36.02-.18.03-.18c.01-.11.03-.23.05-.35v-.08c.04.09.07.18.11.27l.07.2.08.21c.05.14.09.28.14.41l.08.21.07.21c.05.13.08.26.09.4l.03.22.02.22c.02.15.04.3.08.45l.04.21.05.22c.03.13.05.27.05.41v.44c0,.16.02.3.09.42l.07.13.02.02v.02c0,.08.05.14.11.19h.01v.02h0c0,.08.05.11.06.12.02.01.04.01.05.02.01,0,.04,0,.06.01h.39s.66.01.66.01h.22s.22,0,.22,0c.15,0,.3,0,.45,0h.22s.22-.02.22-.02c.14-.01.29,0,.43.01l.22.02.22.02c.09.01.17,0,.25-.04.06-.03.09-.09.12-.15.1-.02.17-.1.17-.21,0-.04-.01-.11-.01-.16v-.04c.06-.14.08-.3.06-.46l-.02-.22-.02-.22c-.02-.15-.05-.3-.09-.45l-.06-.22-.06-.21c-.05-.14-.09-.28-.15-.42l-.08-.21-.08-.2c-.05-.14-.1-.27-.14-.41l-.06-.22-.07-.21c-.05-.15-.12-.29-.21-.43l-.12-.18-.13-.18c-.08-.13-.17-.25-.27-.36l-.15-.17-.15-.17c-.1-.12-.21-.22-.34-.32l-.18-.13-.17-.13c-.12-.1-.25-.18-.38-.26h-.02c.07-.03.15-.04.22-.08l.17-.08.16-.09c.1-.05.21-.1.32-.15l.16-.07.17-.07c.12-.04.23-.11.34-.18l.14-.11.15-.1c.1-.07.2-.15.29-.23l.14-.12.13-.12c.1-.08.19-.18.26-.28l.11-.14.11-.14c.08-.1.15-.19.23-.28l.12-.14.12-.14c.08-.1.16-.21.21-.33l.08-.16.08-.17c.06-.12.1-.24.12-.37l.04-.18.03-.18c.03-.12.05-.24.07-.36l.02-.18.03-.18c.02-.12.03-.24.04-.37v-.36c0-.12.02-.24.02-.36v-.18s.02-.18.02-.18v-.2s0-.02-.01-.04c0,0-.01-.01-.02-.02ZM15.5,12.34l-.1.05c-.08.04-.14.09-.21.15l-.08.08-.07.08s-.1.08-.15.11l-.1.05-.1.05c-.07.04-.13.08-.2.13l-.08.07-.09.07c-.06.04-.11.09-.17.14l-.08.07-.09.07c-.06.05-.11.1-.17.16l-.07.08-.08.08s-.1.11-.15.18l-.06.09-.06.09c-.05.06-.09.11-.13.17l-.07.09-.06.09c-.05.06-.09.13-.12.2l-.05.1-.05.1c-.02.06-.06.11-.1.16l-.14.16s-.03.05-.05.08c-.02-.06-.05-.11-.08-.17l-.06-.08-.07-.09c-.03-.06-.07-.11-.09-.17l-.04-.11-.05-.1c-.03-.08-.08-.15-.13-.22l-.07-.08-.07-.08c-.05-.06-.1-.12-.15-.17l-.08-.08-.08-.08c-.05-.06-.11-.11-.18-.16l-.09-.06-.09-.07c-.06-.04-.11-.08-.17-.12l-.08-.07-.09-.07s-.09-.08-.13-.14l-.07-.08-.07-.09c-.06-.07-.14-.12-.22-.16l-.1-.05-.1-.04c-.06-.03-.12-.06-.17-.1l-.18-.12c-.06-.05-.14-.09-.21-.12h-.02c.06-.05.12-.08.18-.11l.1-.05.09-.05c.08-.04.15-.09.21-.15l.08-.08.07-.08c.05-.05.1-.09.15-.12l.09-.05.1-.05c.06-.04.13-.08.19-.13l.09-.06.09-.06c.07-.05.13-.1.19-.16l.15-.15c.05-.06.1-.12.15-.17l.07-.09.07-.08c.05-.06.1-.12.14-.18l.06-.09.07-.09c.04-.06.08-.13.12-.19l.05-.1.06-.09c.03-.06.07-.11.11-.16l.07-.08.07-.09c.07-.07.11-.15.13-.24v-.02s.03.03.03.03l.05.09c.04.07.08.14.12.2l.06.09.07.08s.06.11.08.17l.04.11.04.1c.03.09.08.17.14.23l.07.08.08.08c.05.06.1.11.15.16l.08.08.07.08c.06.05.11.11.17.16l.08.07.08.07c.05.05.1.09.15.14l.07.09.08.08c.05.06.11.11.18.16l.09.06.09.06c.07.05.14.09.21.12l.09.05.1.05c.07.03.14.06.21.09l.1.05.1.04s.01.01.02.01l-.03.02Z';
+var COURSES = [
+  { id: 'cs111', code: 'CAS CS 111', short: 'CS 111', color: '#2868b0', min: 125 },
+  { id: 'cs112', code: 'CAS CS 112', short: 'CS 112', color: '#207878', min: 220 },
+  { id: 'cs131', code: 'CAS CS 131', short: 'CS 131', color: '#a88020', min: 25 },
+  { id: 'cs210', code: 'CAS CS 210', short: 'CS 210', color: '#7030a8', min: 75 }
+];
+// course, name, belief now, change this week, signal, days since last studied (-1 never), answers this week
+var K = [
+  [0,'Variables and Expressions',.93,0,'',6,0],[0,'Conditionals and Boolean Logic',.88,.01,'',5,2],[0,'Functions and Scope',.82,.02,'',2,4],[0,'Lists and String Slicing',.78,0,'',7,0],[0,'Recursion',.81,.14,'grow',1,14],[0,'List Comprehensions',.56,.03,'',3,3],[0,'Higher-Order Functions',.37,-.07,'fade',11,0],[0,'Memoization',.21,.13,'ready',1,5],[0,'Binary Representation',.06,0,'',12,0],[0,'Classes and Objects',0,0,'',-1,0],
+  [1,'Java Classes and Interfaces',.84,0,'',8,0],[1,'Arrays and ArrayLists',.9,.01,'',4,2],[1,'Linked Lists',.84,.01,'plateau',0,31],[1,'Stacks and Queues',.71,.02,'',3,4],[1,'Big-O Analysis',.66,.04,'',2,6],[1,'Recursion and Backtracking',.52,.02,'',4,3],[1,'Sorting Algorithms',.58,.09,'grow',1,11],[1,'Binary Search Trees',.33,-.05,'knot',2,7],[1,'Hash Tables',.17,0,'',9,0],[1,'Heaps and Priority Queues',.04,0,'',12,0],
+  [2,'Propositional Logic',.81,0,'',10,0],[2,'Sets and Set Operations',.77,0,'',10,0],[2,'Predicate Logic and Quantifiers',.6,.05,'',5,4],[2,'Functions and Relations',.48,0,'',13,0],[2,'Proof Techniques',.42,-.08,'fade',9,0],[2,'Mathematical Induction',.29,-.04,'spin',2,12],[2,'Counting Principles',.36,0,'',14,0],[2,'Permutations and Combinations',.15,0,'',14,0],[2,'Pigeonhole Principle',.07,0,'',15,0],[2,'Discrete Probability',0,0,'',-1,0],
+  [3,"Binary and Two's Complement",.86,0,'',6,0],[3,'C Pointers and Arrays',.76,.03,'',2,3],[3,'Bitwise Operations',.69,0,'',5,0],[3,'Memory Layout',.57,.11,'grow',1,9],[3,'Dynamic Memory Allocation',.46,.02,'',3,2],[3,'x86-64 Assembly Basics',.31,0,'',6,0],[3,'Calling Conventions and Stack Frames',.18,-.03,'knot',3,4],[3,'IEEE 754 Floating Point',.12,-.05,'fade',16,0],[3,'Caches and Locality',.03,0,'',15,0],[3,'Linking and Loading',0,0,'',-1,0]
+];
+// prerequisite edges (from the CS seed pack)
+var E = [[0,2],[2,4],[1,4],[4,7],[3,5],[2,6],[6,5],[2,9],[4,8],[10,12],[12,13],[11,13],[14,16],[15,16],[15,17],[11,18],[17,19],[20,22],[22,24],[24,25],[21,23],[26,27],[26,28],[27,29],[21,26],[30,32],[30,37],[31,34],[31,33],[33,36],[35,36],[33,38],[35,39]];
+var DAYS = [['Fri','Nov 27',55],['Sat','Nov 28',0],['Sun','Nov 29',80],['Mon','Nov 30',120],['Tue','Dec 1',95],['Wed','Dec 2',65],['Thu','Dec 3',30]];
+var SIG = {
+  grow:    { name: 'Growing', hint: 'up 8+ points this week', short: 'up 8+ pts', c: '#3a7d4e', soft: 'rgba(58,125,78,.12)', icon: 'M12 21v-9M12 12c0-4 3-7 7-7 0 4-3 7-7 7zM12 15c0-3-2-5-5-5 0 3 2 5 5 5' },
+  fade:    { name: 'Fading', hint: 'review due, recall slipping', short: 'review due', c: '#8a8372', soft: 'rgba(138,131,114,.14)', icon: 'M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18M12 7v5l3 2' },
+  knot:    { name: 'Misconception', hint: 'the same wrong idea, twice', short: 'same mistake', c: '#b25855', soft: 'rgba(178,88,85,.12)', icon: 'M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18M9 9l6 6M15 9l-6 6' },
+  spin:    { name: 'Wheelspin', hint: 'many tries, no streak of 3', short: 'stuck', c: '#b4562c', soft: 'rgba(180,86,44,.12)', icon: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5' },
+  plateau: { name: 'Plateau', hint: 'lots of answers, little movement', short: 'can rest', c: '#a87a3e', soft: 'rgba(200,155,94,.18)', icon: 'M3 18c3-7 6-10 10-10h8' },
+  ready:   { name: 'Ready', hint: 'prerequisites in place', short: 'unlocked', c: '#3e6f8a', soft: 'rgba(62,111,138,.12)', icon: 'M6 11h12v10H6zM9 11V7a3 3 0 0 1 5.8-1' }
+};
+var MB = { x0: -350, y0: -283, w: 2140, h: 1466 }; // the map's bounds, for the minimap and panning
+var SIG_ORDER = ['grow', 'fade', 'knot', 'spin', 'plateau', 'ready'];
+// map icons: one small tile per concept, in Sapling's plant language. seed > sprout > bud > leaf is how far along it is; the coloured ones ask for a look
+var ST = {
+  thorn:  { name: 'Mix-up', why: function (one) { return 'The same wrong idea has come up twice on ' + (one ? 'it' : 'each') + '.'; }, bg: '#b25855', fg: '#fff', fill: 'none', d: 'M12 21V3M12 7.5 7.5 5M12 12.5l4.5-2.5M12 17.5 7.5 15' },
+  tangle: { name: 'Stuck', why: function (one) { return 'Lots of tries and no run of 3 yet, so the gap is probably underneath.'; }, bg: '#b4562c', fg: '#fff', fill: 'none', d: 'M4 17c3 0 4.5-2.5 5.5-5.5S12 6 14.5 6 18 8 16.5 10.5 11 12 11 9.5M14 13.5c1 2.5 3 3.5 6 3.5' },
+  wilt:   { name: 'Fading', why: function (one) { return 'Not studied in a while, so recall is slipping. A short review resets the clock.'; }, bg: '#8a8372', fg: '#fff', fill: 'none', d: 'M7 21v-9c0-4 2.6-7 6.5-7M13.5 5c3 .5 4.8 3 4.6 6.8-3-.5-4.8-3-4.6-6.8z' },
+  grow:   { name: 'Growing', why: function (one) { return 'Up 8 or more points this week. Keep going while it is fresh.'; }, bg: '#3a7d4e', fg: '#fff', fill: 'none', d: 'M8 20V6M4.5 9.5 8 6l3.5 3.5M13 19c0-4.4 2.6-7 7-7 0 4.4-2.6 7-7 7z' },
+  rest:   { name: 'Resting', why: function (one) { return 'Plenty of practice and holding steady, so ' + (one ? 'it' : 'these') + ' can rest.'; }, bg: '#a87a3e', fg: '#fff', fill: 'none', d: 'M19 14.5A7.5 7.5 0 1 1 9.5 5a6 6 0 0 0 9.5 9.5z' },
+  sprout: { name: 'Ready', why: function (one) { return 'Not started, and everything ' + (one ? 'it needs' : 'they need') + ' is in place. A good place to begin something new.'; }, bg: '#3e6f8a', fg: '#fff', fill: 'none', d: 'M4 20h16M12 20v-7M12 13c0-3-2-5-5.5-5 0 3 2 5 5.5 5zM12 11c0-3 2-5 5.5-5 0 3-2 5-5.5 5z' },
+  bud:    { name: 'Learning', why: function (one) { return 'Started, not solid yet.'; }, bg: '#fdfcf7', fg: '#597536', fill: 'none', d: 'M12 21v-6M12 15c-3 0-5-2.4-5-5.5 0-2 .9-3.6 2-4.5l3 2.5 3-2.5c1.1.9 2 2.5 2 4.5 0 3.1-2 5.5-5 5.5zM12 19c-1.5-1.7-3.3-2.3-5-2' },
+  leaf:   { name: 'Mastered', why: function (one) { return '75% or more.'; }, bg: '#fdfcf7', fg: '#597536', fill: 'rgba(161,188,131,.55)', d: 'M5 19C5 10 10 5 19 5c0 9-5 14-14 14zM5 19l7.5-7.5' },
+  seed:   { name: 'Not yet', why: function (one) { return 'Not started, and ' + (one ? 'it waits' : 'they wait') + ' on concepts underneath that are not solid yet.'; }, bg: '#fdfcf7', fg: '#8a7a5c', fill: 'none', d: 'M4 20h16M12 16.5c-2.2 0-3.6-1.4-3.6-3.3 0-1.8 1.5-3.7 3.6-4.7 2.1 1 3.6 2.9 3.6 4.7 0 1.9-1.4 3.3-3.6 3.3z' }
+};
+var ST_ORDER = ['thorn', 'tangle', 'wilt', 'sprout', 'grow', 'rest']; // only these get a tile on the map: each asks for something or tells you something new
+var ST_ON = { thorn: 1, tangle: 1, wilt: 1, sprout: 1, grow: 1, rest: 1 };
+// ideas that are the same in two courses: [strong side, the side it helps, why]
+var BRIDGES = [
+  [30, 8, "It is the same binary you already use in CS 210, without the C around it."],
+  [2, 36, 'Each call gets its own scope, and a stack frame is where that scope lives in memory.'],
+  [21, 18, 'A hash set is a set with fast lookups: membership, union and no duplicates work the same way.'],
+  [4, 25, 'A recursive function and an induction proof have the same shape: a base case, then a step that trusts the smaller case.'],
+  [14, 26, 'Counting the steps a loop takes is a counting problem, so your Big-O habits carry over.'],
+  [4, 15, 'Backtracking is recursion that tries a choice and undoes it when it fails.'],
+  [20, 32, 'AND, OR and NOT on bits follow the same truth tables as in logic.']
+];
+function stage(n, risk) { return n.sig === 'knot' ? 'thorn' : n.sig === 'spin' ? 'tangle' : n.sig === 'fade' || risk ? 'wilt' : n.sig === 'grow' ? 'grow' : n.sig === 'plateau' ? 'rest' : n.p >= .75 ? 'leaf' : n.p >= .1 ? 'bud' : n.ready ? 'sprout' : 'seed'; }
+function stTile(k) { var t = ST[k], white = t.bg === '#fdfcf7'; return { sbg: t.bg, sfg: t.fg, sfill: t.fill, sd: t.d, sbd: white ? 'rgba(42,39,31,.2)' : 'rgba(253,252,247,.95)' }; }
+// how far a tile's centre sits from its concept (screen px, along the diagonal) so it rests on the rim and never hides the dot
+function tOff(rs, lean) { var h = 10 * (1 - lean * .3); return (rs + h * 1.15) * .7071; }
+function joinNames(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+function mins(m) { return m < 60 ? m + ' min' : Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + m % 60 + 'm' : ''); }
+// the exams on the calendar (days from today, Thu Dec 3). The CS 131 midterm covers its first seven concepts; the finals cover everything
+var EXAMS = [{ ci: 2, t: 'Midterm', day: 12, date: 'Dec 15', from: 20, to: 26 }, { ci: 3, t: 'Final', day: 14, date: 'Dec 17' }, { ci: 1, t: 'Final', day: 15, date: 'Dec 18' }, { ci: 0, t: 'Final', day: 16, date: 'Dec 19' }];
+function onExam(n, x) { return !n.hub && n.ci === x.ci && (x.from == null || (n.ki >= x.from && n.ki <= x.to)); }
+// recall D days from now if nothing is studied: a power-law forgetting curve whose stability grows with mastery and practice (FSRS-style)
+function proj(n, D) {
+  if (n.hub || n.ago < 0 || n.p <= 0 || D <= 0) return n.p;
+  var s = 1 + 30 * Math.pow(n.p, 2.5) + n.ans * .6, R = function (t) { return Math.pow(1 + t / (9 * s), -1.4); };
+  return n.p * R(n.ago + D) / R(n.ago);
+}
+// worth refreshing before that day: it drops a tier, or loses 10+ points
+function atRisk(n, D) { if (n.hub || n.p < .2 || D <= 0) return false; var q = proj(n, D); return tier(q) !== tier(n.p) || n.p - q >= .1; }
+function walk(n, key) { var seen = {}, st = n[key].slice(), out = []; while (st.length) { var x = st.pop(); if (seen[x.id]) continue; seen[x.id] = 1; out.push(x); st.push.apply(st, x[key]); } return out; }
+function dayLab(D) { return D <= 0 ? 'today' : 'Dec ' + (3 + Math.round(D)); }
+function inPoly(pt, poly) { var c = false; for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) { var a = poly[i], b = poly[j]; if ((a.y > pt.y) !== (b.y > pt.y) && pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; }
+var MP = { mastered: '#A3B06D', learning: '#FCC98A', struggling: '#EF908F', unexplored: '#DECDC1', hub: '#6C462F' };
+var TOP = { mastered: 1, learning: .78, struggling: .55, unexplored: .28 };
+var TL = { mastered: 'Mastered', learning: 'Learning', struggling: 'Struggling', unexplored: 'Unexplored' };
+function tier(p) { return p >= .75 ? 'mastered' : p >= .45 ? 'learning' : p >= .1 ? 'struggling' : 'unexplored'; }
+function ladder(p) { return p <= 0 ? 'Not started' : p < .3 ? 'Getting started' : p < .8 ? 'Developing' : 'Proficient'; }
+function pct(p) { return Math.round(p * 100); }
+function hs(s) { var h = 0; for (var i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0; return h >>> 0; }
+function rnd(seed) { var s = seed >>> 0; return function () { s = (s + 0x6d2b79f5) >>> 0; var t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function shade(hex, id) {
+  var r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;
+  var mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, h = 0, s = 0;
+  if (mx !== mn) { var d = mx - mn; s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); h = mx === r ? ((g - b) / d + (g < b ? 6 : 0)) * 60 : mx === g ? ((b - r) / d + 2) * 60 : ((r - g) / d + 4) * 60; }
+  var seed = hs(id), dh = (seed % 51) - 25, ds = ((seed >> 5) % 17) - 8, dl = ((seed >> 10) % 25) - 12;
+  return 'hsl(' + ((h + dh + 360) % 360).toFixed(0) + ' ' + Math.max(20, Math.min(85, s * 100 + ds)).toFixed(0) + '% ' + Math.max(28, Math.min(62, l * 100 + dl)).toFixed(0) + '%)';
+}
+var BLOBS = {};
+function blob(id, r) {
+  var key = id + '|' + Math.round(r * 2); if (BLOBS[key]) return BLOBS[key];
+  var w = Math.max(.07, Math.min(.13, .055 + .6 / Math.max(r, 1))), R = rnd(hs(id));
+  var a2 = w * (.5 + .5 * R()) * .62, p2 = R() * 6.283, a3 = w * (.5 + .5 * R()) * .45, p3 = R() * 6.283, a4 = w * (.5 + .5 * R()) * .3, p4 = R() * 6.283, pts = [];
+  for (var i = 0; i < 16; i++) { var th = i / 16 * 6.2832, rr = r * (1 + a2 * Math.sin(2 * th + p2) + a3 * Math.sin(3 * th + p3) + a4 * Math.sin(4 * th + p4)); pts.push([Math.cos(th) * rr, Math.sin(th) * rr]); }
+  var z = pts[15], d = 'M' + ((z[0] + pts[0][0]) / 2).toFixed(1) + ',' + ((z[1] + pts[0][1]) / 2).toFixed(1);
+  for (var j = 0; j < 16; j++) { var a = pts[j], b = pts[(j + 1) % 16]; d += 'Q' + a[0].toFixed(1) + ',' + a[1].toFixed(1) + ' ' + ((a[0] + b[0]) / 2).toFixed(1) + ',' + ((a[1] + b[1]) / 2).toFixed(1); }
+  return (BLOBS[key] = d + 'Z');
+}
+var CUM = (function () { var tot = 0, out = [], s = 0; DAYS.forEach(function (d) { tot += d[2]; }); DAYS.forEach(function (d) { s += d[2]; out.push(s / tot); }); return out; })();
+function beliefAt(c, day) { // day: 0..6, fractional
+  var p = c.p, d = c.d, lo = Math.floor(day), hi = Math.min(6, lo + 1), f = day - lo;
+  function at(i) { if (d > 0) return (p - d) + d * CUM[i]; if (d < 0) return (p - d) + d * (i + 1) / 7; return p; }
+  return at(lo) * (1 - f) + at(hi) * f;
+}
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    var self = this;
+    this.state = { mode: 'dashboard', lens: null, lensHover: null, keyOpen: false, colorMode: 'course', draft: '', bubbleOpen: true, focusCourse: null, focusNode: null, hoverId: null, toast: null, playing: false, f: 0, mini: { week: false, map: false, next: false }, hovPane: null, gl: 'ready', exI: 0, guess: { ci: 2, v: 65, shown: false }, lasso: false, sel: null, search: false, q: '', si: 0, focusSet: null, mapTab: 'map', stF: null, stH: null, wi: false, bh: null };
+    this.exF = 0; this.exT = 0; this.trace = null; this.route = null; this.pre = {}; this.lassoPts = null;
+    this.ptr = { x: 0, y: 0 }; this.cam = { x: 720, y: 450, s: .55 }; this.nsF = 0; this.hud = { x: 0, y: 0, z: 0, rx: 0, ry: 0, vx: 0, vy: 0, vz: 0, vrx: 0, vry: 0, svx: 0, svy: 0, svs: 0, ltx: 0, lty: 0, ls: .55, h: { week: 0, map: 0, next: 0, clov: 0, bar: 0 } }; this.hovK = null; this.leanF = 0; this.rowHover = null; this.dayF = 6; this.dayTarget = 6; this.t = 0;
+    this.view = { s: 1, tx: -204, ty: 12, rx: 0, ry: 0 };
+    // concepts and course hubs
+    var nodes = [];
+    COURSES.forEach(function (c, i) { var a = -Math.PI * .75 + i * Math.PI / 2; nodes.push({ id: c.id, hub: true, ci: i, a: a, x: 720 + Math.cos(a) * 280, y: 450 + Math.sin(a) * 200, vx: 0, vy: 0, ph: i * 1.7, m: 3 }); });
+    K.forEach(function (k, i) {
+      var hub = nodes[k[0]], R = rnd(hs(k[1])), a = R() * 6.283;
+      nodes.push({ id: 'k' + i, ki: i, ci: k[0], name: k[1], p: k[2], d: k[3], sig: k[4], ago: k[5], ans: k[6], x: hub.x + Math.cos(a) * 90, y: hub.y + Math.sin(a) * 90, vx: 0, vy: 0, ph: R() * 6.283, m: 1, fill: shade(COURSES[k[0]].color, 'k' + i) });
+    });
+    this.nodes = nodes; this.byName = {}; nodes.forEach(function (n) { if (n.name) self.byName[n.name] = n; });
+    var links = [], inbound = {};
+    E.forEach(function (e) { links.push({ a: nodes[4 + e[0]], b: nodes[4 + e[1]], rest: 66, k: .02, ci: K[e[0]][0] }); inbound[e[1]] = 1; });
+    K.forEach(function (k, i) { if (!inbound[i]) links.push({ a: nodes[k[0]], b: nodes[4 + i], rest: 112, k: .012, ci: k[0], anchor: true }); });
+    this.links = links;
+    this.bridges = BRIDGES.map(function (b) { return { a: nodes[4 + b[0]], b: nodes[4 + b[1]], why: b[2] }; });
+    // the prerequisite graph: what each concept rests on, what it leads to, and whether it is ready to learn now
+    E.forEach(function (e) { var a = nodes[4 + e[0]], b = nodes[4 + e[1]]; (b.pre = b.pre || []).push(a); (a.post = a.post || []).push(b); });
+    nodes.forEach(function (n) { n.pre = n.pre || []; n.post = n.post || []; });
+    nodes.forEach(function (n) {
+      if (n.hub) return; var seen = {}, st = n.post.slice(), all = [];
+      while (st.length) { var x = st.pop(); if (seen[x.id]) continue; seen[x.id] = 1; all.push(x); st.push.apply(st, x.post); }
+      n.desc = all.length; n.down = all.filter(function (x) { return x.p < .75; }).length;
+      n.ready = n.p < .75 && n.pre.every(function (x) { return x.p >= .75; });
+    });
+    this.pulses = [{ a: 'Functions and Scope', b: 'Recursion', c: '#3a7d4e', sp: .45 }, { a: 'Recursion', b: 'Memoization', c: '#3e6f8a', sp: .38 }, { a: 'C Pointers and Arrays', b: 'Memory Layout', c: '#3a7d4e', sp: .42 }, { a: 'Proof Techniques', b: 'Mathematical Induction', c: '#8a8372', sp: .28 }];
+    for (var i = 0; i < 420; i++) this.step(1 / 60, i / 60, false);
+    this.bud = { x: 720, y: 300, vx: 0, vy: 0 };
+    this.queue = this.buildQueue(); this.qi = 0; this.cur = this.queue[0]; this.typed = -30; this.log = []; this.doneAt = 0; this.auto = true;
+    this.rootRef = function (el) { self.root = el; };
+    this.srchRef = function (el) { if (el && document.activeElement !== el) el.focus(); };
+  }
+
+  componentDidMount() {
+    var self = this;
+    if (this.props.opensIn === 'Graph Mode') {
+      this.setState({ mode: 'graph' }); this.view = { s: this.cam.s, tx: 0, ty: 0, rx: 9, ry: 0 }; this.leanF = 1;
+      this.pre = true; for (var i = 0; i < 700; i++) this.step(1 / 60, i / 60, false); this.pre = false;
+    }
+    this.onKeyDoc = function (e) { var tg = e.target && e.target.tagName; if (e.key === '/' && self.graph() && tg !== 'INPUT' && tg !== 'TEXTAREA') { e.preventDefault(); self.setState({ search: true, q: '', si: 0 }); } };
+    document.addEventListener('keydown', this.onKeyDoc);
+    var last = performance.now();
+    var loop = function (now) {
+      self.raf = requestAnimationFrame(loop);
+      var dt = Math.min(.05, (now - last) / 1000); last = now; self.t += dt;
+      self.step(dt, self.t, true);
+      self.setState({ f: (self.state.f + 1) % 100000 });
+    };
+    this.raf = requestAnimationFrame(loop);
+  }
+  componentWillUnmount() { cancelAnimationFrame(this.raf); document.removeEventListener('keydown', this.onKeyDoc); }
+
+  graph() { return this.state.mode === 'graph'; }
+
+  step(dt, t, live) {
+    var k = dt * 60, N = this.nodes, graph = (live && this.graph()) || !!this.pre, drift = live ? (this.props.drift == null ? 1 : this.props.drift) : 1;
+    if (live) {
+      var V = this.view, C = this.cam, tg = graph ? { s: C.s, tx: -(C.x - 720) * C.s, ty: -(C.y - 450) * C.s } : { s: 1, tx: -204, ty: 12 }, e = 1 - Math.pow(.92, k);
+      if (this.panning) { V.s = tg.s; V.tx = tg.tx; V.ty = tg.ty; } else { V.s += (tg.s - V.s) * e; V.tx += (tg.tx - V.tx) * e; V.ty += (tg.ty - V.ty) * e; }
+      var rx = graph ? 9 - this.ptr.y * 2.5 : 0, ry = graph ? this.ptr.x * 3.5 : 0;
+      V.rx += (rx - V.rx) * e * .5; V.ry += (ry - V.ry) * e * .5;
+      // far out, concepts are small dots and only course names show; zoomed in, they become the full blobs with names
+      var lt = graph ? Math.max(0, Math.min(1, (.45 - V.s) / .15)) : 0, lt2 = lt * lt * (3 - 2 * lt);
+      this.leanF += (lt2 - this.leanF) * e * .6;
+      // the panels' awareness: the map's own motion (smoothed) and the pointer set where each panel wants to be; a soft spring takes it there
+      var Hd = this.hud, on = graph ? 1 : 0, ik = 1 / Math.max(k, .25), sm = 1 - Math.pow(.7, k);
+      Hd.svx += ((V.tx - Hd.ltx) * ik - Hd.svx) * sm; Hd.svy += ((V.ty - Hd.lty) * ik - Hd.svy) * sm; Hd.svs += ((V.s - Hd.ls) * ik - Hd.svs) * sm;
+      Hd.ltx = V.tx; Hd.lty = V.ty; Hd.ls = V.s;
+      var soft = function (v, m) { var e = Math.exp(2 * v / m); return m * (e - 1) / (e + 1); }; // tanh: grows with speed, never hits a wall
+      var tg = { x: on * (-this.ptr.x * 8 + soft(Hd.svx * 1.6, 18)), y: on * (-this.ptr.y * 5 + soft(Hd.svy * 1.6, 12)), z: on * soft(Hd.svs * 900, 26),
+        ry: on * (this.ptr.x * 3.5 + soft(Hd.svx * .35, 5)), rx: on * (-this.ptr.y * 2.5 - soft(Hd.svy * .3, 4)) };
+      var dmp = Math.pow(.8, k);
+      ['x', 'y', 'z', 'rx', 'ry'].forEach(function (q) { var vq = 'v' + q; Hd[vq] = (Hd[vq] + (tg[q] - Hd[q]) * .055 * k) * dmp; Hd[q] += Hd[vq] * k; });
+      // pointing at a panel turns it to face you, eased the same way
+      for (var hk in Hd.h) Hd.h[hk] += ((this.hovK === hk ? 1 : 0) - Hd.h[hk]) * Math.min(1, .16 * k);
+      this.exF += (this.exT - this.exF) * Math.min(1, .09 * k);
+      var sp = this.state.playing ? 1.15 : 3.2, dd = this.dayTarget - this.dayF;
+      if (Math.abs(dd) > .001) this.dayF += Math.sign(dd) * Math.min(Math.abs(dd), sp * dt); else if (this.state.playing) this.setState({ playing: false });
+    }
+    // the courses orbit slowly round the middle; in Graph Mode they sit twice as far apart, while each course's branches shrink with its small dots
+    var SP = graph ? .8 : 1, SP2 = SP * SP, R = graph ? 600 : 245, rot = t * .012 * drift;
+    this.nsF += ((graph ? 1 : 0) - this.nsF) * Math.min(1, .05 * k);
+    for (var h = 0; h < 4; h++) { var H = N[h]; if (H === this.dragN) continue; var a = H.a + rot; H.vx += (720 + Math.cos(a) * R * 1.22 - H.x) * .004 * k; H.vy += (450 + Math.sin(a) * R * .8 - H.y) * .004 * k; }
+    for (var l = 0; l < this.links.length; l++) {
+      var L = this.links[l], dx = L.b.x - L.a.x, dy = L.b.y - L.a.y, d = Math.sqrt(dx * dx + dy * dy) || 1, f = (d - L.rest * SP) * L.k * k, fx = dx / d * f, fy = dy / d * f;
+      L.a.vx += fx / L.a.m; L.a.vy += fy / L.a.m; L.b.vx -= fx / L.b.m; L.b.vy -= fy / L.b.m;
+    }
+    for (var i = 0; i < N.length; i++) for (var j = i + 1; j < N.length; j++) {
+      var A = N[i], B = N[j], ex = B.x - A.x, ey = B.y - A.y, d2 = ex * ex + ey * ey;
+      if (d2 < 26000 * SP2 && d2 > .01) { var dist = Math.sqrt(d2), g = (A.hub || B.hub ? 16 : 11) * SP2 / dist * k, gx = ex / dist * g, gy = ey / dist * g; A.vx -= gx / A.m; A.vy -= gy / A.m; B.vx += gx / B.m; B.vy += gy / B.m; }
+    }
+    for (var n = 0; n < N.length; n++) {
+      var P = N[n]; if (P === this.dragN) continue;
+      var ax = graph ? N[P.ci].x : 720, ay = graph ? N[P.ci].y : 450; // in Graph Mode each concept stays round its own course
+      P.vx += (Math.sin(t * .6 + P.ph) * .035 * drift + (ax - P.x) * .0003) * k;
+      P.vy += (Math.cos(t * .47 + P.ph * 1.7) * .035 * drift + (ay - P.y) * .0003) * k;
+      var damp = Math.pow(P.fling > 0 ? .972 : .86, k); if (P.fling > 0) P.fling -= k;
+      P.vx *= damp; P.vy *= damp; P.x += P.vx * k; P.y += P.vy * k;
+    }
+    if (live && this.bud) this.moveBud(dt, t, k);
+  }
+
+  // in Graph Mode the dots start small and grow back to their normal size as you zoom all the way in
+  zoomGrow() { var z = Math.max(0, Math.min(1, (this.view.s - .55) / (1.7 - .55))); return z * z * (3 - 2 * z); }
+  // what a concept's size shows: today's mastery, or, under the exam-day lens, what it will be on the day you are looking at
+  bel(n) { var b = n.hub ? 0 : this.graph() && this.state.gl === 'exam' ? proj(n, this.exF) : beliefAt(n, this.dayF); return this.pre && this.pre[n.id] ? Math.max(.8, b) : b; }
+  rOf(n, b) { var r = n.hub ? 28 : 8 + b * 12; return r * (1 - this.nsF * (n.hub ? .4 : .55) * (1 - this.zoomGrow())); }
+  radius(n) { return this.rOf(n, this.bel(n)); }
+  // the root-cause trace: from a concept, keep stepping down to its weakest unmastered prerequisite
+  chainOf(n) { var ch = [n], cur = n; for (;;) { var weak = cur.pre.filter(function (x) { return x.p < .75; }).sort(function (a, b) { return a.p - b.p; }); if (!weak.length || ch.indexOf(weak[0]) >= 0) break; cur = weak[0]; ch.push(cur); } return ch.length > 1 ? ch : null; }
+  traceFrom(name) {
+    var n = this.byName[name], ch = n && this.chainOf(n); if (!ch) { this.toast('Everything under ' + name + ' is solid, so the gap is in ' + name + ' itself.'); return; }
+    var lab = function (x) { return x.name + ' (' + pct(x.p) + '%)'; }, root = ch[ch.length - 1];
+    var text = lab(ch[0]) + ' rests on ' + lab(ch[1]) + (ch.length > 2 ? ', which rests on ' + ch.slice(2).map(lab).join(', which rests on ') : '') + '. Start at the bottom: ' + root.name + (root.ready ? ' has everything it needs, so it is ready for you now.' : ' is the weakest link.') + ' Each step up gets easier once the one under it holds.';
+    this.show({ node: root, focus: ch.map(function (x) { return x.name; }), label: 'what is under ' + n.name, q: 'Why am I stuck on ' + n.name + '?', text: text, trace: ch,
+      chips: [{ l: 'Start ' + root.name, a: 'go', toast: 'Opens Learn on ' + root.name }, { l: 'Clear the trace', a: 'untrace' }] });
+  }
+  // directions: every prerequisite not yet solid, in the order they build, then the concept itself
+  routeTo(name) {
+    var n = this.byName[name]; if (!n || n.hub) return;
+    var memo = {}, depth = function (x) { if (memo[x.id] != null) return memo[x.id]; var d = 0; x.pre.forEach(function (y) { d = Math.max(d, depth(y) + 1); }); return (memo[x.id] = d); };
+    var up = walk(n, 'pre'), need = up.filter(function (x) { return x.p < .75; }), solid = up.filter(function (x) { return x.p >= .75; });
+    var stops = need.concat([n]).sort(function (a, b) { return depth(a) - depth(b) || b.p - a.p; });
+    var mm = stops.map(function (x) { return Math.max(5, Math.round(((.8 - x.p) * 40 + 5) / 5) * 5); }), tot = mm.reduce(function (a, b) { return a + b; }, 0);
+    var from = stops[0].pre.filter(function (x) { return x.p >= .75; }).sort(function (a, b) { return b.p - a.p; })[0] || null;
+    var lab = function (x) { return x.name + ' (' + pct(x.p) + '%)'; };
+    var text = stops.length === 1 ? n.name + ' already has everything it needs, so the route is one stop: about ' + mins(tot) + '.'
+      : 'Here is the way to ' + n.name + ': ' + stops.length + ' stops, about ' + mins(tot) + '. Start with ' + lab(stops[0]) + (stops.length > 2 ? ', then ' + stops.slice(1, -1).map(lab).join(', then ') : '') + ', then ' + n.name + ' itself.' + (solid.length ? ' ' + joinNames(solid.map(function (x) { return x.name; })) + (solid.length > 1 ? ' are' : ' is') + ' already solid, so the route skips ' + (solid.length > 1 ? 'them.' : 'it.') : '');
+    this.trace = null; this.pre = {}; this.setState({ sel: null, lasso: false, stF: null, wi: false });
+    this.route = { to: n, stops: stops, mins: mm, tot: tot, from: from };
+    this.show({ node: stops[0], focus: stops.map(function (x) { return x.name; }), label: 'the way to ' + n.name, q: 'How do I get to ' + n.name + '?', text: text, route: this.route,
+      chips: [{ l: 'Start ' + stops[0].name, a: 'go', toast: 'Opens Learn on ' + stops[0].name }, { l: 'Clear the route', a: 'unroute' }] });
+  }
+  // what if: pretend some concepts are mastered and see what opens up
+  wiCalc() {
+    var P = this.pre, ks = this.nodes.filter(function (n) { return !n.hub; }), eff = function (x) { return P[x.id] ? Math.max(.8, x.p) : x.p; };
+    var opens = ks.filter(function (n) { return !P[n.id] && !n.ready && n.p < .75 && n.pre.length && n.pre.every(function (x) { return eff(x) >= .75; }); });
+    var cis = []; ks.forEach(function (n) { if (P[n.id] && cis.indexOf(n.ci) < 0) cis.push(n.ci); });
+    var courses = cis.map(function (ci) { var m = ks.filter(function (n) { return n.ci === ci; }); return { ci: ci, from: pct(m.reduce(function (a, n) { return a + n.p; }, 0) / m.length), to: pct(m.reduce(function (a, n) { return a + eff(n); }, 0) / m.length) }; });
+    return { opens: opens, courses: courses, picked: ks.filter(function (n) { return P[n.id]; }) };
+  }
+  wiStart(name) {
+    this.route = null; this.trace = null; this.pre = {}; this.setState({ wi: true, sel: null, lasso: false, stF: null });
+    if (name) { this.togglePretend(this.byName[name]); return; }
+    this.show({ node: this.target(), label: 'whatever you click', q: null, text: "Click any concept and I'll pretend you've mastered it. Watch what opens up further along. Click it again to take it back.", chips: [{ l: 'Done', a: 'wiEnd' }] }, true);
+  }
+  wiEnd() { this.pre = {}; this.setState({ wi: false }); }
+  togglePretend(n) {
+    if (!n || n.hub) return; if (this.pre[n.id]) delete this.pre[n.id]; else this.pre[n.id] = 1;
+    var w = this.wiCalc(), nm = function (x) { return x.name; };
+    if (!w.picked.length) { this.show({ node: n, label: n.name, q: null, text: 'Nothing pretended now. Click any concept to try one.', chips: [{ l: 'Done', a: 'wiEnd' }] }, true); return; }
+    var c = w.courses.map(function (x) { return COURSES[x.ci].short + ' would go from ' + x.from + '% to ' + x.to + '%'; }).join(', and ');
+    var text = 'If you mastered ' + joinNames(w.picked.map(nm)) + ', ' + (w.opens.length ? w.opens.length + (w.opens.length > 1 ? ' concepts would open up: ' : ' concept would open up: ') + joinNames(w.opens.map(nm)) + '.' : 'nothing new would open up yet, because what comes next also needs other things.') + ' ' + c + '.';
+    this.show({ node: n, focus: w.picked.concat(w.opens).map(nm), label: 'what opens up', q: null, text: text, chips: [{ l: 'Plan ' + (w.picked.length > 1 ? 'these ' + w.picked.length : n.name), a: 'go', toast: 'Adds ' + joinNames(w.picked.map(nm)) + ' to your plan' }, { l: 'Done', a: 'wiEnd' }] }, true);
+  }
+  bridgeMsg(br) {
+    var a = br.a, b = br.b;
+    return { node: b, bridge: this.bridges.indexOf(br), focus: [a.name, b.name], label: 'the bridge to ' + b.name, q: 'How does ' + a.name + ' help with ' + b.name + '?',
+      text: a.name + ' (' + COURSES[a.ci].short + ', ' + pct(a.p) + '%) and ' + b.name + ' (' + COURSES[b.ci].short + ', ' + pct(b.p) + '%) are the same idea. ' + br.why + ' Starting from what you know makes ' + b.name + ' quicker to learn.',
+      chips: [{ l: 'Learn it from ' + (a.name.length > 18 ? a.name.split(' ')[0] : a.name), a: 'go', toast: 'Opens Learn on ' + b.name + ', starting from ' + a.name }] };
+  }
+  // the key: pick an icon and every concept wearing it lights up
+  keyPick(k) {
+    if (this.state.stF === k) { this.setState({ stF: null }); return; }
+    var self = this, ex = this.graph() && this.state.gl === 'exam' ? EXAMS[this.state.exI] : null;
+    var list = this.nodes.filter(function (n) { return !n.hub && stage(n, ex && onExam(n, ex) && atRisk(n, self.exT)) === k; }).sort(function (a, b) { return a.p - b.p; });
+    this.setState({ stF: k }); if (!list.length) return;
+    var nm = list.map(function (x) { return x.name; }), shown = nm.slice(0, 4), t = ST[k];
+    var text = t.name + ': ' + (nm.length > 4 ? shown.join(', ') + ' and ' + (nm.length - 4) + ' more' : joinNames(shown)) + '. ' + t.why(nm.length === 1);
+    var chips = [{ l: 'Show every icon', a: 'unst' }];
+    if (k !== 'leaf' && k !== 'rest' && k !== 'seed') chips.unshift({ l: (k === 'wilt' ? 'Review ' : 'Start ') + list[0].name, a: 'go', toast: 'Opens Learn on ' + list[0].name });
+    if (k === 'seed') chips.unshift({ l: 'Route to ' + list[list.length - 1].name, a: 'route', n: list[list.length - 1].name });
+    this.show({ node: list[0], focus: nm.slice(0, 14), label: 'every ' + t.name.toLowerCase() + ' icon', q: null, text: text, chips: chips });
+  }
+  // search: fly to the concept and have Clov read it out
+  findGo(n) { this.setState({ search: false, q: '', si: 0, focusNode: null }); this.show(Object.assign({}, this.nodeMsg(n), { q: 'Find ' + n.name })); }
+  // switching lens: Clov says what the lens found and flies to it
+  lensIntro(k, exI, gci) {
+    var ks = this.nodes.filter(function (n) { return !n.hub; }), nm = function (n) { return n.name; };
+    if (k === 'ready') {
+      var rr = ks.filter(function (n) { return n.ready; }).sort(function (a, b) { return b.down - a.down || b.desc - a.desc || b.p - a.p; }), top = rr[0];
+      this.show({ node: top, focus: rr.slice(0, 3).map(nm), label: 'what is ready now', q: null,
+        text: rr.length + ' concepts across your courses have everything they need under them. ' + top.name + ' leads to the most: ' + top.down + ' later ' + COURSES[top.ci].short + ' concepts wait on it.',
+        chips: [{ l: 'Start ' + top.name, a: 'go', toast: 'Opens Learn on ' + top.name }] });
+    } else if (k === 'exam') {
+      var x = EXAMS[exI], all = ks.filter(function (n) { return onExam(n, x); }), rk = all.filter(function (n) { return atRisk(n, x.day); }).sort(function (a, b) { return (b.p - proj(b, x.day)) - (a.p - proj(a, x.day)); }), w = rk[0], cn = COURSES[x.ci].short + ' ' + x.t.toLowerCase();
+      if (!w) { this.show({ node: this.nodes[x.ci], label: cn, q: null, text: 'Nothing on your ' + cn + ' slips far by ' + x.date + '. You can leave it until then.', chips: [] }); return; }
+      this.show({ node: w, focus: rk.slice(0, 4).map(nm), label: 'what slips by ' + x.date, q: null,
+        text: 'By ' + x.date + ', ' + rk.length + ' of the ' + all.length + ' concepts on your ' + cn + ' will have slipped if you leave them. ' + w.name + ' drops the most, from ' + pct(w.p) + '% to ' + pct(proj(w, x.day)) + '%. A 5-minute refresh on each this week holds them where they are.',
+        chips: (function () {
+          var rs = {}, best = null; rk.forEach(function (n) { rs[n.id] = 1; });
+          all.forEach(function (n) { var cov = walk(n, 'pre').filter(function (y) { return rs[y.id]; }); if (cov.length >= 2 && (!best || cov.length > best.cov.length)) best = { n: n, cov: cov }; });
+          var c = [{ l: 'Refresh ' + w.name, a: 'go', toast: 'Opens a 5-minute review of ' + w.name }];
+          if (best) c.push({ l: 'Practise ' + best.n.name + ', refresh ' + best.cov.length + ' more', a: 'go', toast: 'Opens a practice set on ' + best.n.name + ', with ' + joinNames(best.cov.map(nm)) + ' mixed in' });
+          return c; })() });
+    } else if (k === 'bridge') {
+      var br = this.bridges.slice().sort(function (x, y) { return (y.a.p - y.b.p) - (x.a.p - x.b.p); })[0];
+      this.show({ node: br.b, bridge: this.bridges.indexOf(br), focus: [br.a.name, br.b.name], label: 'ideas that carry across', q: null,
+        text: this.bridges.length + ' ideas you already have in one course show up again in another. The biggest lift: ' + br.a.name + ' (' + pct(br.a.p) + '% in ' + COURSES[br.a.ci].short + ') is the same thing as ' + br.b.name + ' (' + pct(br.b.p) + '% in ' + COURSES[br.b.ci].short + ').',
+        chips: [{ l: 'Learn it from ' + br.a.name.split(' ')[0], a: 'go', toast: 'Opens Learn on ' + br.b.name + ', starting from ' + br.a.name }] }, true);
+      this.fly(720, 450, .55); // bridges span courses, so show the whole map
+    }
+  }
+  // the lasso: everything inside the loop you drew becomes one mixed quiz
+  finishLasso(pts) {
+    this.route = null;
+    var self = this; if (pts.length < 6) { this.toast('Draw a loop around the dots you want to quiz'); return; }
+    var inside = this.nodes.filter(function (n) { return !n.hub && self.toScreen && inPoly(self.project(self.toScreen(n)), pts); });
+    if (!inside.length) { this.toast('No concepts inside that loop. Try a bigger one.'); return; }
+    var names = inside.map(function (n) { return n.name; }), cis = []; inside.forEach(function (n) { if (cis.indexOf(n.ci) < 0) cis.push(n.ci); });
+    var q = Math.min(20, Math.max(6, inside.length * 2)), cl = cis.map(function (i) { return COURSES[i].short; }).join(' and ');
+    this.trace = null; this.setState({ sel: names, lasso: false });
+    this.show({ node: inside[0], focus: names, label: inside.length + ' circled concepts', q: null,
+      text: 'You circled ' + inside.length + (inside.length === 1 ? ' concept' : ' concepts') + ' from ' + cl + '. A mixed quiz shuffles them, so each question makes you work out which idea it needs before you answer. It feels harder than one topic at a time, and that effort is the point.',
+      chips: [{ l: 'Start · ' + q + ' questions', a: 'go', toast: 'Opens a mixed quiz: ' + q + ' questions on ' + inside.length + ' concepts' }, { l: 'Clear the circle', a: 'unsel' }] }, true);
+  }
+  target() { var c = this.cur; return c && c.node ? c.node : this.nodes[2]; }
+  // the camera: fly to a spot, keep it on the map
+  fly(x, y, s) { var C = this.cam; if (s != null) C.s = Math.max(.32, Math.min(1.7, s)); C.x = x; C.y = y; this.clampCam(); }
+  clampCam() { var C = this.cam; C.x = Math.max(MB.x0 + 200, Math.min(MB.x0 + MB.w - 200, C.x)); C.y = Math.max(MB.y0 + 150, Math.min(MB.y0 + MB.h - 150, C.y)); }
+  // frame what a message is about: a course, a few concepts, or one concept; a little left of centre, clear of Clov
+  flyTo(m) {
+    var B = this.byName, n = m.node, ns = m.focus ? m.focus.map(function (x) { return B[x]; }).filter(Boolean) : n && n.hub ? this.nodes.filter(function (x) { return x.ci === n.ci; }) : n ? [n] : [];
+    if (!ns.length) return; var g = this.ring(ns), s = Math.max(.6, Math.min(.95, 230 / g.r));
+    this.fly(g.x + 70 / s, g.y + 20 / s, s);
+  }
+  dispR(n) {
+    var r0 = this.radius(n), b = this.bel(n), s = this.view.s, dot = (n.hub ? 9 : 2.6 + b * 2.6) / s;
+    return r0 + (Math.min(r0, dot) - r0) * Math.max(0, Math.min(1, this.leanF));
+  }
+  // what Clov is circling: a hovered Up next row, else the current message's focus
+  pointAt() {
+    var S = this.state, B = this.byName, self = this;
+    if (S.focusSet) return { nodes: S.focusSet.map(function (x) { return B[x]; }).filter(Boolean), label: S.focusSet.join(' and ') };
+    if (S.focusNode && B[S.focusNode]) return { nodes: [B[S.focusNode]], label: S.focusNode };
+    var c = this.cur, n = c.node;
+    if (c.focus) { var ns = c.focus.map(function (x) { return B[x]; }).filter(Boolean); return { nodes: ns, label: c.label || ns.map(function (x) { return x.name; }).join(' and ') }; }
+    if (n.hub) return { nodes: this.nodes.filter(function (x) { return x.ci === n.ci; }), label: COURSES[n.ci].short };
+    return { nodes: [n], label: n.name };
+  }
+  ring(ns) {
+    var self = this, x = 0, y = 0, r = 0, s = this.view.s;
+    ns.forEach(function (n) { x += n.x; y += n.y; }); x /= ns.length; y /= ns.length;
+    ns.forEach(function (n) { r = Math.max(r, Math.hypot(n.x - x, n.y - y) + self.dispR(n)); });
+    return { x: x, y: y, r: r + 12 / s };
+  }
+  // flat stage point -> where it lands after the graph's perspective tilt
+  project(p) {
+    var V = this.view, a = V.ry * Math.PI / 180, b = V.rx * Math.PI / 180, X = p.x - 720, Y = p.y - 450;
+    var X1 = X * Math.cos(a), Z1 = -X * Math.sin(a), Y2 = Y * Math.cos(b) - Z1 * Math.sin(b), Z2 = Y * Math.sin(b) + Z1 * Math.cos(b), w = 1 - Z2 / 1800;
+    return { x: 720 + X1 / w, y: 450 + Y2 / w };
+  }
+  // the student clicks a spot: Clov circles what is there and reads it
+  pointArea(lp) {
+    var w = this.toWorld(lp), s = this.view.s, R = 115 / s, self = this;
+    var hits = this.nodes.filter(function (n) { return !n.hub && Math.hypot(n.x - w.x, n.y - w.y) < R; }).sort(function (a, b) { return Math.hypot(a.x - w.x, a.y - w.y) - Math.hypot(b.x - w.x, b.y - w.y); }).slice(0, 6);
+    if (!hits.length) { this.toast('Nothing there yet. Click closer to some dots.'); return; }
+    if (hits.length === 1) { this.show(Object.assign({}, this.nodeMsg(hits[0]), { q: 'What about this one?' })); return; }
+    var cis = {}; hits.forEach(function (n) { cis[n.ci] = 1; }); var cl = Object.keys(cis).map(Number), one = cl.length === 1;
+    var mean = hits.reduce(function (a, n) { return a + n.p; }, 0) / hits.length;
+    var rank = { knot: 4, spin: 3, fade: 2 }, watch = hits.slice().sort(function (a, b) { return (rank[b.sig] || 0) - (rank[a.sig] || 0) || a.p - b.p; })[0];
+    var names = hits.slice(0, 3).map(function (n) { return n.name; }), more = hits.length - 3;
+    var list = names.slice(0, -1).join(', ') + (more > 0 ? ', ' + names[names.length - 1] + ' and ' + more + ' more' : ' and ' + names[names.length - 1]);
+    var why = { knot: watch.name + ' is the one to look at: the same wrong idea has come up twice.', spin: watch.name + ' is the one to look at: lots of tries and no run of 3 yet, so check what it builds on.', fade: watch.name + ' is fading, last seen ' + watch.ago + ' days ago, so a short review there helps the whole patch.' }[watch.sig] || watch.name + ' is the weakest here at ' + pct(watch.p) + '%, so I would start there.';
+    var where = one ? 'part of ' + COURSES[cl[0]].short : 'where ' + cl.map(function (i) { return COURSES[i].short; }).join(' and ') + ' meet';
+    this.show({ node: watch, focus: hits.map(function (n) { return n.name; }), label: hits.length + ' concepts' + (one ? ' in ' + COURSES[cl[0]].short : ''), q: "What's going on here?",
+      text: "You pointed at " + where + ": " + list + '. Together they average ' + pct(mean) + '%. ' + why,
+      chips: [{ l: 'Study ' + watch.name, a: 'go', toast: 'Opens Learn on ' + watch.name }, { l: 'More on ' + watch.name, a: 'node', n: watch.name }] });
+  }
+  moveBud(dt, t, k) {
+    var g = this.ring(this.pointAt().nodes.slice(0, 1)), s = this.view.s;
+    var tx = g.x - g.r * .74 - 12 / s, ty = g.y - g.r * .74 - 12 / s;
+    this.bud.vx += (tx - this.bud.x) * .018 * k; this.bud.vy += (ty - this.bud.y) * .018 * k;
+    var damp = Math.pow(.88, k); this.bud.vx *= damp; this.bud.vy *= damp; this.bud.x += this.bud.vx * k; this.bud.y += this.bud.vy * k;
+    if (this.graph() && this.state.bubbleOpen) {
+      var len = this.cur.text.length;
+      if (this.typed < len) { this.typed = Math.min(len, this.typed + dt * 52); if (this.typed >= len) this.doneAt = t; }
+      else if (this.auto && t - this.doneAt > 9) this.advance(1);
+    }
+  }
+
+  buildQueue() {
+    var B = this.byName, hub131 = this.nodes[2];
+    var rr = this.nodes.filter(function (n) { return n.ready; }).sort(function (a, b) { return b.down - a.down || b.desc - a.desc || b.p - a.p; }), top = rr[0];
+    return [
+      { node: top, focus: rr.slice(0, 3).map(function (n) { return n.name; }), label: 'what is ready now', text: rr.length + ' concepts across your courses have everything they need under them, so any of them is a fair next step. ' + top.name + ' leads to the most: ' + top.down + ' later ' + COURSES[top.ci].short + ' concepts wait on it.', chips: [{ l: 'Start ' + top.name, a: 'go', toast: 'Opens Learn on ' + top.name }] },
+      { node: B['Linked Lists'], text: "You've given Linked Lists 31 answers this week, and it moved 1 point. It's Proficient and it will hold. I'd rather tonight's time went to something that needs you more.", chips: [{ l: 'What needs me?', a: 'next' }] },
+      { node: B['Proof Techniques'], focus: ['Proof Techniques', 'Mathematical Induction'], text: "You haven't touched Proof Techniques in 9 days, and your recall is starting to slip. Induction is built on it, so a 6-minute review now helps you with both.", chips: [{ l: 'Review now · 6 min', a: 'go', toast: 'Opens a retention check on Proof Techniques' }, { l: 'Why both?', a: 'say', m: 'why' }] },
+      { node: B['Mathematical Induction'], text: "You've tried Induction 12 times and your best run is 2 in a row. That isn't a lack of effort: the gap is underneath it. Your CS 131 midterm is in 12 days, so let's fix that first.", chips: [{ l: 'Show me the gap', a: 'trace', n: 'Mathematical Induction' }] },
+      { node: B['Recursion'], focus: ['Recursion', 'Memoization'], text: 'Recursion went from 67% to 81% this week, most of it on Monday, your biggest study day. It is Proficient now, so Memoization is open whenever you want it.', chips: [{ l: 'Start Memoization', a: 'go', toast: 'Opens Learn on Memoization' }] },
+      { node: B['Binary Search Trees'], text: "You've hit the same wall twice on Binary Search Trees: deleting a node with two children by removing its whole subtree. I can walk you through one with a drawing.", chips: [{ l: 'Walk me through it', a: 'go', toast: 'Opens Clov on BST deletion, with a diagram' }] },
+      { node: hub131, text: 'Most of your week went to CS 112, and CS 131 got 25 minutes. Your sessions run best in the evening, so 20 minutes a night until Dec 15 gets you ready without a cram.', chips: [{ l: 'Plan my week', a: 'go', toast: 'Opens your plan with CS 131 first' }, { l: 'Show CS 131', a: 'course', c: 'cs131' }] }
+    ];
+  }
+  follow(key) {
+    var B = this.byName;
+    if (key === 'why') return { node: B['Mathematical Induction'], focus: ['Proof Techniques', 'Mathematical Induction'], text: 'An induction proof is a direct proof plus one extra step. When your direct proofs get shaky, that step has nothing to stand on. Firm up Proof Techniques and Induction usually climbs with it.', chips: [{ l: 'Review Proof Techniques', a: 'go', toast: 'Opens a retention check on Proof Techniques' }] };
+    return { node: B['Proof Techniques'], text: "Here it is: Proof Techniques, at 42% and fading. That's what Induction keeps slipping on for you.", chips: [{ l: 'Review now · 6 min', a: 'go', toast: 'Opens a retention check on Proof Techniques' }] };
+  }
+  nodeMsg(n) {
+    if (n.hub) {
+      var c = COURSES[n.ci], ks = this.nodes.filter(function (x) { return x.ci === n.ci && !x.hub; }), mean = ks.reduce(function (s, x) { return s + x.p; }, 0) / ks.length;
+      var h = Math.floor(c.min / 60), m = c.min % 60;
+      return { node: n, text: c.short + ': ' + ks.length + ' concepts, ' + pct(mean) + '% on average, and ' + (h ? h + 'h ' : '') + m + 'm of your week.' + (n.ci === 2 ? ' Midterm on Dec 15, so this one moves up the list.' : ''), chips: [{ l: 'Show ' + c.short, a: 'course', c: c.id }] };
+    }
+    var s = n.name + ' is ' + ladder(n.p) + ' at ' + pct(n.p) + '%';
+    s += n.d >= .005 ? ', up ' + pct(n.d) + ' this week.' : n.d <= -.005 ? ', down ' + pct(-n.d) + ' this week.' : ', steady this week.';
+    var tail = { grow: " You're moving on this one, so keep going while it's fresh.", fade: " You last saw it " + n.ago + ' days ago, so a short review is due.', knot: ' The same wrong idea has come up for you twice. Worth one focused look.', spin: " You've had lots of tries and no run of 3 yet, so the gap is probably a prerequisite.", plateau: " You've practised it plenty. It can rest.", ready: " Everything it needs is in place, so it's a good next step for you." }[n.sig];
+    s += tail || (n.ago < 0 ? " You haven't started it yet." : n.ago === 0 ? ' You worked on it today.' : ' You last studied it ' + n.ago + ' days ago.');
+    var chips = [{ l: 'Study this', a: 'go', toast: 'Opens Learn on ' + n.name }];
+    var far = n.p < .1 && walk(n, 'pre').some(function (x) { return x.p < .75; });
+    if (far) chips.push({ l: 'Route here', a: 'route', n: n.name });
+    else if (this.chainOf(n)) chips.push({ l: n.sig === 'knot' || n.sig === 'spin' ? 'Why am I stuck?' : "What's under this?", a: 'trace', n: n.name });
+    if (n.down && n.p < .75) chips.push({ l: 'What if I master this?', a: 'wi', n: n.name });
+    return { node: n, text: s, chips: chips };
+  }
+  answer(q) {
+    var lq = q.toLowerCase(), hit = null, self = this;
+    this.nodes.forEach(function (n) { if (!hit && n.name && (lq.indexOf(n.name.toLowerCase()) >= 0 || lq.indexOf(n.name.toLowerCase().split(' ')[0]) >= 0 && n.name.split(' ')[0].length > 5)) hit = n; });
+    var m;
+    if (hit && /route|get to|path to|way to|reach|directions/.test(lq)) { this.routeTo(hit.name); return; }
+    if (hit) m = this.nodeMsg(hit);
+    else if (/tired|stress|overwhelm|busy|no time/.test(lq)) m = { node: this.byName['Proof Techniques'], text: "Then let's keep tonight small: one 6-minute review of Proof Techniques, and that's it. I'll have Induction lined up for tomorrow evening.", chips: [{ l: 'Just the 6 minutes', a: 'go', toast: 'Opens a retention check on Proof Techniques' }] };
+    else if (/exam|midterm|test|final/.test(lq)) { this.exT = EXAMS[0].day; this.setState({ gl: 'exam', exI: 0 }); this.lensIntro('exam', 0); return; }
+    else if (/next|focus|should|ready/.test(lq)) m = this.queue[0];
+    else if (/week|progress|how am i|doing/.test(lq)) m = { node: this.byName['Recursion'], text: 'You studied 6 of 7 days, 7h 25m in all, for +410 XP. Recursion was your win. Induction is the one I am watching for you before the midterm.', chips: [{ l: 'Show what faded', a: 'lens', lens: 'fade' }] };
+    else m = { node: this.byName['Proof Techniques'], text: "If I were planning your next 20 minutes: Proof Techniques first, then one more try at Induction. Both point at your midterm on Dec 15.", chips: [{ l: 'Start', a: 'go', toast: 'Opens a retention check on Proof Techniques' }] };
+    m = Object.assign({}, m, { q: q });
+    this.show(m);
+  }
+  remember() { if (this.cur && this.typed > 0) { this.log.push(this.cur.text); if (this.log.length > 6) this.log.shift(); } }
+  show(m, stay) { this.remember(); this.cur = m; this.trace = m.trace || null; if (m.route) this.route = m.route; this.typed = -30; this.auto = false; if (!stay && this.graph()) this.flyTo(m); this.setState({ bubbleOpen: true }); }
+  advance(dir) { this.qi = (this.qi + dir + this.queue.length) % this.queue.length; this.remember(); this.cur = this.queue[this.qi]; this.typed = -30; }
+  act(c) {
+    if (c.a === 'next') { this.auto = true; this.advance(1); }
+    else if (c.a === 'say') this.show(Object.assign({}, this.follow(c.m), { q: c.l }));
+    else if (c.a === 'lens') this.setState({ lens: c.lens });
+    else if (c.a === 'trace') this.traceFrom(c.n);
+    else if (c.a === 'untrace') { this.trace = null; this.setState({ z: Math.random() }); }
+    else if (c.a === 'unsel') this.setState({ sel: null });
+    else if (c.a === 'route') this.routeTo(c.n);
+    else if (c.a === 'unroute') { this.route = null; this.setState({ z: Math.random() }); }
+    else if (c.a === 'unst') this.setState({ stF: null });
+    else if (c.a === 'wi') this.wiStart(c.n);
+    else if (c.a === 'wiEnd') this.wiEnd();
+    else if (c.a === 'node') this.show(Object.assign({}, this.nodeMsg(this.byName[c.n]), { q: c.l }));
+    else if (c.a === 'course') { var hub = this.nodes[COURSES.findIndex(function (x) { return x.id === c.c; })]; this.flyTo({ node: hub }); this.setState({ focusCourse: this.state.focusCourse === c.c ? null : c.c }); }
+    else this.toast(c.toast);
+  }
+  toast(text) { var self = this; clearTimeout(this.tt); this.setState({ toast: text }); this.tt = setTimeout(function () { self.setState({ toast: null }); }, 2600); }
+
+  off() { var w = this.root ? this.root.clientWidth : 1440, h = this.root ? this.root.clientHeight : 900; return { x: Math.round((w - 1440) / 2), y: Math.round((h - 900) / 2) }; }
+  local(e) { var r = this.root.getBoundingClientRect(), O = this.off(); return { x: e.clientX - r.left - O.x, y: e.clientY - r.top - O.y }; }
+  toWorld(p) { var V = this.view; return { x: 720 + (p.x - 720 - V.tx) / V.s, y: 450 + (p.y - 450 - V.ty) / V.s }; }
+  toScreen(n) { var V = this.view; return { x: 720 + V.tx + (n.x - 720) * V.s, y: 450 + V.ty + (n.y - 450) * V.s }; }
+
+  renderVals() {
+    var self = this, S = this.state, V = this.view, graph = this.graph(), mastery = S.colorMode === 'mastery', t = this.t;
+    var L = S.lensHover || S.lens, fc = S.focusCourse, fnode = S.focusNode, hov = S.hoverId;
+    var hovN = hov != null ? this.nodes.find(function (n) { return n.id === hov; }) : null;
+    var focusN = fnode ? this.byName[fnode] : null;
+    var budN = graph && S.bubbleOpen ? this.target() : null;
+    // zoomed out: nodes become dots, links hairlines, names only on hover (1 = fully lean)
+    var lean = graph ? Math.max(0, Math.min(1, this.leanF)) : 0, ts = graph ? Math.max(.8, Math.min(1, V.s / .84)) : 1, far = graph && V.s < .8;
+    // the lens: one question asked of the whole map at once
+    var ks0 = this.nodes.filter(function (n) { return !n.hub; }), GL = graph ? S.gl : null, exm = EXAMS[S.exI], exD = this.exF, exT = this.exT, G = S.guess, hide = GL === 'guess' && !G.shown;
+    var trace = graph ? this.trace : null, tset = {}; if (trace) trace.forEach(function (n) { tset[n.id] = 1; });
+    var selSet = null; if (graph && S.sel) { selSet = {}; S.sel.forEach(function (x) { selSet[x] = 1; }); }
+    var veiled = function (n) { return hide && n.ci === G.ci && !n.hub; };
+    var nb = null;
+    if (graph && hovN && !hovN.hub && !this.dragN && !veiled(hovN) && !this.panning && !(GL === 'bridge' && bset[hovN.id])) { nb = { up: {}, dn: {}, upL: walk(hovN, 'pre'), dnL: walk(hovN, 'post') }; nb.upL.forEach(function (x) { nb.up[x.id] = 1; }); nb.dnL.forEach(function (x) { nb.dn[x.id] = 1; }); }
+    var inNb = function (n) { return nb && (n === hovN || nb.up[n.id] || nb.dn[n.id]); };
+    var talk = {}; if (graph && S.bubbleOpen && this.cur) { var tn = this.cur.focus ? this.cur.focus.map(function (x) { return self.byName[x]; }) : [this.cur.node]; tn.forEach(function (x) { if (x && !x.hub) talk[x.id] = 1; }); }
+    var rt = graph ? this.route : null, rset = {}; if (rt) rt.stops.forEach(function (n) { rset[n.id] = 1; });
+    var stOf = {}; ks0.forEach(function (n) { stOf[n.id] = stage(n, GL === 'exam' && onExam(n, exm) && atRisk(n, exT)); });
+    var stS = graph ? S.stH || S.stF : null;
+    var wiOn = graph && S.wi, P = this.pre, W = wiOn ? this.wiCalc() : null, wiOpen = {}, wiDesc = {};
+    if (W) { W.opens.forEach(function (n) { wiOpen[n.id] = 1; }); W.picked.forEach(function (n) { walk(n, 'post').forEach(function (x) { wiDesc[x.id] = 1; }); stOf[n.id] = ''; }); W.opens.forEach(function (n) { stOf[n.id] = 'sprout'; }); }
+    var BR = GL === 'bridge' ? this.bridges : null, bset = {}, bTo = {}; if (BR) BR.forEach(function (b) { bset[b.a.id] = 1; bset[b.b.id] = 1; bTo[b.b.id] = b; });
+    var hovB = BR && hovN && bset[hovN.id] ? hovN : null, brAct = [], bEnd = {};
+    if (BR) BR.forEach(function (b, i) { if (S.bh != null ? S.bh === i : hovB ? (b.a === hovB || b.b === hovB) : self.cur && self.cur.bridge === i) brAct.push(b); });
+    brAct.forEach(function (b) { bEnd[b.a.id] = 1; bEnd[b.b.id] = 1; });
+    var fset = null; if (graph && S.focusSet) { fset = {}; S.focusSet.forEach(function (x) { fset[x] = 1; }); }
+    var visOf = function (n) {
+      if (nb) return inNb(n) ? 1 : n.hub ? .35 : .14;
+      if (fset) return fset[n.name] ? 1 : n.hub ? .4 : .2;
+      if (stS) return stOf[n.id] === stS ? 1 : n.hub ? .35 : .13;
+      if (talk[n.id] && !trace && !selSet) return 1; // what Clov is talking about is never dimmed
+      if (trace) return tset[n.id] ? 1 : n.hub ? .3 : .14;
+      if (rt) return rset[n.id] || n === rt.from ? 1 : n.hub ? .35 : .16;
+      if (W && W.picked.length) return P[n.id] || wiOpen[n.id] ? 1 : n.hub ? .4 : wiDesc[n.id] ? .5 : .15;
+      if (selSet) return n.hub ? .5 : selSet[n.name] ? 1 : .26;
+      if (L) return n.hub ? .35 : n.sig === L ? 1 : .12;
+      if (fc) return COURSES[n.ci].id === fc ? 1 : .16;
+      if (focusN) return n === focusN || n.hub ? 1 : .3;
+      if (GL === 'ready') return n.hub ? 1 : n.ready ? 1 : n.p >= .75 ? .45 : .18;
+      if (GL === 'exam') return n.hub ? (n.ci === exm.ci ? 1 : .4) : onExam(n, exm) ? 1 : .2;
+      if (GL === 'bridge') return brAct.length ? (bEnd[n.id] ? 1 : n.hub ? .35 : bset[n.id] ? .4 : .12) : bset[n.id] ? 1 : n.hub ? .4 : .16;
+      return 1;
+    };
+    var sizeAt = function (n, b) { var r0 = self.rOf(n, b), dot = (n.hub ? 9 : 2.6 + b * 2.6) / V.s; return r0 + (Math.min(r0, dot) - r0) * lean; };
+    var nodes = this.nodes.map(function (n) {
+      var tile = n.hub ? {} : stTile(stOf[n.id] || 'leaf');
+      var b = self.bel(n), r = sizeAt(n, b), tr = tier(b), vl = veiled(n), risk = GL === 'exam' && onExam(n, exm) && n.p - b >= .03;
+      var fx = W && P[n.id] ? 'grow' : W && wiOpen[n.id] ? 'ready' : !graph || n.hub || vl || rt || stS || W || !(talk[n.id] || hovN === n) ? '' : trace ? (tset[n.id] ? n.sig : '') : selSet ? '' : L ? n.sig : GL === 'ready' ? (n.ready ? 'ready' : '') : GL === 'exam' || GL === 'guess' ? '' : n.sig;
+      var revealed = GL === 'guess' && G.shown && n.ci === G.ci && !n.hub;
+      // a course node keeps its own colour in mastery mode; only concepts take their tier's
+      var fill = vl ? '#b9b1a0' : n.hub ? COURSES[n.ci].color : mastery || revealed ? MP[tr] : n.fill;
+      var op = n.hub ? 1 : vl ? .5 : mastery || revealed ? 1 : TOP[tr], rd = 2 * r + 10, rd2 = 2 * r + 26, gd = 2 * sizeAt(n, n.p) + 6;
+      var near = hovN === n || focusN === n || budN === n;
+      var badge = '', bc = 'var(--mut)', bbg = 'transparent';
+      if (graph && n.hub && !trace && !selSet) {
+        var mine = self.nodes.filter(function (x) { return x.ci === n.ci && !x.hub; });
+        if (GL === 'ready') { badge = mine.filter(function (x) { return x.ready; }).length + ' ready now'; bc = SIG.ready.c; bbg = SIG.ready.soft; }
+        else if (GL === 'exam') { var xe = EXAMS.filter(function (x) { return x.ci === n.ci; })[0], nr = mine.filter(function (x) { return onExam(x, xe) && atRisk(x, exT); }).length; badge = xe.t + ' ' + xe.date + (exT > 0 ? ' · ' + nr + ' slipping' : ''); bc = n.ci === exm.ci ? '#6d6450' : 'var(--mut)'; bbg = n.ci === exm.ci ? 'rgba(138,131,114,.16)' : 'transparent'; }
+        else if (GL === 'bridge') { var nb2 = self.bridges.filter(function (x) { return x.a.ci === n.ci || x.b.ci === n.ci; }).length; badge = nb2 + (nb2 === 1 ? ' bridge' : ' bridges'); bc = '#8a6430'; bbg = 'rgba(200,155,94,.18)'; }
+        else if (false) { badge = G.shown ? 'you said ' + G.v + '% · it is ' + pct(mine.reduce(function (a, x) { return a + x.p; }, 0) / mine.length) + '%' : 'guess first'; bc = '#445D22'; bbg = 'rgba(89,117,54,.14)'; }
+      }
+      var fsz = (n.hub ? 14 - lean * 2 : 10.5) * ts / V.s;
+      return {
+        x: n.x.toFixed(1), y: n.y.toFixed(1), vis: visOf(n), d: blob(n.id, r), fill: fill, op: op, so: near ? .95 : .4, sw: (n.hub ? 2.5 : near ? 2.5 : 1.5) * (1 - lean * .7),
+        filter: fx === 'fade' ? 'grayscale(.75) brightness(1.05)' : risk ? 'grayscale(' + Math.min(.85, (n.p - b) * 6).toFixed(2) + ')' : 'none',
+        ghost: !!risk, gn: -gd / 2, gd: gd, sel: !!(selSet && selSet[n.name]) || !!(W && P[n.id]), bw: Math.max(1.4, 1.8 / V.s).toFixed(2),
+        hasSt: graph && !n.hub && !vl && !!ST_ON[stOf[n.id]], sx: (tOff(r * V.s, lean) / V.s).toFixed(1), sy: (-tOff(r * V.s, lean) / V.s).toFixed(1), sk: ((1 - lean * .3) / V.s).toFixed(3), sp: near ? 1.18 : 1,
+        hasBadge: !!badge, badge: badge, bc: bc, bbg: bbg, bfs: (11 * ts / V.s).toFixed(2), by: (r + 5 / V.s + fsz * 1.5).toFixed(1), bp: (2 / V.s).toFixed(1) + 'px ' + (7 / V.s).toFixed(1) + 'px', anim: fx === 'knot' ? 'shake 3.4s ease-in-out infinite' : 'none',
+        rn: -rd / 2, rd: rd, rn2: -rd2 / 2, rd2: rd2, m1: -r * .6 - 2, m2: r * .6 - 2, mt: -r - 4, mb: r,
+        fxGrow: fx === 'grow', fxFade: fx === 'fade', fxKnot: fx === 'knot', fxSpin: fx === 'spin', fxPlateau: fx === 'plateau', fxReady: fx === 'ready',
+        hn: -Math.max(r + 6, 9 / V.s), hd: 2 * Math.max(r + 6, 9 / V.s), hub: !!n.hub, concept: !n.hub, name: n.hub ? COURSES[n.ci].code : vl ? 'Hidden until you guess' : n.name + ', ' + pct(b) + '%',
+        label: n.hub ? COURSES[n.ci].code : (n.name.length > 18 ? n.name.slice(0, 17) + '…' : n.name),
+        ly: r + (n.hub ? 5 : 3) / V.s, fs: fsz.toFixed(2), lc: mastery && !n.hub ? MP.hub : COURSES[n.ci].color,
+        fw: near || (n.hub && graph) ? 700 : 500, lo: vl ? 0 : near || (n.hub && graph) ? 1 : inNb(n) ? .95 : (graph ? (far ? 0 : b >= .45 || n.sig ? .85 : .5) : .72) * (1 - lean),
+        rs: r * V.s, sbg: tile.sbg, sfg: tile.sfg, sfill: tile.sfill, sd: tile.sd || 'M0 0', sbd: tile.sbd,
+        down: function (e) { self.startDrag(e, n); }, enter: function () { self.setState({ hoverId: n.id }); }, leave: function () { if (self.state.hoverId === n.id) self.setState({ hoverId: null }); }
+      };
+    });
+    // links, one path per course and kind
+    var paths = {};
+    this.links.forEach(function (l) {
+      var key = (l.anchor ? 'la' : 'le') + l.ci; paths[key] = (paths[key] || '') + 'M' + l.a.x.toFixed(1) + ',' + l.a.y.toFixed(1) + 'L' + l.b.x.toFixed(1) + ',' + l.b.y.toFixed(1);
+    });
+    var lk = 1 - this.nsF * .5 * (1 - this.zoomGrow()), out = { lwA: ((1.8 + (.9 / V.s - 1.8) * lean) * lk).toFixed(2), lwE: ((4.16 + (1.2 / V.s - 4.16) * lean) * lk).toFixed(2) }, dim = L || trace || selSet ? .22 : GL ? .6 : 1;
+    // the trace: a dotted line running down from where you are stuck to where the gap starts
+    var trd = ''; if (trace) trace.forEach(function (n, i) { trd += (i ? 'L' : 'M') + n.x.toFixed(1) + ',' + n.y.toFixed(1); });
+    var rpd = ''; if (rt) (rt.from ? [rt.from] : []).concat(rt.stops).forEach(function (n, i) { rpd += (i ? 'L' : 'M') + n.x.toFixed(1) + ',' + n.y.toFixed(1); });
+    var wpd = ''; if (W) this.links.forEach(function (l) { if (!l.anchor && P[l.a.id]) wpd += 'M' + l.a.x.toFixed(1) + ',' + l.a.y.toFixed(1) + 'L' + l.b.x.toFixed(1) + ',' + l.b.y.toFixed(1); });
+    out.wp = { d: wpd || 'M0,0', o: wpd ? 1 : 0, w: (3.2 / V.s).toFixed(2), da: '0.01 ' + (9 / V.s).toFixed(2), off: (-(t * 30) / V.s % (9 / V.s)).toFixed(2) };
+    var brd = '', bra = '', brLabels = [];
+    brAct.forEach(function (b) {
+      var ax = b.a.x, ay = b.a.y, bx = b.b.x, by = b.b.y, mx = (ax + bx) / 2, my = (ay + by) / 2, dx = bx - ax, dy = by - ay, L2 = Math.hypot(dx, dy) || 1, k = .2 * L2, nx = -dy / L2, ny = dx / L2;
+      var cx = mx + nx * k, cy = my + ny * k; if (Math.hypot(cx - 720, cy - 450) < Math.hypot(mx - nx * k - 720, my - ny * k - 450)) { cx = mx - nx * k; cy = my - ny * k; }
+      var cut = function (px, py, r) { var vx = cx - px, vy = cy - py, l = Math.hypot(vx, vy) || 1; return { x: px + vx / l * r, y: py + vy / l * r }; };
+      var s0 = cut(ax, ay, self.radius(b.a) + 4 / V.s), e0 = cut(bx, by, self.radius(b.b) + 5 / V.s);
+      brd += 'M' + s0.x.toFixed(1) + ',' + s0.y.toFixed(1) + 'Q' + cx.toFixed(1) + ',' + cy.toFixed(1) + ' ' + e0.x.toFixed(1) + ',' + e0.y.toFixed(1);
+      var ux = e0.x - cx, uy = e0.y - cy, ul = Math.hypot(ux, uy) || 1, h = 11 / V.s; ux /= ul; uy /= ul;
+      bra += 'M' + e0.x.toFixed(1) + ',' + e0.y.toFixed(1) + 'L' + (e0.x - ux * h - uy * h * .55).toFixed(1) + ',' + (e0.y - uy * h + ux * h * .55).toFixed(1) + 'L' + (e0.x - ux * h + uy * h * .55).toFixed(1) + ',' + (e0.y - uy * h - ux * h * .55).toFixed(1) + 'Z';
+      var mid = self.toScreen({ x: .25 * ax + .5 * cx + .25 * bx, y: .25 * ay + .5 * cy + .25 * by });
+      brLabels.push({ x: mid.x.toFixed(1), y: mid.y.toFixed(1), t: 'same idea', c: '#8a6430', bg: 'rgba(253,250,242,.95)', bd: 'rgba(168,122,62,.55)', dot: 'none', cc: 'transparent', w: 700 });
+      var sh = function (x) { return x.name.length > 24 ? x.name.slice(0, 23) + '…' : x.name; };
+      [[b.a, 'You know ' + sh(b.a) + ' · ' + pct(b.a.p) + '%'], [b.b, 'Learn ' + sh(b.b) + ' from it · ' + pct(b.b.p) + '%']].forEach(function (e) {
+        if (e[0] === hovN) return; var sc = self.toScreen(e[0]), rs = self.radius(e[0]) * V.s;
+        brLabels.push({ x: sc.x.toFixed(1), y: (sc.y - rs - 20).toFixed(1), t: e[1], c: 'var(--ink)', bg: 'rgba(255,255,255,.92)', bd: 'var(--line)', dot: 'inline-block', cc: COURSES[e[0].ci].color, w: 600 });
+      });
+    });
+    out.br = { d: brd || 'M0,0', ar: bra || 'M0,0', o: brAct.length ? 1 : 0, w: (2.6 / V.s).toFixed(2), wc: (7 / V.s).toFixed(2), da: (7 / V.s).toFixed(2) + ' ' + (5 / V.s).toFixed(2), off: (-(t * 14) / V.s % (12 / V.s)).toFixed(2) };
+    out.rp = { d: rpd || 'M0,0', o: rt ? 1 : 0, w: (3.6 / V.s).toFixed(2), w2: (9 / V.s).toFixed(2), da: rt && rt.from ? 'none' : 'none' };
+    out.tr = { d: trd || 'M0,0', o: trace ? 1 : 0, w: (3.4 / V.s).toFixed(2), w2: (12 / V.s).toFixed(2), da: '0.01 ' + (10 / V.s).toFixed(2), off: (-(t * 24) / V.s % (10 / V.s)).toFixed(2) };
+    for (var ci = 0; ci < 4; ci++) {
+      var cd = fc && COURSES[ci].id !== fc ? .15 : 1, col = mastery ? MP.hub : COURSES[ci].color;
+      out['la' + ci] = { d: paths['la' + ci] || 'M0,0', c: col, o: (mastery ? .14 : .22) * (1 + lean * .9) * dim * cd };
+      out['le' + ci] = { d: paths['le' + ci] || 'M0,0', c: col, o: (mastery ? .2 : .32) * (1 + lean * .7) * dim * cd };
+    }
+    var fn = nb ? null : hovN || focusN, fd = '', lu = '', ld = '';
+    if (nb) this.links.forEach(function (l) {
+      if (l.anchor) return; var seg = 'M' + l.a.x.toFixed(1) + ',' + l.a.y.toFixed(1) + 'L' + l.b.x.toFixed(1) + ',' + l.b.y.toFixed(1);
+      if (nb.up[l.a.id] && (l.b === hovN || nb.up[l.b.id])) lu += seg;
+      if (nb.dn[l.b.id] && (l.a === hovN || nb.dn[l.a.id])) ld += seg;
+    });
+    out.lu = { d: lu || 'M0,0', w: (3 / V.s).toFixed(2) }; out.ld = { d: ld || 'M0,0', w: (3 / V.s).toFixed(2) };
+    if (fn) this.links.forEach(function (l) { if (l.a === fn || l.b === fn) fd += 'M' + l.a.x.toFixed(1) + ',' + l.a.y.toFixed(1) + 'L' + l.b.x.toFixed(1) + ',' + l.b.y.toFixed(1); });
+    out.lf = { d: fd || 'M0,0', c: fn ? (mastery ? MP.hub : COURSES[fn.ci].color) : 'none' };
+    this.pulses.forEach(function (p, i) {
+      var A = self.byName[p.a], B = self.byName[p.b], u = (t * p.sp + i * .27) % 1, ea = u * u * (3 - 2 * u), show = graph && !L && !fc && !trace && !selSet && !GL ? 1 : 0;
+      out['p' + i] = { x: (A.x + (B.x - A.x) * ea).toFixed(1), y: (A.y + (B.y - A.y) * ea).toFixed(1), c: p.c, o: show * Math.sin(u * Math.PI), h: show * .25 * Math.sin(u * Math.PI) };
+    });
+    var spotN = budN || focusN, spot = { x: 0, y: 0, c: 'rgba(0,0,0,0)', o: 0 };
+    if (spotN && graph && false) spot = { x: spotN.x, y: spotN.y, c: spotN.sig ? SIG[spotN.sig].soft.replace(/[\d.]+\)$/, '.55)') : 'rgba(161,188,131,.5)', o: 1 };
+
+    // whispers: what each moving concept is doing, riding next to it
+    var whispers = [], wTop = {};
+    if (GL === 'ready') ks0.filter(function (n) { return n.ready; }).sort(function (a, b) { return b.down - a.down || b.desc - a.desc || b.p - a.p; }).slice(0, 5).forEach(function (n) { wTop[n.id] = 1; });
+    if (GL === 'exam') ks0.filter(function (n) { return onExam(n, exm) && atRisk(n, exT); }).sort(function (a, b) { return (b.p - proj(b, exT)) - (a.p - proj(a, exT)); }).slice(0, 4).forEach(function (n) { wTop[n.id] = 1; });
+    if (graph) this.nodes.forEach(function (n) {
+      if (n.hub || (n === budN && !trace) || veiled(n)) return;
+      var w = null, sigTxt = function () { return { grow: '+' + pct(n.d) + ' this week', fade: n.ago + ' days, fading', knot: 'same mistake ×2', spin: n.ans + ' tries, no streak', plateau: n.ans + ' answers, +' + pct(n.d), ready: 'ready for you' }[n.sig]; };
+      if (W && W.picked.length) { if (P[n.id]) w = ['if mastered · ' + pct(n.p) + '% → ' + pct(Math.max(.8, n.p)) + '%', SIG.grow]; else if (wiOpen[n.id]) w = ['opens up', SIG.ready]; }
+      else if (trace) { var ix = trace.indexOf(n); if (ix === 0) w = ['stuck here · ' + pct(n.p) + '%', SIG.spin]; else if (ix === trace.length - 1) w = ['the gap starts here · ' + pct(n.p) + '%', SIG.ready]; else if (ix > 0) w = ['rests on this · ' + pct(n.p) + '%', SIG.fade]; }
+      else if (selSet) w = null;
+      else if (L) { if (n.sig === L) w = [sigTxt(), SIG[n.sig]]; }
+      else if (GL === 'ready') { if (wTop[n.id]) w = [n.down ? 'ready · leads to ' + n.down + ' more' : 'ready', SIG.ready]; }
+      else if (GL === 'exam') { if (wTop[n.id] && exD > .5) w = [pct(n.p) + '% → ' + pct(proj(n, exD)) + '% by ' + dayLab(exD), SIG.fade]; }
+      else if (GL === 'bridge') w = null;
+      else if (n.sig) w = [sigTxt(), SIG[n.sig]];
+      if (!w) return;
+      var sc = self.toScreen(n), r = nodes[self.nodes.indexOf(n)].rs;
+      whispers.push({ x: (sc.x + Math.max(r + 5, tOff(r, lean) + 10 * (1 - lean * .3) + 4)).toFixed(1), y: (sc.y - r - 12 * ts).toFixed(1), fs: (11.5 * ts).toFixed(1), c: w[1].c, icon: w[1].icon, t: w[0], o: (fc && COURSES[n.ci].id !== fc ? 0 : 1) * (1 - lean) * Math.max(0, Math.min(1, (V.s - .7) / .12)) });
+    });
+
+    // hover card
+    var hover = { show: false };
+    if (hovN && !this.dragN) {
+      var hs2 = this.toScreen(hovN), hr = this.radius(hovN) * V.s, hb = hovN.hub ? 0 : beliefAt(hovN, this.dayF);
+      var hk = hovN.hub ? 'leaf' : stOf[hovN.id] || stage(hovN, false);
+      if (hovN.hub || veiled(hovN)) hover = { show: false };
+      else hover = {
+        show: true, x: hs2.x, y: hs2.y, tf: 'translate(' + (hs2.x > 980 ? 'calc(-100% - ' + (hr + 14) + 'px)' : (hr + 14) + 'px') + ', -50%)',
+        course: COURSES[hovN.ci].short, cc: COURSES[hovN.ci].color, name: hovN.name, pct: pct(hb) + '%', ladder: ladder(hb),
+        delta: hovN.d >= .005 ? '+' + pct(hovN.d) + ' this week' : hovN.d <= -.005 ? '−' + pct(-hovN.d) + ' this week' : 'steady', dc: hovN.d >= .005 ? '#3a7d4e' : 'var(--mut)',
+        seen: hovN.ago < 0 ? 'Not started yet' : hovN.ago === 0 ? 'Studied today · ' + hovN.ans + ' answers this week' : 'Last studied ' + hovN.ago + (hovN.ago === 1 ? ' day' : ' days') + ' ago' + (hovN.ans ? ' · ' + hovN.ans + ' answers this week' : ''),
+        hasNeeds: true, hasLeads: hovN.desc > 0,
+        needs: (function () { var up = walk(hovN, 'pre'); if (!up.length) return 'Needs nothing first'; var weak = up.filter(function (x) { return x.p < .75; }).sort(function (a, b) { return a.p - b.p; }); return 'Needs ' + up.length + (weak.length ? ' · weakest ' + weak[0].name + ' ' + pct(weak[0].p) + '%' : ', all solid'); })(),
+        leads: 'Leads to ' + hovN.desc + ' later concept' + (hovN.desc > 1 ? 's' : '') + (hovN.down ? ' · ' + hovN.down + ' not mastered yet' : ''),
+        hasSig: !!hovN.sig, sig: hovN.sig ? SIG[hovN.sig].name + ': ' + SIG[hovN.sig].hint : '', sc: hovN.sig ? SIG[hovN.sig].c : 'inherit',
+        st: ST[hk].name, stWhy: ST[hk].why(true), stC: ST[hk].bg === '#fdfcf7' ? ST[hk].fg : ST[hk].bg, tile: stTile(hk)
+      };
+    }
+
+    // the bud flies to Clov's circle; the conversation lives in the right pane
+    var bob = Math.sin(t * 2.2) * 3;
+    var bud = { x: this.bud.x.toFixed(1), y: (this.bud.y + bob / V.s).toFixed(1), k: (1 / V.s).toFixed(3), o: graph && S.bubbleOpen ? 1 : 0, rot: (Math.sin(t * 1.3) * 7 + Math.max(-18, Math.min(18, this.bud.vx * 3))).toFixed(1) };
+    var cur = this.cur, open = graph && S.bubbleOpen, inQ = this.queue.indexOf(cur);
+    var full = cur.text, ty = Math.max(0, Math.floor(this.typed)), parts = full.match(/[^.!?]+[.!?]+["”']?\s*|[^.!?]+$/g) || [full];
+    var groups = parts.length > 1 ? [parts[0], parts.slice(1).join('')] : [full], says = [], at = 0;
+    groups.forEach(function (g, i) {
+      var shown = Math.max(0, Math.min(g.length, ty - at));
+      if (shown > 0) says.push({ text: g.slice(0, shown).trim(), mt: i === 0 ? '4px' : '0px', now: i === 0 ? '1' : '0', caret: ty < at + g.length && ty < full.length ? 'inline-block' : 'none' });
+      at += g.length;
+    });
+    var prev = this.log.length ? this.log[this.log.length - 1] : null, pt = this.pointAt();
+    var bub = {
+      open: S.bubbleOpen, closed: !S.bubbleOpen, about: pt.label,
+      count: inQ >= 0 ? (inQ + 1) + ' of ' + this.queue.length : 'your question', hasQ: !!cur.q, q: cur.q || '',
+      hasPrev: !!prev && !cur.q, prev: prev || '', typing: open && this.typed < 0, says: says, ro: this.typed >= full.length ? 1 : 0,
+      chips: (this.typed >= full.length ? cur.chips || [] : []).map(function (c) { return { l: c.l, go: function () { self.act(c); } }; })
+    };
+    // the pointer: a circle on the graph (through the tilt) and a line back to the message or Up next row
+    // one ring per concept, sized to the dot (through the tilt), never one big circle round a group
+    // a bridge draws its own arc: no rings and no line back to the panel on top of it
+    var bridgeOnly = graph && (S.gl === 'bridge' || (this.cur && this.cur.bridge != null));
+    var rings = (bridgeOnly ? [] : pt.nodes.slice(0, 14)).map(function (n) {
+      var C0 = self.project(self.toScreen(n)), Ce0 = self.project(self.toScreen({ x: n.x + self.dispR(n), y: n.y })), r0 = Math.max(8, Math.hypot(Ce0.x - C0.x, Ce0.y - C0.y) + 5);
+      return { C: C0, r: r0 };
+    }).filter(function (g) { return g.C.x > -40 && g.C.x < 1480 && g.C.y > -40 && g.C.y < 940; });
+    var ptrO = graph && rings.length && (S.focusNode || S.focusSet || S.bubbleOpen && this.typed > -14) ? 1 : 0, org = null;
+    if (graph && this.root && (open || this.rowHover != null)) {
+      var el = this.root.querySelector(this.rowHover != null ? '[data-row="' + this.rowHover + '"]' : '[data-now="1"]');
+      if (el) { var rb = this.root.getBoundingClientRect(), eb = el.getBoundingClientRect(), kk = 1, O = this.off(); org = { x: Math.round((eb.left - rb.left) / kk) - 3 - O.x, y: (eb.top - rb.top) / kk + Math.min(18, eb.height / kk / 2) - O.y }; }
+    }
+    var pnt = { rings: rings.map(function (g, i) { return { x: g.C.x.toFixed(1), y: g.C.y.toFixed(1), d: (2 * g.r).toFixed(1), m: (-g.r).toFixed(1), o: ptrO, rot: (t * 24 + i * 40) % 360 }; }), lo: 0, d: 'M0,0', ex: 0, ey: 0, sx: 0, sy: 0 };
+    if (org && rings.length) {
+      // the line runs to the nearest ringed concept
+      var near0 = rings.slice().sort(function (a, b) { return Math.hypot(a.C.x - org.x, a.C.y - org.y) - Math.hypot(b.C.x - org.x, b.C.y - org.y); })[0], C = near0.C, rr = near0.r;
+      var ux = org.x - C.x, uy = org.y - C.y, ul = Math.hypot(ux, uy) || 1, ex = C.x + ux / ul * (rr + 4), ey = C.y + uy / ul * (rr + 4);
+      Object.assign(pnt, { lo: ptrO * (hover.show ? .15 : .9), ex: ex.toFixed(1), ey: ey.toFixed(1), sx: org.x, sy: org.y.toFixed(1),
+        d: 'M' + org.x + ',' + org.y.toFixed(1) + ' C' + (org.x - 120) + ',' + org.y.toFixed(1) + ' ' + (ex + ux / ul * 110).toFixed(1) + ',' + (ey + uy / ul * 110).toFixed(1) + ' ' + ex.toFixed(1) + ',' + ey.toFixed(1) });
+    }
+
+    var counts = {}; this.nodes.forEach(function (n) { if (n.sig) counts[n.sig] = (counts[n.sig] || 0) + 1; });
+    var lenses = SIG_ORDER.map(function (k) {
+      var s = SIG[k], on = S.lens === k, lit = L === k;
+      return { name: s.name, hint: s.hint, short: s.short, c: s.c, soft: s.soft, icon: s.icon, n: counts[k] || 0, on: on, bg: lit ? s.soft : 'transparent', bd: on ? s.c : 'transparent', railBg: lit ? s.soft : 'rgba(255,255,255,.34)',
+        click: function () { self.setState({ lens: self.state.lens === k ? null : k }); }, enter: function () { self.setState({ lensHover: k }); }, leave: function () { self.setState({ lensHover: null }); } };
+    });
+    var xp = Math.round(this.nodes.reduce(function (s, n) { return s + (n.hub ? 0 : n.d); }, 0) * 1000);
+
+    var B = this.byName, kinds = { review: ['Review due', 'rgba(138,131,114,.16)', '#5d5749'], fix: ['Misconception', 'rgba(178,88,85,.13)', '#a83a3a'], ready: ['Ready', 'rgba(62,111,138,.13)', '#3e6f8a'] };
+    var nextUp = [
+      { n: 'Proof Techniques', ci: 2, kind: 'review', title: 'Review Proof Techniques', why: 'Fading after 9 days. Induction is stuck on it, and the midterm is Dec 15.', time: '6 min · 8 checks', cta: 'Review' },
+      { n: 'Binary Search Trees', ci: 1, kind: 'fix', title: 'Untangle BST deletion', why: 'Twice you removed a whole subtree to delete a node with two children.', time: '12 min with the Tutor', cta: 'Start' },
+      { n: 'Memoization', ci: 0, kind: 'ready', title: 'Start Memoization', why: 'Recursion just reached Proficient, so everything it needs is in place.', time: '15 min', cta: 'Learn' }
+    ].map(function (u, i) {
+      var kd = kinds[u.kind], sg = SIG[{ review: 'fade', fix: 'knot', ready: 'ready' }[u.kind]], qi = [1, 4, 3][i];
+      return Object.assign(u, { i: i, course: COURSES[u.ci].short, cc: COURSES[u.ci].color, kind: kd[0], ks: kd[1], kc: kd[2], icon: sg.icon, mins: u.time.split(' ')[0] + ' min',
+        enter: function () { self.rowHover = i; self.setState({ focusNode: u.n }); }, leave: function () { self.rowHover = null; self.setState({ focusNode: null }); },
+        point: function () { self.rowHover = null; self.setState({ focusNode: null }); self.show(Object.assign({}, self.queue[qi], { q: u.title + '?' })); },
+        go: function () { self.toast('Opens Learn on ' + u.n); } });
+    });
+    var maxMin = 220;
+    var balance = COURSES.map(function (c) {
+      return { short: c.short, nick: ['Python', 'Data Structures', 'Discrete', 'Systems'][COURSES.indexOf(c)], share: (c.min / 445 * 100).toFixed(1), color: c.color, w: Math.round(c.min / maxMin * 100), t: (c.min >= 60 ? Math.floor(c.min / 60) + 'h ' : '') + (c.min % 60 ? (c.min % 60) + 'm' : ''),
+        enter: function () { self.setState({ focusCourse: c.id }); }, leave: function () { self.setState({ focusCourse: null }); }, click: function () { self.show(self.nodeMsg(self.nodes[COURSES.indexOf(c)])); } };
+    });
+
+    // the week: gain (green) and loss (neutral grey, as mastery XP shows losses)
+    var river = DAYS.map(function (dd, i) {
+      var g = 0, lo = 0;
+      self.nodes.forEach(function (n) { if (n.hub) return; var a = beliefAt(n, Math.max(0, i - 1)), b = i === 0 ? n.p - n.d : 0, x = i === 0 ? beliefAt(n, 0) - (n.p - n.d) : beliefAt(n, i) - a; if (x > 0) g += x; else lo -= x; });
+      var cur = Math.round(self.dayF) === i;
+      return { l: dd[0], m: dd[2] ? dd[2] + 'm' : 'rest', gh: Math.max(2, Math.min(26, g * 90)).toFixed(1), lh: Math.max(1, Math.min(10, lo * 90)).toFixed(1), op: i <= self.dayF + .01 ? 1 : .3,
+        bg: cur ? 'rgba(89,117,54,.12)' : 'transparent', bd: cur ? 'rgba(89,117,54,.35)' : 'transparent', aria: dd[0] + ' ' + dd[1] + ': ' + (dd[2] ? dd[2] + ' minutes, ' : 'no study, ') + '+' + Math.round(g * 1000) + ' XP, −' + Math.round(lo * 1000) + ' XP',
+        pick: function () { self.dayTarget = i; self.setState({ playing: false }); } };
+    });
+    var di = Math.round(this.dayF), replaying = this.dayF < 5.99;
+
+    var tc = { mastered: 0, learning: 0, struggling: 0, unexplored: 0 }, nk = 0;
+    this.nodes.forEach(function (n) { if (!n.hub) { tc[tier(beliefAt(n, self.dayF))]++; nk++; } });
+    var tiers = ['mastered', 'learning', 'struggling', 'unexplored'].map(function (k) { return { l: TL[k], c: mastery ? MP[k] : 'var(--ink)', o: mastery ? 1 : TOP[k], n: tc[k], w: (tc[k] / nk * 100).toFixed(1), r: { mastered: '75%+', learning: '45–74%', struggling: '10–44%', unexplored: 'under 10%' }[k] }; });
+    var courseRows = COURSES.map(function (c, i) { var ks = self.nodes.filter(function (n) { return n.ci === i && !n.hub; }); return { short: c.short, color: c.color, pct: pct(ks.reduce(function (s, n) { return s + n.p; }, 0) / ks.length) }; });
+    var streak = DAYS.map(function (d, i) { return { l: d[0][0], bg: d[2] ? '#7ea055' : 'transparent', bd: d[2] ? '#60842c' : '#ddd6c6' }; });
+    var motes = []; for (var m = 0; m < 16; m++) { var Rr = rnd(m * 977 + 3); motes.push({ x: Math.round(Rr() * 1440), y: Math.round(Rr() * 900), s: (2 + Rr() * 3).toFixed(1), d: (9 + Rr() * 10).toFixed(1), dl: (-Rr() * 10).toFixed(1) }); } motes.forEach(function (q) { q.px = (q.x / 14.4).toFixed(2); q.py = (q.y / 9).toFixed(2); });
+
+    var ptr = this.ptr;
+    var panel = function (key) {
+      var mini = !!S.mini[key];
+      return { full: !mini, mini: mini, tg: function () { var m = Object.assign({}, self.state.mini); m[key] = !m[key]; self.setState({ mini: m }); } };
+    };
+    var allMini = S.mini.week && S.mini.map && S.mini.next && !S.bubbleOpen;
+    // the minimap: every concept as a dot, the course names, and a box for what you can see now
+    var mk = 216 / MB.w, O = this.off(), tl = this.toWorld({ x: -O.x, y: -O.y }), brw = this.toWorld({ x: 1440 + O.x, y: 900 + O.y });
+    var mx = function (x) { return Math.max(0, Math.min(216, (x - MB.x0) * mk)); }, my = function (y) { return Math.max(0, Math.min(148, (y - MB.y0) * mk)); };
+    var vx = mx(tl.x), vy = my(tl.y), mm = {
+      dots: this.nodes.map(function (n, i) { var d = n.hub ? 7 : 3 + (n.hub ? 0 : beliefAt(n, self.dayF)) * 2; return { x: mx(n.x).toFixed(1), y: my(n.y).toFixed(1), d: d.toFixed(1), m: (-d / 2).toFixed(1), c: nodes[i].fill, o: n.hub ? 1 : (mastery ? 1 : nodes[i].op) * (visOf(n) > .5 ? 1 : .35) }; }),
+      hubs: COURSES.map(function (c, i) { var h = self.nodes[i]; return { x: mx(h.x).toFixed(1), y: my(h.y).toFixed(1), t: c.short, c: c.color }; }),
+      vx: vx.toFixed(1), vy: vy.toFixed(1), vw: Math.max(6, mx(brw.x) - vx).toFixed(1), vh: Math.max(6, my(brw.y) - vy).toFixed(1),
+      click: function (e) { var r = e.currentTarget.getBoundingClientRect(); self.fly(MB.x0 + (e.clientX - r.left) / r.width * MB.w, MB.y0 + (e.clientY - r.top) / r.height * MB.h); self.setState({ z: Math.random() }); }
+    };
+
+    // ===== lens panels: what no single course page can show =====
+    var ks = this.nodes.filter(function (n) { return !n.hub; });
+    var rowFns = function (n, i) { return {
+      enter: function () { self.rowHover = i; self.setState({ focusNode: n.name }); }, leave: function () { self.rowHover = null; self.setState({ focusNode: null }); },
+      point: function () { self.rowHover = null; self.setState({ focusNode: null }); self.show(Object.assign({}, self.nodeMsg(n), { q: 'Tell me about ' + n.name })); } }; };
+    var readyAll = ks.filter(function (n) { return n.ready; }), readyCis = {}; readyAll.forEach(function (n) { readyCis[n.ci] = 1; });
+    var riskAll = 0; EXAMS.forEach(function (x) { riskAll += ks.filter(function (n) { return onExam(n, x) && atRisk(n, x.day); }).length; });
+    var LENS = [
+      { k: 'ready', name: 'Ready now', sub: readyAll.length + ' you can learn next', c: '#3e6f8a', soft: 'rgba(62,111,138,.13)', icon: SIG.ready.icon },
+      { k: 'exam', name: 'By exam day', sub: riskAll + ' will slip before your exams', c: '#7a6f58', soft: 'rgba(138,131,114,.17)', icon: 'M4 6h16v14H4zM4 10h16M9 3v5M15 3v5M8 14h3' },
+      { k: 'bridge', name: 'Bridges', sub: BRIDGES.length + ' ideas that carry across courses', c: '#8a6430', soft: 'rgba(200,155,94,.2)', icon: 'M3 18h18M5 18v-5M19 18v-5M5 13c2.5-4.5 4.5-6 7-6s4.5 1.5 7 6M9.5 18v-6M14.5 18v-6' }
+    ];
+    var setLens = function (k) { var to = self.state.gl === k ? null : k; self.trace = null; self.route = null; self.pre = {}; if (to === 'exam') self.exT = EXAMS[self.state.exI].day; if (to !== 'exam') self.exT = 0; self.setState({ gl: to, sel: null, lens: null, focusCourse: null, stF: null, wi: false, bh: null }); if (to) self.lensIntro(to, self.state.exI, self.state.guess.ci); };
+    var lensRows = LENS.map(function (l) { var on = S.gl === l.k; return Object.assign({}, l, { on: on, bg: on ? l.soft : 'transparent', railBg: on ? l.soft : 'rgba(255,255,255,.34)', ring: on ? 'inset 0 0 0 1.5px ' + l.c : 'none', click: function () { setLens(l.k); } }); });
+
+    var rdRows = readyAll.slice().sort(function (a, b) { return b.down - a.down || b.desc - a.desc || b.p - a.p; }).slice(0, 3).map(function (n, i) {
+      return Object.assign({ i: i, name: n.name, course: COURSES[n.ci].short, cc: COURSES[n.ci].color, pct: n.p > 0 ? pct(n.p) + '%' : 'not started',
+        opens: n.down ? 'leads to ' + n.down + ' more' : 'end of a branch', oc: n.down ? '#3e6f8a' : 'var(--mut)', cta: n.p > 0 ? 'Continue' : 'Learn',
+        go: function () { self.toast('Opens Learn on ' + n.name); } }, rowFns(n, i));
+    });
+
+    var exRisk = ks.filter(function (n) { return onExam(n, exm) && atRisk(n, exT); }).sort(function (a, b) { return (b.p - proj(b, exT)) - (a.p - proj(a, exT)); });
+    var riskSet = {}; exRisk.forEach(function (n) { riskSet[n.id] = 1; });
+    var best = null;
+    if (exT > 0) ks.forEach(function (n) { if (!onExam(n, exm)) return; var cov = walk(n, 'pre').filter(function (x) { return riskSet[x.id]; }); if (cov.length >= 2 && (!best || cov.length > best.cov.length || (cov.length === best.cov.length && n.p > best.n.p))) best = { n: n, cov: cov }; });
+    var bestNames = best ? [best.n.name].concat(best.cov.map(function (x) { return x.name; })) : null;
+    var exam = {
+      hasBest: !!best, noBest: !best, best: best ? { text: 'One session on ' + best.n.name + ' also refreshes ' + best.cov.map(function (x) { return x.name; }).join(' and ') + '.',
+        enter: function () { self.rowHover = 8; self.setState({ focusSet: bestNames }); }, leave: function () { self.rowHover = null; self.setState({ focusSet: null }); },
+        go: function () { self.toast('Opens a practice set on ' + best.n.name + ', with ' + best.cov.map(function (x) { return x.name; }).join(' and ') + ' mixed in'); } } : {},
+      day: exT, dayLabel: exT ? dayLab(exT) + (EXAMS.some(function (x) { return x.day === exT; }) ? ' · ' + EXAMS.filter(function (x) { return x.day === exT; }).map(function (x) { return COURSES[x.ci].short + ' ' + x.t.toLowerCase(); }).join(', ') : '') : 'Today',
+      examName: COURSES[exm.ci].short + ' ' + exm.t.toLowerCase(), until: exT ? 'in ' + exT + ' days' : 'today', cc: COURSES[exm.ci].color, head: exRisk.length ? 'In the ' + exT + ' days before it, these slip the most:' : 'Nothing on it slips before then.',
+      chips: EXAMS.map(function (x, i) { var on = i === S.exI; return { t: COURSES[x.ci].short + ' ' + x.t, s: COURSES[x.ci].short, date: x.date, d: x.date + ' · in ' + x.day + ' days', cc: COURSES[x.ci].color, on: on, bg: on ? 'rgba(255,255,255,.72)' : 'transparent', bd: on ? COURSES[x.ci].color : 'var(--line)',
+        pick: function () { self.exT = x.day; self.setState({ exI: i }); self.lensIntro('exam', i); } }; }),
+      ticks: EXAMS.map(function (x, i) { var same = EXAMS.filter(function (y, j) { return j < i && Math.abs(y.day - x.day) < 1; }).length; return { x: (x.day / 16 * 100).toFixed(2), dx: same * 9, c: COURSES[x.ci].color, o: i === S.exI ? 1 : .55, tip: COURSES[x.ci].short + ' ' + x.t + ', ' + x.date }; }),
+      slide: function (e) { self.exT = +e.target.value; self.setState({ z: Math.random() }); },
+      rows: exRisk.slice(0, 3).map(function (n, i) { return Object.assign({ i: i, name: n.name, from: pct(n.p) + '%', to: pct(proj(n, exT)) + '%', toW: pct(proj(n, exT)), lossW: pct(n.p) - pct(proj(n, exT)), cc: COURSES[n.ci].color, by: 'by ' + dayLab(exT), go: function () { self.toast('Opens a 5-minute review of ' + n.name); } }, rowFns(n, i)); }),
+      hasRows: exRisk.length > 0, empty: !exRisk.length, emptyText: exT ? 'Everything on the ' + COURSES[exm.ci].short + ' ' + exm.t.toLowerCase() + ' holds up until then.' : 'Move the slider to see your map on a later day. Concepts shrink as your recall fades.'
+    };
+
+    var bgRows = this.bridges.slice().sort(function (x, y) { return (y.a.p - y.b.p) - (x.a.p - x.b.p); }).slice(0, 4).map(function (br, i) {
+      var bi = self.bridges.indexOf(br);
+      return { i: i, to: br.b.name, toC: COURSES[br.b.ci].color, toP: pct(br.b.p) + '%', via: br.a.name, viaC: COURSES[br.a.ci].color, viaMeta: COURSES[br.a.ci].short + ' · ' + pct(br.a.p) + '%',
+        enter: function () { self.rowHover = i; self.setState({ focusSet: [br.a.name, br.b.name], bh: bi }); }, leave: function () { self.rowHover = null; self.setState({ focusSet: null, bh: null }); },
+        point: function () { self.rowHover = null; self.setState({ focusSet: null }); self.show(self.bridgeMsg(br)); }, go: function () { self.toast('Opens Learn on ' + br.b.name + ', starting from ' + br.a.name); } };
+    });
+    var wc = { show: !!W, none: !!W && !W.picked.length, some: !!W && !!W.picked.length };
+    if (W) {
+      wc.chips = W.picked.map(function (n) { return { name: n.name.length > 22 ? n.name.slice(0, 21) + '…' : n.name, cc: COURSES[n.ci].color, drop: function () { self.togglePretend(n); } }; });
+      wc.opens = W.opens.length ? 'Opens ' + W.opens.length + (W.opens.length > 1 ? ' concepts' : ' concept') : 'Opens nothing new yet';
+      wc.oc = W.opens.length ? '#3e6f8a' : 'var(--mut)';
+      wc.courses = W.courses.map(function (x) { return COURSES[x.ci].short + ' ' + x.from + '% → ' + x.to + '%'; }).join(' · ');
+      wc.plan = function () { self.toast('Adds ' + joinNames(W.picked.map(function (n) { return n.name; })) + ' to your plan'); };
+      wc.done = function () { self.wiEnd(); };
+    }
+    var det = { ready: S.gl === 'ready', exam: S.gl === 'exam', bridge: S.gl === 'bridge',
+      title: { ready: 'Ready now', exam: 'By exam day', bridge: 'Bridges' }[S.gl] || '',
+      meta: S.gl === 'ready' ? '' : S.gl === 'exam' ? 'in ' + exm.day + ' days' : S.gl === 'bridge' ? 'same idea, two courses' : '' };
+
+    var sq = (S.q || '').trim().toLowerCase(), shits = sq ? ks.filter(function (n) { return n.name.toLowerCase().indexOf(sq) >= 0 || COURSES[n.ci].short.toLowerCase().indexOf(sq) >= 0 || COURSES[n.ci].code.toLowerCase().indexOf(sq) >= 0; }).sort(function (a, b) { return (a.name.toLowerCase().indexOf(sq) === 0 ? 0 : 1) - (b.name.toLowerCase().indexOf(sq) === 0 ? 0 : 1); }).slice(0, 6) : [];
+    var sOpen = graph && S.search, si = Math.min(S.si, Math.max(0, shits.length - 1));
+    var closeS = function () { self.setState({ search: false, q: '', si: 0, focusNode: null }); };
+    var srch = { open: sOpen, closed: !sOpen, q: S.q, show: sOpen && !!sq, none: !!sq && !shits.length,
+      items: shits.map(function (n, i) { return { name: veiled(n) ? 'Hidden until you guess' : n.name, cc: COURSES[n.ci].color, meta: COURSES[n.ci].short + (veiled(n) ? '' : ' · ' + pct(n.p) + '%'), on: i === si, bg: i === si ? 'rgba(89,117,54,.13)' : 'transparent',
+        pick: function () { self.findGo(n); }, enter: function () { self.setState({ si: i, focusNode: n.name }); }, leave: function () { self.setState({ focusNode: null }); } }; }),
+      openIt: function () { self.setState({ search: true, q: '', si: 0 }); }, close: closeS,
+      onQ: function (e) { self.setState({ q: e.target.value, si: 0, focusNode: null }); },
+      onKey: function (e) {
+        if (e.key === 'Escape') { e.preventDefault(); closeS(); }
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); var ni = Math.max(0, Math.min(shits.length - 1, si + (e.key === 'ArrowDown' ? 1 : -1))); if (shits[ni]) self.setState({ si: ni, focusNode: shits[ni].name }); }
+        else if (e.key === 'Enter' && shits[si]) { e.preventDefault(); self.findGo(shits[si]); }
+      } };
+    var selN = graph && S.sel ? S.sel.map(function (x) { return self.byName[x]; }).filter(Boolean) : [], selCis = [];
+    selN.forEach(function (n) { if (selCis.indexOf(n.ci) < 0) selCis.push(n.ci); });
+    // the Map panel's Key tab: what each icon means, how many wear it, and a click to light them up
+    var stCount = {}; ks0.forEach(function (n) { if (!veiled(n)) stCount[stOf[n.id]] = (stCount[stOf[n.id]] || 0) + 1; });
+    var keyRows = ST_ORDER.map(function (k) {
+      var t = ST[k], c = stCount[k] || 0, on = S.stF === k;
+      return Object.assign(stTile(k), { name: t.name, n: c, hint: t.why(false), on: on, o: c ? 1 : .45, bg: on ? 'rgba(89,117,54,.14)' : 'transparent', ring: on ? 'inset 0 0 0 1.5px rgba(89,117,54,.55)' : 'none',
+        click: function () { if (c) self.keyPick(k); }, enter: function () { if (c) self.setState({ stH: k }); }, leave: function () { if (self.state.stH === k) self.setState({ stH: null }); } });
+    });
+    var mt = { map: S.mapTab === 'map', key: S.mapTab === 'key',
+      mapBg: S.mapTab === 'map' ? 'rgba(255,255,255,.9)' : 'transparent', keyBg: S.mapTab === 'key' ? 'rgba(255,255,255,.9)' : 'transparent',
+      mapSh: S.mapTab === 'map' ? '0 1px 3px rgba(26,24,20,.1)' : 'none', keySh: S.mapTab === 'key' ? '0 1px 3px rgba(26,24,20,.1)' : 'none',
+      hint: S.mapTab === 'map' ? 'drag or scroll to move' : 'what the icons mean',
+      foot: S.stF ? 'Showing ' + ST[S.stF].name.toLowerCase() + ' only. Click it again to see all.' : 'Click one to find them all on the map.',
+      toMap: function () { self.setState({ mapTab: 'map', stH: null }); }, toKey: function () { self.setState({ mapTab: 'key' }); } };
+    // the route: a road through each stop, numbered pins, and a card above the tool bar
+    var routePins = [], rc = { show: false };
+    if (rt) {
+      rt.stops.forEach(function (n, i) { var sc = self.toScreen(n), rs = nodes[self.nodes.indexOf(n)].rs; routePins.push({ x: (sc.x - tOff(rs, 0)).toFixed(1), y: (sc.y - tOff(rs, 0)).toFixed(1), t: i === rt.stops.length - 1 ? '' : String(i + 1), flag: i === rt.stops.length - 1 ? 'block' : 'none', o: (1 - lean * .5) * Math.max(.35, Math.min(1, (V.s - .3) / .3)) }); });
+      if (rt.from) { var fs0 = self.toScreen(rt.from); routePins.push({ x: fs0.x.toFixed(1), y: fs0.y.toFixed(1), t: '', flag: 'none', o: 0 }); }
+      rc = { show: true, to: rt.to.name, meta: rt.stops.length + (rt.stops.length > 1 ? ' stops' : ' stop') + ' · about ' + mins(rt.tot), first: rt.stops[0].name.length > 22 ? rt.stops[0].name.slice(0, 21) + '…' : rt.stops[0].name,
+        from: rt.from ? 'From ' + rt.from.name + ', which you know' : 'Starts from scratch', hasFrom: !!rt.from,
+        stops: rt.stops.map(function (n, i) { var last = i === rt.stops.length - 1; return Object.assign(stTile(stOf[n.id]), { i: last ? '' : String(i + 1), flag: last ? 'block' : 'none', name: n.name.length > 20 ? n.name.slice(0, 19) + '…' : n.name, min: rt.mins[i] + 'm', arr: i ? 'inline' : 'none',
+          enter: function () { self.setState({ focusNode: n.name }); }, leave: function () { self.setState({ focusNode: null }); } }); }),
+        start: function () { self.toast('Opens Learn on ' + rt.stops[0].name); }, clear: function () { self.route = null; self.setState({ z: Math.random() }); } };
+    }
+    var sel = { show: selN.length > 0, n: selN.length, q: Math.min(20, Math.max(6, selN.length * 2)), dots: selCis.map(function (i) { return { c: COURSES[i].color, t: COURSES[i].short + '  ' }; }),
+      quiz: function () { self.toast('Opens a mixed quiz: ' + Math.min(20, Math.max(6, selN.length * 2)) + ' questions on ' + selN.length + ' concepts'); },
+      clear: function () { self.setState({ sel: null }); } };
+    var lp2 = this.lassoPts, lasso = { d: lp2 && lp2.length > 1 ? 'M' + lp2.map(function (q) { return q.x.toFixed(1) + ',' + q.y.toFixed(1); }).join('L') + 'Z' : 'M0,0', o: lp2 ? 1 : 0 };
+    var hexA = function (h, a) { return 'rgba(' + parseInt(h.slice(1, 3), 16) + ',' + parseInt(h.slice(3, 5), 16) + ',' + parseInt(h.slice(5, 7), 16) + ',' + a + ')'; };
+    var regions = COURSES.map(function (c, i) { var h = self.nodes[i], d = 900; return { x: h.x.toFixed(1), y: h.y.toFixed(1), d: d, m: -d / 2, c: hexA(mastery ? '#a1bc83' : c.color, mastery ? .10 : .085), o: graph ? (fc && fc !== c.id ? .3 : 1) : 0 }; });
+    var legend = mastery ? tiers.map(function (x) { return { c: x.c, o: 1, l: x.l }; }) : COURSES.map(function (c) { return { c: c.color, o: 1, l: c.short }; });
+    return Object.assign(out, {
+      theme: this.props.atmosphere === 'Dusk' ? 'dusk' : '', rootRef: this.rootRef, ox: this.off().x, oy: this.off().y, cloverD: CLOVER,
+      onCls: graph ? 'on' : '', offCls: graph ? 'off' : '',
+      worldT: 'perspective(1800px) rotateX(' + V.rx.toFixed(2) + 'deg) rotateY(' + V.ry.toFixed(2) + 'deg) translate(' + V.tx.toFixed(1) + 'px, ' + V.ty.toFixed(1) + 'px) scale(' + V.s.toFixed(4) + ')',
+      overT: 'perspective(1800px) rotateX(' + V.rx.toFixed(2) + 'deg) rotateY(' + V.ry.toFixed(2) + 'deg)',
+      par: { gx: (-ptr.x * 30).toFixed(1), lx: (-ptr.x * 6).toFixed(1), ly: (-ptr.y * 5).toFixed(1), rx: (-ptr.x * 12).toFixed(1), ry: (-ptr.y * 8).toFixed(1) },
+      nodes: nodes, spot: spot, whispers: whispers, brLabels: brLabels, keyRows: keyRows, mt: mt, routePins: routePins, rc: rc, hover: hover, bud: bud, bub: bub, pnt: pnt, motes: motes,
+      xpNum: (xp >= 0 ? '+' : '−') + Math.abs(xp), sigTotal: this.nodes.filter(function (n) { return n.sig; }).length,
+      days: DAYS.map(function (d, i) { return { l: d[0][0], h: d[2] ? Math.max(4, Math.round(d[2] / 120 * 26)) : 2, c: d[2] ? (i === 6 ? '#597536' : '#a1bc83') : 'rgba(42,39,31,.12)', fw: i === 6 ? 700 : 500, tip: d[0] + ' ' + d[1] + ': ' + (d[2] ? d[2] + ' min' : 'rest day') }; }),
+      daysAria: 'Studied 6 of 7 days: ' + DAYS.map(function (d) { return d[0] + ' ' + (d[2] ? d[2] + ' minutes' : 'rest'); }).join(', '),
+      colourName: mastery ? 'Mastery' : 'Course', courseOn: !mastery, courseBg: mastery ? 'transparent' : '#fdfcf9', masteryBg: mastery ? '#fdfcf9' : 'transparent',
+      courseSh: mastery ? 'none' : '0 1px 3px rgba(26,24,20,.12)', masterySh: mastery ? '0 1px 3px rgba(26,24,20,.12)' : 'none',
+      colourCourse: function () { self.setState({ colorMode: 'course' }); }, colourMastery: function () { self.setState({ colorMode: 'mastery' }); },
+      hud: { px: this.hud.x.toFixed(2), py: this.hud.y.toFixed(2), pz: this.hud.z.toFixed(2), rx: this.hud.rx.toFixed(2), ry: this.hud.ry.toFixed(2) },
+      hv: ['week', 'map', 'next', 'clov', 'bar'].reduce(function (o, key) { o[key] = { h: self.hud.h[key].toFixed(3), in: function () { self.hovK = key; }, out: function () { if (self.hovK === key) self.hovK = null; } }; return o; }, {}),
+      pWeek: panel('week'), pMap: panel('map'), pNext: S.gl ? panel('next') : { full: false, mini: false, tg: function () {} }, mm: mm, regions: regions, legend: legend,
+      srch: srch, srchRef: this.srchRef, lensRows: lensRows, det: det, rd: { rows: rdRows }, ex: exam, bg: { rows: bgRows }, wc: wc, sel: sel, lasso: lasso,
+      wiOn: !!S.wi, wiBg: S.wi ? 'rgba(58,125,78,.18)' : 'transparent', wiC: S.wi ? '#2f6a40' : 'currentColor', wiTg: function () { if (self.state.wi) self.wiEnd(); else self.wiStart(); },
+      lassoOn: S.lasso, lassoBg: S.lasso ? 'rgba(89,117,54,.18)' : 'transparent', lassoC: S.lasso ? '#445D22' : 'currentColor',
+      lassoTg: function () { var on = !self.state.lasso; if (on) self.pre = {}; self.setState({ lasso: on, wi: on ? false : self.state.wi }); if (on) self.toast('Draw a loop around the concepts you want to quiz together'); },
+      allMini: allMini, cmpAllLabel: allMini ? 'Open all panels' : 'Compress all panels', cmpAllBg: allMini ? 'rgba(89,117,54,.16)' : 'transparent',
+      cmpAllIcon: allMini ? 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7' : 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7',
+      cmpAll: function () { var to = !allMini; if (!to) self.typed = -30; self.setState({ mini: { week: to, map: to, next: to }, bubbleOpen: !to }); },
+      nextMins: nextUp.reduce(function (s2, u) { return s2 + parseInt(u.time, 10); }, 0),
+      sheenX: (50 + ptr.x * 40 + Math.sin(t * .25) * 8).toFixed(1), worldCur: graph ? (S.lasso ? 'crosshair' : this.panning && this.panning.moved ? 'grabbing' : 'grab') : 'default',
+      // drag the empty map to pan; a click without a drag asks Clov about that spot
+      panDown: function (e) {
+        if (!self.graph() || self.dragN || !self.root) return; if (e.target && e.target.closest && e.target.closest('button')) return;
+        if (self.state.lasso) { self.lassoPts = [self.local(e)]; try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {} return; }
+        self.panning = { p0: self.local(e), c0: { x: self.cam.x, y: self.cam.y }, moved: false };
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
+      },
+      overview: function () { self.fly(720, 450, .55); self.setState({ focusCourse: null, z: Math.random() }); },
+      lenses: lenses, xpNet: (xp >= 0 ? '+' : '−') + Math.abs(xp) + ' XP', nextUp: nextUp, balance: balance, river: river,
+      replayLabel: replaying ? 'Replaying' : 'Your week', replayDay: replaying ? DAYS[di][0] + ', ' + DAYS[di][1] : 'Today, Dec 3',
+      playLabel: S.playing ? 'Pause the replay' : 'Replay the week', playIcon: S.playing ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M8 5v14l11-7z',
+      play: function () { if (self.state.playing) { self.dayTarget = self.dayF; self.setState({ playing: false }); } else { self.dayF = 0; self.dayTarget = 6; self.setState({ playing: true }); } },
+      tiers: tiers, courseRows: courseRows, streak: streak, masteryOn: mastery, colorBtnBg: mastery ? 'rgba(89,117,54,.16)' : 'transparent',
+      toggleColor: function () { self.setState({ colorMode: mastery ? 'course' : 'mastery' }); },
+      keyOpen: S.keyOpen, keyRot: S.keyOpen ? 180 : 0, toggleKey: function () { self.setState({ keyOpen: !self.state.keyOpen }); },
+      panelsShown: !graph, toggleLabel: graph ? 'Show panels' : 'Hide panels', toggleBg: graph ? '#ebe6dc' : 'transparent', toggleRing: graph ? 'none' : '0 0 0 2px #597536',
+      toggleMode: function () { var g = !self.graph(); self.setState({ mode: g ? 'graph' : 'dashboard', lens: null, focusCourse: null, keyOpen: false }); if (g) { self.typed = -30; } },
+      zoomIn: function () { self.zoomBy(1.2); }, zoomOut: function () { self.zoomBy(1 / 1.2); }, zoomPct: Math.round(self.cam.s * 100) + '%',
+      onWheel: function (e) { if (!self.graph()) return; self.zoomBy(Math.pow(1.0015, -e.deltaY), self.local(e)); },
+      draft: S.draft, onDraft: function (e) { self.setState({ draft: e.target.value }); },
+      onAskKey: function (e) { if (e.key === 'Enter') self.submit(); }, ask: function () { self.submit(); },
+      prevMsg: function () { self.auto = false; self.advance(-1); }, nextMsg: function () { self.auto = false; self.advance(1); },
+      closeBubble: function () { self.setState({ bubbleOpen: false }); }, openBubble: function () { self.typed = -30; self.setState({ bubbleOpen: true }); },
+      toast: { show: !!S.toast, text: S.toast || '' },
+      onMove: function (e) { self.move(e); }, onUp: function () { self.endDrag(); }
+    });
+  }
+
+  // zoom about a point (the cursor), or about the middle of the stage
+  zoomBy(f, at) {
+    var C = this.cam, p = at || { x: 720, y: 450 }, wx = C.x + (p.x - 720) / C.s, wy = C.y + (p.y - 450) / C.s, s = Math.max(.32, Math.min(1.7, C.s * f));
+    this.fly(wx - (p.x - 720) / s, wy - (p.y - 450) / s, s); this.setState({ z: s });
+  }
+  submit() { var q = (this.state.draft || '').trim(); if (!q) return; this.setState({ draft: '' }); this.answer(q); }
+  startDrag(e, n) {
+    e.stopPropagation(); if (!this.root) return;
+    var p = this.toWorld(this.local(e)); this.dragN = n; this.dragFrom = p; this.dragMoved = false; this.dragLast = p;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+  move(e) {
+    if (!this.root) return; var lp = this.local(e); var O = this.off(); this.ptr = { x: (lp.x - 720) / (720 + O.x), y: (lp.y - 450) / (450 + O.y) };
+    if (this.lassoPts) { var lq = this.lassoPts[this.lassoPts.length - 1]; if (Math.hypot(lp.x - lq.x, lp.y - lq.y) > 5) this.lassoPts.push(lp); return; }
+    var P = this.panning;
+    if (P) { var dx = lp.x - P.p0.x, dy = lp.y - P.p0.y; if (Math.hypot(dx, dy) > 4) P.moved = true; if (P.moved) { this.cam.x = P.c0.x - dx / this.cam.s; this.cam.y = P.c0.y - dy / this.cam.s; this.clampCam(); } return; }
+    if (!this.dragN) return;
+    var p = this.toWorld(lp), n = this.dragN;
+    if (Math.hypot(p.x - this.dragFrom.x, p.y - this.dragFrom.y) > 4) this.dragMoved = true;
+    n.vx = (p.x - this.dragLast.x) * .9; n.vy = (p.y - this.dragLast.y) * .9; n.x = p.x; n.y = p.y; this.dragLast = p;
+  }
+  endDrag() {
+    if (this.lassoPts) { var pts = this.lassoPts; this.lassoPts = null; this.finishLasso(pts); return; }
+    var P = this.panning; if (P) { this.panning = null; if (!P.moved) this.pointArea(P.p0); return; }
+    var n = this.dragN; if (!n) return; this.dragN = null;
+    if (!this.dragMoved && this.graph() && this.state.wi && !n.hub) { this.togglePretend(n); return; }
+    if (!this.dragMoved) { if (this.graph()) this.show(this.nodeMsg(n)); else this.toast('Opens the ' + (n.hub ? COURSES[n.ci].short : n.name) + ' card'); }
+    else n.fling = 50;
+  }
+}
+</script>
+</body>
+</html>

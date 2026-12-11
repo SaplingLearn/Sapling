@@ -41,6 +41,16 @@ const KNOWN_BACK: Record<string, BackTarget> = {
 };
 
 /**
+ * A page whose name is known by its PATH, not by any `from`: it wins over the
+ * `from`'s label. Graph Mode lives under `/dashboard`, and its links say
+ * `from=dashboard` (the session's entry), so the label must come from where
+ * Back actually goes.
+ */
+const LABEL_BY_RETURN: Record<string, string> = {
+  "/dashboard/graph": "Graph Mode",
+};
+
+/**
  * A same-origin path we are willing to navigate to.
  *
  * One leading slash and no second one. `//evil.com` is protocol-relative
@@ -173,6 +183,9 @@ export function backTarget(
 ): BackTarget | null {
   const known = from ? KNOWN_BACK[from] : undefined;
   const path = safeReturnPath(returnTo);
-  if (path) return { label: known?.label ?? UNNAMED_BACK, href: path };
+  if (path) {
+    const named = LABEL_BY_RETURN[path.split(/[?#]/)[0]];
+    return { label: named ?? known?.label ?? UNNAMED_BACK, href: path };
+  }
   return known ?? null;
 }

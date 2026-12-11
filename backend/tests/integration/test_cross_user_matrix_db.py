@@ -63,7 +63,7 @@ def _requires_function_mode():
 def matrix_world(_reset_between_tests, db_conn, seeded_user):
     """On top of the rich baseline: a private room A owns that B is not in
     (with one message by A), a public room A owns, a pending friend request
-    A -> C, a flashcard set, a Library folder and a
+    A -> C, a flashcard set, a Library folder, a Graph Mode plan item and a
     lesson artifact of A's, and one private
     chunk of A's. Inserted with the service-role
     `table()`, like the seed; the autouse reset wipes them between tests.
@@ -114,6 +114,17 @@ def matrix_world(_reset_between_tests, db_conn, seeded_user):
     table("document_folders").insert({
         "id": m.FOLDER_ID, "user_id": m.USER_A, "course_id": m.COURSE_SHARED,
         "name": m.FOLDER_NAME,
+    })
+    # An open Graph Mode plan item of A's (the seed has none), on the very
+    # node `node_ids` resolves to: B's DELETE /plan carrying that id must
+    # leave this row as it is (it is fingerprinted in _A_ROWS).
+    planned = db_conn.execute(
+        m.ID_SOURCES["node_ids"].sql, {"a": m.USER_A, "b": m.USER_B},
+    ).fetchone()
+    assert planned, "A has no graph node to plan; the seed drifted"
+    table("study_plan_items").insert({
+        "id": m.PLAN_ITEM_ID, "user_id": m.USER_A,
+        "node_id": next(iter(planned.values())), "source": "ready",
     })
     from services import encryption
 
@@ -182,6 +193,7 @@ _A_ROWS: dict[str, str] = {
     "study_guides": _OWN.format(table="study_guides", col="user_id"),
     "graph_nodes": _OWN.format(table="graph_nodes", col="user_id"),
     "graph_edges": _OWN.format(table="graph_edges", col="user_id"),
+    "study_plan_items": _OWN.format(table="study_plan_items", col="user_id"),
     "node_mastery_events": "SELECT to_jsonb(t) AS j FROM node_mastery_events t "
                            "WHERE node_id IN (SELECT id FROM graph_nodes WHERE user_id = %(a)s)",
     "enrollments": _OWN.format(table="enrollments", col="user_id"),
@@ -272,6 +284,10 @@ def _db_user_scope_mode(request, monkeypatch):
     # exists to prove. Turning it on here puts the routes behind `require_self`
     # where the rest of the surface is, so the swap is genuinely judged.
     monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")
+    # Graph Mode likewise (its router 404s with `graph_mode` off): on, its
+    # resource probes reach the handlers and are judged on B's own map. A swap
+    # is a 403 either way (routes/graph_mode.py::_refuse_a_swap).
+    monkeypatch.setenv("SAPLING_FLAG_GRAPH_MODE", "on")
     user_jwt.clear_token_cache()
     if mode == "enforce":
         assert not user_jwt.config_problems(), (

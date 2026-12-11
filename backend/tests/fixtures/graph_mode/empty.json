@@ -1,0 +1,66 @@
+{
+  "name": "a course root and nothing else",
+  "now": "2026-12-03T12:00:00Z",
+  "nodes": [
+    {
+      "id": "r1",
+      "name": "Course 1",
+      "subject": "c1",
+      "color": "#60842c",
+      "course_id": "c1",
+      "mastery_score": 0,
+      "mastery_tier": "unexplored",
+      "is_subject_root": true
+    }
+  ],
+  "edges": [
+    {
+      "source": "a",
+      "target": "b",
+      "strength": 0.6,
+      "relationship_type": "prerequisite"
+    },
+    {
+      "source": 1,
+      "target": 2
+    }
+  ],
+  "assignments": [],
+  "courses": [
+    {
+      "course_id": "c1",
+      "course_name": "Course 1"
+    }
+  ],
+  "coverage_by_exam": {},
+  "expected": {
+    "stages": {},
+    "exam_risk_stages": {},
+    "concepts": {},
+    "ready_order": [],
+    "routes": {
+      "r1": null,
+      "zz": null
+    },
+    "traces": {
+      "r1": null,
+      "zz": null
+    },
+    "what_ifs": [
+      {
+        "pretend": [],
+        "opens": [],
+        "courses": []
+      },
+      {
+        "pretend": [
+          "r1",
+          "zz"
+        ],
+        "opens": [],
+        "courses": []
+      }
+    ],
+    "exams": []
+  }
+}

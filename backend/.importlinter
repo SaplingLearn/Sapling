@@ -138,6 +138,7 @@ source_modules =
     services.documents
     services.flashcards
     services.gradebook
+    services.graph_mode
     services.gradescope
     services.grounding
     services.journal
@@ -156,6 +157,7 @@ forbidden_modules =
     services.documents.*
     services.flashcards.*
     services.gradebook.*
+    services.graph_mode.*
     services.gradescope.*
     services.grounding.*
     services.journal.*

@@ -65,6 +65,7 @@ AgentTask = Literal[
     "artifact_request",
     "quiz_context",
     "concept_scan", "concept_describe", "concept_edges", "concept_prune",
+    "concept_bridges",
     "ocr_vision",
     "topic_checklist",
     # Learning loop series (spec §2 slots): check-item generation (PKG-04).
@@ -150,6 +151,9 @@ _DEFAULTS: dict[AgentTask, str] = {
     "concept_edges": "claude-haiku-5-5",
     # Which graph entries are course logistics or another subject, not concepts.
     "concept_prune": "claude-haiku-5-5",
+    # Graph Mode bridges: which concepts of two courses are the same idea
+    # (the graph.bridges.refresh job, services/graph_mode/bridges.py).
+    "concept_bridges": "claude-haiku-5-5",
     # Page-image OCR (handwritten/scanned coursework). Must be a
     # vision-capable model; every Claude model takes image input.
     "ocr_vision": "claude-haiku-5-5",
@@ -274,6 +278,7 @@ _GEMINI_FALLBACKS: dict[AgentTask, str | None] = {
     "concept_describe": "gemini-2.5-flash-lite",
     "concept_edges": "gemini-2.5-flash",
     "concept_prune": "gemini-2.5-flash",
+    "concept_bridges": "gemini-2.5-flash-lite",
     "ocr_vision": "gemini-2.5-flash",
     "decision": "gemini-2.5-flash-lite",
     # Learning loop (see above): each slot's Gemini-era default.
@@ -328,6 +333,10 @@ _SLOT_TIMEOUT_S: dict[AgentTask, float] = {
     "concept_edges": 180.0,
     "concept_prune": 180.0,
     "note_chat": 180.0,
+    # Worker-side (graph.bridges.refresh), one call per pair of courses: two
+    # capped concept lists in, a short capped list out. Nobody waits on it, so
+    # the bound only has to stop a hung call holding the job.
+    "concept_bridges": 120.0,
     # Streamed in the SSE routes: the read (inter-chunk) bound.
     "chat_tutor": 180.0,
     # Latency-sensitive, short output.
@@ -444,6 +453,8 @@ _ANTHROPIC_EFFORT: dict[AgentTask, Literal["low", "medium", "high"]] = {
     # Relational reasoning over a whole course (up to ~110 concepts at once).
     "concept_edges": "medium",
     "concept_prune": "medium",
+    # Matching two short lists by meaning; a short answer, no long reasoning.
+    "concept_bridges": "low",
     "ocr_vision": "medium",
     "decision": "low",
     # Learning-loop slots, on Claude since 2026-11-19, their Claude eval pass

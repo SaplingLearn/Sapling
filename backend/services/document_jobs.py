@@ -1030,6 +1030,7 @@ def _post_roll(docs, *, user_id: str, offering_id: str, doc_id: str,
         ("update_course_context", docs._refresh_course_context, (offering_id, user_id)),
         ("check_upload_achievements", docs._check_upload_achievements, (user_id,)),
         index_step,
+        ("refresh_concept_bridges", docs._refresh_concept_bridges, (user_id,)),
     )
     for label, fn, args in steps:
         try:

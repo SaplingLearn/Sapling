@@ -23,6 +23,7 @@ from db.connection import table
 from services.academics import offering_course_id, require_course_enrollment
 from services.concept_dedupe import MAX_NEW_CONCEPTS_PER_DOCUMENT, plan_concepts
 from services.documents.errors import ConceptScanFailed
+from services.documents.post_roll import _refresh_concept_bridges
 from services.encryption import bind, decrypt_if_present, decrypt_json
 from services.graph_service import apply_graph_update
 from services.request_context import current_request_id
@@ -216,9 +217,14 @@ def _scan_concepts_for_course(
     after_rows = table("graph_nodes").select(
         "id", filters={"user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}"},
     ) or []
+    added = max(0, len(after_rows) - before_count)
+    if added:
+        # Graph Mode: new concepts landed, so the bridges may have changed.
+        # Queued only (never inline), and never raises.
+        _refresh_concept_bridges(user_id)
     return {
         "concepts": concepts,
-        "added": max(0, len(after_rows) - before_count),
+        "added": added,
         "existing": len(existing_concepts),
         **capped,
     }

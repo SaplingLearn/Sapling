@@ -3,7 +3,7 @@
   "max-lines": {
     "src/app/(shell)/notetaker/page.tsx": 894,
     "src/components/Gradebook/GradescopeSyncModal.tsx": 1013,
-    "src/components/graph/KnowledgeGraph2D.tsx": 1313,
+    "src/components/graph/KnowledgeGraph2D.tsx": 1312,
     "src/components/screens/Admin.tsx": 1048,
     "src/components/screens/AdminAnalytics.tsx": 898,
     "src/components/screens/Gradebook/Course.tsx": 1166,

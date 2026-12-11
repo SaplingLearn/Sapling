@@ -9,7 +9,15 @@ import { BAR_BUTTON, StageSearch } from "./StageSearch";
 import { ConceptCard } from "./ConceptCard";
 import { cardMastery } from "../graph/concept/conceptModel";
 import { useConceptHistory, type ConceptHistory } from "../graph/concept/useConceptActions";
+import { useCardFacts } from "./useCardFacts";
+import { graphModeHref, rememberDashboardOrigin, takeExitFocus } from "@/lib/graphMode/href";
+import { arriveOnDashboard, returnFrame, startCrossing } from "@/lib/graphMode/handoff";
+import { rememberGraph } from "@/lib/graph/lastGraph";
+import { useActiveSemester } from "@/lib/useActiveSemester";
 import { cn } from "@/lib/cn";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useFlag } from "@/context/FlagsContext";
 import { MASTERY_PALETTE, TIER_OPACITY, type MasteryTier } from "@/lib/graph/nodeStyle";
 import { graphUsesSkill, tierWord } from "@/lib/levels";
 import { ConceptCapNote } from "../concepts/ConceptCapNote";
@@ -123,6 +131,13 @@ export type StageRecording = {
   navigate?: (href: string) => void;
 };
 
+/** The cards' quiz history and sessions: a recording's own sample, else the
+ *  student's, fetched. */
+function useStageHistory(userId: string | null | undefined, recording: StageRecording | undefined): ConceptHistory {
+  const fetched = useConceptHistory(userId);
+  return recording?.history ?? fetched;
+}
+
 /**
  * Frosted glass behind the text that sits on the graph: an oval of blur
  * round each line that builds up toward the words. Three layers stack: a
@@ -221,8 +236,10 @@ export function DashboardStage({
   // Hovering a node peeks its card beside it; a click opens that card (not
   // straight to /learn: Learn this is one press away there).
   const concepts = useStageConcepts({ nodes, edges, focusNodeId });
-  const fetched = useConceptHistory(userId);
-  const history = recording?.history ?? fetched;
+  const history = useStageHistory(userId, recording);
+  // Status, Needed first and Unlocks on the card, as Graph Mode reads them
+  // (graph_mode on only: off, the card is as it was).
+  const factsFor = useCardFacts(nodes, edges);
   const toggleLabel = shown ? "Hide panels" : "Show panels";
   const [storedMode, setColorMode] = useGraphColorMode();
   const colorMode = recording ? "course" : storedMode;
@@ -232,9 +249,17 @@ export function DashboardStage({
   // the words, so nothing is lost.
   const frost = !recording;
   const mastery = colorMode === "mastery";
+  // Back from Graph Mode's Exit, the cards return as they left (build spec
+  // "The transition"). Any other arrival: nothing happens here.
+  const stageRef = React.useRef<HTMLDivElement | null>(null);
+  React.useLayoutEffect(() => (stageRef.current ? arriveOnDashboard(stageRef.current) : undefined), []);
+  // Back from that Exit, the graph opens where the morph lands: as it was
+  // drawn at the click, not reframed. Read once, at mount (null otherwise).
+  const [openOn] = React.useState(returnFrame);
 
   return (
     <div
+      ref={stageRef}
       data-testid="dashboard-stage"
       className="relative flex-1 min-h-150 overflow-hidden [background:var(--surface-stage)]"
     >
@@ -270,6 +295,7 @@ export function DashboardStage({
             zoomControlsSlot={zoomSlot}
             colorMode={colorMode}
             bleed={STAGE_BLEED}
+            openOn={openOn}
           />
         )}
       </div>
@@ -289,6 +315,7 @@ export function DashboardStage({
           node={concepts.card.node}
           state={concepts.card.state}
           mastery={cardMastery(concepts.card.node, nodes)}
+          facts={factsFor(concepts.card.node.id)}
           userId={userId}
           reload={reload}
           onClose={() => concepts.setSelected(null)}
@@ -385,9 +412,83 @@ export function DashboardStage({
             <path d="M15 4v16" />
           </svg>
         </button>
+        {/* The landing page's recording plays a sample student: no crossing
+            over, and its graph is not remembered for Graph Mode. */}
+        <GraphModeLink node={concepts.selected?.id ?? null} q={concepts.query} nodes={nodes} edges={edges} colorMode={colorMode} off={!!recording} />
         <span aria-hidden="true" className="w-px h-4 mx-0.5 bg-border" />
         <div ref={setZoomSlot} />
       </div>
     </div>
+  );
+}
+
+/**
+ * Switches to Graph Mode (flag `graph_mode`); this graph keeps its own view.
+ *
+ * The link carries what the student is looking at — the open card, the term
+ * and the search — so the map opens on it rather than on nothing
+ * (docs/design/graph-mode-spec.html, "The transition"). The colour mode needs no param:
+ * both graphs read it from `GRAPH_COLOR_STORAGE_KEY`.
+ */
+function GraphModeLink({ node, q, nodes, edges, colorMode, off }: {
+  node: string | null;
+  q: string;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  colorMode: string;
+  /** The landing page's recording: no link, and nothing remembered. */
+  off: boolean;
+}) {
+  const [semester] = useActiveSemester();
+  const router = useRouter();
+  // Graph Mode draws this graph while its own load is in flight, so crossing
+  // over never shows an empty map. Kept beside the link that crosses over.
+  React.useEffect(() => {
+    if (!off) rememberGraph({ nodes, edges, semester });
+  }, [nodes, edges, semester, off]);
+  const href = graphModeHref({ node, semester, q });
+  const on = useFlag("graph_mode") === "on";
+  // Back from Graph Mode's Exit, focus returns to this link: going in, the
+  // shell turned inert under the map and the link lost it.
+  const linkRef = React.useRef<HTMLAnchorElement | null>(null);
+  React.useEffect(() => {
+    if (on && !off && takeExitFocus()) linkRef.current?.focus({ preventScroll: true });
+  }, [on, off]);
+  /** The cards leave and the graph stays (build spec "The transition"); the
+   *  page changes once they are gone. A new-tab click is the browser's. */
+  // The page change waiting on the cards' leave; dropped if the link unmounts first.
+  const crossTimer = React.useRef<number | undefined>(undefined);
+  React.useEffect(() => () => window.clearTimeout(crossTimer.current), []);
+  const cross = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    rememberDashboardOrigin(window.location.pathname + window.location.search);
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    const wait = startCrossing(e.currentTarget, { semester, node, q, colorMode });
+    window.clearTimeout(crossTimer.current);
+    crossTimer.current = window.setTimeout(() => router.push(href), wait);
+  };
+  if (!on || off) return null;
+  return (
+    <Link
+      ref={linkRef}
+      href={href}
+      // Fetched ahead, so the page changes mid-transition with no loading screen.
+      prefetch
+      // Exit can then go back to this entry instead of pushing a new one.
+      // It must be the URL we are actually on, which is what `router.back()`
+      // would return to — NOT `dashboardHref(node)`: the open card lives in
+      // component state, not in the dashboard's URL, so the entry behind us
+      // usually carries no `?node=` at all.
+      onClick={cross}
+      data-testid="dashboard-graph-mode"
+      aria-label="Open Graph Mode"
+      title="Graph Mode"
+      className={cn(BAR_BUTTON, "inline-flex items-center w-auto gap-1 px-1.5 text-xs font-medium no-underline")}
+    >
+      <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+      </svg>
+      Graph Mode
+    </Link>
   );
 }

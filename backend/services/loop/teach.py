@@ -11,7 +11,7 @@ from models import ActionBody, ChatBody, StartSessionBody
 from services import abuse_limits
 from services.agent_events import SaplingEvent
 from services.request_limits import aenforce_abuse_limit
-from services.tutor import _consume_pending_off_loop
+from services.tutor import _consume_pending_off_loop, map_block
 from services.tutor_activity import (
     artifact_decided,
     artifact_deciding,
@@ -22,7 +22,7 @@ from services.tutor_attachments import attached_documents
 from services.tutor_artifacts import artifact_making, decide_artifact, might_ask_artifact, respond_artifact
 
 from services.loop.flags import _ACTION_PROMPTS
-from services.loop.state import _agate, _teaching_open
+from services.loop.state import _agate, _is_just_ask_session, _teaching_open
 from services.loop.turn import _LoopTurn
 from services.loop.opener import _LoopOpener
 from services.loop.runner import _json_turn, _sse
@@ -85,30 +85,69 @@ async def _artifact_step(turn: _LoopTurn):
         yield row_ev
 
 
+# ── A turn asked from Graph Mode (Clov, docs/design/graph-mode.md) ──
+
+
+async def _map_blocks(body: ChatBody | StartSessionBody) -> tuple[str, ...]:
+    """What the map is showing, for a turn that carries a `graph_context`:
+    one server-built block, rebuilt from the ids alone
+    (services/tutor/map_context.py). An id that is not a concept on the
+    student's own map is a 404, raised here before the turn opens, runs or
+    writes anything; so is any context while `graph_mode` is off for the
+    student (map_block checks the flag first, the router's 404). Empty for
+    every other turn.
+
+    The context belongs to a just-ask chat only (docs/design/graph-mode.md):
+    a start that carries one is one (`StartSessionBody` refuses it on any
+    other origin), and a follow-up's is IGNORED unless its session is the
+    student's own just-ask chat, so a teaching session is never handed the
+    map block nor loses its artifact step. Ignored, like the body's other
+    hints, rather than refused: the turn is still the student's message."""
+    ctx = body.graph_context
+    if ctx is None:
+        return ()
+    if isinstance(body, ChatBody) and not await asyncio.to_thread(
+        _is_just_ask_session, body.session_id, body.user_id
+    ):
+        return ()
+    return (await map_block(body.user_id, ctx),)
+
+
+def _told(turn: _LoopTurn, blocks: tuple[str, ...]) -> _LoopTurn:
+    """The turn, carrying `blocks` after its own context."""
+    turn.more_blocks = blocks
+    return turn
+
+
 async def chat(body: ChatBody, request: Request):
     """A student's chat turn; a message asking the Tutor to make an artifact
-    makes it first, and the answer carries it (`artifact`, `_artifact_step`)."""
+    makes it first, and the answer carries it (`artifact`, `_artifact_step`).
+    A turn asked from Graph Mode (`graph_context`) is told the map instead and
+    makes no artifact: the panel has nowhere to show one."""
     await _agate(body.user_id, request)
+    blocks = await _map_blocks(body)
     await _consume_pending_off_loop(body.session_id, body.user_id)
     await asyncio.to_thread(_teaching_open, body.session_id, body.user_id)  # #117: off the loop
     return await _json_turn(
-        lambda: _LoopTurn(body=body, request=request, message=body.message),
+        lambda: _told(_LoopTurn(body=body, request=request, message=body.message), blocks),
         "loop chat agent",
-        prepare=_artifact_step,
+        prepare=None if blocks else _artifact_step,
     )
 
 
 async def chat_stream(body: ChatBody, request: Request):
     """The streamed chat turn; an artifact the message asks for is made first
-    (`progress`, then `artifact`, before the reply's events)."""
+    (`progress`, then `artifact`, before the reply's events). A turn asked
+    from Graph Mode: as `chat`."""
     await _agate(body.user_id, request)
+    blocks = await _map_blocks(body)
     await _consume_pending_off_loop(body.session_id, body.user_id)
     await asyncio.to_thread(_teaching_open, body.session_id, body.user_id)  # #117: off the loop
     # #117: building the turn reads the session's state; off the event loop
     turn = await asyncio.to_thread(
-        _LoopTurn, body=body, request=request, message=body.message
+        lambda: _told(_LoopTurn(body=body, request=request, message=body.message), blocks)
     )
-    return _sse(turn, prepare=_artifact_step)
+    return _sse(turn, prepare=None if blocks else _artifact_step)
 
 
 async def action(body: ActionBody, request: Request):
@@ -158,6 +197,12 @@ async def _first_chat_prepare(turn: _LoopTurn):
     yield SaplingEvent(type="session", step="loop", message="Session.", data={"session_id": turn.session_id})
     async for ev in _artifact_step(turn):
         yield ev
+
+
+async def _session_event(turn: _LoopTurn):
+    """A Graph Mode chat start's stream: the `session` event alone (no
+    artifact step, as on its later turns)."""
+    yield SaplingEvent(type="session", step="loop", message="Session.", data={"session_id": turn.session_id})
 
 
 def _first_message(body: StartSessionBody) -> str | None:
@@ -217,17 +262,20 @@ async def start_session(body: StartSessionBody, request: Request, *, practice_ex
 async def start_session_stream(body: StartSessionBody, request: Request):
     """The streamed start. A just-ask chat with `message` streams that
     message's turn: a `session` event naming the chat first, then POST
-    /chat/stream's events; its `done` also carries `session_id`."""
+    /chat/stream's events; its `done` also carries `session_id`. One asked
+    from Graph Mode (`graph_context`) is told the map, like its later turns."""
     await _agate(body.user_id, request)
     first = _first_message(body)
     if first is not None:
         await aenforce_abuse_limit(abuse_limits.TUTOR_TURN, body.user_id)
         # a file that is not the student's own refuses the start before any chat opens
         await asyncio.to_thread(attached_documents, body.user_id, body.document_ids)
+        # so does a map id that is not the student's own
+        blocks = await _map_blocks(body)
         chat_body = await _open_chat(body, request, first)
         # #117: building the turn reads the session's state; off the event loop
         return _sse(await asyncio.to_thread(
-            _FirstChatTurn, body=chat_body, request=request, message=first
-        ), prepare=_first_chat_prepare)
+            lambda: _told(_FirstChatTurn(body=chat_body, request=request, message=first), blocks)
+        ), prepare=_session_event if blocks else _first_chat_prepare)
     # #117: the opener's reads, off the event loop
     return _sse(await asyncio.to_thread(_LoopOpener, body=body, request=request))

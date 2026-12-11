@@ -431,6 +431,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
             "item_positions": "which plan slots of a session the caller owns hold a question",
             "last_position": "the highest position in the session of an item proved to be theirs",
             "recent_questions": "the student's own recent items, through sessions!inner(user_id)",
+            "concept_answers": "Graph Mode's signals: the student's own items through "
+                               "sessions!inner(user_id), then those items' answers",
             "list_source_sets": "the student's own source sets, filtered on user_id",
             "source_set_context": "titles of the student's own documents and the practice "
                                   "sessions built from a set, each filtered on user_id",

@@ -17,6 +17,10 @@ import { useStreamKeys } from "./streamKeys";
 import { AttachButton, AttachedChips, SentFiles, useAttached, type AttachedFile, type AttachSource } from "./AttachPicker";
 import type { TutorActivityRow } from "@/lib/tutorActivity";
 
+import { useFlagMap } from "@/context/FlagsContext";
+import { useDictation, useVoiceTurns } from "./useVoice";
+import { MicButton, ReadAloudToggle, VoiceStatus, type ReadAloud } from "./VoiceControls";
+
 export type { ComposerAnswer } from "./ComposerFrames";
 
 // MarkdownChat statically imports mermaid, katex, highlight.js, and the
@@ -175,6 +179,7 @@ export function ChatPanel({
   sessionKey = "",
 }: ChatPanelProps) {
   const isStreaming = streamingText !== null && streamingText !== undefined;
+  const voice = useVoiceTurns(useFlagMap().flags.voice_tutor === "on", messages, isStreaming, onSend);
 
   const { scroll: logRef, content: contentRef, cushion: cushionRef, onScroll, ease, jump, hold } = useFollowBottom();
 
@@ -242,7 +247,9 @@ export function ChatPanel({
       {footer ? (
         <div data-testid="tutor-readonly-footer" className={cn("flex shrink-0 flex-wrap items-center gap-3 border-t border-t-border bg-bg-panel py-3.5", CHAT_COLUMN)}>{footer}</div>
       ) : <ChatInputBar
-        onSend={onSend}
+        onSend={voice.on ? voice.sendTyped : onSend}
+        onVoiceSend={voice.on ? voice.sendSpoken : undefined}
+        readAloud={voice.on ? voice.readAloud : undefined}
         disabled={disabled || isStreaming}
         placeholder={placeholder}
         draftSeed={draftSeed}
@@ -269,6 +276,9 @@ export function ChatIndent({ children }: { children: React.ReactNode }) {
 
 interface ChatInputBarProps {
   onSend: (text: string, files: readonly AttachedFile[]) => void;
+  /** Voice on (flag `voice_tutor`): send what was said (its reply is read aloud). */
+  onVoiceSend?: (text: string) => void;
+  readAloud?: ReadAloud;
   disabled?: boolean;
   placeholder: string;
   draftSeed?: string;
@@ -286,6 +296,8 @@ interface ChatInputBarProps {
 
 const ChatInputBar = React.memo(function ChatInputBar({
   onSend,
+  onVoiceSend,
+  readAloud,
   disabled,
   placeholder,
   draftSeed,
@@ -329,6 +341,18 @@ const ChatInputBar = React.memo(function ChatInputBar({
     if (!active || active === document.body) inputRef.current?.focus();
   }, [disabled, inputRef]);
 
+  // What was said joins anything already typed. While a reply is still
+  // streaming it can't be sent yet, so it waits in the box.
+  const dictation = useDictation((spoken) => {
+    const combined = [text.trim(), spoken].filter(Boolean).join(" ");
+    if (disabled || !onVoiceSend) {
+      setText(combined);
+      return;
+    }
+    onVoiceSend(combined);
+    setText("");
+  }, { cancelOnEscape: true });
+
   const submit = () => {
     const trimmed = text.trim();
     if (!trimmed || disabled) return;
@@ -363,6 +387,7 @@ const ChatInputBar = React.memo(function ChatInputBar({
       rows={1}
     />
   );
+  const voiced = onVoiceSend ? readAloud : undefined;
   // Stopping a reply that is still arriving: Send turns into Stop.
   const stop = streaming && onStop ? <RoundStop onStop={onStop} /> : null;
   // "+": Library files picked for this message, shown as chips above the field
@@ -379,7 +404,11 @@ const ChatInputBar = React.memo(function ChatInputBar({
       <ComposerCard testId={answer ? "loop-answer-box" : undefined} graded={answer?.graded} field={field}
         left={answer ? <>{answer.hint}{answer.skip}</> : plus}
         head={answer ? undefined : <AttachedChips files={attached.picked} onRemove={attached.remove} />}
-        right={stop ?? <RoundSend testId="tutor-send" ready={ready} onClick={submit} disabled={!ready} />} />
+        right={<>
+          {voiced && <><ReadAloudToggle readAloud={voiced} /><MicButton dictation={dictation} disabled={disabled} /></>}
+          {stop ?? <RoundSend testId="tutor-send" ready={ready} onClick={submit} disabled={!ready} />}
+        </>} />
+      {voiced && <VoiceStatus dictation={dictation} readAloud={voiced} />}
     </div>
   );
 });

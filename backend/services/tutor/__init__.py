@@ -59,6 +59,8 @@ _PUBLIC = {
     "start_session": "turns",
     "start_session_stream": "streams",
     "note_title_version": "note_topic",
+    # Graph Mode (Clov): what a turn asked from the map is told (services/loop/teach.py)
+    "map_block": "map_context",
 }
 
 __all__ = sorted(_PUBLIC)

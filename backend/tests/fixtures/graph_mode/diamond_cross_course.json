@@ -1,0 +1,402 @@
+{
+  "name": "diamond across two courses, with bad edges",
+  "now": "2026-12-03T12:00:00Z",
+  "nodes": [
+    {
+      "id": "r1",
+      "name": "Course 1",
+      "subject": "c1",
+      "color": "#60842c",
+      "course_id": "c1",
+      "mastery_score": 0,
+      "mastery_tier": "unexplored",
+      "is_subject_root": true
+    },
+    {
+      "id": "r2",
+      "name": "Course 2",
+      "subject": "c2",
+      "color": "#60842c",
+      "course_id": "c2",
+      "mastery_score": 0,
+      "mastery_tier": "unexplored",
+      "is_subject_root": true
+    },
+    {
+      "id": "t",
+      "name": "t",
+      "subject": "c1",
+      "color": "#60842c",
+      "course_id": "c1",
+      "mastery_score": 0.9,
+      "mastery_tier": "mastered",
+      "last_studied_at": "2026-11-30T12:00:00Z"
+    },
+    {
+      "id": "l",
+      "name": "l",
+      "subject": "c1",
+      "color": "#60842c",
+      "course_id": "c1",
+      "mastery_score": 0.8,
+      "mastery_tier": "mastered",
+      "last_studied_at": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "r",
+      "name": "r",
+      "subject": "c1",
+      "color": "#60842c",
+      "course_id": "c1",
+      "mastery_score": 0.4,
+      "mastery_tier": "learning",
+      "last_studied_at": "2026-12-02T12:00:00Z"
+    },
+    {
+      "id": "u",
+      "name": "u",
+      "subject": "c1",
+      "color": "#60842c",
+      "course_id": "c1",
+      "mastery_score": 0,
+      "mastery_tier": "unexplored"
+    },
+    {
+      "id": "m",
+      "name": "m",
+      "subject": "c2",
+      "color": "#60842c",
+      "course_id": "c2",
+      "mastery_score": 0.5,
+      "mastery_tier": "learning",
+      "last_studied_at": "2026-11-23T12:00:00Z"
+    },
+    {
+      "id": "n",
+      "name": "n",
+      "subject": "c2",
+      "color": "#60842c",
+      "course_id": "c2",
+      "mastery_score": 0,
+      "mastery_tier": "unexplored"
+    },
+    {
+      "id": "o",
+      "name": "o",
+      "subject": "c2",
+      "color": "#60842c",
+      "course_id": "c2",
+      "mastery_score": 0,
+      "mastery_tier": "unexplored"
+    }
+  ],
+  "edges": [
+    {
+      "source": "t",
+      "target": "l",
+      "strength": 0.6,
+      "relationship_type": "prerequisite"
+    },
+    {
+      "source": "t",
+      "target": "r",
+      "strength": 0.6,
+      "relationship_type": "prerequisite"
+    },
+    {
+      "source": "l",
+      "target": "u",
+      "strength": 0.6,
+      "relationship_type": "prerequisite"
+    },
+    {
+      "source": "r",
+      "target": "u",
+      "strength": 0.6,
+      "relationship_type": "builds_on"
+    },
+    {
+      "source": "u",
+      "target": "n",
+      "strength": 0.6,
+      "relationship_type": "prerequisite"
+    },
+    {
+      "source": "m",
+      "target": "n",
+      "strength": 0.6,
+      "relationship_type": "prerequisite"
+    },
+    {
+      "source": "t",
+      "target": "ghost",
+      "strength": 0.6,
+      "relationship_type": "prerequisite"
+    },
+    {
+      "source": "ghost",
+      "target": "t",
+      "strength": 0.6,
+      "relationship_type": "prerequisite"
+    },
+    {
+      "source": 7,
+      "target": "u",
+      "strength": 1,
+      "relationship_type": "prerequisite"
+    },
+    {
+      "source": "t",
+      "target": null,
+      "strength": 1,
+      "relationship_type": "prerequisite"
+    },
+    {
+      "source": "l",
+      "target": "m",
+      "strength": 0.6,
+      "relationship_type": "related"
+    },
+    {
+      "source": "t",
+      "target": "o",
+      "strength": 0.6,
+      "relationship_type": "part_of"
+    }
+  ],
+  "assignments": [],
+  "courses": [
+    {
+      "course_id": "c1",
+      "course_name": "Course 1"
+    },
+    {
+      "course_id": "c2",
+      "course_name": "Course 2"
+    }
+  ],
+  "coverage_by_exam": {},
+  "expected": {
+    "stages": {
+      "t": "mastered",
+      "l": "mastered",
+      "r": "progress",
+      "u": "new",
+      "m": "fading",
+      "n": "new",
+      "o": "ready"
+    },
+    "exam_risk_stages": {
+      "l": "fading",
+      "r": "fading"
+    },
+    "concepts": {
+      "t": {
+        "pre": [],
+        "desc": 4,
+        "down": 3,
+        "ready": false
+      },
+      "l": {
+        "pre": [
+          "t"
+        ],
+        "desc": 2,
+        "down": 2,
+        "ready": false
+      },
+      "r": {
+        "pre": [
+          "t"
+        ],
+        "desc": 2,
+        "down": 2,
+        "ready": true
+      },
+      "u": {
+        "pre": [
+          "l",
+          "r"
+        ],
+        "desc": 1,
+        "down": 1,
+        "ready": false
+      },
+      "m": {
+        "pre": [],
+        "desc": 1,
+        "down": 1,
+        "ready": true
+      },
+      "n": {
+        "pre": [
+          "m",
+          "u"
+        ],
+        "desc": 0,
+        "down": 0,
+        "ready": false
+      },
+      "o": {
+        "pre": [],
+        "desc": 0,
+        "down": 0,
+        "ready": true
+      }
+    },
+    "ready_order": [
+      "r",
+      "m",
+      "o"
+    ],
+    "routes": {
+      "n": {
+        "stops": [
+          "m",
+          "r",
+          "u",
+          "n"
+        ],
+        "minutes": [
+          15,
+          20,
+          35,
+          35
+        ],
+        "total": 105,
+        "from": null,
+        "skipped": [
+          "l",
+          "t"
+        ]
+      },
+      "u": {
+        "stops": [
+          "r",
+          "u"
+        ],
+        "minutes": [
+          20,
+          35
+        ],
+        "total": 55,
+        "from": "t",
+        "skipped": [
+          "l",
+          "t"
+        ]
+      },
+      "r": {
+        "stops": [
+          "r"
+        ],
+        "minutes": [
+          20
+        ],
+        "total": 20,
+        "from": "t",
+        "skipped": [
+          "t"
+        ]
+      },
+      "o": {
+        "stops": [
+          "o"
+        ],
+        "minutes": [
+          35
+        ],
+        "total": 35,
+        "from": null,
+        "skipped": []
+      }
+    },
+    "traces": {
+      "n": [
+        "n",
+        "u",
+        "r"
+      ],
+      "u": [
+        "u",
+        "r"
+      ],
+      "r": null,
+      "m": null,
+      "o": null
+    },
+    "what_ifs": [
+      {
+        "pretend": [
+          "r"
+        ],
+        "opens": [
+          "u"
+        ],
+        "courses": [
+          {
+            "course_id": "c1",
+            "from": 0.525,
+            "to": 0.625
+          }
+        ]
+      },
+      {
+        "pretend": [
+          "r",
+          "m"
+        ],
+        "opens": [
+          "u"
+        ],
+        "courses": [
+          {
+            "course_id": "c1",
+            "from": 0.525,
+            "to": 0.625
+          },
+          {
+            "course_id": "c2",
+            "from": 0.16666666666666666,
+            "to": 0.26666666666666666
+          }
+        ]
+      },
+      {
+        "pretend": [
+          "u"
+        ],
+        "opens": [],
+        "courses": [
+          {
+            "course_id": "c1",
+            "from": 0.525,
+            "to": 0.725
+          }
+        ]
+      },
+      {
+        "pretend": [
+          "m",
+          "u"
+        ],
+        "opens": [
+          "n"
+        ],
+        "courses": [
+          {
+            "course_id": "c1",
+            "from": 0.525,
+            "to": 0.725
+          },
+          {
+            "course_id": "c2",
+            "from": 0.16666666666666666,
+            "to": 0.26666666666666666
+          }
+        ]
+      }
+    ],
+    "exams": []
+  }
+}

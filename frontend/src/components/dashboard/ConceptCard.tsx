@@ -5,11 +5,14 @@
  * it to stay on screen and follows the node as the graph settles or pans).
  *
  * Hovering a node peeks it: the card's head only (course, name, mastery,
- * tier and when it was last studied), not focusable and not in the way of
- * the pointer. Clicking the node opens the SAME card: its head stays put
+ * status and when it was last studied, then what it needs first and
+ * unlocks), not focusable and not in the way of the pointer. The status is
+ * the Study page's, with Graph Mode's tile beside it (`lib/graphMode/facts`),
+ * so a concept reads the same on the home graph, in Graph Mode and on Study. Clicking the node opens the SAME card: its head stays put
  * (the card is aligned to the node's top) and the rest grows down out of it,
  * the actions first: Learn this, Quick quiz (with the learning loop on:
- * Teach, Quiz, Cards and Guide, W8.2), then its recent quizzes and
+ * Teach, Quiz, Cards and Guide, W8.2), then any tools the host adds (Graph
+ * Mode's map tools), its recent quizzes and
  * sessions, then Add concept (a course's card adds to that course; a
  * concept's adds a related one, linked to it) and Delete. Escape (after
  * leaving a half-typed concept), the close button or a press outside closes
@@ -18,6 +21,9 @@
 import React from "react";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui";
 import { Icon } from "../Icon";
+import { StatusTile } from "../graphMode/StatusTile";
+import { STAGES } from "@/lib/graphMode/status";
+import type { ConceptFacts } from "@/lib/graphMode/facts";
 import type { GraphNode } from "@/lib/data";
 import { cn } from "@/lib/cn";
 import { relativeStudied } from "@/lib/quiz/relativeTime";
@@ -59,6 +65,7 @@ function useNodeElement(scope: string, nodeId: string): Element | null {
 
 export function ConceptCard({
   node, state, mastery, userId, reload, onClose, history, scope = "dashboard-stage", container, navigate, sideOffset = 14,
+  facts = null, returnPath = dashboardConceptHref, tools, keepClear,
 }: {
   node: GraphNode;
   state: ConceptCardState;
@@ -78,6 +85,15 @@ export function ConceptCard({
   /** The gap from the node's dot to the card (a host whose names run wider
    *  than the dot keeps the card clear of them). */
   sideOffset?: number;
+  /** Status, Needed first and Unlocks (`factsReader`); null for a course. */
+  facts?: ConceptFacts | null;
+  /** Where a quiz from the card comes back to, on this concept. */
+  returnPath?: (conceptId?: string) => string;
+  /** The host's own actions, under Learn this and Quick quiz. */
+  tools?: React.ReactNode;
+  /** Room the card leaves at the window's edges, for a host with its own
+   *  chrome there (Graph Mode's toolbar). Left out: the popover's default. */
+  keepClear?: { top?: number; right?: number; bottom?: number; left?: number };
 }) {
   const open = state === "open";
   const el = useNodeElement(scope, node.id);
@@ -92,7 +108,7 @@ export function ConceptCard({
   );
   const actions = useConceptActions({
     userId, selected: open ? node : null, setSelected: (n) => { if (!n) onClose(); }, reload,
-    source: "dashboard", returnPath: dashboardConceptHref, history, navigate,
+    source: "dashboard", returnPath, history, navigate,
   });
   const courseId = node.course_id || (node.is_subject_root ? node.id.replace(/^subject_root__/, "") : null);
   const add = useAddConcept({ userId, courseId, selected: node.is_subject_root ? null : node, reload });
@@ -119,6 +135,7 @@ export function ConceptCard({
         sideOffset={sideOffset}
         alignOffset={-12}
         updatePositionStrategy="always"
+        collisionPadding={keepClear}
         container={container}
         width="w-72"
         data-testid="stage-concept-card"
@@ -128,7 +145,7 @@ export function ConceptCard({
         onEscapeKeyDown={(e) => {
           // The bar's search handles its own Escape (it clears and closes
           // the search); the card it opened stays.
-          if ((e.target as Element | null)?.closest?.('[data-testid="stage-search"]')) {
+          if ((e.target as Element | null)?.closest?.('[data-testid="stage-search"], [data-testid="graph-mode-search"]')) {
             e.preventDefault();
             return;
           }
@@ -148,7 +165,7 @@ export function ConceptCard({
           if (original.type === "focusin" || target?.closest?.('[data-testid="graph-node"]')) e.preventDefault();
         }}
       >
-        <CardHead node={node} mastery={mastery} open={open} onClose={onClose} />
+        <CardHead node={node} mastery={mastery} facts={facts} open={open} onClose={onClose} />
 
         {/* The rest grows out of the head: rows 0fr → 1fr, the content
             fading in just behind it. Out of the tab order while closed. */}
@@ -167,6 +184,7 @@ export function ConceptCard({
               )}
             >
               <CardActions node={node} actions={actions} />
+              {tools}
               <CardHistory actions={actions} root={!!node.is_subject_root} />
               <CardFooter add={add} actions={actions} root={!!node.is_subject_root} canAdd={!!courseId} />
             </div>
@@ -223,22 +241,25 @@ function CardActions({ node, actions }: {
   );
 }
 
-/** The card's head, the same peeked or open: course, name, mastery, tier
- *  and when it was last studied; the close button shows once open. */
-function CardHead({ node, mastery, open, onClose }: {
+/** The card's head, the same peeked or open: course, name, mastery, status
+ *  and when it was last studied, then Needed first and Unlocks; the close
+ *  button shows once open. */
+function CardHead({ node, mastery, facts, open, onClose }: {
   node: GraphNode;
   mastery: number;
+  facts: ConceptFacts | null;
   open: boolean;
   onClose: () => void;
 }) {
   const root = !!node.is_subject_root;
   const pct = skillPercentOf(mastery);
+  const stage = !root && facts ? STAGES[facts.stage] : null;
   // On a skill graph (the learning loop on) the tier reads as the ladder's level.
   const tier = root
     ? "Course"
-    : node.mastery_tier in TIER_META
+    : stage?.name ?? (node.mastery_tier in TIER_META
       ? tierWord(node.mastery_tier as keyof typeof TIER_META, graphUsesSkill([node]))
-      : node.mastery_tier;
+      : node.mastery_tier);
   const studied = root ? "Average mastery" : node.last_studied_at ? `Studied ${relativeStudied(node.last_studied_at)}` : "Not studied yet";
   return (
     <div className="px-4 pt-3.5 pb-3">
@@ -266,9 +287,25 @@ function CardHead({ node, mastery, open, onClose }: {
         </div>
         <span className="mono text-sm tabular-nums">{pct}%</span>
       </div>
-      <div className="mt-1.5 text-xs text-text-dim">
-        {tier} · {studied}
-      </div>
+      {stage && facts ? (
+        <div className="mt-2 flex items-center gap-1.5 text-xs text-text-dim" data-testid="stage-concept-card-status">
+          <StatusTile stage={facts.stage} size={16} className="shrink-0" />
+          <span className="min-w-0 truncate" title={stage.why(true)}>
+            <span className="font-medium text-text">{tier}</span> · {studied}
+          </span>
+        </div>
+      ) : (
+        // No facts (graph_mode off, or a course): the line as it always was.
+        <div className="mt-1.5 text-xs text-text-dim" data-testid="stage-concept-card-status">
+          {tier} · {studied}
+        </div>
+      )}
+      {!root && facts && (facts.needs > 0 || facts.unlocks > 0) && (
+        <div className="mt-1 flex gap-3 text-xs" data-testid="stage-concept-card-links">
+          {facts.needs > 0 && <span className="text-warn">Needed first {facts.needs}</span>}
+          {facts.unlocks > 0 && <span className="text-info">Unlocks {facts.unlocks}</span>}
+        </div>
+      )}
     </div>
   );
 }

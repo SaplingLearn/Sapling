@@ -54,6 +54,9 @@ on:
       # close through services/loop/closing.py); MODEL_SAFETY_PROMPT from
       # crisis_support_copy rides the loop tutor's system prompt.
       - 'backend/services/loop/**'
+      # services/loop/state.py reads a session's origin through it (Graph
+      # Mode's map block rides just-ask turns only)
+      - 'backend/services/just_ask.py'
       # the loop's start and close reach the plan layer (Tutor plans)
       - 'backend/services/plans/**'
       - 'backend/services/crisis_support_copy.py'
@@ -88,6 +91,8 @@ on:
       - 'backend/services/usage_receipts.py'
       - 'backend/services/study_guides/**'
       - 'backend/services/tutor/**'
+      # Graph Mode's map block rides a loop turn's prompt (services/tutor/map_context.py)
+      - 'backend/services/graph_mode/**'
       - 'backend/services/tutor_artifacts/**'
       - 'backend/models/study_guide.py'
       - 'backend/models/tutor_artifact.py'

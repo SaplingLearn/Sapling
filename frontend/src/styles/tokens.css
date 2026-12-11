@@ -104,6 +104,69 @@
     radial-gradient(46% 42% at 6% 2%, rgba(226, 190, 196, 0.34) 0%, rgba(255, 255, 255, 0) 72%),
     radial-gradient(56% 66% at 100% 100%, rgba(197, 215, 178, 0.55) 0%, rgba(255, 255, 255, 0) 72%),
     linear-gradient(160deg, #fbf7ef 0%, #faf8f3 50%, #f4f3ea 100%);
+  /* Graph Mode's surfaces (docs/design/graph-mode-spec.html, section 4). Its
+     page is the dashboard stage's own wash; glass holds the Lenses and lens
+     result, fog the Map and Clov; halo sits behind text on the map. */
+  --gm-stage: var(--surface-stage);
+  --gm-glass: rgba(253, 252, 249, 0.86);
+  --gm-fog:   rgba(250, 248, 243, 0.66);
+  --gm-halo:  #faf8f3;
+  --gm-grid:  rgba(68, 93, 34, 0.20);
+  --gm-line:  rgba(42, 39, 31, 0.10);
+  /* On the map: links down to what a concept needs, a bridge's arc and its
+     arrowhead, the By exam day lens, and the share an exam forecast loses. */
+  --gm-needs:       #9a6b2f;
+  --gm-bridge:      #8a6430;
+  --gm-bridge-line: #a87a3e;
+  --gm-exam:        #7a6f58;
+  --gm-loss:        #8a5a3a;
+  /* The What if wand while it is on. */
+  --gm-wand:        #2f6a40;
+  /* Graph Mode's own measures: the prototype's numbers, each under a name
+     (the hardcode ratchet keeps hand-written sizes out of class names). The
+     ones on the app's scales use the scales; these have no step there. */
+  --gm-px:          1px;     /* a bare number as a length, inside calc() */
+  --gm-stroke:      1.5px;   /* a pulse's ring, the line round a lit lens */
+  --gm-stroke-arc:  2.5px;   /* the Stuck spinner's arc */
+  --gm-stroke-lasso: 1.8px;  /* the dashed ring round a circled concept */
+  --gm-blur:        14px;    /* the search results' glass */
+  --gm-fs-mini:     9.5px;   /* a course's name on the mini-map */
+  --gm-fs-tiny:     10.5px;  /* a what-if tile's caption */
+  --gm-fs-note:     11.5px;  /* counts and second lines */
+  --gm-fs-label:    12.5px;  /* bar buttons, Clov's chips, a lens's footnote */
+  --gm-fs-bubble:   13.5px;  /* what the student typed to Clov */
+  --gm-fs-title:    15px;    /* Clov's name */
+  /* Depth: the panels' lean, the dotted floor and the ring that lies on it. */
+  --gm-perspective: 1500px;
+  --gm-floor-lens:  900px;
+  --gm-orbit-lens:  1400px;
+  --gm-floor-dots:  radial-gradient(var(--gm-grid) 1.3px, transparent 1.7px);
+  --gm-floor-step:  34px;
+  --gm-floor-mask:  linear-gradient(to top, #000 15%, transparent 78%);
+  /* Clov's messages fade out under the panel's head. */
+  --gm-scroll-mask: linear-gradient(transparent, #000 36px);
+  /* The share of an exam forecast still to lose, hatched. */
+  --gm-loss-hatch:  repeating-linear-gradient(135deg, color-mix(in srgb, var(--gm-loss) 55%, transparent) 0 2px, color-mix(in srgb, var(--gm-loss) 15%, transparent) 2px 4px);
+  /* Panels and the floor arrive: the fade is --dur-slower, the rise this. */
+  --gm-rise:        900ms;
+  /* The halo behind words that sit straight on the map. */
+  --gm-text-halo-sm: 0 0 6px var(--gm-halo), 0 0 2px var(--gm-halo);
+  --gm-text-halo-md: 0 0 8px var(--gm-halo), 0 0 3px var(--gm-halo), 0 0 1px var(--gm-halo);
+  --gm-text-halo-lg: 0 0 10px var(--gm-halo), 0 0 4px var(--gm-halo), 0 0 2px var(--gm-halo);
+  /* Lifts, by what they lift. */
+  --gm-shadow-bubble:  0 4px 14px color-mix(in srgb, var(--ink-800) 7%, transparent);
+  --gm-shadow-chip:    0 2px 8px color-mix(in srgb, var(--ink-800) 6%, transparent);
+  --gm-shadow-tag:     0 2px 8px color-mix(in srgb, var(--ink-800) 10%, transparent);
+  --gm-shadow-tile:    0 2px 5px color-mix(in srgb, var(--ink-800) 20%, transparent);
+  --gm-shadow-step:    0 0 0 2px var(--bg-panel), 0 2px 6px color-mix(in srgb, var(--ink-800) 25%, transparent);
+  --gm-shadow-seg:     0 1px 3px color-mix(in srgb, var(--ink-800) 12%, transparent);
+  --gm-shadow-tab:     0 1px 3px color-mix(in srgb, var(--ink-800) 10%, transparent);
+  --gm-shadow-menu:    0 10px 30px color-mix(in srgb, var(--ink-800) 12%, transparent);
+  --gm-shadow-toast:   0 10px 26px color-mix(in srgb, var(--sap-900) 30%, transparent);
+  --gm-shadow-well:    inset 0 0 0 1px color-mix(in srgb, var(--ink-700) 6%, transparent);
+  --gm-shadow-avatar:  0 0 0 4px color-mix(in srgb, var(--sap-300) 18%, transparent);
+  --gm-shadow-dot:     0 0 0 2px var(--bg-panel);
+  --gm-shadow-lasso:   0 0 0 4px color-mix(in srgb, var(--sap-300) 22%, transparent), 0 0 14px 4px color-mix(in srgb, var(--sap-300) 28%, transparent);
   --border:    rgba(42, 39, 31, 0.10);
   --border-strong: rgba(42, 39, 31, 0.18);
   --text:      var(--ink-800);

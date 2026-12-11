@@ -12,16 +12,10 @@ import {
 } from "d3-force";
 import { type GraphEdge, type GraphNode } from "@/lib/data";
 import {
-  COURSE_NODE_R,
-  courseLabel,
-  edgeWidthFor,
-  thinEdgeWidthFor,
-  masteryFillFor,
-  radiusFor,
-  shadeFor,
-  truncateLabel,
+  COURSE_NODE_R, courseLabel, edgeWidthFor, thinEdgeWidthFor, masteryFillFor, MASTERY_PALETTE, radiusFor, shadeFor, truncateLabel,
   type GraphColorMode,
 } from "@/lib/graph/nodeStyle";
+import { takeFrame, type GraphFrame } from "@/lib/graph/graphFrame";
 import { nodeBlobPath, wobbleFor } from "@/lib/graph/blobShape";
 import { IS_TEST_MODE } from "@/lib/testMode";
 import { bleedBox, NO_BLEED, type Bleed } from "./bleed";
@@ -58,15 +52,7 @@ import {
   relatedDash,
 } from "./knowledgeGraph2DPaint";
 import {
-  clearOfKept,
-  courseLinks,
-  forceOrbit,
-  importanceRadii,
-  LABEL_ZOOM,
-  labelOpacityAt,
-  planBounds,
-  planRadial,
-  splitEdges,
+  clearOfKept, courseLinks, forceOrbit, importanceRadii, LABEL_ZOOM, labelOpacityAt, planBounds, planRadial, splitEdges,
   type RadialPlan,
 } from "@/lib/graph/radialLayout";
 
@@ -169,6 +155,10 @@ type Props = {
   zoomRequest?: { courseId: string | null; seq: number; instant?: boolean } | null;
   /** A new value re-reads the nodes' data (mastery, tier, colour) where they stand. */
   refreshKey?: string | number;
+  /** Open on this pan, zoom and these node places instead of planning a view
+   *  (the dashboard back from Graph Mode's Exit, `lib/graph/graphFrame`). Read
+   *  once, by the first layout with nodes. */
+  openOn?: GraphFrame | null;
   /** `lead`: the highlighted concept's label is larger, heavier, in text colour; `minPx`: no concept label smaller. */
   conceptLabels?: { lead?: boolean; minPx?: number };
 };
@@ -282,12 +272,18 @@ export function settleQuietly<N extends SimulationNodeDatum, L extends Simulatio
  * Normally it is settled before it is drawn (`settleQuietly`). With reduced
  * motion — and in test mode, so node coordinates are identical on every
  * load — it settles synchronously on a fixed tick count, and is at rest
- * too. Mid-drag it plays on, on screen.
+ * too. Mid-drag it plays on, on screen. A graph reopened where it was last
+ * drawn (`openOn`) is at rest already, in its own view: it stays still.
  */
 function startPlanned<N extends SimulationNodeDatum, L extends SimulationLinkDatum<N>>(
   sim: Simulation<N, L>,
   dragging: boolean,
+  reopened = false,
 ): boolean {
+  if (reopened) {
+    sim.alpha(0).stop();
+    return false;
+  }
   if (IS_TEST_MODE || prefersReducedMotion()) {
     sim.alpha(1).tick(200).alpha(0).stop();
     return true;
@@ -382,7 +378,7 @@ function KnowledgeGraph2DImpl({
   onHoverCourse,
   onNodeHover,
   tooltip = true,
-  zoomRequest = null, refreshKey, conceptLabels: { lead: labelLead, minPx: labelMinPx } = {},
+  zoomRequest = null, refreshKey, conceptLabels: { lead: labelLead, minPx: labelMinPx } = {}, openOn = null,
 }: Props) {
   const mastery = colorMode === "mastery";
   // `organism` (the default) is the hand-drawn graph: each node an imperfect
@@ -454,6 +450,7 @@ function KnowledgeGraph2DImpl({
   const simLinksRef = React.useRef<SimLink[]>([]);
 
   const [, forceRerender] = React.useReducer((x) => x + 1, 0);
+  const openOnRef = React.useRef(openOn);
   const [hovered, setHovered] = React.useState<GraphNode | null>(null);
   const initialView = React.useCallback(
     () => ({
@@ -752,6 +749,16 @@ function KnowledgeGraph2DImpl({
       } as SimNode;
     });
 
+    // Back from Graph Mode: the nodes start where they were drawn, and that is
+    // the layout (so the links below are held at the lengths they had), in
+    // the view it was left in.
+    simNodesRef.current = nextNodes;
+    const reopened = takeFrame(openOnRef, nextNodes, bleedBox(bleed, width, height).svg, (frame, placed) => {
+      for (const id of plan.centers.keys()) adoptLayoutAround(id, placed);
+      viewTouchedRef.current = true;
+      setView(frame.view);
+    });
+
     const nextIds = new Set(nextNodes.map((n) => n.id));
     // Where the plan seats each node (a course where the student left it):
     // a link is held at the length it has between its ends' seats.
@@ -776,7 +783,6 @@ function KnowledgeGraph2DImpl({
         rest: restLength(seatOf(e.source), seatOf(e.target)),
       }));
 
-    simNodesRef.current = nextNodes;
     simLinksRef.current = nextLinks;
 
     if (!simRef.current) {
@@ -850,7 +856,7 @@ function KnowledgeGraph2DImpl({
 
     // A graph with its own opening frame is framed on where its nodes came
     // to rest, at once, rather than zooming there over the first ticks.
-    if (startPlanned(sim, freeRef.current.dragging != null)) frameContentRef.current(true);
+    if (startPlanned(sim, freeRef.current.dragging != null, reopened)) frameContentRef.current(true);
     // One structural render mounts the node/edge elements at their current
     // coordinates; from here on ticks write positions straight to the DOM.
     forceRerender();
@@ -934,10 +940,10 @@ function KnowledgeGraph2DImpl({
   // A hand-drawn link in course colours is its course's own colour, unshaded:
   // one flat bar per link, in the family its two nodes are shades of.
   const linkCourseColor = (n: GraphNode) => n.color || "var(--c-sage)";
-  // In legible mastery mode the course dot keeps its course colour, so it
-  // matches the disc behind it and the legend.
+  // In mastery mode a course node is hub brown, except in legible mode, where
+  // it keeps its course colour to match the disc behind it and the legend.
   const fillFor = (n: GraphNode) =>
-    mastery && !(legible && n.is_subject_root) ? masteryFillFor(n) : courseColor(n);
+    !mastery || (legible && n.is_subject_root) ? courseColor(n) : n.is_subject_root ? MASTERY_PALETTE.hub : masteryFillFor(n);
 
   // ── Pause simulation when offscreen ─────────────────────────────────────
   React.useEffect(() => {

@@ -113,6 +113,7 @@ EXPECTED_STRUCTURED_AGENTS = {
     "check_items_key_match_agent",
     "topic_checklist_agent",
     "classifier_agent",
+    "concept_bridges_agent",
     "concept_describe_agent",
     "concept_extraction_agent",
     "concept_edges_agent",

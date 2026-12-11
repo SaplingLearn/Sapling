@@ -29,6 +29,7 @@ from services.documents.persistence import (
 )
 from services.documents.post_roll import (
     _check_upload_achievements,
+    _refresh_concept_bridges,
     _index_then_check_items,
     _refresh_course_context,
     _spawn_post_roll,
@@ -173,7 +174,8 @@ def _concept_names(save: DocumentSave) -> list[str]:
 
 def spawn_upload_post_roll(save: DocumentSave, index_steps: list[tuple] | None = None) -> None:
     """Hand a saved document's follow-up work to held tasks, once: the class
-    context refresh, the achievement check and the index-then-draft chain.
+    context refresh, the achievement check, the index-then-draft chain and
+    Graph Mode's bridges refresh.
 
     The stream calls it for every upload (its response is the stream, so
     BackgroundTasks would run too late to be of use), passing the index
@@ -198,6 +200,8 @@ def spawn_upload_post_roll(save: DocumentSave, index_steps: list[tuple] | None =
         ("update_course_context", _refresh_course_context, save.offering_id, save.user_id),
         ("check_upload_achievements", _check_upload_achievements, save.user_id),
         *index_steps,
+        # Graph Mode: the document's concepts are on the graph now.
+        ("refresh_concept_bridges", _refresh_concept_bridges, save.user_id),
     )
 
 

@@ -37,6 +37,8 @@ History:
     prints them; the applied step-2b/2c migrations are not regenerated.
   * 2026-11-25 document_folders joins bucket A the same way (the Library's
     folders; 20261125062932_library_folders.sql).
+  * 2026-12-07 study_plan_items joins bucket A the same way (Graph Mode's
+    stored plan; 20261207033034_study_plan_items.sql).
   * 2026-11-26 tutor_saved_items (the Tutor's Saved tab) joins bucket A the
     same way: its policies and grant ship in 20261126055016_tutor_saved_items.sql.
     Dropped 2026-12-06 (20261206092040_drop_tutor_saved_items.sql): no longer printed.
@@ -95,6 +97,8 @@ BUCKETS = {
         "friend_requests", "friendships",
         "flashcard_sets",
         "document_folders",
+        "study_plan_items",
+        "concept_bridges",
         "flashcard_sets", "course_concept_exclusions", "tutor_artifacts",
     ],
     "B_via_parent": [
@@ -149,6 +153,12 @@ owner("flashcard_sets", own); grant("flashcard_sets", "SELECT, INSERT, UPDATE, D
 # Same shape, own migration (20261125062932_library_folders.sql).
 owner("document_folders", own)
 grant("document_folders", "SELECT, INSERT, UPDATE, DELETE")
+# Same shape, own migration (20261207033034_study_plan_items.sql).
+owner("study_plan_items", own)
+grant("study_plan_items", "SELECT, INSERT, UPDATE, DELETE")
+# Read-only for the student, like xp_events: the graph.bridges.refresh job
+# writes it as service_role. Own migration (20261207033159_concept_bridges.sql).
+owner("concept_bridges", own, "S"); grant("concept_bridges", "SELECT")
 owner("course_concept_exclusions", own); grant("course_concept_exclusions", "SELECT, INSERT, UPDATE, DELETE")  # 20261126060659
 owner("tutor_artifacts", own); grant("tutor_artifacts", "SELECT, INSERT, UPDATE, DELETE")  # 20261130225430
 owner("documents", own)

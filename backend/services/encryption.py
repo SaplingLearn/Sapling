@@ -262,6 +262,9 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     # (services/plans/store.py mints the id first).
     ColumnSpec("plans", "note"),
     ColumnSpec("room_summaries", "summary", key=("room_id",), pk=("room_id",)),
+    # Graph Mode bridges: the id is minted in Python (services/graph_mode/
+    # bridges.py), so the row key is known before the line is sealed.
+    ColumnSpec("concept_bridges", "why"),
     # Learning loop. check_items ids are minted in Python (item_id: a hash of
     # course, concept key and question hash); a re-tag that moves an item to a
     # new id re-seals every value for the new row (check_item_service).

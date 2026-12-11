@@ -121,7 +121,8 @@ def test_a_request_cancelled_after_the_save_began_still_finishes_the_upload(path
         assert after_cancel == (1, 1, 1)
         (handed_off,) = env.spawn.call_args_list
         assert [task[0] for task in handed_off.args] == [
-            "update_course_context", "check_upload_achievements", "index_then_check_items"]
+            "update_course_context", "check_upload_achievements", "index_then_check_items",
+            "refresh_concept_bridges"]
         assert handed_off.args[2][2:4] == (saved["id"], USER)
 
         # The retry is a replay of that document: no second run of anything.

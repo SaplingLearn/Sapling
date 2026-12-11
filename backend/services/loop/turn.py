@@ -232,6 +232,9 @@ class _LoopTurn:
     # The Library files the student attached to this message (services/tutor_attachments.py);
     # none on a turn that carries none (an action, an answer, the opener).
     attached: tuple[AttachedDocument, ...] = ()
+    # Server-built context blocks this turn carries after its own (Graph Mode's
+    # map block, services/loop/teach.py::_map_blocks); none on any other turn.
+    more_blocks: tuple[str, ...] = ()
 
     @property
     def activity(self) -> TurnActivity:
@@ -778,6 +781,7 @@ class _LoopTurn:
         attached = attachment_context(self.user_id, self.attached, self.message)
         if attached.block:
             extra_blocks.append(attached.block)  # the student's attached files, as data
+        extra_blocks.extend(self.more_blocks)
         self.agent, self.assembled, self.run_kwargs, self.deps = _prepare_loop_run(
             user_id=self.user_id,
             session_id=self.session_id,

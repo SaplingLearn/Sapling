@@ -185,6 +185,19 @@ const FLAG_KILL_SWITCHES = [
   // in the auth guard. No job reads it; shared so the switch reads the same
   // everywhere.
   "open_access",
+  // docs/design/graph-mode.md: the full-screen knowledge map. NOT
+  // frontend-only: the API gates /api/graph-mode and Clov's map block on it,
+  // and the worker reads it too (a document.process run's post-roll calls
+  // services/graph_mode/jobs.py::schedule_bridges_refresh, which queues
+  // graph.bridges.refresh only while it is on). Shared so the switch reads
+  // the same on every service.
+  "graph_mode",
+  // Tutor voice (dictation + read aloud). Frontend-only.
+  "voice_tutor",
+  // Graph Mode's lasso (Circle to quiz), which opens quiz v2 on the circled
+  // concepts. Frontend-only (no API or job reads it); shared so the switch
+  // reads the same everywhere.
+  "quiz_multi_concept",
   // services/rag_service.py: own-term-first ordering of retrieved chunks. No
   // job reads it today; shared so the switch reads the same everywhere.
   "rag_term_preference",
@@ -196,12 +209,13 @@ const FLAG_KILL_SWITCHES = [
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,
  * `SAPLING_MODEL_FALLBACK_<TASK>`) for the agent tasks a worker runs:
  * classifier/summary/concepts/syllabus (document.process), ocr_vision
- * (page OCR), course_summary (course_context.refresh), and the learning
- * loop's check-item drafting and its two checks (check_items.document).
- * Without them a slot rolled back on the API would still run the default
- * model in the worker. */
+ * (page OCR), course_summary (course_context.refresh), concept_bridges
+ * (graph.bridges.refresh), and the learning loop's check-item drafting and
+ * its two checks (check_items.document). Without them a slot rolled back on
+ * the API would still run the default model in the worker. */
 const WORKER_AGENT_TASKS = [
   "classifier", "summary", "concepts", "syllabus", "ocr_vision", "course_summary",
+  "concept_bridges",
   "check_items", "check_items_verify", "check_items_solve",
 ];
 const MODEL_SLOT_VARIABLES = WORKER_AGENT_TASKS.flatMap((task) => [

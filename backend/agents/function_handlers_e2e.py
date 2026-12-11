@@ -1613,6 +1613,55 @@ def _study_guide_handler(messages, info) -> ModelResponse:
 register_function_handler("study_guide", _study_guide_handler)
 
 
+# ── Graph Mode bridges (build spec 8.5) ─────────────────────────────────────
+#
+# The `graph.bridges.refresh` job (services/graph_mode/jobs.py) runs
+# concept_bridges_agent once per pair of the student's courses: tool-less,
+# structured `ConceptBridges` output. It is a queue job, not a post-response
+# BackgroundTask of the API: with E2E_WORKER=1 (a live worker, `jobs_queue`
+# on) it runs in the worker process, which boots this same module. Left
+# unregistered, every refresh there would raise UnregisteredHandlerError and
+# be retried until the queue gave up on it.
+#
+# The answer is fixed in everything but the two names. The caller keeps a pair
+# only when both names are EXACTLY concepts of the two courses it sent
+# (services/graph_mode/bridges.py::resolve_pairs), so constant names would
+# resolve against one seed and no other. The handler therefore takes the first
+# concept listed for each course from the request (the same reason the
+# topic_checklist handler reads its source ids from it) and pairs them, with a
+# constant `why` and `strength`. Pinned by tests/test_e2e_function_handlers.py;
+# keep the constants in sync.
+
+E2E_BRIDGE_WHY = (
+    "Both are the same idea met in two courses: deterministic E2E bridge."
+)
+E2E_BRIDGE_STRENGTH = 0.8
+
+_E2E_ENVELOPE_OPEN = "[BEGIN UNTRUSTED CONTENT"
+
+
+def _concept_bridges_handler(messages, info) -> ModelResponse:
+    firsts = []
+    for block in _last_user_prompt_text(messages).split(_E2E_ENVELOPE_OPEN)[1:]:
+        name = next(
+            (line[2:] for line in block.splitlines() if line.startswith("- ")), None
+        )
+        if name:
+            firsts.append(name)
+    pairs = []
+    if len(firsts) == 2:
+        pairs.append({
+            "a": firsts[0],
+            "b": firsts[1],
+            "why": E2E_BRIDGE_WHY,
+            "strength": E2E_BRIDGE_STRENGTH,
+        })
+    return _structured_output({"pairs": pairs})(messages, info)
+
+
+register_function_handler("concept_bridges", _concept_bridges_handler)
+
+
 # ── The Tutor's lesson artifacts (§13 A154) ─────────────────────────────────
 #
 # ONE text agent (agents/tutor_artifact.py, task "tutor_artifact") writes every

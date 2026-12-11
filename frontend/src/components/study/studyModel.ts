@@ -100,6 +100,33 @@ export const SC: Record<Status, string> = {
   new: "var(--text-muted)",
 };
 export const STATUS_ORDER: Status[] = ["mastered", "progress", "review", "new"];
+
+/**
+ * Signals: what a concept's recent answers say that its status alone does
+ * not (build spec 7.4; worked out by `backend/services/graph_mode/signals.py`,
+ * which sends each one under the same key). Their words, tile colours and
+ * tile glyphs live here beside the statuses, so every screen that comes to
+ * show one names and draws it the same. The Study page does not show them.
+ */
+export type Signal = "mix_up" | "stuck" | "resting";
+export const SIGNAL_ORDER: Signal[] = ["mix_up", "stuck", "resting"];
+export const SIGNAL_LABEL: Record<Signal, string> = {
+  mix_up: "Mix-up",
+  stuck: "Stuck",
+  resting: "Resting",
+};
+/** Signal tile colours: red, orange and tan. */
+export const SIGNAL_COLOR: Record<Signal, string> = {
+  mix_up: "var(--state-struggle)",
+  stuck: "var(--warn)",
+  resting: "var(--state-progress)",
+};
+/** Signal tile glyphs: one path on a 24-unit grid, stroked. */
+export const SIGNAL_GLYPH: Record<Signal, string> = {
+  mix_up: "M12 21V3M12 7.5 7.5 5M12 12.5l4.5-2.5M12 17.5 7.5 15",
+  stuck: "M4 17c3 0 4.5-2.5 5.5-5.5S12 6 14.5 6 18 8 16.5 10.5 11 12 11 9.5M14 13.5c1 2.5 3 3.5 6 3.5",
+  resting: "M19 14.5A7.5 7.5 0 1 1 9.5 5a6 6 0 0 0 9.5 9.5z",
+};
 const W: Record<Status, number> = { mastered: 1, progress: 0.6, review: 0.3, new: 0 };
 const STEP = ["Foundations", "Core Methods", "Building On", "Advanced", "Goal"];
 /** The column a concept falls into when the course has no usable outline. */
@@ -171,7 +198,10 @@ export const roadmapGroups = (topics: Concept[]): string[] => {
 };
 const PREREQ_TYPES = new Set(["prerequisite", "builds_on"]);
 
-const TIER: Record<string, Status> = {
+/** The server's mastery tier → the Study page's status. Graph Mode's icons
+ *  read it too (lib/graphMode/status.ts), so a concept is the same status on
+ *  both screens. */
+export const TIER: Record<string, Status> = {
   mastered: "mastered",
   learning: "progress",
   struggling: "review",
@@ -434,19 +464,29 @@ export const squaresOrder = <T extends Pick<Concept, "st" | "m">>(topics: T[]): 
   [...topics].sort((p, q) => W[q.st] - W[p.st] || q.m - p.m);
 export const barOrder = squaresOrder;
 
+/** A studied concept unseen this many days is due a review: Quick Reviews
+ *  here, Graph Mode's Fading icon, and the backend topic checklist's
+ *  REVIEW_AFTER_DAYS (services/topic_checklist_service.py) all use 7. */
+export const REVIEW_AFTER_DAYS = 7;
+
+/** Whole local days since `lastStudied` (ISO); 0 when it is missing or unreadable. */
+export function daysSinceStudied(lastStudied: string | null | undefined, today: Date): number {
+  const last = lastStudied ? Date.parse(lastStudied) : NaN;
+  return Number.isFinite(last)
+    ? Math.max(0, Math.floor((startOfDay(today).getTime() - startOfDay(new Date(last)).getTime()) / 86400000))
+    : 0;
+}
+
 /** Quick Reviews: studied concepts that are stale (7+ days), struggling, or
  *  under 70%, most urgent first, at most 5. */
 export function quickReviews(topics: Concept[], today: Date) {
   return topics
     .filter(t => t.st !== "new")
     .map(t => {
-      const last = t.lastStudied ? Date.parse(t.lastStudied) : NaN;
-      const ago = Number.isFinite(last)
-        ? Math.max(0, Math.floor((startOfDay(today).getTime() - startOfDay(new Date(last)).getTime()) / DAY_MS))
-        : 0;
+      const ago = daysSinceStudied(t.lastStudied, today);
       return { t, ago, score: ago * 3 + (100 - t.m) };
     })
-    .filter(x => x.ago >= 7 || x.t.st === "review" || x.t.m < 70)
+    .filter(x => x.ago >= REVIEW_AFTER_DAYS || x.t.st === "review" || x.t.m < 70)
     .sort((a, b) => b.score - a.score)
     .slice(0, 5);
 }

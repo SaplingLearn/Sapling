@@ -368,6 +368,34 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "student's own term: chunks sourced only from another term of the "
             "same course rank after same-term, own and catalog chunks. Nothing "
             "is hidden.", False),
+    # Graph Mode (build spec docs/design/graph-mode-spec.html): the full-window
+    # knowledge map at /dashboard/graph and the dashboard button that opens
+    # it. Client-visible: the frontend reads it to show the button and to let
+    # the page render. It also gates the whole /api/graph-mode router
+    # (`routes/graph_mode.py`, mounted with `require_flag`): the map, the
+    # route/trace/what-if/slips tools and the plan. Off, every one of those
+    # paths 404s as if the feature were not deployed, and the dashboard is
+    # untouched. Kill switch: SAPLING_FLAG_GRAPH_MODE.
+    FlagDef("graph_mode", ("off", "on"),
+            "Graph Mode: the full-screen knowledge map with lenses, status "
+            "icons, routes, what-if and Clov, opened from the dashboard graph.",
+            True),
+    # Spec 7.8: Graph Mode's lasso ("Circle to quiz"). Client-visible and
+    # frontend-only: the frontend shows the lasso only while it is on, and a
+    # lasso of 2 to 6 concepts opens quiz v2 on them (`/quiz?concepts=`, which
+    # quiz v2's setup already takes). No API reads it: quiz v2 has no flag.
+    # Kill switch: SAPLING_FLAG_QUIZ_MULTI_CONCEPT.
+    FlagDef("quiz_multi_concept", ("off", "on"),
+            "Graph Mode's lasso (Circle to quiz): circle 2 to 6 concepts on the "
+            "map and open quiz v2 on them.",
+            True),
+    # Frontend-only: the mic uses the browser's speech recognition and the
+    # reply goes through the tutor's existing chat stream (its Claude agent),
+    # so there is no API to 404 when it is off.
+    FlagDef("voice_tutor", ("off", "on"),
+            "Tutor voice: a mic in the tutor's message box (browser speech "
+            "recognition) that sends what you say, and the reply read aloud.",
+            True),
 )
 
 

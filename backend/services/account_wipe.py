@@ -25,6 +25,8 @@ Deleted (directly, or through the FK cascades noted):
   quiz_v2_sessions → quiz_v2_item_events
 * quiz_v2_source_sets → quiz_v2_blueprints
 * quiz_context
+* study_plan_items (Graph Mode's stored plan, open and done items)
+* concept_bridges (Graph Mode's stored bridges between courses)
 * graph_nodes → graph_edges, node_mastery_events, note_concepts
 * xp_events, user_achievements
 * document_uploads, tutor_pending_sessions (in-flight work, never bundled)
@@ -115,6 +117,13 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     # quiz_v2_items.concept_node_id references.
     ("quiz_v2_sessions", "id"),
     ("quiz_v2_source_sets", "id"),
+    # Graph Mode's stored plan ("Plan these"). Its node_id cascades from
+    # graph_nodes; it goes first, deleted directly, like the quiz rows.
+    ("study_plan_items", "id"),
+    # Graph Mode bridges. Both node columns cascade from graph_nodes, so the
+    # next step would empty these anyway; deleted by user_id first so the
+    # count is exact and no cascade is relied on. Copied by the bundle.
+    ("concept_bridges", "id"),
     # The learning loop's per-student rows, before the graph nodes two of them
     # reference (learner_state and misconceptions also cascade from
     # graph_nodes; misconceptions cascades misconception_attempts). Keys are

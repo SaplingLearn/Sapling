@@ -137,6 +137,7 @@ JSON = "json"
 _ENCRYPTED_TABLES = (
     "user_profiles", "assignments", "topic_checklists", "documents", "notes", "flashcards",
     "sessions", "messages", "study_guides", "quiz_attempts", "quiz_responses", "quiz_context",
+    "concept_bridges",
     "misconceptions", "learning_prequestions", "learning_self_explanations",
     "tutor_artifacts", "plans",
     # Quiz v2 (docs/design/quiz-v2.md §3).
@@ -343,6 +344,16 @@ SPECS: tuple[_Spec, ...] = (
     _Spec("graph_nodes"),
     _Spec("graph_edges"),
     _Spec("node_mastery_events", key="node_id", parent="graph_nodes"),
+    # Graph Mode's stored plan, open and done items alike. After graph_nodes:
+    # `node_id` references it, and travels unchanged like every other node
+    # reference (node_mastery_events.node_id, quiz_attempts.concept_node_id),
+    # because row ids are preserved. No 🔒 column, nothing from the catalog.
+    _Spec("study_plan_items"),
+    # Graph Mode bridges, after the nodes both of its node columns reference.
+    # `a_node_id`/`b_node_id` travel unchanged, like graph_edges' node columns,
+    # because row ids are preserved; so is the row's own id, which `why` (🔒)
+    # is re-sealed to on the target.
+    _Spec("concept_bridges"),
     # The learning loop's per-node rows: after the nodes and the evidence
     # journal they reference (learning_evidence_voids.event_id is a FK to
     # node_mastery_events).

@@ -1639,6 +1639,30 @@ class TestAsyncReadTwins:
         assert [c["node_count"] for c in courses] == list(range(20))
         assert peak[0] == gs._COURSE_COUNT_CONCURRENCY
 
+    def test_aget_courses_counts_only_the_courses_it_was_not_handed(self):
+        """Graph Mode's map already read the nodes: a course whose count it
+        hands over is not counted again; any other course still is."""
+        import asyncio
+
+        enrollments = [_enrollment_row("c1", "C1", "Course 1"), _enrollment_row("c2", "C2", "Course 2")]
+        counted = []
+
+        def factory(name):
+            mock = MagicMock()
+
+            async def aselect(cols="*", filters=None, **_k):
+                if name == "enrollments":
+                    return enrollments
+                counted.append(filters["course_id"])
+                return [{"id": "n1"}]
+            mock.aselect = AsyncMock(side_effect=aselect)
+            return mock
+
+        with patch("services.graph_service.table", side_effect=factory):
+            courses = asyncio.run(gs.aget_courses("u1", {"c1": 7}))
+        assert [(c["course_id"], c["node_count"]) for c in courses] == [("c1", 7), ("c2", 1)]
+        assert counted == ["eq.c2"]
+
     def test_aget_courses_empty_on_enrollment_read_failure(self):
         import asyncio
 

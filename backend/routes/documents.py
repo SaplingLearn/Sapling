@@ -82,6 +82,7 @@ from services.documents.post_roll import (  # noqa: F401  (re-export, #118)
     _index_then_check_items,
     _index_then_draft,
     _log_post_roll_exc,
+    _refresh_concept_bridges,
     _refresh_course_context,
     _spawn_post_roll,
     _stream_index_steps,
@@ -448,7 +449,7 @@ async def upload_document_sync(
         await asyncio.to_thread(*index)
     else:
         background_tasks.add_task(*index)
-
+    background_tasks.add_task(_refresh_concept_bridges, user_id)  # Graph Mode: its concepts are on the graph now
     response = dict(full_row)
     response["categories"] = _grading_categories_from(result)
     return response

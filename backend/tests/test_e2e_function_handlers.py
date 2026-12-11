@@ -550,6 +550,95 @@ def test_env_module_registers_concept_scan_handler_on_dispatch(e2e_seam):
     assert "concept_scan" in providers._FUNCTION_HANDLERS
 
 
+# ── Graph Mode bridges ────────────────────────────────────────────────────
+#
+# The `graph.bridges.refresh` job runs concept_bridges_agent in the worker
+# (E2E_WORKER=1 boots this same module there). The caller keeps a pair only
+# when both names are EXACTLY concepts of the two courses it sent, so the
+# handler answers with the first concept of each course from the request and a
+# constant `why` and `strength`.
+
+
+def _bridges_message():
+    from agents.concept_bridges import build_message as bridges_message
+
+    return bridges_message(
+        "MA 242 - Linear Algebra", [("Basis", None), ("Eigenvalues", "Scaling factors.")],
+        "CS 506 - Data Science", [("Principal Components", None), ("Variance", None)],
+    )
+
+
+def test_env_module_registers_concept_bridges_handler_on_dispatch(monkeypatch):
+    """Function mode + the env-named module give a real concept_bridges_agent
+    run one pair, through the REAL structured output (ConceptBridges), with no
+    handler registered by the test itself."""
+    from agents.concept_bridges import concept_bridges_agent
+
+    monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
+    monkeypatch.setenv(
+        "SAPLING_FUNCTION_HANDLERS", "agents.function_handlers_e2e"
+    )
+
+    with concept_bridges_agent.override(model=model_for("concept_bridges")):
+        result = concept_bridges_agent.run_sync(_bridges_message(), deps=_deps())
+
+    from agents.function_handlers_e2e import E2E_BRIDGE_STRENGTH, E2E_BRIDGE_WHY
+
+    [pair] = result.output.pairs
+    assert (pair.a, pair.b) == ("Basis", "Principal Components")
+    assert (pair.why, pair.strength) == (E2E_BRIDGE_WHY, E2E_BRIDGE_STRENGTH)
+    assert "concept_bridges" in providers._FUNCTION_HANDLERS
+
+
+def test_concept_bridges_constants_survive_the_agents_local_bounds():
+    """A constant the output model would clip or clamp would no longer be the
+    value a journey reads back."""
+    from agents.concept_bridges import MAX_WHY_CHARS
+    from agents.function_handlers_e2e import E2E_BRIDGE_STRENGTH, E2E_BRIDGE_WHY
+
+    assert 0 < len(E2E_BRIDGE_WHY) <= MAX_WHY_CHARS
+    assert 0.0 <= E2E_BRIDGE_STRENGTH <= 1.0
+
+
+def test_concept_bridges_handler_answer_resolves_to_a_stored_pair(e2e_seam):
+    """The handler's names are the caller's own, so the pair survives
+    `resolve_pairs` (an invented name would be dropped and the lens stay
+    empty in every E2E run)."""
+    from agents.concept_bridges import concept_bridges_agent
+    from agents.function_handlers_e2e import E2E_BRIDGE_STRENGTH, E2E_BRIDGE_WHY
+    from services.graph_mode.bridges import BridgeConcept, CourseConcepts, resolve_pairs
+
+    first = CourseConcepts("math", "MA 242 - Linear Algebra", [
+        BridgeConcept(id="n-basis", name="Basis"),
+        BridgeConcept(id="n-eig", name="Eigenvalues", description="Scaling factors."),
+    ])
+    second = CourseConcepts("stats", "CS 506 - Data Science", [
+        BridgeConcept(id="n-pca", name="Principal Components"),
+        BridgeConcept(id="n-var", name="Variance"),
+    ])
+
+    with concept_bridges_agent.override(model=model_for("concept_bridges")):
+        result = concept_bridges_agent.run_sync(_bridges_message(), deps=_deps())
+
+    assert resolve_pairs(result.output.pairs, first, second) == [{
+        "a_node_id": "n-basis", "b_node_id": "n-pca",
+        "why": E2E_BRIDGE_WHY, "strength": E2E_BRIDGE_STRENGTH,
+    }]
+
+
+def test_concept_bridges_handler_answers_no_pairs_for_an_empty_course(e2e_seam):
+    from agents.concept_bridges import build_message as bridges_message
+    from agents.concept_bridges import concept_bridges_agent
+
+
+    with concept_bridges_agent.override(model=model_for("concept_bridges")):
+        result = concept_bridges_agent.run_sync(
+            bridges_message("A", [("Limits", None)], "B", []), deps=_deps()
+        )
+
+    assert result.output.pairs == []
+
+
 # ── Flashcards ────────────────────────────────────────────────────────────
 #
 # One agent (task "flashcard", output `Flashcards`) serves /generate and the

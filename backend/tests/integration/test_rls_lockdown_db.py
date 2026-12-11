@@ -97,6 +97,7 @@ AUTHENTICATED_TABLE_GRANTS: dict[str, frozenset[str]] = {
         "oauth_tokens", "enrollments", "notes", "flashcards",
         "flashcard_sets",  # 20261112060028_flashcard_sets.sql
         "document_folders",  # 20261125062932_library_folders.sql
+        "study_plan_items",  # 20261207033034_study_plan_items.sql
         "tutor_artifacts",  # 20261130225430_tutor_artifacts.sql
         "course_concept_exclusions",  # 20261126060659_course_concept_exclusions.sql
         "quiz_context", "study_guides", "graph_nodes",
@@ -118,6 +119,8 @@ AUTHENTICATED_TABLE_GRANTS: dict[str, frozenset[str]] = {
     "user_cosmetics": _S,
     "user_roles": _S,
     "xp_events": _S,
+    # Graph Mode bridges: read-only for the student, written by the worker.
+    "concept_bridges": _S,  # 20261207033159_concept_bridges.sql
     "friendships": frozenset({"SELECT", "INSERT", "DELETE"}),
     # bucket B: owned through a parent
     "messages": frozenset({"SELECT", "DELETE"}),   # + column INSERT/UPDATE below

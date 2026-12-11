@@ -36,6 +36,17 @@
   --bg-input: #fdfcf9;
   --bg-inset: #f7f3eb;
   --bg-topbar: var(--ink-50);
+  --gm-glass: rgba(253, 252, 249, 0.86);
+  --gm-fog: rgba(250, 248, 243, 0.66);
+  --gm-halo: #faf8f3;
+  --gm-grid: rgba(68, 93, 34, 0.20);
+  --gm-line: rgba(42, 39, 31, 0.10);
+  --gm-needs: #9a6b2f;
+  --gm-bridge: #8a6430;
+  --gm-bridge-line: #a87a3e;
+  --gm-exam: #7a6f58;
+  --gm-loss: #8a5a3a;
+  --gm-wand: #2f6a40;
   --border: rgba(42, 39, 31, 0.10);
   --border-strong: rgba(42, 39, 31, 0.18);
   --text: var(--ink-800);
@@ -125,6 +136,8 @@
   --shadow-md: 0 4px 12px rgba(25, 37, 11, 0.06), 0 1px 2px rgba(25, 37, 11, 0.04);
   --shadow-lg: 0 20px 48px rgba(25, 37, 11, 0.10), 0 4px 8px rgba(25, 37, 11, 0.04);
   --shadow-inset: inset 0 1px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(42,39,31,0.04);
+  --shadow-gm-card: 0 12px 32px rgba(42, 39, 31, 0.10), 0 1px 2px rgba(42, 39, 31, 0.06);
+  --shadow-gm-fog: 0 0 44px 30px var(--gm-fog);
 }
 :root {
   --spacing: 4px;

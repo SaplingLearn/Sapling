@@ -42,6 +42,8 @@ BUCKETS: dict[str, frozenset[str]] = {
         "friend_requests", "friendships",
         "flashcard_sets",  # 20261112060028_flashcard_sets.sql
         "document_folders",  # 20261125062932_library_folders.sql
+        "study_plan_items",  # 20261207033034_study_plan_items.sql
+        "concept_bridges",  # 20261207033159_concept_bridges.sql
         "tutor_artifacts",  # 20261130225430_tutor_artifacts.sql
         "course_concept_exclusions",  # 20261126060659_course_concept_exclusions.sql
     }),
@@ -148,6 +150,8 @@ _SEED = [
     f"VALUES ('rlsp-cx-a', '{A}', 'rlsp-course', 'limits')",
     f"INSERT INTO graph_nodes (id, user_id, course_id, concept_name, mastery_score) "
     f"VALUES ('rlsp-node-a', '{A}', 'rlsp-course', 'limits', 0.5)",
+    f"INSERT INTO study_plan_items (id, user_id, node_id, source) "
+    f"VALUES ('rlsp-plan-a', '{A}', 'rlsp-node-a', 'ready')",
     f"INSERT INTO documents (id, user_id, offering_id, file_name, category) VALUES "
     f"('rlsp-doc-a', '{A}', 'rlsp-off-1', 'a.pdf', 'other'), "
     f"('rlsp-doc-b', '{B}', 'rlsp-off-1', 'b.pdf', 'other')",
@@ -260,6 +264,7 @@ A_ROWS = {
     "tutor_artifacts": "id = 'rlsp-art-a'",
     "course_concept_exclusions": "id = 'rlsp-cx-a'",
     "graph_nodes": "id = 'rlsp-node-a'",
+    "study_plan_items": "id = 'rlsp-plan-a'",
     "enrollments": "id = 'rlsp-enr-a'",
     "messages": "id = 'rlsp-msg-a'",
     "gradebook_categories": "id = 'rlsp-gb-a'",

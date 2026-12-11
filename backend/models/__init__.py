@@ -52,6 +52,42 @@ TutorMode = Literal["socratic", "expository", "teachback"]
 
 # ── Learn ─────────────────────────────────────────────────────────────────────
 
+#: Most concepts one Graph Mode context may name (the what-if's own cap,
+#: services/graph_mode/limits.py::MAX_PRETEND_IDS).
+GRAPH_CONTEXT_MAX_IDS = 25
+
+
+class GraphContext(BaseModel):
+    """What the Graph Mode panel is showing when the student asks Clov.
+
+    Ids only. The server rebuilds every name and number from the student's own
+    map (services/tutor/map_context.py); no text from the browser is trusted.
+    A tutor turn that carries one is a turn of a "just ask" chat: it grades
+    nothing and makes no artifact (services/loop/teach.py).
+    """
+
+    kind: Literal["route", "trace", "what_if", "concept", "lens", "lasso"]
+    #: route / trace / concept: optional. what_if: the concepts pretended
+    #: mastered. lens: the concepts the lens found. lasso: the circled ones.
+    node_ids: list[Id] = Field(default_factory=list, max_length=GRAPH_CONTEXT_MAX_IDS)
+    #: route: where to. trace / concept: the concept asked about.
+    target_id: Optional[Id] = None
+
+    @model_validator(mode="after")
+    def _names_its_subject(self) -> "GraphContext":
+        if self.kind in ("route", "trace", "concept"):
+            if not (self.target_id or self.node_ids):
+                raise ValueError(f"a {self.kind} context needs target_id")
+        elif not self.node_ids:
+            raise ValueError(f"a {self.kind} context needs node_ids")
+        return self
+
+    @property
+    def subject_id(self) -> str:
+        """The one concept a route / trace / concept context is about."""
+        return self.target_id or self.node_ids[0]
+
+
 class LoopGoal(BaseModel):
     """The student confirms concept IDs; prose never silently selects a scope."""
     model_config = ConfigDict(extra="forbid")
@@ -99,6 +135,10 @@ class StartSessionBody(BaseModel):
     # own message, answered as the session's first turn (no canned greeting).
     # Only with origin "just_ask"; screened like a chat message.
     message: Optional[str] = Field(default=None, max_length=CHAT_MESSAGE_MAX)
+    # Set by the Graph Mode panel (Clov), with the question the student typed
+    # there: that first turn is told what the map is showing, by these ids
+    # (services/tutor/map_context.py). Only on a just_ask chat's first message.
+    graph_context: Optional[GraphContext] = None
     # The Library files that first message carries (ChatBody.document_ids).
     document_ids: list[Id] = Field(default_factory=list, max_length=ATTACHED_DOCUMENTS_MAX)
 
@@ -110,6 +150,8 @@ class StartSessionBody(BaseModel):
             raise ValueError("only a just_ask chat starts on the student's message")
         if self.document_ids and self.message is None:
             raise ValueError("files are attached to a just_ask chat's first message")
+        if self.graph_context is not None and self.message is None:
+            raise ValueError("a graph_context rides a just_ask chat's first message")
         return self
 
 
@@ -139,6 +181,12 @@ class ChatBody(BaseModel):
     # composer's "+"): ids only. The server reads each as the student's own
     # live document or refuses the turn (services/tutor_attachments.py).
     document_ids: list[Id] = Field(default_factory=list, max_length=ATTACHED_DOCUMENTS_MAX)
+    # Sent by the Graph Mode panel (Clov) on every turn: the turn is told what
+    # the map is showing now, by these ids, and makes no artifact. A behaviour
+    # of the panel, not stored on the session ("Open in Learn" continues the
+    # same chat without it). Honoured only on the student's own just-ask chat
+    # (services/loop/teach.py::_map_blocks); ignored on any other session.
+    graph_context: Optional[GraphContext] = None
 
     @model_validator(mode="after")
     def _quotes_a_whole_question(self) -> "ChatBody":

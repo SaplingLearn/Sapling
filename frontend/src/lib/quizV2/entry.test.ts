@@ -89,6 +89,12 @@ describe("where Back goes", () => {
   it("names an unlabelled return without pretending to know the screen", () => {
     expect(backTarget("link", "/notetaker")?.label).toBe("where you were");
   });
+
+  it("names Graph Mode by its path, over the dashboard its links come from", () => {
+    expect(backTarget("dashboard", "/dashboard/graph")).toEqual({ label: "Graph Mode", href: "/dashboard/graph" });
+    expect(backTarget("dashboard", "/dashboard/graph?node=a")?.label).toBe("Graph Mode");
+    expect(backTarget("dashboard", "/dashboard?node=a")?.label).toBe("Dashboard");
+  });
 });
 
 describe("the return path is never trusted", () => {

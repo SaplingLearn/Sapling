@@ -656,13 +656,21 @@ def get_courses(user_id: str) -> list:
 _COURSE_COUNT_CONCURRENCY = 8
 
 
-async def aget_courses(user_id: str) -> list:
+async def aget_courses(user_id: str, node_counts: dict[str, int] | None = None) -> list:
     """Async twin of :func:`get_courses` (#117): the per-course node counts
     run concurrently (at most ``_COURSE_COUNT_CONCURRENCY`` at a time), in
-    the same order."""
+    the same order.
+
+    ``node_counts`` (abstract course id → its node count) is for a caller
+    that already read the student's nodes (Graph Mode's map): a course it
+    names is counted from it and not read again; any other course is read
+    as usual."""
     gate = asyncio.Semaphore(_COURSE_COUNT_CONCURRENCY)
+    known = node_counts or {}
 
     async def entry(group) -> dict:
+        if group[0] in known:
+            return _course_entry(group, known[group[0]])
         async with gate:
             node_rows = await table("graph_nodes").aselect(
                 "id", filters=_course_nodes_filters(user_id, group[0]),
@@ -840,7 +848,21 @@ def add_course(
         "nickname": nickname,
     })
     _refresh_course_context(offering_id, user_id)
+    _schedule_bridges_refresh(user_id)
     return {"course_id": course_id, "already_existed": False}
+
+
+def _schedule_bridges_refresh(user_id: str) -> None:
+    """Graph Mode: a course was added, so the student has new pairs of courses
+    to look for bridges between (concepts stay on the abstract course, so a
+    re-added course can arrive with its graph). Queues `graph.bridges.refresh`
+    when `graph_mode` and `jobs_queue` are on for the student; otherwise
+    nothing happens, and nothing ever runs inline. Never raises.
+    """
+    # Function-level on purpose: services.graph_mode imports this module.
+    from services.graph_mode import schedule_bridges_refresh
+
+    schedule_bridges_refresh(user_id)
 
 
 def update_course_color(user_id: str, course_id: str, color: str) -> dict:

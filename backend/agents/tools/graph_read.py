@@ -609,3 +609,40 @@ async def read_misconceptions_for_course_tool(
         )
         for m in out
     ]
+
+
+# ── Graph Mode (the "Clov" panel) ──────────────────────────────────────────
+#
+# Clov has no tool of its own: every Clov turn carries the student's map as a
+# server-built block (services/tutor/map_context.py), and the tutor's tool set
+# stays the loop tutor's. These two helpers make that block's names safe.
+
+
+#: Longest concept, course or exam name handed to the model.
+GRAPH_MODE_NAME_MAX = 80
+
+
+def map_name(row: dict) -> str:
+    """A map row's display name, safe to hand a model.
+
+    The graph stores it as ``concept_name``. A concept name is generated from
+    uploaded documents, so it is made one line, clipped, and its envelope
+    delimiters neutralised, like every sibling tool's names.
+    """
+    from services.prompt_safety import neutralize_delimiters
+
+    name = " ".join(str(row.get("concept_name") or row.get("name") or "").split())
+    return neutralize_delimiters(name[:GRAPH_MODE_NAME_MAX])
+
+
+def map_course_labels(payload: dict) -> dict[str, str]:
+    """course id → what the student calls it (its code, else its name)."""
+    labels: dict[str, str] = {}
+    for n in payload.get("nodes") or []:
+        if n.get("is_subject_root") and n.get("course_id"):
+            labels[n["course_id"]] = map_name(n)
+    for c in payload.get("courses") or []:
+        label = c.get("course_code") or c.get("course_name")
+        if c.get("course_id") and label:
+            labels[c["course_id"]] = map_name({"name": label})
+    return labels

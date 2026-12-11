@@ -49,6 +49,8 @@ if TYPE_CHECKING:  # the lazy names, spelled out so pyright and an IDE see them
         normalize_answer,
         normalize_text,
     )
+    from services.quiz_v2.store import concept_answers  # noqa: F401
+    from services.quiz_v2.wire import LEARNING_SYSTEM  # noqa: F401
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # the lazy names, spelled out so pyright and an IDE see them
@@ -86,6 +88,10 @@ _PUBLIC = {
     "TYPE_KEYS": "catalog",
     "config_payload": "catalog",
     "session_budget_ms": "catalog",
+    # Graph Mode's signals (services/graph_mode/map.py): the student's graded
+    # answers per concept, and whether those answers move mastery yet.
+    "concept_answers": "store",
+    "LEARNING_SYSTEM": "wire",
 }
 
 __all__ = sorted(_PUBLIC)
