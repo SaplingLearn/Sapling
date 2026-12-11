@@ -15,16 +15,19 @@ export const ACHIEVEMENTS_CHECK_EVENT = "sapling:achievements-check";
  *  gets an unlock toast, a "new" dot on its tile and the sidebar ping. The
  *  first read only learns what is already earned. It reads again every
  *  minute, when the tab comes back, on every page change and on
- *  ACHIEVEMENTS_CHECK_EVENT. */
+ *  ACHIEVEMENTS_CHECK_EVENT. An empty `userId` turns it off (hide_achievements);
+ *  turning it back on, or switching account, primes it again, so it never
+ *  pops a backlog. */
 export function useAchievementUnlockWatcher(userId: string) {
   const seenIds = useRef<Set<string> | null>(null);
   const pathname = usePathname();
   const check = useRef<() => void>(() => {});
 
   useEffect(() => {
+    seenIds.current = null;
+    check.current = () => {};
     if (!userId) return;
     let cancelled = false;
-    seenIds.current = null;
 
     const run = async () => {
       try {

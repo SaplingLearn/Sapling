@@ -3,8 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, fetchJSON, onSessionExpired } from './api';
 import {
   POST_SIGNIN_PATH_KEY,
+  describeWindow,
   isReauthRequired,
+  notifyReauthResolved,
+  onReauthResolved,
+  stepUpCodeOf,
   onReauthRequired,
+  reauthWindowOf,
   startReauth,
   takePostSignInPath,
 } from './reauth';
@@ -49,6 +54,23 @@ describe('fetchJSON — admin step-up 401', () => {
     expect(expired).not.toHaveBeenCalled();
   });
 
+  it.each(['passkey_required', 'passkey_setup_required'])(
+    'a %s 401 is a step-up too: the code, the window and the method reach the listener',
+    async (code) => {
+      answer(401, { detail: { code, message: 'x', max_session_age_seconds: 1800 } });
+      const err = await fetchJSON('/api/admin/roles/assign', { method: 'POST' }).catch((e: unknown) => e);
+      expect((err as ApiError).code).toBe(code);
+      expect(reauth).toHaveBeenCalledWith({ code, maxAgeSeconds: 1800, method: 'POST' });
+      expect(expired).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a failed read reports GET', async () => {
+    answer(401, { detail: { code: 'passkey_required', max_session_age_seconds: 604800 } });
+    await fetchJSON('/api/admin/users').catch(() => {});
+    expect(reauth).toHaveBeenCalledWith({ code: 'passkey_required', maxAgeSeconds: 604800, method: 'GET' });
+  });
+
   it('a plain 401 is still a dead session', async () => {
     answer(401, { detail: 'Session revoked' });
     await fetchJSON('/api/admin/users').catch(() => {});
@@ -62,6 +84,8 @@ describe('isReauthRequired', () => {
     [{ detail: { code: 'reauth_required' } }, true],
     [{ error: { code: 'reauth_required' } }, true],
     [{ detail: 'reauth_required' }, false],
+    [{ detail: { code: 'passkey_required' } }, true],
+    [{ detail: { code: 'passkey_setup_required' } }, true],
     [{ detail: { code: 'not_approved' } }, false],
     [null, false],
     ['reauth_required', false],
@@ -121,4 +145,40 @@ describe('startReauth / takePostSignInPath', () => {
       expect(takePostSignInPath()).toBeNull();
     },
   );
+});
+
+describe('the step-up window', () => {
+  it('reads max_session_age_seconds off the 401 body', () => {
+    expect(reauthWindowOf({ detail: { code: 'reauth_required', max_session_age_seconds: 1800 } })).toBe(1800);
+    expect(reauthWindowOf({ detail: 'nope' })).toBeUndefined();
+    expect(reauthWindowOf(null)).toBeUndefined();
+  });
+
+  it('says it in words', () => {
+    expect(describeWindow(259200)).toBe('3 days');
+    expect(describeWindow(86400)).toBe('1 day');
+    expect(describeWindow(43200)).toBe('12 hours');
+    expect(describeWindow(1800)).toBe('30 minutes');
+  });
+});
+
+describe('stepUpCodeOf', () => {
+  it('names the step-up, or null', () => {
+    expect(stepUpCodeOf({ detail: { code: 'passkey_setup_required' } })).toBe('passkey_setup_required');
+    expect(stepUpCodeOf({ error: { code: 'reauth_required' } })).toBe('reauth_required');
+    expect(stepUpCodeOf({ detail: { code: 'gradescope_reauth_required' } })).toBeNull();
+    expect(stepUpCodeOf(undefined)).toBeNull();
+  });
+});
+
+describe('onReauthResolved', () => {
+  it('tells every listener whether to reload, until unsubscribed', () => {
+    const seen = vi.fn();
+    const off = onReauthResolved(seen);
+    notifyReauthResolved(true);
+    off();
+    notifyReauthResolved(false);
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(seen).toHaveBeenCalledWith(true);
+  });
 });

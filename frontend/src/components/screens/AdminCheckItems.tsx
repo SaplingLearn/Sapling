@@ -36,6 +36,7 @@
 import React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { TopBar } from "../TopBar";
+import { AdminReauthBanner } from "./admin/AdminReauthBanner";
 import { useToast } from "../ToastProvider";
 import { useAdminGate } from "./admin/useAdminGate";
 import { CheckItemsPageSkeleton, QueueSkeleton } from "./admin/AdminPageSkeletons";
@@ -165,6 +166,7 @@ function ReviewBody() {
         subtitle="Learning-loop questions the linter flagged, a key check held or students reported"
         actions={<span className="chip chip--err">Staff only</span>}
       />
+      <AdminReauthBanner />
       <div role="tablist" className={s.tabs}>
         {VIEWS.map((v) => (
           <button

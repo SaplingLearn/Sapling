@@ -14,6 +14,10 @@ import {
 import { signinCookieName } from '@/lib/signinNonce';
 
 const SESSION_SECRET = process.env.SESSION_SECRET;
+// The admin passkey proof cookie (backend services/admin_passkeys/proof.py),
+// cleared at sign-out with the session cookie.
+const HOST_ADMIN_PASSKEY_COOKIE_NAME = '__Host-sapling_admin_passkey';
+const PLAIN_ADMIN_PASSKEY_COOKIE_NAME = 'sapling_admin_passkey';
 // The backend origin as seen from this server (the middleware's choice too):
 // the handoff is consumed there before a session is minted, and sign-out
 // revokes the session there before the cookie is cleared.
@@ -262,6 +266,14 @@ export async function DELETE(request: NextRequest) {
     usesHostCookies(request) ? HOST_SESSION_COOKIE_NAME : PLAIN_SESSION_COOKIE_NAME,
     '',
     hostOnlyCookieOptions(request, 0),
+  );
+  // The admin passkey check (backend services/admin_passkeys/proof.py) goes
+  // with the session: the backend's sign-out already revokes it, and the
+  // browser should not keep it either.
+  response.cookies.set(
+    usesHostCookies(request) ? HOST_ADMIN_PASSKEY_COOKIE_NAME : PLAIN_ADMIN_PASSKEY_COOKIE_NAME,
+    '',
+    { ...hostOnlyCookieOptions(request, 0), sameSite: 'strict' },
   );
   appendLegacyClears(response, request);
   return response;
