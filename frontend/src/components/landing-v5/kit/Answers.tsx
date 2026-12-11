@@ -41,19 +41,29 @@ export interface AnswersProps {
 
 const SQUIRREL = { think: THINK };
 
-/** On a phone the squirrel on the questions' top rule (56 px tall, 4 px in
- *  from the right) rises into the statement's own row: the statement runs
- *  the column's whole width there, and at 360 px and under its last letters
- *  were drawn under the squirrel. So the statement's box stops short of it,
- *  and the one-line fit brings the words down to that box. A wide window's
- *  statement ends far to the squirrel's left. */
-const BESIDE_SQUIRREL = 'max-sm:max-w-[calc(100%-60px)]';
+/** On a phone the statement runs the column's whole width, and the squirrel
+ *  on the questions' top rule (56 px tall, at the column's right edge) rose
+ *  into the statement's own row: at 360 px and under the last letters were
+ *  drawn under it. Narrowing the statement's box instead brought the words
+ *  down by a quarter on a 320 px phone, and at the step's size they still
+ *  touched the squirrel on a 390 px one. So on a phone the questions start
+ *  36 px lower: with the section's own gap (28 px at least) the squirrel's
+ *  head stands clear below the statement's line, and the statement keeps
+ *  the step's size at every width. A wide window's statement ends far to
+ *  the squirrel's left, on the same row. */
+const UNDER_STATEMENT = 'max-sm:mt-9';
+
+/** The squirrel on the questions' top rule. Its height is in px on a
+ *  phone, not the type's rem: a reader who raises the text size grows the
+ *  room under the statement (UNDER_STATEMENT), and a squirrel that grew
+ *  with it by half again stood back in the statement's last word. */
+const ON_RULE = 'absolute bottom-full right-1 h-[56px] w-auto sm:right-6 sm:h-[clamp(64px,_7vw,_104px)]';
 
 function Accordion({ faqs, id, squirrel }: { faqs: Faq[]; id: string; squirrel: boolean }) {
   const [open, setOpen] = useState(-1);
   return (
     <div className="relative w-full border-t border-moss-200">
-      {squirrel && <Squirrel pose="think" poses={SQUIRREL} centred testId="squirrel-answers" className="absolute bottom-full right-1 h-14 w-auto sm:right-6 sm:h-[clamp(64px,_7vw,_104px)]" />}
+      {squirrel && <Squirrel pose="think" poses={SQUIRREL} centred testId="squirrel-answers" className={ON_RULE} />}
       {faqs.map((faq, i) => {
         const on = open === i;
         return (
@@ -113,8 +123,7 @@ export function Answers({
       spacing={spacing}
       entrance={entrance}
       className={className}
-      pieceClassName="flex max-w-[880px] flex-col items-start gap-6"
-      statementClassName={squirrel ? BESIDE_SQUIRREL : undefined}
+      pieceClassName={cn('flex max-w-[880px] flex-col items-start gap-6', squirrel && UNDER_STATEMENT)}
     >
       <Accordion faqs={faqs} id={id} squirrel={squirrel} />
       <Link href="/faq" className={cn('text-lg font-semibold text-brand-forest underline underline-offset-4', TOUCH_LINK)}>

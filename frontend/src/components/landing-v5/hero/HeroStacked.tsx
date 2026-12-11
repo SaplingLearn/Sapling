@@ -18,10 +18,17 @@ const SIDE = 0.04;
  * The column is sized by the window's height as well as its width. On a
  * phone held sideways the 440px wordmark, the tagline and the CTA filled the
  * whole 390px of height: the tree had no room under them and was drawn
- * behind the tagline. There the wordmark is held to 58% of the height, the
- * column starts beside the bar's actions instead of under them (it is
- * narrower than the gap they leave), and the lines close up, which leaves
- * the tree the lower half.
+ * behind the tagline. In a window that short the wordmark is held to 58% of
+ * the height, the column starts on the top row instead of under it, and the
+ * lines close up, which leaves the tree the lower half.
+ *
+ * What else stands on that top row depends on the width. Under 640px
+ * nothing does (a phone's bar, PhoneNavBar, is not drawn over the hero), so
+ * the name takes its ordinary width. From 640px Sign In and Get Started are
+ * held in the window's top right (Navbar), up to 234px in from the edge:
+ * there the name keeps 250px clear a side, which leaves it at least 16px
+ * short of Sign In. (Sized by the height alone it ran under Sign In in a
+ * 700 by 480 window, and touched it on a phone 667px long held sideways.)
  */
 export function HeroStacked({ heroMounted, heroText2, onBeta, ctaLabel }: HeroProps) {
   const { treeRef, setFrame, setDepart } = useHeroTree(heroMounted);
@@ -51,11 +58,11 @@ export function HeroStacked({ heroMounted, heroText2, onBeta, ctaLabel }: HeroPr
       <BottomFade ref={fadeRef} />
       <div ref={copyRef} className="relative z-20 flex flex-col items-center text-center max-w-4xl px-6">
         {/* `max-height:520px` below: a short window, a phone held sideways.
-            There the name stands on the top row, between the window's edge
-            and Sign In, so on a narrow one it also yields to that row's
-            210 px a side (a 568 px phone: 148 px, not 186 px a hair from
-            Sign In). */}
-        <Wordmark on={heroMounted} className="mx-auto w-[min(72vw,_440px,_58svh)] [@media(max-height:520px)]:w-[min(58svh,_max(120px,_calc(100vw_-_420px)))]!" />
+            There the name stands on the top row. `min-width:639.01px` is
+            where Navbar's actions share that row (a phone, PHONE_QUERY's
+            `max-width: 639px`, has none over the hero): the name yields
+            them 250px a side. */}
+        <Wordmark on={heroMounted} className="mx-auto w-[min(72vw,_440px,_58svh)] [@media(max-height:520px)_and_(min-width:639.01px)]:w-[min(58svh,_calc(100vw_-_500px))]!" />
         <Tagline ref={taglineRef} on={heroMounted} text={heroText2} className="text-[22px] sm:text-[26px] md:text-[30px] max-w-xl mx-auto mt-1 [@media(max-height:520px)]:text-[22px]!" />
         <Cta on={heroMounted} onBeta={onBeta} label={ctaLabel} className="mt-6 md:mt-7 [@media(max-height:520px)]:mt-3!" />
       </div>

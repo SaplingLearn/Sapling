@@ -105,6 +105,10 @@ function FeatureTabs({ active, onPick }: { active: number; onPick: (index: numbe
     strip.addEventListener('scroll', read, { passive: true });
     const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(read);
     watch?.observe(strip);
+    // The tabs too: when the page's face arrives after first paint they
+    // change width inside a strip that keeps its own, and a tab newly cut
+    // by the edge would wait for a scroll to get its fade.
+    strip.querySelectorAll('[role="tab"]').forEach((tab) => watch?.observe(tab));
     return () => {
       strip.removeEventListener('scroll', read);
       watch?.disconnect();

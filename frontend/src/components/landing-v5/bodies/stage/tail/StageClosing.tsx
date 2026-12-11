@@ -96,7 +96,14 @@ export function StageClosing({ onBeta, ctaLabel, footer }: { onBeta: () => void;
         aria-labelledby="cta-title"
         className="relative flex flex-1 flex-col justify-center px-[max(4.2vw,_22px)] py-[clamp(64px,_8vh,_112px)]"
       >
-        <div className={cn(HD, 'mx-auto flex max-w-[1400px] flex-col items-center text-center')}>
+        {/* The column's whole width, not its words': the heading is one
+            line, so a column sized to it was as wide as "Start growing" at
+            its least size (2.9rem, about 277px), wider than a 280px phone
+            and than any phone whose reader has raised the text size. The
+            words ran off the right edge and took the button off centre
+            with them; held to the column, the heading is fitted to it
+            (fitOneLine). */}
+        <div className={cn(HD, 'mx-auto flex w-full max-w-[1400px] flex-col items-center text-center')}>
           <h2 id="cta-title" ref={fitOneLine} className={cn(HEADLINE, 'relative z-1')}>
             Start growing
           </h2>

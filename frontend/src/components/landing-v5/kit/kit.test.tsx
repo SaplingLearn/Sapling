@@ -128,14 +128,22 @@ describe('the closing sections', () => {
 });
 
 describe('the kit on a phone', () => {
-  it('keeps the questions’ statement clear of the squirrel on their top rule', () => {
+  it('stands the questions’ squirrel clear below the statement, which keeps its size', () => {
     render(<Answers squirrel entrance={false} />);
-    // Narrower than the column by the squirrel's room: the one-line fit
-    // brings the words down to this box.
-    expect(screen.getByRole('heading', { level: 2 })).toHaveClass('max-sm:max-w-[calc(100%-60px)]');
+    // The questions (and the squirrel on their top rule) start lower on a
+    // phone; the statement's own box is not narrowed, so the one-line fit
+    // leaves its size alone.
+    const questions = screen.getByTestId('squirrel-answers').parentElement!.parentElement!;
+    expect(questions).toHaveClass('max-sm:mt-9');
+    expect(screen.getByRole('heading', { level: 2 }).className).not.toContain('max-w-[calc');
+    // The squirrel's height is px on a phone: that room grows with the
+    // reader's text size (rem), and the squirrel must not grow with it.
+    expect(screen.getByTestId('squirrel-answers')).toHaveClass('h-[56px]');
+    expect(screen.getByTestId('squirrel-answers')).not.toHaveClass('h-14');
     cleanup();
+    // No squirrel, nothing to clear.
     render(<Answers entrance={false} />);
-    expect(screen.getByRole('heading', { level: 2 }).className).not.toContain('calc(100%-60px)');
+    expect(screen.getByTestId('landing-faq-0').closest('section')!.innerHTML).not.toContain('max-sm:mt-9');
   });
 
   it('gives the FAQ link a full-size target on a touch screen, without moving the line', () => {

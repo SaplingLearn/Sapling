@@ -45,8 +45,8 @@ import { cn } from '@/lib/cn';
 import { TutorSidebar } from '@/components/learn/tutor/TutorSidebar';
 import { DEMO_GREETING, DEMO_OPENED_CHAT, DEMO_OPENED_COURSE, DEMO_QUOTE, DEMO_STUDENT, dashboardDemo } from '@/lib/landing/dashboardDemo';
 import { StageTutor } from '../StageTutor';
-import { cameraAt, follow, homeFor, lensFor, reframe, sameLens, shiftFor, type Lens, type Shot } from './camera';
-import { BEATS, REEL_LENGTH, SCREEN_PATH, actsBetween, beatAt, hoverable, screenFor, type Act, type Screen, type Spot } from './script';
+import { cameraAt, follow, homeFor, lensFor, reframe, sameLens, shiftFor, showsFoot, type Head, type Lens, type Rows, type Shot } from './camera';
+import { BEATS, REEL_LENGTH, SCREEN_PATH, actsBetween, beatAt, clockAfter, hoverable, screenFor, type Act, type Screen, type Spot } from './script';
 
 export type RecordingRun = 'play' | 'pause' | 'off';
 
@@ -66,8 +66,29 @@ interface Point {
 }
 
 /** Where the pointer rests: the open middle of the graph, below its
- *  clusters. */
+ *  clusters. A following picture's home stops short of it (a phone's shows
+ *  the window's left 560 px), so there each take opens with the camera
+ *  going from the greeting to the pointer, which stands it where the
+ *  concept's card will open whole. Resting inside the home picture was
+ *  tried: the camera then came to the concept along the top row, and held
+ *  the greeting cut in half over a card cut at its foot. */
 const REST: Point = { x: 714, y: 608 };
+
+/** The screen not on show: laid out, unseen. Hidden alone was not enough:
+ *  a control whose own transition covers every property (the tutor's New
+ *  plan, New chat and All, 0.14 s) stays visible until that transition
+ *  ends, so for a quarter of a second after the sidebar's press they stood
+ *  over the dashboard's greeting. Opacity is the whole screen's and has no
+ *  transition, so nothing of it outlasts the press. */
+const UNSEEN = 'invisible opacity-0';
+
+/** What stands on the stage's foot: the graph's key (the count of concepts
+ *  and the tiers, lower left) and its bar (search and zoom, lower right). A
+ *  picture that does not reach the foot (camera: showsFoot) shows them only
+ *  cut: under the concept's card the key was cut in half at the picture's
+ *  left edge for as long as the card was open. So that picture goes without
+ *  them. */
+const NO_FOOT = '[&_section:has(>[data-testid=dashboard-stage-key])]:invisible [&_[data-testid=dashboard-stage-bar]]:invisible';
 
 /** The element a spot is on, in the window (the cards are drawn inside it). */
 function elementOf(page: HTMLElement, spot: Spot): Element | null {
@@ -104,6 +125,18 @@ const AIM: Record<Spot['kind'], Point> = {
   plan: { x: 0.42, y: 0.42 },
 };
 
+/** The window's drawn size over its own, across and down: the lens's zoom
+ *  and, while the frame is still leaning into place (useReel scales and
+ *  tilts it until it stands 15% down the window), the frame's own. By the
+ *  zoom alone a spot was read up to a tenth short while the frame leaned.
+ *  The zoom where the window has no drawn size to read. */
+function drawnScale(page: HTMLElement, box: DOMRect, zoom: number): Point {
+  return {
+    x: page.offsetWidth > 0 && box.width > 0 ? box.width / page.offsetWidth : zoom,
+    y: page.offsetHeight > 0 && box.height > 0 ? box.height / page.offsetHeight : zoom,
+  };
+}
+
 /** A spot's place in page px; null when it is not on the page (a card a
  *  visitor's click closed). */
 function pointOf(page: HTMLElement, spot: Spot, scale: number): Point | null {
@@ -111,9 +144,10 @@ function pointOf(page: HTMLElement, spot: Spot, scale: number): Point | null {
   const el = elementOf(page, spot);
   if (!el) return null;
   const box = page.getBoundingClientRect();
+  const by = drawnScale(page, box, scale);
   const r = el.getBoundingClientRect();
   const aim = AIM[spot.kind];
-  return { x: (r.left + r.width * aim.x - box.left) / scale, y: (r.top + r.height * aim.y - box.top) / scale };
+  return { x: (r.left + r.width * aim.x - box.left) / by.x, y: (r.top + r.height * aim.y - box.top) / by.y };
 }
 
 /** The beat the pointer is on, the glide it is making and where it is; and,
@@ -125,9 +159,14 @@ interface Glide {
   to: Point;
   here: Point;
   pane: number | null;
+  /** How deep the page's head is (the dashboard's greeting and quote), in
+   *  page px; null on a screen without one. */
+  head: Head | null;
+  /** What the spot's rows stand in, for a shot that shows it whole. */
+  rows: Rows[] | null;
 }
 
-const atRest = (): Glide => ({ beat: -1, from: REST, to: REST, here: REST, pane: null });
+const atRest = (): Glide => ({ beat: -1, from: REST, to: REST, here: REST, pane: null, head: null, rows: null });
 
 /** The middle (across, page px) of the pane a spot is read in: the tutor's
  *  conversation for its reply, the cards' column for a row of today's plan
@@ -136,14 +175,41 @@ const atRest = (): Glide => ({ beat: -1, from: REST, to: REST, here: REST, pane:
 function paneOf(page: HTMLElement, spot: Spot, scale: number): number | null {
   const pane = spot.kind === 'reply' ? page.querySelector('[data-reel-chat]') : spot.kind === 'plan' ? elementOf(page, spot) : null;
   if (!pane) return null;
+  const box = page.getBoundingClientRect();
   const r = pane.getBoundingClientRect();
-  return (r.left + r.width / 2 - page.getBoundingClientRect().left) / scale;
+  return (r.left + r.width / 2 - box.left) / drawnScale(page, box, scale).x;
+}
+
+/** How deep the head of the screen on show is (page px): the dashboard's
+ *  greeting and quote. Null on the tutor, which has none. */
+function headOf(page: HTMLElement, scale: number): Head | null {
+  const head = page.querySelector('[data-reel-screen]:not(.invisible) [data-reel-head]');
+  if (!head) return null;
+  const box = page.getBoundingClientRect();
+  const r = head.getBoundingClientRect();
+  const drawn = drawnScale(page, box, scale);
+  return { foot: (r.bottom - box.top) / drawn.y, right: (r.right - box.left) / drawn.x };
+}
+/** What a spot's rows stand in, the largest first (today's plan is one of
+ *  the cards in the column beside the graph: the column, then the plan's
+ *  own card): each one's top and foot on the page. */
+const ROWS_IN = ['[data-testid="dashboard-stage-panels"]', '[data-testid="dashboard-plan"]'];
+function rowsOf(page: HTMLElement, spot: Spot, scale: number): Rows[] | null {
+  const row = spot.kind === 'plan' ? elementOf(page, spot) : null;
+  if (!row) return null;
+  const box = page.getBoundingClientRect();
+  const drawn = drawnScale(page, box, scale).y;
+  return ROWS_IN.flatMap((within) => {
+    const r = row.closest(within)?.getBoundingClientRect();
+    return r ? [[(r.top - box.top) / drawn, (r.bottom - box.top) / drawn] as Rows] : [];
+  });
 }
 
 /** What the camera frames on this beat (./camera). */
 function shotFor(g: Glide): Shot {
   if (BEATS[g.beat].to.kind === 'rest') return { kind: 'home' };
-  return g.pane === null ? { kind: 'pointer', at: g.here } : { kind: 'pane', middle: g.pane, at: g.here };
+  const head = g.head ?? undefined;
+  return g.pane === null ? { kind: 'pointer', at: g.here, head } : { kind: 'pane', middle: g.pane, at: g.here, head, rows: g.rows ?? undefined };
 }
 
 /** The pointer's size over the page's: bigger on a small frame, so it can
@@ -236,6 +302,13 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
   // Seconds into the reel and the pointer's glide; kept across a pause.
   const time = useRef(0);
   const glide = useRef<Glide>(atRest());
+  // Whether the greeting has typed itself (for the tick), and how long the
+  // first beat has waited for it (script's clockAfter).
+  const typed = useRef(greeted);
+  const waited = useRef(0);
+  useEffect(() => {
+    typed.current = greeted;
+  }, [greeted]);
   const camera = useRef(cameraAt(homeFor(lens)));
 
   const [nowMs] = useState(() => Date.now());
@@ -283,6 +356,7 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
   // A new take starts the reel and the pointer over, at rest.
   useLayoutEffect(() => {
     time.current = 0;
+    waited.current = 0;
     glide.current = atRest();
   }, [take]);
 
@@ -317,6 +391,15 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
     let last = performance.now();
     const g = glide.current;
     const size = pointerSize(scale);
+    // Under way already (the frame changed size: a phone turned, or the
+    // reel was paused): the beat's spot and its pane are where this layout
+    // puts them, not where the last one did.
+    if (g.beat >= 0) {
+      g.to = pointOf(el, BEATS[g.beat].to, scale) ?? g.to;
+      g.pane = lens.follows ? paneOf(el, BEATS[g.beat].to, scale) : null;
+      g.head = lens.follows ? headOf(el, scale) : null;
+      g.rows = lens.follows ? rowsOf(el, BEATS[g.beat].to, scale) : null;
+    }
     const act = (a: Act) => {
       const spot = BEATS[a.beat].to;
       if (a.kind === 'click') {
@@ -329,7 +412,10 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
       raf = requestAnimationFrame(tick);
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      const next = time.current + dt;
+      // A picture of the whole window never leaves the greeting: no wait.
+      const clock = clockAfter(time.current, dt, { typed: typed.current || !lens.follows, waited: waited.current });
+      waited.current = clock.waited;
+      const next = clock.time;
       if (next >= REEL_LENGTH) {
         actsBetween(time.current, REEL_LENGTH).forEach(act);
         time.current = next - REEL_LENGTH;
@@ -346,6 +432,8 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
         g.from = g.here;
         g.to = pointOf(el, BEATS[g.beat].to, scale) ?? g.here;
         g.pane = lens.follows ? paneOf(el, BEATS[g.beat].to, scale) : null;
+        g.head = lens.follows ? headOf(el, scale) : null;
+        g.rows = lens.follows ? rowsOf(el, BEATS[g.beat].to, scale) : null;
       }
       g.here = along(g.from, g.to, at.along);
       arrow.style.setProperty('translate', `${g.here.x.toFixed(1)}px ${g.here.y.toFixed(1)}px`);
@@ -378,7 +466,8 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
       <div
         ref={page}
         inert
-        className={cn('absolute left-0 top-0 flex h-[912px] w-[1368px] origin-top-left flex-row bg-sidenav-bg', lens.follows && 'will-change-[translate]')}
+        data-reel-window
+        className={cn('absolute left-0 top-0 flex h-[912px] w-[1368px] origin-top-left flex-row bg-sidenav-bg', lens.follows && 'will-change-[translate]', lens.follows && !showsFoot(lens) && NO_FOOT)}
         style={{ transform: `scale(${scale})`, visibility: scale ? undefined : 'hidden' }}
       >
         <SideNav recording={nav} />
@@ -386,10 +475,10 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
             panel inside the sidebar's colour. Both screens stay laid out;
             the one not shown is unseen. */}
         <div data-reel-panel className="relative my-2 mr-2 min-w-0 flex-1 overflow-hidden rounded-md bg-bg">
-        <div data-reel-screen="dashboard" className={cn('absolute inset-0 flex flex-col', screen !== 'dashboard' && 'invisible')}>
+        <div data-reel-screen="dashboard" className={cn('absolute inset-0 flex flex-col', screen !== 'dashboard' && UNSEEN)}>
         <DashboardStage
           key={`${take}-${left}`}
-          hero={<div key={greet}>{hero}</div>}
+          hero={<div key={greet} data-reel-head>{hero}</div>}
           actions={<DashboardActions navigate={still} />}
           suggest={null}
           panels={
@@ -427,7 +516,7 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
         {/* The Tutor as the app lays it out: its own sidebar (New plan and
             New chat, the courses, the plans in progress, the recent chats,
             the one just opened marked), then the conversation. */}
-        <div data-reel-screen="tutor" className={cn('absolute inset-0 flex flex-row bg-bg-panel', screen !== 'tutor' && 'invisible')}>
+        <div data-reel-screen="tutor" className={cn('absolute inset-0 flex flex-row bg-bg-panel', screen !== 'tutor' && UNSEEN)}>
           <TutorSidebar
             courses={demo.courses}
             courseId={null}
