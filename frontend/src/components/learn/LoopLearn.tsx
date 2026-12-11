@@ -36,7 +36,7 @@ import type { EnrolledCourse } from "@/lib/api";
 import { useFlag } from "@/context/FlagsContext";
 import { useFeedbackHold } from "@/lib/feedbackPacing";
 import { checkIsOpen, initialLoopState, reduceLoopEvent } from "@/lib/learn/machine";
-import { hasDeepLink, readDeepLink, useCourseLink, useMilestoneLink } from "./deepLink";
+import { hasDeepLink, readDeepLink, useCourseLink, useMilestoneLink, useNewPlanLink } from "./deepLink";
 import { tutorHomeHref, tutorSessionHref } from "@/lib/returnTarget";
 import styles from "./LoopLearn.module.css";
 import { GoalEditor, ScopeSummary } from "./LearningScope";
@@ -295,6 +295,8 @@ export function LoopLearn() {
   // the calendar's Prepare: New plan with that exam picked
   useMilestoneLink(deepLink, courses, (c, target) => plans.showNewPlan(c, { target }));
   useCourseLink(deepLink, courses, showCourse);
+  // the Study hub's Ask Clov: New plan for a course, nothing picked
+  useNewPlanLink(deepLink, courses, (c) => plans.showNewPlan(c));
   useEffect(() => {
     startFromLink.current = (link) => (link.to === "chat" ? startChat(link.text)
       : link.to === "plan" ? plans.showNewPlan(courseId, link.pick) : startSession(link.topic));

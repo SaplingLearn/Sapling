@@ -1371,6 +1371,12 @@ describe("Tutor hierarchy — where each start goes", () => {
     await newPlanOpened();
   });
 
+  it("the Study hub's Ask Clov link (?view=new-plan) opens New plan for the course", async () => {
+    search.params = new URLSearchParams("course=c1&view=new-plan");
+    render(<LoopLearn />);
+    await newPlanOpened();
+  });
+
   it("Send to tutor's link starts a chat on the note: its title is the first message, the note named", async () => {
     search.params = new URLSearchParams("topic=Week%203&course=c1&note=note1&concept=n1%2Cn2");
     chat.streamChatStart.mockImplementation(chatOpens("s9", turn({ reply: "Your week 3 notes cover…" })));
