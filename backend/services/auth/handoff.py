@@ -8,7 +8,7 @@ short-lived ``typ=handoff`` token, which the session BFF
 this module, the exchange only checked the HMAC, the type and the expiry, so a
 handoff was a bearer credential for its whole TTL: an attacker could sign in
 themselves, keep their own ``/auth/callback?...&auth_token=<handoff>`` link and
-send it to a victim, whose browser then exchanged it and held a 7-day session
+send it to a victim, whose browser then exchanged it and held a full session
 AS THE ATTACKER (login CSRF / session fixation). Two properties close that:
 
 * **Bound to the browser.** The frontend starts every sign-in at

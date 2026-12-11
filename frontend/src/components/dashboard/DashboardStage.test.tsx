@@ -36,6 +36,7 @@ vi.mock("@/lib/api", () => ({
   addGraphNode: vi.fn(), deleteGraphNode: vi.fn(), getSessions: vi.fn(async () => ({ sessions: [] })),
 }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn(async () => ({ attempts: [] })) }));
+vi.mock("@/lib/quizV2/api", () => ({ fetchQuizV2History: vi.fn(async () => ({ sessions: [] })) }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
@@ -53,7 +54,7 @@ const focus = {
   zoomRequest: null, zoomedCourse: null, zoomToCourse: vi.fn(),
 };
 
-function renderStage(nodes: GraphNode[] = []) {
+function renderStage(nodes: GraphNode[] = [], recording?: React.ComponentProps<typeof DashboardStage>["recording"]) {
   render(
     <DashboardStage
       hero={<h1>Good morning, Rich</h1>}
@@ -69,6 +70,7 @@ function renderStage(nodes: GraphNode[] = []) {
       userId="u1"
       reload={vi.fn()}
       focusNodeId={null}
+      recording={recording}
     />,
   );
 }
@@ -171,6 +173,12 @@ describe("DashboardStage", () => {
     }
   });
 
+  it("a recording of the stage has no frosted glass (its leaning frame would draw each blur as a box)", () => {
+    renderStage([], { history: { attempts: [], quizSessions: [], sessions: [], ensure: () => {} }, cardContainer: null });
+    expect(screen.getByTestId("dashboard-stage-hero")).toHaveTextContent("Good morning, Rich");
+    expect(document.querySelectorAll("[data-frost]")).toHaveLength(0);
+  });
+
   it("remembers hidden panels on this device", () => {
     window.localStorage.setItem(PANELS_STORAGE_KEY, "hidden");
     renderStage();
@@ -224,4 +232,23 @@ describe("DashboardStage", () => {
     const toggle = within(bar).getByTestId("dashboard-panels-toggle");
     expect(search.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  it("a course over the cap draws some of its concepts, says there is a limit, and Show all draws the rest", () => {
+    const many: GraphNode[] = Array.from({ length: 25 }, (_, i) => ({
+      id: `n${i}`, name: `Topic ${i}`, subject: "CS101", color: "#4f6bed", mastery_tier: "learning", mastery_score: 0.4, course_id: "c1",
+    }));
+    renderStage(many);
+    expect(screen.getAllByTestId("graph-node")).toHaveLength(20);
+    const note = screen.getByTestId("dashboard-stage-cap");
+    expect(note).toHaveTextContent(/Showing 20 of 25 concepts\s*·\s*Show all/);
+    fireEvent.click(screen.getByTestId("dashboard-stage-cap-toggle"));
+    expect(screen.getAllByTestId("graph-node")).toHaveLength(25);
+    expect(note).toHaveTextContent(/Showing all 25 concepts\s*·\s*Show fewer/);
+  });
+
+  it("says nothing of a limit for a course under it", () => {
+    renderStage();
+    expect(screen.queryByTestId("dashboard-stage-cap")).toBeNull();
+  });
 });
+

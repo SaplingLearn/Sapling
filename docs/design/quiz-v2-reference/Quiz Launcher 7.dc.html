@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<script src="sapling-graph.js"></script>
+<script src="sapling-path.js"></script>
+<style>
+@keyframes qs-drop{from{opacity:0;transform:translateY(-6px) scale(0.98)}to{opacity:1;transform:none}}
+@keyframes pe-spin{to{transform:rotate(360deg)}}
+@keyframes pe-scan{from{top:6%}to{top:92%}}
+@font-face{font-family:'Aleo';src:url(assets/fonts/Aleo-variable.woff2) format('woff2');font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:'SUSE';src:url(assets/fonts/SUSE-variable.woff2) format('woff2');font-weight:100 900;font-display:swap}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:#e6e1d6}
+button{font-family:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+a{color:#445D22}a:hover{color:#384E19}
+</style>
+</helmet>
+<div style="display:flex;flex-direction:column;gap:48px;padding:{{ rootPad }};background:{{ rootBg }};width:max-content;color:#1a1814;font-family:'SUSE',system-ui,sans-serif;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased">
+  <sc-if value="{{ showHead }}" hint-placeholder-val="{{ true }}">
+    <div style="display:flex;flex-direction:column;gap:10px"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:20px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Quiz Launcher 7</span><h2 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:500;font-size:64px;letter-spacing:-0.015em;line-height:1.1">Choose it yourself</h2></div>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px;max-width:2400px;padding:40px 48px;background:#fdfcf9;border-radius:20px;font-size:20px;line-height:1.55">
+      <div style="display:flex;flex-direction:column;gap:16px">
+        <span style="font-family:'SUSE',system-ui,sans-serif;font-size:16px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Study Hub: do the next thing</span>
+        <ul style="margin:0;padding-left:28px;display:flex;flex-direction:column;gap:10px">
+          <li>Up next is the only recommendation. Start quiz goes straight to Session start.</li>
+          <li>Quick Reviews open the review itself.</li>
+          <li>Quiz opens this page for students who want to pick.</li>
+        </ul>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:16px">
+        <span style="font-family:'SUSE',system-ui,sans-serif;font-size:16px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Launcher: choose it yourself</span>
+        <ul style="margin:0;padding-left:28px;display:flex;flex-direction:column;gap:10px">
+          <li>No recommendations or ranked groups: the Study Hub decides what to do next. The page opens on search and the course by unit.</li>
+          <li>Entries from a concept (Study Guide, Knowledge Tree) arrive with it already selected.</li>
+          <li>Back returns to the page the student came from.</li>
+        </ul>
+      </div>
+    </div>
+  </sc-if>
+  <div style="display:grid;grid-template-columns:{{ gridCols }};gap:96px 80px">
+    <sc-for list="{{ frames }}" as="f" hint-placeholder-count="2">
+      <div id="{{ f.id }}" style="display:flex;flex-direction:column;gap:18px">
+        <sc-if value="{{ showHead }}" hint-placeholder-val="{{ true }}"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:24px;color:#3f3b31">{{ f.label }}</span></sc-if>
+        <div data-screen-label="{{ f.label }}" style="width:1440px;height:900px;display:flex;flex-direction:row;overflow:hidden;position:relative;background:#faf8f3;box-shadow:{{ frameShadow }}">
+          <aside aria-label="Primary" style="width:200px;min-width:200px;height:100%;flex-shrink:0;background:#688443;border-radius:0 16px 16px 0;position:relative;z-index:1;padding:16px 10px;display:flex;flex-direction:column;gap:1px;overflow:hidden;font-family:'SUSE',system-ui,sans-serif;color:#fff">
+  <a href="Study Hub v3.dc.html" aria-label="Sapling — home" style="position:relative;display:block;height:34px;padding-bottom:14px;box-sizing:content-box;overflow:hidden;border-bottom:1px solid rgba(250,248,243,0.14);margin-bottom:8px;text-decoration:none">
+    <img src="assets/logo/logo-letters.svg" alt="" width="112" style="position:absolute;left:6px;top:0;display:block;width:112px;height:auto;filter:brightness(0) invert(1)">
+  </a>
+  <div style="flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;display:flex;flex-direction:column;gap:1px">
+    <sc-for list="{{ navSections }}" as="section" hint-placeholder-count="4">
+      <div style="position:relative;flex-shrink:0;overflow:hidden;height:32px">
+        <div style="position:absolute;left:10px;bottom:6px;line-height:14px;font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:rgba(255,255,255,0.96);white-space:nowrap">{{ section.label }}</div>
+      </div>
+      <sc-for list="{{ section.items }}" as="item" hint-placeholder-count="0">
+        <a href="{{ item.link }}" style="display:flex;align-items:center;gap:10px;min-height:38px;padding:6px 12px;overflow:hidden;border-radius:4px;background:{{ item.bg }};color:#fff;font-weight:{{ item.fw }};font-size:13px;text-decoration:none;flex-shrink:0" style-hover="background:{{ item.hoverBg }}">
+          <sc-if value="{{ item.isMask }}" hint-placeholder-val="{{ false }}">
+            <span aria-hidden="true" style="display:block;width:15px;height:15px;flex-shrink:0;background-image:{{ item.maskUrl }};background-size:contain;background-repeat:no-repeat;background-position:center"></span>
+          </sc-if>
+          <sc-if value="{{ item.isStroke }}" hint-placeholder-val="{{ false }}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="{{ item.d }}"></path></svg>
+          </sc-if>
+          <span style="flex:1;white-space:nowrap">{{ item.label }}</span>
+        </a>
+      </sc-for>
+    </sc-for>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:1px;flex-shrink:0;margin-top:4px;padding-top:10px;border-top:1px solid rgba(250,248,243,0.14)">
+    <button type="button" aria-label="Collapse sidebar" style="display:flex;align-items:center;gap:10px;flex-shrink:0;min-height:38px;padding:6px 12px;overflow:hidden;border:0;border-radius:4px;background:transparent;color:rgba(255,255,255,0.98);font-family:inherit;font-size:13px;text-align:left;cursor:pointer" style-hover="background:rgba(250,248,243,0.08)">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><rect x="3" y="3" width="18" height="18" rx="2.5"></rect><path d="M9 3v18"></path><path d="M16 9l-3 3 3 3"></path></svg>
+      <span style="flex:1;white-space:nowrap">Collapse</span>
+    </button>
+    <div style="padding:10px 0 4px">
+      <a href="Settings v2.dc.html" aria-label="Settings" style="display:flex;align-items:center;gap:10px;min-width:0;padding:6px 12px;border-radius:6px;overflow:hidden;text-decoration:none;color:#fff;background:transparent" style-hover="background:rgba(250,248,243,0.08)">
+        <div style="width:30px;height:30px;border-radius:50%;background:#b4562c;color:#fff;display:flex;align-items:center;justify-content:center;font-size:10.8px;font-weight:600;border:1px solid rgba(0,0,0,0.08);flex-shrink:0">ME</div>
+        <div style="min-width:0;flex:1;white-space:nowrap">
+          <div style="font-size:13px;font-weight:600;color:#fff;overflow:hidden;text-overflow:ellipsis">Maya Ellis</div>
+          <div style="font-size:11px;color:rgba(255,255,255,0.96)">Account</div>
+        </div>
+        <img src="assets/icons/white/setting.svg" alt="" width="15" height="15" style="display:block;flex-shrink:0">
+      </a>
+    </div>
+  </div>
+</aside>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;position:relative">
+            <header style="flex-shrink:0;position:relative;z-index:20;display:flex;align-items:center;gap:18px;padding:20px 32px 18px;border-bottom:1px solid rgba(42,39,31,0.10);background:#faf8f3">
+              <a href="{{ back.href }}" onClick="{{ back.go }}" aria-label="Back to {{ back.label }}" style="display:inline-flex;align-items:center;gap:4px;height:36px;padding:0 10px 0 4px;margin-left:-4px;border-radius:6px;color:#6f6857;font-size:14px;font-weight:500;white-space:nowrap;text-decoration:none" style-hover="background:#f4f1ea;color:#1a1814"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>{{ back.label }}</a>
+              <h1 style="margin:0;font-family:'Aleo',georgia,serif;letter-spacing:-0.015em;line-height:1.15;font-size:30px;font-weight:500">Quiz Builder</h1>
+              <div style="position:relative">
+                <button type="button" aria-haspopup="listbox" aria-expanded="{{ f.courseOpen }}" onClick="{{ f.toggleCourse }}" style="display:inline-flex;align-items:center;gap:10px;height:42px;padding:0 14px;border-radius:12px;font-size:14px;white-space:nowrap;background:#fdfcf9;border:1px solid {{ f.ddBorder }};box-shadow:0 3px 0 #e3ddd0;transition:transform 80ms ease,box-shadow 80ms ease" style-hover="border-color:#c5d7b2" style-active="transform:translateY(3px);box-shadow:none">
+                  <span style="width:10px;height:10px;border-radius:50%;background:{{ f.course.color }};flex-shrink:0"></span>
+                  <span style="font-weight:700">{{ f.course.label }}</span>
+                  <span style="color:#6f6857">{{ f.course.exam }}</span>
+                  <img src="assets/icons/ink/chevron-down.svg" alt="" width="11" height="11" style="display:block;margin-left:2px;transform:{{ f.ddChev }}">
+                </button>
+                <sc-if value="{{ f.courseOpen }}" hint-placeholder-val="{{ false }}">
+                  <div role="listbox" aria-label="Course" style="animation:qs-drop 180ms cubic-bezier(0.2,0.8,0.2,1);transform-origin:top;position:absolute;left:0;top:50px;width:340px;padding:6px;display:flex;flex-direction:column;gap:2px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:14px;box-shadow:0 20px 48px rgba(25,37,11,0.12),0 4px 8px rgba(25,37,11,0.04)">
+                    <sc-for list="{{ f.courses }}" as="c" hint-placeholder-count="3">
+                      <div role="option" aria-selected="{{ c.on }}" onClick="{{ c.pick }}" style="transition:background-color 200ms ease,color 200ms ease,box-shadow 200ms ease,border-color 200ms ease,transform 160ms ease;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;cursor:pointer;background:{{ c.bg }}" style-hover="background:#f4f1ea">
+                        <span style="width:10px;height:10px;border-radius:50%;background:{{ c.color }};flex-shrink:0"></span>
+                        <span style="flex:1;min-width:0;display:flex;flex-direction:column">
+                          <span style="font-size:14px;font-weight:700;color:{{ c.fg }}">{{ c.label }} <span style="font-weight:400;color:#6f6857">{{ c.name }}</span></span>
+                          <span style="font-size:12px;color:#6f6857">{{ c.exam }}</span>
+                        </span>
+                        <sc-if value="{{ c.on }}" hint-placeholder-val="{{ false }}"><img src="assets/icons/forest/check.svg" alt="" width="14" height="14" style="display:block"></sc-if>
+                      </div>
+                    </sc-for>
+                  </div>
+                </sc-if>
+              </div>
+              <span style="flex:1"></span>
+              <a href="#pe-upload" style="display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 16px;border-radius:12px;font-size:14px;font-weight:700;white-space:nowrap;color:#445D22;text-decoration:none;background:#f2f6ee;border:1.5px solid #c5d7b2;box-shadow:0 3px 0 #c5d7b2" style-hover="background:#e9f1e1;color:#384E19" style-active="transform:translateY(3px);box-shadow:none"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6v18h12V7zM14 3v4h4M12 17v-6M9 14l3-3 3 3"></path></svg>Practice from your files</a>
+            </header>
+
+            <main data-scroll-main="{{ f.scroll }}" style="flex:1;min-height:0;overflow-y:auto;position:relative;scrollbar-width:thin;scrollbar-gutter:stable">
+              <div style="display:flex;flex-direction:column;gap:24px;padding:20px 32px {{ f.padBottom }};margin-top:{{ f.shiftUp }}">
+
+                <sc-if value="{{ f.isDiag }}" hint-placeholder-val="{{ false }}">
+                  <section aria-label="Map what you know" style="display:flex;gap:28px;align-items:center;padding:24px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:16px;box-shadow:0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03)">
+                    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:10px">
+                      <div style="display:flex;align-items:center;gap:8px">
+                        <img src="assets/icons/forest/trees.svg" alt="" width="14" height="14" style="display:block">
+                        <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Map what you know</span>
+                      </div>
+                      <h2 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:600;font-size:30px;letter-spacing:-0.015em;line-height:1.15">Start with a quick diagnostic</h2>
+                      <p style="margin:0;max-width:64ch;font-size:15px;line-height:1.55">12 questions across every unit so Sapling can build your knowledge graph. About 15 minutes.</p>
+                    </div>
+                    <a href="Quiz Simulation.dc.html?screen=start" style="display:inline-flex;align-items:center;height:44px;padding:0 24px;border-radius:6px;font-size:14px;font-weight:600;white-space:nowrap;background:#445D22;color:#fff;text-decoration:none;flex-shrink:0;box-shadow:0 4px 0 #2f4016" style-hover="filter:brightness(1.05);color:#fff" style-active="transform:translateY(3px);box-shadow:0 1px 0 #2f4016">Start diagnostic</a>
+                  </section>
+                </sc-if>
+
+                <section aria-label="Search and build" style="display:flex;align-items:center;gap:14px">
+                  <div style="position:relative;flex:1;min-width:0">
+                    <span style="position:absolute;left:16px;top:50%;transform:translateY(-50%);pointer-events:none"><img src="assets/icons/muted/search.svg" alt="" width="15" height="15" style="display:block"></span>
+                    <input type="text" value="{{ f.query }}" readonly="" placeholder="Search concepts or describe what you need…" aria-label="Search concepts or describe what you need" style="width:100%;height:46px;padding:0 16px 0 42px;font-size:15px;font-family:inherit;color:#1a1814;border-radius:10px;background:#fdfcf9;border:1px solid {{ f.inputBorder }};box-shadow:{{ f.inputRing }};outline:none">
+                    <sc-if value="{{ f.dd }}" hint-placeholder-val="{{ false }}">
+                      <div role="listbox" style="animation:qs-drop 180ms cubic-bezier(0.2,0.8,0.2,1);transform-origin:top;position:absolute;left:0;right:0;top:52px;z-index:12;padding:6px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:12px;box-shadow:0 20px 48px rgba(25,37,11,0.10),0 4px 8px rgba(25,37,11,0.04)">
+                        <sc-if value="{{ f.ddBuild }}" hint-placeholder-val="{{ false }}">
+                          <div role="option" aria-selected="true" style="transition:background-color 200ms ease,color 200ms ease,box-shadow 200ms ease,border-color 200ms ease,transform 160ms ease;display:flex;align-items:center;gap:12px;height:48px;padding:0 12px;border-radius:8px;background:#f2f6ee">
+                            <span style="width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:#e1ecd7;flex-shrink:0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#445D22" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.5 7L22 11.5l-7.5 2.5L12 22l-2.5-8L2 11.5 9.5 9z"></path></svg></span>
+                            <span style="flex:1;font-size:14px;font-weight:600;color:#1a1814">Build a quiz: everything on Midterm 2 I'm weak at</span>
+                            <span style="font-size:12px;color:#6f6857;white-space:nowrap">Adds 4 concepts</span>
+                          </div>
+                          <div style="padding:10px 12px 4px;font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Concepts</div>
+                        </sc-if>
+                        <sc-for list="{{ f.ddRows }}" as="r" hint-placeholder-count="1">
+                          <div role="option" style="transition:background-color 200ms ease,color 200ms ease,box-shadow 200ms ease,border-color 200ms ease,transform 160ms ease;display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border-radius:8px;background:{{ r.bg }}" style-hover="background:#f4f1ea">
+                            <span style="position:relative;width:26px;height:26px;flex-shrink:0;display:grid;place-items:center">
+                              <svg width="22" height="22" viewBox="0 0 30 30" aria-hidden="true" style="overflow:visible"><path d="{{ r.d }}" fill="{{ r.fill }}" opacity="{{ r.op }}"></path></svg>
+                              <sc-if value="{{ r.mis }}" hint-placeholder-val="{{ false }}"><span style="position:absolute;right:-4px;top:-4px;width:13px;height:13px;border-radius:50%;display:grid;place-items:center;background:#b25855;color:#fff;font-size:9px;font-weight:700;box-shadow:0 0 0 2px #fdfcf9">!</span></sc-if>
+                              <sc-if value="{{ r.stale }}" hint-placeholder-val="{{ false }}"><span style="position:absolute;right:-4px;top:-4px;width:13px;height:13px;border-radius:50%;display:grid;place-items:center;background:#c89b5e;box-shadow:0 0 0 2px #fdfcf9"><svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 6v6l4 2"></path></svg></span></sc-if>
+                            </span>
+                            <span style="font-size:14px;font-weight:600">{{ r.name }}</span>
+                            <span style="flex:1"></span>
+                            <span style="font-size:13px;color:#6f6857;white-space:nowrap">{{ r.unit }}</span>
+                          </div>
+                        </sc-for>
+                      </div>
+                    </sc-if>
+                  </div>
+                  <div style="position:relative;flex-shrink:0">
+                    <button type="button" aria-haspopup="listbox" aria-expanded="{{ f.exMenu }}" onClick="{{ f.toggleExMenu }}" style="display:inline-flex;align-items:center;gap:10px;height:46px;padding:0 14px;border-radius:12px;font-size:14px;font-weight:600;white-space:nowrap;background:{{ f.exBg }};color:{{ f.exFg }};border:1.5px solid {{ f.exBorder }};box-shadow:0 4px 0 {{ f.exShadow }};transition:transform 80ms ease,box-shadow 80ms ease" style-hover="filter:brightness(0.98)" style-active="transform:translateY(3px);box-shadow:0 1px 0 {{ f.exShadow }}">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><circle cx="12" cy="12" r="1.2" fill="currentColor"></circle></svg>
+                      <span style="font-weight:500;opacity:0.85">Focus on</span>{{ f.exLabel }}
+                      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style="transform:{{ f.exChev }}"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+                    </button>
+                    <sc-if value="{{ f.exMenu }}" hint-placeholder-val="{{ false }}">
+                      <div role="listbox" aria-label="Focus on" style="animation:qs-drop 180ms cubic-bezier(0.2,0.8,0.2,1);transform-origin:top;position:absolute;right:0;top:56px;z-index:30;width:300px;padding:6px;display:flex;flex-direction:column;gap:2px;background:#fdfcf9;border:1.5px solid rgba(42,39,31,0.14);border-radius:14px;box-shadow:0 4px 0 #e3ddd0,0 20px 48px rgba(25,37,11,0.10)">
+                        <sc-for list="{{ f.exOpts }}" as="eo" hint-placeholder-count="3">
+                          <div role="option" aria-selected="{{ eo.on }}" onClick="{{ eo.pick }}" style="transition:background-color 200ms ease,color 200ms ease,box-shadow 200ms ease,border-color 200ms ease,transform 160ms ease;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;cursor:pointer;background:{{ eo.bg }}" style-hover="background:#f4f1ea">
+                            <span style="flex:1;min-width:0;display:flex;flex-direction:column">
+                              <span style="font-size:14px;font-weight:600;color:#1a1814">{{ eo.label }}</span>
+                              <span style="font-size:12px;color:#6f6857">{{ eo.sub }}</span>
+                            </span>
+                            <sc-if value="{{ eo.on }}" hint-placeholder-val="{{ false }}"><img src="assets/icons/dim/check.svg" alt="" width="14" height="14" style="display:block"></sc-if>
+                          </div>
+                        </sc-for>
+                      </div>
+                    </sc-if>
+                  </div>
+                  <div role="radiogroup" aria-label="Browse view" style="display:inline-flex;background:#ebe6dc;border-radius:14px;padding:4px;gap:4px;flex-shrink:0">
+                    <sc-for list="{{ f.views }}" as="v" hint-placeholder-count="3">
+                      <button role="radio" aria-checked="{{ v.on }}" style="transition:background-color 200ms ease,color 200ms ease,box-shadow 200ms ease,border-color 200ms ease,transform 160ms ease;display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 16px;font-size:14px;border-radius:10px;white-space:nowrap;font-weight:{{ v.fw }};background:{{ v.bg }};color:{{ v.fg }};box-shadow:{{ v.shadow }}" style-hover="background:{{ v.hoverBg }}"><span aria-hidden="true" style="display:block;width:15px;height:15px;background-image:{{ v.iconUrl }};background-size:contain;background-repeat:no-repeat;background-position:center"></span>{{ v.label }}</button>
+                    </sc-for>
+                  </div>
+                </section>
+
+                <section data-anchor="browse" aria-label="Browse concepts" style="display:flex;flex-direction:column;gap:18px">
+                  <sc-if value="{{ f.hasShelves }}" hint-placeholder-val="{{ false }}">
+                    <div style="display:flex;flex-direction:column;gap:22px">
+                      <sc-for list="{{ f.shelves }}" as="s" hint-placeholder-count="3">
+                        <div data-shelf="{{ s.key }}" style="display:flex;flex-direction:column;gap:10px">
+                          <div style="display:flex;align-items:center;gap:12px;min-height:36px">
+                            <h3 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:600;font-size:20px;line-height:1.2;letter-spacing:-0.01em;white-space:nowrap">{{ s.title }}: {{ s.count }}</h3>
+                            <sc-if value="{{ s.hasBar }}" hint-placeholder-val="{{ false }}">
+                              <span style="display:flex;align-items:center;gap:8px;width:170px;margin-left:6px">
+                                <span style="flex:1;height:6px;border-radius:3px;background:#ebe6dc;overflow:hidden"><span style="display:block;height:100%;width:{{ s.pct }};border-radius:3px;background:#445D22"></span></span>
+                                <span style="font-family:'SUSE',system-ui,sans-serif;font-size:12px;color:#3f3b31">{{ s.pct }}</span>
+                              </span>
+                              <sc-for list="{{ s.exams }}" as="ex" hint-placeholder-count="1"><span style="display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10px;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.04em;text-transform:uppercase;white-space:nowrap;background:#ebe6dc;color:#3f3b31">{{ ex }}</span></sc-for>
+                            </sc-if>
+                            <sc-if value="{{ s.collapsed }}" hint-placeholder-val="{{ false }}">
+                              <span aria-hidden="true" style="display:flex;align-items:center;gap:4px;margin-left:6px">
+                                <sc-for list="{{ s.peek }}" as="p" hint-placeholder-count="2"><svg width="20" height="20" viewBox="0 0 30 30" aria-hidden="true" style="overflow:visible"><path d="{{ p.d }}" fill="{{ p.fill }}" opacity="{{ p.op }}"></path></svg></sc-for>
+                              </span>
+                            </sc-if>
+                            <span style="flex:1"></span>
+                            <sc-if value="{{ s.showArrows }}" hint-placeholder-val="{{ false }}">
+                              <button type="button" aria-label="Previous" onClick="{{ s.prev }}" style="display:inline-flex;align-items:center;justify-content:center;border-radius:10px;font-weight:600;white-space:nowrap;background:#fdfcf9;border:1px solid rgba(42,39,31,0.14);box-shadow:0 3px 0 #e3ddd0;transition:transform 80ms ease,box-shadow 80ms ease;width:34px;height:34px;border-radius:50%" style-hover="background:#f4f1ea" style-active="transform:translateY(3px);box-shadow:none"><img src="assets/icons/ink/chevron-left.svg" alt="" width="11" height="11" style="display:block"></button>
+                              <button type="button" aria-label="Next" onClick="{{ s.next }}" style="display:inline-flex;align-items:center;justify-content:center;border-radius:10px;font-weight:600;white-space:nowrap;background:#fdfcf9;border:1px solid rgba(42,39,31,0.14);box-shadow:0 3px 0 #e3ddd0;transition:transform 80ms ease,box-shadow 80ms ease;width:34px;height:34px;border-radius:50%" style-hover="background:#f4f1ea" style-active="transform:translateY(3px);box-shadow:none"><img src="assets/icons/ink/chevron-right.svg" alt="" width="11" height="11" style="display:block"></button>
+                            </sc-if>
+                            <sc-if value="{{ s.hasSeeAll }}" hint-placeholder-val="{{ false }}">
+                              <button type="button" aria-expanded="{{ s.expanded }}" style="padding:0 6px;font-size:13px;font-weight:600;color:#445D22;white-space:nowrap" style-hover="color:#384E19">{{ s.seeAllLabel }}</button>
+                            </sc-if>
+                            <sc-if value="{{ s.collapsed }}" hint-placeholder-val="{{ false }}">
+                              <button type="button" aria-expanded="false" style="display:inline-flex;align-items:center;gap:6px;padding:0 6px;font-size:13px;font-weight:600;color:#445D22;white-space:nowrap" style-hover="color:#384E19">Show<img src="assets/icons/forest/chevron-down.svg" alt="" width="11" height="11" style="display:block"></button>
+                            </sc-if>
+                            <a href="Quiz Setup.dc.html#s-concept" style="display:inline-flex;align-items:center;justify-content:center;border-radius:10px;font-weight:600;white-space:nowrap;background:#fdfcf9;border:1px solid rgba(42,39,31,0.14);box-shadow:0 3px 0 #e3ddd0;transition:transform 80ms ease,box-shadow 80ms ease;height:36px;padding:0 14px;font-size:13px;color:#445D22;text-decoration:none" style-hover="background:#f2f6ee;color:#384E19" style-active="transform:translateY(3px);box-shadow:none">{{ s.quizLabel }}</a>
+                          </div>
+                          <sc-if value="{{ s.open }}" hint-placeholder-val="{{ true }}">
+                            <div data-track="1" style="display:flex;flex-wrap:{{ s.wrap }};gap:12px;overflow-x:{{ s.ovx }};scroll-snap-type:x mandatory;scroll-padding-left:2px;scrollbar-width:none;padding:4px {{ s.padR }} 8px 2px;margin:-4px -2px 0;-webkit-mask-image:{{ s.mask }};mask-image:{{ s.mask }}">
+                              <sc-for list="{{ s.cards }}" as="k" hint-placeholder-count="4">
+                                <div role="button" tabindex="0" aria-pressed="{{ k.pressed }}" onClick="{{ k.toggle }}" style="position:relative;flex-shrink:0;width:{{ s.cardW }};scroll-snap-align:start;display:flex;gap:12px;padding:14px 14px 14px 12px;min-height:100px;border-radius:14px;cursor:pointer;background:{{ k.bg }};border:1.5px solid {{ k.border }};box-shadow:0 4px 0 {{ k.shadow }};transition:transform 120ms ease,box-shadow 120ms ease" style-hover="transform:translateY(-2px);box-shadow:0 6px 0 {{ k.shadow }}" style-active="transform:translateY(3px);box-shadow:0 1px 0 {{ k.shadow }}">
+                                  <span style="position:relative;width:36px;height:36px;flex-shrink:0;display:grid;place-items:center">
+                                    <svg width="32" height="32" viewBox="0 0 30 30" aria-hidden="true" style="overflow:visible"><path d="{{ k.d }}" fill="{{ k.fill }}" opacity="{{ k.op }}"></path></svg>
+                                    <sc-if value="{{ k.ready }}" hint-placeholder-val="{{ false }}"><span style="position:absolute;inset:0;border-radius:50%;border:1.5px dashed #3e6f8a"></span></sc-if>
+                                    <sc-if value="{{ k.mis }}" hint-placeholder-val="{{ false }}"><span style="position:absolute;right:-3px;top:-3px;width:15px;height:15px;border-radius:50%;display:grid;place-items:center;background:#b25855;color:#fff;font-size:10px;font-weight:700;box-shadow:0 0 0 2px #fdfcf9">!</span></sc-if>
+                                    <sc-if value="{{ k.stale }}" hint-placeholder-val="{{ false }}"><span style="position:absolute;right:-3px;top:-3px;width:15px;height:15px;border-radius:50%;display:grid;place-items:center;background:#c89b5e;box-shadow:0 0 0 2px #fdfcf9"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 6v6l4 2"></path></svg></span></sc-if>
+                                  </span>
+                                  <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding-right:22px">
+                                    <span style="font-size:15px;font-weight:600;line-height:1.3;text-wrap:pretty;color:{{ k.nameFg }}">{{ k.name }}</span>
+                                    <span style="display:flex;align-items:baseline;gap:6px;font-size:12px;color:{{ k.metaFg }}">{{ k.unit }}</span>
+                                    <span style="font-size:12px;font-weight:600;color:{{ k.statusFg }}">{{ k.status }}</span>
+                                    <sc-if value="{{ k.exam }}" hint-placeholder-val="{{ false }}">
+                                      <span style="align-self:flex-start;margin-top:6px;display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10px;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.04em;text-transform:uppercase;white-space:nowrap;background:#ebe6dc;color:#3f3b31">{{ k.examLabel }}</span>
+                                    </sc-if>
+                                  </span>
+                                  <span role="checkbox" aria-checked="{{ k.on }}" aria-label="Select {{ k.name }}" style="position:absolute;top:12px;right:12px;width:20px;height:20px;border-radius:6px;display:grid;place-items:center;background:{{ k.boxBg }};border:1.5px solid {{ k.boxBorder }}">
+                                    <sc-if value="{{ k.on }}" hint-placeholder-val="{{ false }}"><img src="assets/icons/white/check.svg" alt="" width="10" height="10" style="display:block"></sc-if>
+                                  </span>
+                                </div>
+                              </sc-for>
+                            </div>
+                          </sc-if>
+                        </div>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+
+                  <sc-if value="{{ f.isMap }}" hint-placeholder-val="{{ false }}">
+                    <div style="position:relative;width:1160px;height:560px;border:1px solid rgba(42,39,31,0.10);border-radius:16px;background:#faf8f3;overflow:hidden;cursor:grab">
+                      <svg width="1160" height="560" viewBox="0 0 1160 560" role="img" aria-label="BIO 201 knowledge graph" style="display:block;position:absolute;inset:0">
+                        <path d="{{ f.mapRootLinks }}" fill="none" stroke="#3e8030" stroke-opacity="0.1" stroke-width="1.8"></path>
+                        <path d="{{ f.mapPreLinks }}" fill="none" stroke="#3e8030" stroke-opacity="0.26" stroke-width="3.6"></path>
+                        <path d="{{ f.mapArrows }}" fill="#6f6857"></path>
+                      </svg>
+                      <sc-for list="{{ f.mapNodes }}" as="n" hint-placeholder-count="0">
+                        <svg width="{{ n.box }}" height="{{ n.box }}" viewBox="{{ n.vb }}" aria-hidden="true" style="position:absolute;left:{{ n.bx }};top:{{ n.by }};overflow:visible;cursor:pointer">
+                          <path d="{{ n.glow }}" fill="none" stroke="#a1bc83" stroke-width="6" opacity="0.55"></path>
+                          <path d="{{ n.ring }}" fill="none" stroke="{{ n.fill }}" stroke-width="2" opacity="0.7"></path>
+                          <path d="{{ n.d }}" fill="{{ n.fill }}" opacity="{{ n.op }}"></path>
+                        </svg>
+                      </sc-for>
+                      <sc-for list="{{ f.mapNodes }}" as="n" hint-placeholder-count="0">
+                        <span style="position:absolute;left:{{ n.lx }};top:{{ n.ly }};transform:translateX(-50%);white-space:nowrap;pointer-events:none;font-family:{{ n.font }};font-size:{{ n.fs }};font-weight:{{ n.fw }};color:{{ n.lc }}">{{ n.label }}</span>
+                      </sc-for>
+                      <sc-for list="{{ f.mapChecks }}" as="n" hint-placeholder-count="0">
+                        <span style="position:absolute;left:{{ n.cx }};top:{{ n.cy }};width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:#445D22;box-shadow:0 0 0 2px #faf8f3"><img src="assets/icons/white/check.svg" alt="" width="10" height="10" style="display:block"></span>
+                      </sc-for>
+                      <div style="position:absolute;left:14px;top:12px;display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:999px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);font-size:12px;color:#3f3b31">
+                        <span style="width:16px;height:16px;border-radius:50%;box-shadow:0 0 0 3px #d5e2c5;background:#fdfcf9"></span>Recommended
+                      </div>
+                      <div style="position:absolute;bottom:14px;right:{{ f.zoomRight }};display:flex;flex-direction:column;gap:4px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:6px;padding:4px;box-shadow:0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03)">
+                        <button title="Zoom in" style="display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:500;font-family:'SUSE',system-ui,sans-serif" style-hover="background:#ebe6dc">+</button>
+                        <button title="Zoom out" style="display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:500;font-family:'SUSE',system-ui,sans-serif" style-hover="background:#ebe6dc">−</button>
+                        <button title="Fit" style="display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:6px;font-size:10px;font-weight:500" style-hover="background:#ebe6dc">⟲</button>
+                      </div>
+                    </div>
+                  </sc-if>
+                </section>
+              </div>
+            </main>
+
+            <sc-if value="{{ f.panel }}" hint-placeholder-val="{{ false }}">
+              <aside aria-label="Concept detail" style="position:absolute;top:0;right:0;bottom:{{ f.panelBottom }};width:420px;z-index:25;display:flex;flex-direction:column;gap:22px;padding:24px 28px;overflow-y:auto;overflow-x:hidden;background:#fdfcf9;border-left:1px solid rgba(42,39,31,0.10);box-shadow:-16px 0 40px rgba(25,37,11,0.08)">
+                <button type="button" aria-label="Close" style="position:absolute;top:16px;right:16px;width:32px;height:32px;display:grid;place-items:center;border-radius:6px" style-hover="background:#ebe6dc"><img src="assets/icons/dim/cross.svg" alt="" width="13" height="13" style="display:block"></button>
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  <span style="position:relative;width:64px;height:64px;display:grid;place-items:center;border-radius:50%;background:#f4f1ea">
+                    <svg width="50" height="50" viewBox="0 0 30 30" aria-hidden="true" style="overflow:visible"><path d="{{ detail.d }}" fill="{{ detail.fill }}" opacity="{{ detail.op }}"></path></svg>
+                    <span style="position:absolute;right:0;top:0;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:#b25855;color:#fff;font-size:12px;font-weight:700;box-shadow:0 0 0 2px #fdfcf9">!</span>
+                  </span>
+                  <h2 style="margin:6px 0 0;font-family:'Aleo',georgia,serif;font-weight:500;font-size:30px;letter-spacing:-0.015em;line-height:1.15">Meiosis</h2>
+                  <span style="font-size:13px;color:#6f6857">Cell Division</span>
+                </div>
+                <sc-if value="{{ focusOn }}" hint-placeholder-val="{{ false }}">
+                  <div style="display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:12px;background:#f2f6ee;border:1px solid #c5d7b2">
+                    <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#49671d">From your study guide</span>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="font-size:14px;color:#1a1814">Questions focus on</span><span style="display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:999px;background:#fdfcf9;border:1px solid #c5d7b2;font-size:13px;font-weight:600;color:#445D22">{{ focusName }}</span></div>
+                    <span style="font-size:12px;color:#3f3b31">Other Meiosis sections still appear as warm-ups.</span>
+                  </div>
+                </sc-if>
+                <div style="display:flex;flex-wrap:wrap;gap:6px">
+                  <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:11px;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.02em;text-transform:uppercase;white-space:nowrap;background:#ebe6dc;color:#3f3b31"><span style="width:7px;height:7px;border-radius:50%;background:#b25855"></span>Struggling</span>
+                  <span style="display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11px;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.02em;text-transform:uppercase;white-space:nowrap;background:#f5d8d3;color:#a83a3a">Weak point</span>
+                  <span style="display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11px;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.02em;text-transform:uppercase;white-space:nowrap;background:#f2f6ee;color:#49671d;border:1px solid #c5d7b2">On Midterm 2</span>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:6px">
+                  <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Where you stand</span>
+                  <p style="margin:0;font-size:14px;line-height:1.6;text-wrap:pretty">You understand the stages of meiosis but mix up sister chromatids and homologous chromosomes. That error cost you on 2 of your last 5 questions.</p>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Prerequisites</span>
+                  <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;background:#f4f1ea">
+                    <svg width="24" height="24" viewBox="0 0 30 30" aria-hidden="true" style="overflow:visible;flex-shrink:0"><path d="{{ prereq.d }}" fill="{{ prereq.fill }}" opacity="{{ prereq.op }}"></path></svg>
+                    <span style="font-size:14px;font-weight:600">Mitosis</span>
+                    <span style="font-size:12px;color:#a83a3a;font-weight:500">Struggling</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:2px">
+                    <span style="font-size:13px;font-weight:500">Include prerequisites</span>
+                    <button type="button" role="switch" aria-checked="{{ preOn }}" onClick="{{ togglePre }}" style="position:relative;width:36px;height:20px;border-radius:999px;background:{{ preBg }};flex-shrink:0;transition:background-color 200ms ease"><span style="position:absolute;top:2px;left:{{ preKnob }};width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(25,37,11,0.2);transition:left 200ms cubic-bezier(0.3,0.7,0.3,1.2)"></span></button>
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;font-size:14px;color:#3f3b31"><img src="assets/icons/dim/calendar.svg" alt="" width="14" height="14" style="display:block">Appears on Midterm 2 and the Final.</div>
+                <div style="display:flex;flex-direction:column;gap:8px;margin-top:auto">
+                  <a href="Quiz Setup.dc.html#s-concept" style="display:inline-flex;align-items:center;justify-content:center;height:44px;border-radius:6px;font-size:14px;font-weight:600;background:#445D22;color:#fff;text-decoration:none;box-shadow:0 4px 0 #2f4016" style-hover="filter:brightness(1.05);color:#fff" style-active="transform:translateY(3px);box-shadow:0 1px 0 #2f4016">{{ quizLabel }}</a>
+                  <button type="button" style="display:inline-flex;align-items:center;justify-content:center;height:40px;border-radius:6px;font-size:13px;font-weight:500;border:1px solid rgba(42,39,31,0.14);background:#fdfcf9;box-shadow:0 3px 0 #e3ddd0" style-hover="background:#f4f1ea" style-active="transform:translateY(3px);box-shadow:none">{{ f.addLabel }}</button>
+                  <a href="Study Guide v2.dc.html" style="align-self:center;padding:6px 10px;font-size:13px;font-weight:600;color:#445D22;text-decoration:none" style-hover="color:#384E19">Open in study guide</a>
+                </div>
+              </aside>
+            </sc-if>
+
+            <sc-if value="{{ f.toast }}" hint-placeholder-val="{{ false }}">
+              <div role="status" style="position:absolute;left:50%;bottom:88px;transform:translateX(-50%);z-index:35;display:flex;align-items:center;gap:10px;padding:10px 16px;border-radius:10px;background:#1a1814;color:#fdfcf9;font-size:13px;font-weight:500;white-space:nowrap;box-shadow:0 20px 48px rgba(25,37,11,0.10),0 4px 8px rgba(25,37,11,0.04)">
+                <img src="assets/icons/white/check.svg" alt="" width="13" height="13" style="display:block">Added 4 concepts from Midterm 2 where you're below Learning.
+              </div>
+            </sc-if>
+
+            <sc-if value="{{ f.tray }}" hint-placeholder-val="{{ false }}">
+              <div aria-label="Selection" style="position:absolute;left:0;right:0;bottom:0;height:92px;z-index:30;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:20px;padding:0 32px;background:#fdfcf9;border-top:1px solid rgba(42,39,31,0.10)">
+                <div style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden">
+                  <sc-for list="{{ f.trayChips }}" as="tc" hint-placeholder-count="3">
+                    <span style="display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 6px 0 10px;border-radius:999px;background:#f4f1ea;border:1px solid rgba(42,39,31,0.10);font-size:13px;font-weight:500;white-space:nowrap;flex-shrink:0">
+                      <span style="width:8px;height:8px;border-radius:50%;background:{{ tc.color }}"></span>{{ tc.name }}
+                      <button type="button" onClick="{{ tc.remove }}" aria-label="Remove {{ tc.name }}" style="width:20px;height:20px;display:grid;place-items:center;border-radius:50%" style-hover="background:#ebe6dc"><img src="assets/icons/muted/cross.svg" alt="" width="9" height="9" style="display:block"></button>
+                    </span>
+                  </sc-for>
+                  <sc-if value="{{ f.trayMore }}" hint-placeholder-val="{{ false }}"><span style="font-size:13px;font-weight:600;color:#3f3b31;white-space:nowrap;padding-left:4px">{{ f.trayMoreLabel }}</span></sc-if>
+                </div>
+                <a href="Quiz Setup.dc.html#s-launcher" style="display:inline-flex;align-items:center;justify-content:center;gap:12px;height:60px;min-width:300px;padding:0 40px;border-radius:16px;font-size:19px;font-weight:700;white-space:nowrap;background:#445D22;color:#fff;text-decoration:none;box-shadow:0 5px 0 #2f4016;transition:transform 80ms ease,box-shadow 80ms ease" style-hover="filter:brightness(1.05);color:#fff" style-active="transform:translateY(4px);box-shadow:0 1px 0 #2f4016">Set up quiz<img src="assets/icons/white/chevron-right.svg" alt="" width="15" height="15" style="display:block"></a>
+              </div>
+            </sc-if>
+          </div>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+  <sc-if value="{{ showPe }}" hint-placeholder-val="{{ true }}">
+  <div style="display:flex;flex-direction:column;gap:48px">
+    <sc-if value="{{ showHead }}" hint-placeholder-val="{{ true }}">
+      <div style="display:flex;flex-direction:column;gap:10px"><span style="font-size:20px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Quiz Builder · Practice from your files</span><h2 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:500;font-size:64px;letter-spacing:-0.015em;line-height:1.1">Practice the way you'll be tested</h2></div>
+      <div style="max-width:2400px;padding:40px 48px;background:#fdfcf9;border-radius:20px;font-size:20px;line-height:1.55">
+        <ul style="margin:0;padding-left:28px;display:flex;flex-direction:column;gap:10px">
+          <li>From the Quiz Builder, students upload past exams, homework sets or study guides as PDFs. Sapling reads them and maps every question to a type, topic and point value.</li>
+          <li>It then makes twin problems: same skill, same format, new numbers or a new setup. A practice exam copies the whole exam's blueprint (types, topics, points, length); a homework set twins each problem.</li>
+          <li>Every question cites where it came from ("Twin of Midterm 1, Q7"), never repeats across sets, and students can make as many as they want. Each new set leans on what they missed last time.</li>
+        </ul>
+      </div>
+    </sc-if>
+    <div style="display:grid;grid-template-columns:{{ peCols }};gap:96px 80px">
+      <sc-for list="{{ peFrames }}" as="p" hint-placeholder-count="2">
+        <div id="{{ p.id }}" style="display:flex;flex-direction:column;gap:18px">
+          <sc-if value="{{ showHead }}" hint-placeholder-val="{{ true }}"><span style="font-size:24px;color:#3f3b31">{{ p.label }}</span></sc-if>
+          <div data-screen-label="{{ p.label }}" style="width:1440px;height:900px;display:flex;flex-direction:row;overflow:hidden;position:relative;background:#faf8f3;box-shadow:{{ frameShadow }}">
+          <aside aria-label="Primary" style="width:200px;min-width:200px;height:100%;flex-shrink:0;background:#688443;border-radius:0 16px 16px 0;position:relative;z-index:1;padding:16px 10px;display:flex;flex-direction:column;gap:1px;overflow:hidden;font-family:'SUSE',system-ui,sans-serif;color:#fff">
+  <a href="Study Hub v3.dc.html" aria-label="Sapling — home" style="position:relative;display:block;height:34px;padding-bottom:14px;box-sizing:content-box;overflow:hidden;border-bottom:1px solid rgba(250,248,243,0.14);margin-bottom:8px;text-decoration:none">
+    <img src="assets/logo/logo-letters.svg" alt="" width="112" style="position:absolute;left:6px;top:0;display:block;width:112px;height:auto;filter:brightness(0) invert(1)">
+  </a>
+  <div style="flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;display:flex;flex-direction:column;gap:1px">
+    <sc-for list="{{ navSections }}" as="section" hint-placeholder-count="4">
+      <div style="position:relative;flex-shrink:0;overflow:hidden;height:32px">
+        <div style="position:absolute;left:10px;bottom:6px;line-height:14px;font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:rgba(255,255,255,0.96);white-space:nowrap">{{ section.label }}</div>
+      </div>
+      <sc-for list="{{ section.items }}" as="item" hint-placeholder-count="0">
+        <a href="{{ item.link }}" style="display:flex;align-items:center;gap:10px;min-height:38px;padding:6px 12px;overflow:hidden;border-radius:4px;background:{{ item.bg }};color:#fff;font-weight:{{ item.fw }};font-size:13px;text-decoration:none;flex-shrink:0" style-hover="background:{{ item.hoverBg }}">
+          <sc-if value="{{ item.isMask }}" hint-placeholder-val="{{ false }}">
+            <span aria-hidden="true" style="display:block;width:15px;height:15px;flex-shrink:0;background-image:{{ item.maskUrl }};background-size:contain;background-repeat:no-repeat;background-position:center"></span>
+          </sc-if>
+          <sc-if value="{{ item.isStroke }}" hint-placeholder-val="{{ false }}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="{{ item.d }}"></path></svg>
+          </sc-if>
+          <span style="flex:1;white-space:nowrap">{{ item.label }}</span>
+        </a>
+      </sc-for>
+    </sc-for>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:1px;flex-shrink:0;margin-top:4px;padding-top:10px;border-top:1px solid rgba(250,248,243,0.14)">
+    <button type="button" aria-label="Collapse sidebar" style="display:flex;align-items:center;gap:10px;flex-shrink:0;min-height:38px;padding:6px 12px;overflow:hidden;border:0;border-radius:4px;background:transparent;color:rgba(255,255,255,0.98);font-family:inherit;font-size:13px;text-align:left;cursor:pointer" style-hover="background:rgba(250,248,243,0.08)">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><rect x="3" y="3" width="18" height="18" rx="2.5"></rect><path d="M9 3v18"></path><path d="M16 9l-3 3 3 3"></path></svg>
+      <span style="flex:1;white-space:nowrap">Collapse</span>
+    </button>
+    <div style="padding:10px 0 4px">
+      <a href="Settings v2.dc.html" aria-label="Settings" style="display:flex;align-items:center;gap:10px;min-width:0;padding:6px 12px;border-radius:6px;overflow:hidden;text-decoration:none;color:#fff;background:transparent" style-hover="background:rgba(250,248,243,0.08)">
+        <div style="width:30px;height:30px;border-radius:50%;background:#b4562c;color:#fff;display:flex;align-items:center;justify-content:center;font-size:10.8px;font-weight:600;border:1px solid rgba(0,0,0,0.08);flex-shrink:0">ME</div>
+        <div style="min-width:0;flex:1;white-space:nowrap">
+          <div style="font-size:13px;font-weight:600;color:#fff;overflow:hidden;text-overflow:ellipsis">Maya Ellis</div>
+          <div style="font-size:11px;color:rgba(255,255,255,0.96)">Account</div>
+        </div>
+        <img src="assets/icons/white/setting.svg" alt="" width="15" height="15" style="display:block;flex-shrink:0">
+      </a>
+    </div>
+  </div>
+</aside>
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+              <header style="flex-shrink:0;display:flex;align-items:center;gap:18px;padding:20px 32px 18px;border-bottom:1px solid rgba(42,39,31,0.10)">
+                <a href="#7-default" style="display:inline-flex;align-items:center;gap:4px;height:36px;padding:0 10px 0 4px;margin-left:-4px;border-radius:6px;color:#5c5647;font-size:14px;font-weight:500;white-space:nowrap;text-decoration:none" style-hover="background:#ebe6dc;color:#1a1814"><img src="assets/icons/ink/chevron-left.svg" alt="" width="11" height="11" style="display:block">Quiz Builder</a>
+                <h1 style="margin:0;font-family:'Aleo',georgia,serif;letter-spacing:-0.015em;line-height:1.15;font-size:30px;font-weight:500;white-space:nowrap">Practice from your files</h1>
+                <span style="display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 12px;border-radius:10px;font-size:14px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.14);white-space:nowrap"><span style="width:10px;height:10px;border-radius:50%;background:#688443"></span><strong>BIO 201</strong></span>
+                <span style="flex:1"></span>
+                <ol aria-label="Steps" style="margin:0;padding:0;list-style:none;display:flex;align-items:center;gap:10px">
+                  <sc-for list="{{ p.steps }}" as="s" hint-placeholder-count="4"><li style="display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:{{ s.fw }};color:{{ s.fg }};white-space:nowrap"><span style="width:22px;height:22px;display:grid;place-items:center;border-radius:50%;font-size:12px;font-weight:700;background:{{ s.bg }};color:{{ s.numFg }}">{{ s.n }}</span>{{ s.label }}<sc-if value="{{ s.sep }}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="width:18px;height:1.5px;background:#d8d1c2;margin-left:3px"></span></sc-if></li></sc-for>
+                </ol>
+              </header>
+              <main style="flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;padding:28px 32px 32px">
+
+                <sc-if value="{{ p.isUpload }}" hint-placeholder-val="{{ false }}">
+                  <div style="max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:22px">
+                    <div style="display:flex;flex-direction:column;gap:6px"><h2 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:600;font-size:34px;letter-spacing:-0.015em;line-height:1.15">Practice with your own material</h2></div>
+                    <sc-if value="{{ p.empty }}" hint-placeholder-val="{{ true }}">
+                      <button type="button" onClick="{{ p.choose }}" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;height:290px;border-radius:20px;border:2px dashed #9cbb73;background:#f2f6ee" style-hover="background:#e9f1e1">
+                        <span style="width:64px;height:64px;display:grid;place-items:center;border-radius:50%;background:#fdfcf9;box-shadow:0 3px 0 #c5d7b2"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#445D22" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6v18h12V7zM14 3v4h4M12 11v6M9 14l3 3 3-3"></path></svg></span>
+                        <span style="font-size:18px;font-weight:700">Drop PDFs here, or choose files</span>
+                        <span style="font-size:14px;color:#5c5647">Past exams, practice exams, homework sets or study guides · up to 30 pages each</span>
+                        <span style="display:inline-flex;align-items:center;height:44px;padding:0 22px;margin-top:6px;border-radius:12px;font-size:15px;font-weight:700;background:#445D22;color:#fff;box-shadow:0 4px 0 #2f4016">Choose files</span>
+                      </button>
+                    </sc-if>
+                    <sc-if value="{{ p.filled }}" hint-placeholder-val="{{ false }}">
+                      <div style="display:flex;flex-direction:column;gap:12px">
+                        <sc-for list="{{ p.files }}" as="fl" hint-placeholder-count="2">
+                          <div style="display:flex;flex-direction:column;gap:14px;padding:16px 18px;border-radius:16px;background:#fdfcf9;border:1.5px solid rgba(42,39,31,0.12);box-shadow:0 4px 0 #e3ddd0">
+                            <div style="display:flex;align-items:center;gap:14px">
+                              <span style="width:42px;height:50px;flex-shrink:0;display:grid;place-items:center;border-radius:6px;background:#f5d8d3;color:#8a3f3c;font-size:11px;font-weight:800;letter-spacing:0.04em">PDF</span>
+                              <span style="flex:1;min-width:0;display:flex;flex-direction:column"><strong style="font-size:15px">{{ fl.name }}</strong><span style="font-size:13px;color:#5c5647">{{ fl.meta }}</span></span>
+                              <button type="button" onClick="{{ p.clear }}" aria-label="Remove {{ fl.name }}" style="width:32px;height:32px;display:grid;place-items:center;border-radius:50%" style-hover="background:#ebe6dc"><img src="assets/icons/muted/cross.svg" alt="" width="11" height="11" style="display:block"></button>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:14px"><span style="width:110px;flex-shrink:0;font-size:13px;font-weight:700;color:#3f3b31">This file is</span><div style="flex:1"><div role="radiogroup" aria-label="File type" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px"><sc-for list="{{ fl.kinds }}" as="o" hint-placeholder-count="3"><button type="button" role="radio" aria-checked="{{ o.on }}" onClick="{{ o.pick }}" style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;border-radius:12px;text-align:left;background:{{ o.bg }};color:{{ o.fg }};border:1.5px solid {{ o.border }};box-shadow:0 3px 0 {{ o.shadow }}" style-active="transform:translateY(3px);box-shadow:none"><span style="font-size:14px;font-weight:700">{{ o.title }}</span><sc-if value="{{ o.hasSub }}" hint-placeholder-val="{{ false }}"><span style="font-size:12px;line-height:1.4;color:#5c5647">{{ o.sub }}</span></sc-if></button></sc-for></div></div></div>
+                          </div>
+                        </sc-for>
+                        <button type="button" onClick="{{ p.choose }}" style="display:flex;align-items:center;justify-content:center;gap:8px;height:52px;border-radius:14px;border:2px dashed #c5d7b2;font-size:14px;font-weight:700;color:#445D22" style-hover="background:#f2f6ee"><img src="assets/icons/forest/plus.svg" alt="" width="12" height="12" style="display:block">Add another file</button>
+                        <div style="display:flex;align-items:center;gap:16px;padding-top:4px"><span style="flex:1;font-size:14px;line-height:1.5;color:#3f3b31">No answer key? Sapling works out the answers and shows its working, and you can flag anything that looks wrong.</span><a href="#pe-reading" style="display:inline-flex;align-items:center;justify-content:center;gap:10px;height:52px;padding:0 28px;border-radius:14px;font-size:16px;font-weight:700;background:#445D22;color:#fff;text-decoration:none;box-shadow:0 4px 0 #2f4016;white-space:nowrap" style-hover="filter:brightness(1.05);color:#fff" style-active="transform:translateY(3px);box-shadow:0 1px 0 #2f4016">Read these files<img src="assets/icons/white/chevron-right.svg" alt="" width="12" height="12" style="display:block"></a></div>
+                      </div>
+                    </sc-if>
+                    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+                      <sc-for list="{{ p.tips }}" as="tp" hint-placeholder-count="3"><div style="display:flex;flex-direction:column;gap:4px;padding:14px 16px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:16px;box-shadow:0 1px 2px rgba(25,37,11,0.04)"><strong style="font-size:14px">{{ tp.t }}</strong><span style="font-size:13px;line-height:1.45;color:#5c5647">{{ tp.s }}</span></div></sc-for>
+                    </div>
+                  </div>
+                </sc-if>
+
+
+                <sc-if value="{{ p.isReading }}" hint-placeholder-val="{{ false }}">
+                  <div style="height:100%;display:grid;grid-template-columns:420px minmax(0,560px);justify-content:center;align-items:center;gap:72px">
+                    <div aria-hidden="true" style="position:relative;height:420px">
+                      <sc-for list="{{ p.pages }}" as="pg" hint-placeholder-count="3"><div style="position:absolute;left:{{ pg.x }};top:{{ pg.y }};width:230px;height:300px;padding:22px 20px;display:flex;flex-direction:column;gap:9px;background:#fff;border-radius:6px;box-shadow:0 10px 30px rgba(25,37,11,0.14);transform:rotate({{ pg.rot }});overflow:hidden">
+                        <span style="height:8px;width:60%;border-radius:4px;background:#d8d1c2"></span>
+                        <sc-for list="{{ pg.blocks }}" as="bk" hint-placeholder-count="4"><div style="display:flex;flex-direction:column;gap:5px;padding:7px;border-radius:5px;border:1.5px solid {{ bk.border }};background:{{ bk.bg }}"><span style="height:5px;width:90%;border-radius:3px;background:#e3ddd0"></span><span style="height:5px;width:70%;border-radius:3px;background:#e3ddd0"></span></div></sc-for>
+                        <sc-if value="{{ pg.scan }}" hint-placeholder-val="{{ false }}"><span style="position:absolute;left:0;right:0;height:3px;background:#9cbb73;box-shadow:0 0 14px #9cbb73;animation:pe-scan 1.8s ease-in-out infinite alternate"></span></sc-if>
+                      </div></sc-for>
+                    </div>
+                    <div aria-busy="true" style="display:flex;flex-direction:column;gap:26px">
+                      <div style="display:flex;flex-direction:column;gap:6px"><h2 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:500;font-size:38px;letter-spacing:-0.01em;line-height:1.15">Reading your files</h2></div>
+                      <div style="display:flex;flex-direction:column;gap:8px"><div style="height:12px;border-radius:999px;background:#ebe6dc;overflow:hidden"><div style="height:100%;width:62%;border-radius:999px;background:#5a7a2e"></div></div><div style="display:flex;justify-content:space-between;font-size:14px;color:#5c5647"><span role="status" style="margin-left:auto">62%</span></div></div>
+                      <div style="display:flex;flex-direction:column;border-top:1px solid rgba(42,39,31,0.10)">
+                        <sc-for list="{{ p.readSteps }}" as="g" hint-placeholder-count="4"><div style="display:flex;align-items:center;gap:16px;padding:15px 0;border-bottom:1px solid rgba(42,39,31,0.10);opacity:{{ g.op }}">
+                          <span style="width:28px;height:28px;flex-shrink:0;display:grid;place-items:center">
+                            <sc-if value="{{ g.done }}" hint-placeholder-val="{{ false }}"><span style="width:28px;height:28px;border-radius:50%;background:#5a7a2e;display:grid;place-items:center"><img src="assets/icons/white/check.svg" alt="" width="13" height="13" style="display:block"></span></sc-if>
+                            <sc-if value="{{ g.active }}" hint-placeholder-val="{{ false }}"><span style="width:24px;height:24px;border-radius:50%;border:3px solid #dfe8cf;border-top-color:#5a7a2e;animation:pe-spin .8s linear infinite"></span></sc-if>
+                            <sc-if value="{{ g.pending }}" hint-placeholder-val="{{ true }}"><span style="width:22px;height:22px;border-radius:50%;border:2px solid #d6cfbf"></span></sc-if>
+                          </span>
+                          <span style="flex:1;font-size:17px;font-weight:{{ g.fw }}">{{ g.label }}</span><span style="font-size:14px;color:#5c5647">{{ g.detail }}</span>
+                        </div></sc-for>
+                      </div>
+                    </div>
+                  </div>
+                </sc-if>
+
+
+                <sc-if value="{{ p.isBlueprint }}" hint-placeholder-val="{{ false }}">
+                  <div style="display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:28px;align-items:start">
+                    <div style="display:flex;flex-direction:column;gap:20px;min-width:0">
+                      <div role="tablist" aria-label="Source file" style="display:flex;gap:8px">
+                        <sc-for list="{{ p.tabs }}" as="tb" hint-placeholder-count="2"><button type="button" role="tab" aria-selected="{{ tb.on }}" onClick="{{ tb.pick }}" style="display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-radius:10px;font-size:14px;font-weight:700;background:{{ tb.bg }};color:{{ tb.fg }};border:1.5px solid {{ tb.border }}">{{ tb.label }}<span style="font-weight:500;opacity:0.85">{{ tb.sub }}</span></button></sc-for>
+                      </div>
+                      <div style="display:flex;flex-direction:column;gap:4px"><h2 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:600;font-size:30px;letter-spacing:-0.015em;line-height:1.15">{{ p.bpTitle }}</h2></div>
+                      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">
+                        <sc-for list="{{ p.stats }}" as="st" hint-placeholder-count="4"><div style="display:flex;flex-direction:column;gap:2px;padding:12px 14px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:16px;box-shadow:0 1px 2px rgba(25,37,11,0.04)"><span style="font-family:'Aleo',georgia,serif;font-size:26px;font-weight:600;line-height:1.1">{{ st.big }}</span><span style="font-size:13px;color:#5c5647">{{ st.small }}</span></div></sc-for>
+                      </div>
+                      <div style="display:flex;flex-direction:column;gap:10px"><span style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Question types</span>
+                      <div style="display:flex;height:14px;border-radius:7px;overflow:hidden;gap:2px"><sc-for list="{{ p.types }}" as="t" hint-placeholder-count="5"><span title="{{ t.name }}" style="flex:{{ t.flex }};background:{{ t.color }}"></span></sc-for></div>
+                      <div style="display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:#3f3b31"><sc-for list="{{ p.types }}" as="t" hint-placeholder-count="5"><span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><span style="width:9px;height:9px;border-radius:2px;background:{{ t.color }}"></span>{{ t.name }} <strong>{{ t.label }}</strong></span></sc-for></div>
+                      </div>
+                      <div style="display:flex;flex-direction:column;gap:10px"><span style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Topics</span><div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{ p.topics }}" as="tc" hint-placeholder-count="5"><span style="display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:999px;background:#f4f1ea;border:1px solid rgba(42,39,31,0.10);font-size:13px;font-weight:600;white-space:nowrap">{{ tc.name }}<span style="font-weight:500;color:#5c5647">{{ tc.share }}</span></span></sc-for></div></div>
+                      <div style="display:flex;flex-direction:column;gap:8px">
+                        <div style="display:flex;align-items:baseline;gap:10px"><span style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Questions</span><span style="font-size:13px;color:#5c5647">{{ p.inclLabel }}</span></div>
+                        <sc-for list="{{ p.qs }}" as="q" hint-placeholder-count="8">
+                          <div style="display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:12px;background:{{ q.bg }};border:1.5px solid {{ q.border }};transition:background .15s,border-color .15s">
+                            <button type="button" role="checkbox" aria-checked="{{ q.inc }}" onClick="{{ q.toggle }}" aria-label="Use {{ q.n }} in practice" style="width:22px;height:22px;flex-shrink:0;display:grid;place-items:center;border-radius:6px;background:{{ q.boxBg }};border:1.5px solid {{ q.boxBorder }}"><sc-if value="{{ q.inc }}" hint-placeholder-val="{{ true }}"><img src="assets/icons/white/check.svg" alt="" width="11" height="11" style="display:block"></sc-if></button>
+                            <button type="button" onClick="{{ q.pick }}" aria-label="Preview {{ q.n }}" style="flex:1;min-width:0;display:flex;align-items:center;gap:12px;text-align:left;opacity:{{ q.op }}">
+                              <span style="width:34px;flex-shrink:0;font-size:13px;font-weight:700;color:#5c5647">{{ q.n }}</span>
+                              <span style="flex:1;min-width:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ q.text }}</span>
+                              <span style="display:inline-flex;align-items:center;gap:6px;width:150px;flex-shrink:0;font-size:13px;font-weight:600;white-space:nowrap"><span style="width:9px;height:9px;border-radius:2px;background:{{ q.color }}"></span>{{ q.type }}</span>
+                              <span style="width:150px;flex-shrink:0;font-size:13px;color:#5c5647;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ q.concept }}</span>
+                              <span style="width:48px;flex-shrink:0;text-align:right;font-size:13px;font-weight:700">{{ q.pts }}</span>
+                            </button>
+                          </div>
+                        </sc-for>
+                      </div>
+                    </div>
+                    <aside aria-label="Twin problem preview" style="position:sticky;top:0;display:flex;flex-direction:column;gap:14px;padding:20px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:16px;box-shadow:0 1px 2px rgba(25,37,11,0.04)">
+                      <div style="display:flex;align-items:center;gap:8px"><span style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857;flex:1">Twin problem preview</span><span style="font-size:12px;font-weight:600;color:#5c5647">{{ p.selCite }}</span></div>
+                      <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:12px;font-weight:700;color:#5c5647">From your file</span><div style="padding:14px 16px;border-radius:10px;background:#fff;border:1px solid rgba(42,39,31,0.16);font-family:'Aleo',georgia,serif;font-size:15px;line-height:1.5">{{ p.selOrig }}</div></div>
+                      <div aria-hidden="true" style="display:flex;justify-content:center;color:#9cbb73"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M6 14l6 6 6-6"></path></svg></div>
+                      <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:12px;font-weight:700;color:#445D22">Sapling's twin</span><div style="padding:14px 16px;border-radius:10px;background:#f2f6ee;border:1.5px solid #c5d7b2;font-size:15px;line-height:1.5">{{ p.selTwin }}</div></div>
+                      <div style="display:flex;flex-wrap:wrap;gap:6px"><span style="font-size:12px;font-weight:700;color:#3f3b31;width:100%">Kept the same</span><sc-for list="{{ p.selKept }}" as="kp" hint-placeholder-count="3"><span style="display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:999px;background:#f4f1ea;font-size:12px;font-weight:600;white-space:nowrap">{{ kp }}</span></sc-for></div>
+                      <span style="font-size:13px;line-height:1.45;color:#3f3b31"><strong>Changed:</strong> {{ p.selChanged }}</span>
+                      <a href="#pe-settings" style="display:inline-flex;align-items:center;justify-content:center;gap:10px;height:52px;padding:0 28px;border-radius:14px;font-size:16px;font-weight:700;background:#445D22;color:#fff;text-decoration:none;box-shadow:0 4px 0 #2f4016;white-space:nowrap;margin-top:4px" style-hover="filter:brightness(1.05);color:#fff" style-active="transform:translateY(3px);box-shadow:0 1px 0 #2f4016">Make practice</a>
+                    </aside>
+                  </div>
+                </sc-if>
+
+
+                <sc-if value="{{ p.isSettings }}" hint-placeholder-val="{{ false }}">
+                  <div style="display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:28px;align-items:start">
+                    <div style="display:flex;flex-direction:column;gap:22px">
+                      <div style="display:flex;flex-direction:column;gap:10px"><span style="font-size:14px;font-weight:700">What to make</span><div role="radiogroup" aria-label="What to make" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px"><sc-for list="{{ p.makeOpts }}" as="o" hint-placeholder-count="3"><button type="button" role="radio" aria-checked="{{ o.on }}" onClick="{{ o.pick }}" style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;border-radius:12px;text-align:left;background:{{ o.bg }};color:{{ o.fg }};border:1.5px solid {{ o.border }};box-shadow:0 3px 0 {{ o.shadow }}" style-active="transform:translateY(3px);box-shadow:none"><span style="font-size:14px;font-weight:700">{{ o.title }}</span><sc-if value="{{ o.hasSub }}" hint-placeholder-val="{{ false }}"><span style="font-size:12px;line-height:1.4;color:#5c5647">{{ o.sub }}</span></sc-if></button></sc-for></div></div>
+                      <div style="display:flex;flex-direction:column;gap:10px"><span style="font-size:14px;font-weight:700">How close to the original?</span><div role="radiogroup" aria-label="How close to the original" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px"><sc-for list="{{ p.closeOpts }}" as="o" hint-placeholder-count="3"><button type="button" role="radio" aria-checked="{{ o.on }}" onClick="{{ o.pick }}" style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;border-radius:12px;text-align:left;background:{{ o.bg }};color:{{ o.fg }};border:1.5px solid {{ o.border }};box-shadow:0 3px 0 {{ o.shadow }}" style-active="transform:translateY(3px);box-shadow:none"><span style="font-size:14px;font-weight:700">{{ o.title }}</span><sc-if value="{{ o.hasSub }}" hint-placeholder-val="{{ false }}"><span style="font-size:12px;line-height:1.4;color:#5c5647">{{ o.sub }}</span></sc-if></button></sc-for></div></div>
+                      <div style="display:flex;flex-direction:column;gap:10px"><span style="font-size:14px;font-weight:700">What to cover</span><div role="radiogroup" aria-label="What to cover" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"><sc-for list="{{ p.covOpts }}" as="o" hint-placeholder-count="3"><button type="button" role="radio" aria-checked="{{ o.on }}" onClick="{{ o.pick }}" style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;border-radius:12px;text-align:left;background:{{ o.bg }};color:{{ o.fg }};border:1.5px solid {{ o.border }};box-shadow:0 3px 0 {{ o.shadow }}" style-active="transform:translateY(3px);box-shadow:none"><span style="font-size:14px;font-weight:700">{{ o.title }}</span><sc-if value="{{ o.hasSub }}" hint-placeholder-val="{{ false }}"><span style="font-size:12px;line-height:1.4;color:#5c5647">{{ o.sub }}</span></sc-if></button></sc-for></div></div>
+                      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px">
+                        <div style="display:flex;flex-direction:column;gap:10px"><span style="font-size:14px;font-weight:700">How many sets?</span><div role="radiogroup" aria-label="How many sets" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px"><sc-for list="{{ p.nOpts }}" as="o" hint-placeholder-count="3"><button type="button" role="radio" aria-checked="{{ o.on }}" onClick="{{ o.pick }}" style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;border-radius:12px;text-align:left;background:{{ o.bg }};color:{{ o.fg }};border:1.5px solid {{ o.border }};box-shadow:0 3px 0 {{ o.shadow }}" style-active="transform:translateY(3px);box-shadow:none"><span style="font-size:14px;font-weight:700">{{ o.title }}</span><sc-if value="{{ o.hasSub }}" hint-placeholder-val="{{ false }}"><span style="font-size:12px;line-height:1.4;color:#5c5647">{{ o.sub }}</span></sc-if></button></sc-for></div></div>
+                        <button type="button" role="switch" aria-checked="{{ p.sw }}" onClick="{{ p.toggleSw }}" style="align-self:end;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:12px;text-align:left;background:#fdfcf9;border:1.5px solid rgba(42,39,31,0.14)"><span style="display:flex;flex-direction:column;gap:1px"><span style="font-size:14px;font-weight:700">Stopwatch</span><span style="font-size:12px;color:#5c5647">{{ p.swSub }}</span></span><span style="position:relative;width:36px;height:20px;border-radius:999px;background:{{ p.swBg }};flex-shrink:0;transition:background 200ms ease"><span style="position:absolute;top:2px;left:{{ p.swKnob }};width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(25,37,11,0.2);transition:left 160ms ease"></span></span></button>
+                      </div>
+                    </div>
+                    <aside aria-label="Summary" style="display:flex;flex-direction:column;gap:16px;padding:22px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:16px;box-shadow:0 1px 2px rgba(25,37,11,0.04)">
+                      <h3 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:600;font-size:24px;line-height:1.2">{{ p.sumTitle }}</h3>
+                      <span style="font-size:14px;color:#3f3b31">{{ p.sumMeta }}</span>
+                      <div style="display:flex;height:14px;border-radius:7px;overflow:hidden;gap:2px"><sc-for list="{{ p.sumTypes }}" as="t" hint-placeholder-count="5"><span title="{{ t.name }}" style="flex:{{ t.flex }};background:{{ t.color }}"></span></sc-for></div>
+                      <div style="display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:#3f3b31"><sc-for list="{{ p.sumTypes }}" as="t" hint-placeholder-count="5"><span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><span style="width:9px;height:9px;border-radius:2px;background:{{ t.color }}"></span>{{ t.name }} <strong>{{ t.label }}</strong></span></sc-for></div>
+                      <span style="font-size:13px;line-height:1.45;color:#3f3b31">{{ p.covNote }}</span>
+                      <a href="#pe-library" style="display:inline-flex;align-items:center;justify-content:center;gap:10px;height:52px;padding:0 28px;border-radius:14px;font-size:16px;font-weight:700;background:#445D22;color:#fff;text-decoration:none;box-shadow:0 4px 0 #2f4016;white-space:nowrap;margin-top:6px" style-hover="filter:brightness(1.05);color:#fff" style-active="transform:translateY(3px);box-shadow:0 1px 0 #2f4016">{{ p.genLabel }}</a>
+                    </aside>
+                  </div>
+                </sc-if>
+
+
+                <sc-if value="{{ p.isLibrary }}" hint-placeholder-val="{{ false }}">
+                  <div style="display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:28px;align-items:start">
+                    <div style="display:flex;flex-direction:column;gap:18px">
+                      <div style="display:flex;align-items:flex-end;gap:16px"><div style="flex:1;display:flex;flex-direction:column;gap:4px"><h2 style="margin:0;font-family:'Aleo',georgia,serif;font-weight:600;font-size:30px;letter-spacing:-0.015em;line-height:1.15">Your practice</h2></div><button type="button" onClick="{{ p.makeAnother }}" style="display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 18px;border-radius:12px;font-size:14px;font-weight:700;background:#fdfcf9;border:1.5px solid rgba(42,39,31,0.14);box-shadow:0 3px 0 #e3ddd0;white-space:nowrap" style-hover="background:#f4f1ea" style-active="transform:translateY(3px);box-shadow:none"><img src="assets/icons/forest/plus.svg" alt="" width="12" height="12" style="display:block">Make another</button></div>
+                      <sc-for list="{{ p.sets }}" as="x" hint-placeholder-count="4">
+                        <div style="display:flex;align-items:center;gap:16px;padding:16px 18px;border-radius:16px;background:#fdfcf9;border:1.5px solid rgba(42,39,31,0.12);box-shadow:0 4px 0 #e3ddd0;animation:{{ x.anim }}">
+                          <span style="width:44px;height:44px;flex-shrink:0;display:grid;place-items:center;border-radius:12px;background:{{ x.iconBg }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="{{ x.iconFg }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ x.icon }}"></path></svg></span>
+                          <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><strong style="font-size:16px">{{ x.name }}</strong><span style="font-size:13px;color:#5c5647">{{ x.meta }}</span></span>
+                          <span style="width:90px;text-align:right;display:flex;flex-direction:column;gap:0"><span style="font-family:'Aleo',georgia,serif;font-size:22px;font-weight:600;line-height:1.1">{{ x.score }}</span><span style="font-size:12px;color:#5c5647">{{ x.scoreSub }}</span></span>
+                          <a href="Quiz Simulation.dc.html" style="display:inline-flex;align-items:center;justify-content:center;width:96px;height:42px;border-radius:12px;font-size:14px;font-weight:700;text-decoration:none;background:{{ x.btnBg }};color:{{ x.btnFg }};border:1.5px solid {{ x.btnBorder }};box-shadow:0 3px 0 {{ x.btnShadow }}" style-active="transform:translateY(3px);box-shadow:none">{{ x.action }}</a>
+                        </div>
+                      </sc-for>
+                      <div style="display:flex;flex-direction:column;gap:10px;padding-top:6px"><span style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Your files</span>
+                        <div style="display:flex;flex-wrap:wrap;gap:10px"><sc-for list="{{ p.srcFiles }}" as="sf" hint-placeholder-count="2"><a href="#pe-blueprint" style="display:inline-flex;align-items:center;gap:10px;height:44px;padding:0 14px;border-radius:12px;font-size:14px;font-weight:600;color:#1a1814;text-decoration:none;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:16px;box-shadow:0 1px 2px rgba(25,37,11,0.04)" style-hover="background:#f4f1ea"><span style="font-size:10px;font-weight:800;color:#8a3f3c">PDF</span>{{ sf.name }}<span style="color:#5c5647;font-weight:500">{{ sf.meta }}</span></a></sc-for><a href="#pe-upload" style="display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 14px;border-radius:12px;border:2px dashed #c5d7b2;font-size:14px;font-weight:700;color:#445D22;text-decoration:none" style-hover="background:#f2f6ee"><img src="assets/icons/forest/plus.svg" alt="" width="12" height="12" style="display:block">Add a file</a></div>
+                      </div>
+                    </div>
+                    <aside aria-label="How you're doing" style="display:flex;flex-direction:column;gap:14px;padding:22px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:16px;box-shadow:0 1px 2px rgba(25,37,11,0.04)">
+                      <span style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Practice exam scores</span>
+                      <div role="img" aria-label="Practice exam 1 72%, practice exam 2 81%" style="display:flex;align-items:flex-end;gap:14px;height:120px;padding:0 6px;border-bottom:1.5px solid rgba(42,39,31,0.25)">
+                        <sc-for list="{{ p.scoreBars }}" as="sb" hint-placeholder-count="2"><div style="display:flex;flex-direction:column;align-items:center;gap:4px"><span style="font-size:12px;font-weight:700">{{ sb.v }}</span><span style="display:block;width:44px;height:{{ sb.h }};border-radius:6px 6px 0 0;background:#688443"></span></div></sc-for>
+                      </div>
+                      <div aria-hidden="true" style="display:flex;gap:14px;padding:0 6px;font-size:12px;color:#5c5647"><sc-for list="{{ p.scoreBars }}" as="sb" hint-placeholder-count="2"><span style="width:44px;text-align:center">{{ sb.n }}</span></sc-for></div>
+                      <span style="font-size:15px;font-weight:700;color:#2f4016">Up 9 points since your first try</span>
+                      <div style="display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:12px;background:#fbf3e6"><strong style="font-size:14px;color:#8a5a1c">Weakest: Data & graphs · 58%</strong><span style="font-size:13px;line-height:1.45;color:#3f3b31">Your next practice exam adds two extra graph questions on Meiosis.</span></div>
+                    </aside>
+                  </div>
+                </sc-if>
+
+              </main>
+            </div>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;only&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;&quot;,&quot;7-default&quot;,&quot;7-from-concept&quot;,&quot;7-big&quot;,&quot;7-tray&quot;,&quot;7-search-name&quot;,&quot;7-search-build&quot;,&quot;7-build-added&quot;,&quot;7-map-detail&quot;,&quot;7-detail&quot;,&quot;7-new-course&quot;,&quot;7-course-menu&quot;,&quot;7-exam-only&quot;,&quot;7-focus-menu&quot;,&quot;pe-upload&quot;,&quot;pe-uploaded&quot;,&quot;pe-reading&quot;,&quot;pe-blueprint&quot;,&quot;pe-settings&quot;,&quot;pe-library&quot;],&quot;default&quot;:&quot;&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;focus&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;&quot;,&quot;What meiosis does&quot;,&quot;Prophase I&quot;,&quot;Meiosis I and meiosis II&quot;],&quot;default&quot;:&quot;&quot;,&quot;tsType&quot;:&quot;string&quot;}}">
+class Component extends DCLogic {
+  state = { exam: {}, dd: {}, course: {}, exMenu: {}, preOff: false, pe: {} };
+  syncScroll() {
+    document.querySelectorAll('[data-scroll-main="browse"]').forEach(m => { const a = m.querySelector('[data-anchor="browse"]'); if (a) m.scrollTop = a.offsetTop - 16; });
+  }
+  componentDidMount() {
+    this._s = setTimeout(() => this.syncScroll(), 400);
+    if (!window.SaplingGraph) this._t = setInterval(() => { if (window.SaplingGraph) { clearInterval(this._t); this.forceUpdate(); } }, 60);
+  }
+  componentWillUnmount() { clearInterval(this._t); clearTimeout(this._s); }
+  backTarget() {
+    const PAGES = { guide: ["Study Guide", "Study Guide v2.dc.html"], hub: ["Study Hub", "Study Hub v3.dc.html"], tree: ["Knowledge Tree", "Knowledge Tree.dc.html"], reviews: ["Quick Reviews", "Quick Reviews.dc.html"] };
+    let key = "";
+    try { key = new URLSearchParams(location.search).get("from") || ""; } catch (e) {}
+    if (!PAGES[key]) {
+      const ref = (document.referrer || "").toLowerCase();
+      key = ref.includes("study%20guide") || ref.includes("study guide") ? "guide" : ref.includes("knowledge") ? "tree" : ref.includes("quick%20reviews") ? "reviews" : "hub";
+    }
+    const [label, href] = PAGES[key];
+    return { label, href, go: (e) => { if (window.history.length > 1 && document.referrer) { e.preventDefault(); window.history.back(); } } };
+  }
+  renderVals() {
+    const G = window.SaplingGraph, BIO = "#3e8030", MATH = "#2868b0";
+    const TC = { mastered: "#3a7d4e", learning: "#c89b5e", struggling: "#b25855", unexplored: "#9a9a9a" };
+    const SF = { mastered: "#49671d", learning: "#8a6420", struggling: "#a83a3a", unexplored: "#6f6857" };
+    const LABEL = { mastered: "Mastered", learning: "Learning", struggling: "Struggling", unexplored: "Unexplored" };
+    const tierFor = m => (m >= 0.75 ? "mastered" : m >= 0.45 ? "learning" : m >= 0.1 ? "struggling" : "unexplored");
+    const mark = (id, m, color) => (G ? G.conceptMark(id, m, tierFor(m), color || BIO) : { d: "", fill: color || BIO, opacity: 1 });
+
+    // BIO 201 concept set (spec 16.2). Exam tag = next exam (Midterm 2) for Cell Structure + Cell Division.
+    const C = (id, name, unit, m, status, o) => Object.assign({ id, name, unit, m, status, tier: tierFor(m), mis: false, stale: false, ready: false, exam: unit === "Cell Structure" || unit === "Cell Division" }, o || {});
+    const baseBio = [
+      C("cell-membrane", "Cell membrane", "Cell Structure", 0.94, "Mastered"),
+      C("organelles", "Organelles", "Cell Structure", 0.91, "Mastered"),
+      C("osmosis", "Osmosis", "Cell Structure", 0.62, "Learning · practiced Nov 8"),
+      C("membrane-transport", "Membrane transport", "Cell Structure", 0.38, "Struggling · practiced Nov 5"),
+      C("cell-cycle", "Cell cycle", "Cell Division", 0.58, "Learning · practiced Nov 6"),
+      C("cell-cycle-checkpoints", "Cell cycle checkpoints", "Cell Division", 0.47, "Last practiced 12 days ago", { stale: true, sf: "#b4562c" }),
+      C("mitosis", "Mitosis", "Cell Division", 0.36, "Struggling · practiced yesterday"),
+      C("meiosis", "Meiosis", "Cell Division", 0.28, "Weak point · missed 3 times", { mis: true, sf: "#a83a3a" }),
+      C("cytokinesis", "Cytokinesis", "Cell Division", 0, "Not started · prerequisites done", { ready: true, sf: "#3e6f8a" }),
+      C("mendelian-inheritance", "Mendelian inheritance", "Genetics", 0, "Not started"),
+      C("dna-replication", "DNA replication", "Genetics", 0, "Not started"),
+      C("gene-expression", "Gene expression", "Genetics", 0, "Not started"),
+      C("mutations", "Mutations", "Genetics", 0, "Not started"),
+      C("enzymes", "Enzymes", "Metabolism", 0.62, "Learning · practiced Oct 30"),
+      C("cellular-respiration", "Cellular respiration", "Metabolism", 0, "Not started"),
+      C("photosynthesis", "Photosynthesis", "Metabolism", 0, "Not started"),
+    ];
+    const afterBio = baseBio.map(c => c.id === "meiosis" ? Object.assign({}, c, { m: 0.5, tier: "learning", mis: false, status: "Grew to Learning last session", sf: "#49671d" }) : c);
+    const mathSet = [
+      ["limits", "Limits", "Limits"], ["continuity", "Continuity", "Limits"],
+      ["derivatives", "Derivatives", "Derivatives"], ["chain-rule", "Chain Rule", "Derivatives"], ["implicit-differentiation", "Implicit differentiation", "Derivatives"],
+      ["related-rates", "Related rates", "Applications"], ["optimization", "Optimization", "Applications"],
+      ["antiderivatives", "Antiderivatives", "Integrals"], ["definite-integrals", "Definite integrals", "Integrals"],
+    ].map(r => ({ id: r[0], name: r[1], unit: r[2], m: 0, tier: "unexplored", status: "Not started", mis: false, stale: false, ready: false, exam: r[2] === "Limits" || r[2] === "Derivatives", examLabel: "Midterm 1", color: MATH }));
+
+    const node = (c) => { const k = mark(c.id, c.m, c.color); return { d: k.d, fill: k.fill, op: k.opacity, mis: !!c.mis, stale: !!c.stale, ready: !!c.ready }; };
+    // Clicking a card ticks or unticks it; each frame keeps its own selection.
+    let curPick = { id: "", sel: [] };
+    const pickToggle = (fid, base, cid) => () => this.setState(st => { const cur = ((st.pick || {})[fid] || base).slice(), j = cur.indexOf(cid); if (j >= 0) cur.splice(j, 1); else cur.push(cid); return { pick: Object.assign({}, st.pick, { [fid]: cur }) }; });
+    const card = (c, sel) => {
+      const on = sel.indexOf(c.id) >= 0;
+      return Object.assign(node(c), { toggle: pickToggle(curPick.id, curPick.sel, c.id), pressed: on ? "true" : "false", name: c.name, unit: c.unit, status: c.status, statusFg: c.sf || SF[c.tier], exam: c.exam, examLabel: c.examLabel || "Midterm 2", on,
+        bg: on ? "#f2f6ee" : c.mis ? "#fbefed" : c.stale ? "#fbf3e6" : "#fdfcf9", border: on ? "#445D22" : c.mis ? "#ecc5c0" : c.stale ? "#ecd9b8" : "rgba(42,39,31,0.12)", shadow: on ? "#445D22" : c.mis ? "#e2b3ac" : c.stale ? "#e3cb9f" : "#e3ddd0", nameFg: "#1a1814", metaFg: "#6f6857", rowBg: on ? "#f2f6ee" : "transparent",
+        boxBg: on ? "#445D22" : "#fdfcf9", boxBorder: on ? "#445D22" : "#b9b1a0" });
+    };
+    const byIdOf = set => { const o = {}; set.forEach(c => { o[c.id] = c; }); return o; };
+
+    const COURSES = [["bio", "BIO 201", "Cell Biology", "Midterm 2 in 9 days", BIO], ["math", "MATH 151", "Calculus I", "Midterm 1 in 16 days", MATH], ["phil", "PHIL 110", "Intro to Philosophy", "Midterm 1 in 23 days", "#7030a8"]];
+    const courseOf = k => { const r = COURSES.find(x => x[0] === k); return { label: r[1], name: r[2], exam: r[3], color: r[4] }; };
+    const courses = (sel, fid) => COURSES.map(r => { const on = r[0] === sel; return { label: r[1], name: r[2], exam: r[3], color: r[4], on, bg: on ? "#f2f6ee" : "transparent", fg: on ? "#445D22" : "#1a1814",
+      pick: () => this.setState(st => ({ dd: Object.assign({}, st.dd, { [fid]: false }), course: Object.assign({}, st.course, { [fid]: r[0] }) })) }; });
+    const FILTERS = ["Midterm 2", "Final", "Foundations", "Ready to start", "In progress", "Mastered"];
+    const filters = (active, list) => (list || FILTERS).map(l => { const on = l === active; return { label: l, on, bg: on ? "#f2f6ee" : "transparent", fg: on ? "#597536" : "#3f3b31", border: on ? "#c5d7b2" : "rgba(42,39,31,0.10)" }; });
+    const views = v => [["unit", "By unit", "library"], ["map", "Map", "trees"]].map(r => { const on = r[0] === v; return { label: r[1], on, iconUrl: "url('assets/icons/" + (on ? "white/" : "ink/") + r[2] + ".svg')", fw: on ? 700 : 500, bg: on ? "#445D22" : "transparent", hoverBg: on ? "#445D22" : "rgba(253,252,249,0.7)", fg: on ? "#fff" : "#3f3b31", shadow: on ? "0 3px 0 #2f4016" : "none" }; });
+    const examSeg = (exam, active) => ["All", exam, "Final"].map(l => { const on = l === (active || "All"); return { label: l, on, fw: on ? 600 : 500, bg: on ? "#fdfcf9" : "transparent", fg: on ? "#1a1814" : "#3f3b31", shadow: on ? "0 2px 0 #d8d1c2" : "none" }; });
+
+    // Shelves: rows are categories; concepts scroll sideways, most important first.
+    const prio = c => (c.mis ? 100 : 0) + (c.stale ? 80 : 0) + (c.exam ? 30 : 0) + (c.m > 0 ? (1 - c.m) * 20 : 0) + (c.ready ? 10 : 0);
+    const VIS = 4, STEP = 274 * 3;
+    const scroller = dir => e => { const sh = e.currentTarget.closest('[data-shelf]'), t = sh && sh.querySelector('[data-track]'); if (t) t.scrollBy({ left: dir * STEP, behavior: "smooth" }); };
+    const shelf = (key, title, tone, cs, sel, o) => {
+      const expanded = o.expand === key || !!o.grid, collapsed = !!o.collapsed && !expanded, many = cs.length > VIS, slide = many && !expanded;
+      return { key, title, tone, note: o.note || "", hasNote: !!o.note, count: String(cs.length), cards: collapsed ? [] : cs.map(c => Object.assign(card(c, sel), { rank: c.rank })), open: !collapsed, collapsed, expanded,
+        peek: collapsed ? cs.slice(0, 10).map(node) : [], showArrows: slide && !collapsed, hasSeeAll: many && !collapsed && !o.grid, seeAllLabel: expanded ? "Show less" : "See all " + cs.length,
+        wrap: expanded ? "wrap" : "nowrap", ovx: expanded ? "visible" : "auto", cardW: expanded ? "calc((100% - 36px) / 4)" : "262px",
+        mask: slide ? "linear-gradient(to right,#000 calc(100% - 90px),transparent)" : "none", padR: slide ? "90px" : "2px",
+        prev: scroller(-1), next: scroller(1), quizLabel: o.quizLabel, hasBar: !!o.bar, pct: o.pct || "", exams: o.exams || [] };
+    };
+    const P = window.SaplingPath;
+    const withPath = set => { if (!P) return set; const k = P.classify(set);
+      return set.map(c => { const p = k[c.id]; const tierWord = { mastered: "Mastered", learning: "Learning", struggling: "Struggling", unexplored: "Not started" }[c.tier];
+        const flag = c.mis ? "Weak point" : c.stale ? "Going stale" : tierWord;
+        return Object.assign({}, c, { src: c, step: p.step, ready: p.ready, missing: p.missing || [], status: flag + " · " + p.why, sf: c.mis ? "#a83a3a" : c.stale ? "#b4562c" : p.step === "ready" ? "#3e6f8a" : c.sf }); }); };
+    const pathPrio = c => prio(c) + (c.step === "foundation" ? (c.m < 0.45 ? 15 : 0) : 0);
+    // Smart groups = a roadmap. Prerequisites gate everything: a concept whose prerequisites aren't mastered waits, whatever else is true of it.
+    // Then: repair what you got wrong, learn the new material it unlocks, refresh what's fading, finish what's in progress.
+    // Only what matters right now. Locked, mastered-and-fresh, and low-stakes in-progress concepts stay out of Smart groups (they remain in By unit, Map and search).
+    // Prerequisites gate the plan: a concept with an unmastered prerequisite never appears; its earliest unmastered prerequisite does instead.
+    // Each concept lands in exactly one step, and its reason line matches that step.
+    const TIERS = [
+      { key: "fix", title: "1 · Fix what you got wrong", tone: "#b25855" },
+      { key: "unblock", title: "2 · Master what unlocks the rest", tone: "#597536" },
+      { key: "new", title: "3 · Learn next", tone: "#3e6f8a" },
+      { key: "refresh", title: "4 · Refresh before you forget", tone: "#c89b5e" },
+    ];
+    const tierOf = c => c.step === "locked" || (c.missing && c.missing.length) ? null
+      : c.mis || (c.tier === "struggling" && !c.stale) ? "fix"
+      : c.stale ? "refresh"
+      : c.step === "foundation" ? "unblock"
+      : c.step === "ready" && c.exam ? "new" : null;
+    const roadPrio = c => pathPrio(c) + (c.exam ? 40 : 0) + (c.step === "foundation" ? 25 : 0) + (c.mis ? 50 : 0);
+    const groupShelves = (set, sel, o) => { let rank = 0; const ps = withPath(set);
+      const out = TIERS.map(d => { const cs = ps.filter(c => tierOf(c) === d.key).sort((a, b) => roadPrio(b) - roadPrio(a)); cs.forEach(c => { c.rank = ++rank; if (c.src) c.src.rank = c.rank; });
+        return cs.length ? shelf(d.key, d.title, d.tone, cs, sel, { expand: o.expand, quizLabel: "Quiz this group" }) : null; }).filter(Boolean);
+      ps.filter(c => !tierOf(c)).sort((a, b) => roadPrio(b) - roadPrio(a)).forEach(c => { c.rank = ++rank; if (c.src) c.src.rank = c.rank; });
+      return out; };
+    const planFor = sh => { const steps = sh.map(s => ({ key: s.key, title: s.title, tone: s.tone, rows: s.cards.slice() })); const first = steps.find(s => s.rows.length), top = first ? first.rows.shift() : null;
+      const out = steps.filter(s => s.rows.length).map(s => Object.assign(s, { count: String(s.rows.length), rows: s.rows.map((k, i) => Object.assign({}, k, { rule: i ? "1px solid rgba(42,39,31,0.08)" : "0" })) }));
+      return { hasTop: !!top, top: top || {}, topStep: first ? first.title.replace(/^\d+ · /, "") : "", steps: out }; };
+    const UT = ["#445D22", "#3e6f8a", "#b4562c", "#c89b5e", "#3a7d4e", "#b25855"];
+    const unitShelves = (set0, sel, o, exam, examUnits) => { groupShelves(set0, sel, {}, exam); const set = withPath(set0); const names = []; set.forEach(c => { if (names.indexOf(c.unit) < 0) names.push(c.unit); });
+      return names.map((u, i) => { const cs = set.filter(c => c.unit === u).sort((a, b) => prio(b) - prio(a));
+        return shelf("u" + i, u, UT[i % UT.length], cs, sel, { expand: o.expand, quizLabel: "Quiz unit", bar: true, pct: Math.round(cs.reduce((s2, c) => s2 + c.m, 0) / cs.length * 100) + "%", exams: examUnits.indexOf(u) >= 0 ? [exam, "Final"] : ["Final"] }); }); };
+    const jumpFor = sh => sh.map(x => ({ label: x.title, count: x.count, tone: x.tone, go: e => { const fr = e.currentTarget.closest('[data-screen-label]'), el = fr && fr.querySelector('[data-shelf="' + x.key + '"]'), mn = fr && fr.querySelector('main'); if (el && mn) mn.scrollTo({ top: el.offsetTop - 12, behavior: "smooth" }); } }));
+
+    // 54-concept course for the scale frames.
+    const BIG = {
+      "Cell Structure": ["Cell membrane", "Organelles", "Osmosis", "Membrane transport", "Cytoskeleton", "Endomembrane system", "Cell junctions", "Prokaryotic cells"],
+      "Cell Division": ["Cell cycle", "Cell cycle checkpoints", "Mitosis", "Meiosis", "Cytokinesis", "Chromosome structure", "Cancer and the cell cycle", "Crossing over"],
+      "Genetics": ["Mendelian inheritance", "DNA replication", "Gene expression", "Mutations", "Transcription", "Translation", "Gene regulation", "Linkage", "Pedigrees", "Non-Mendelian inheritance"],
+      "Metabolism": ["Enzymes", "Cellular respiration", "Photosynthesis", "Glycolysis", "Krebs cycle", "Electron transport chain", "Fermentation", "ATP and energy coupling"],
+      "Evolution": ["Natural selection", "Genetic drift", "Hardy-Weinberg", "Speciation", "Phylogenetics", "Gene flow", "Adaptation", "Fossil record", "Convergent evolution", "Sexual selection"],
+      "Ecology": ["Population growth", "Community ecology", "Energy flow", "Nutrient cycles", "Biomes", "Predation", "Symbiosis", "Succession", "Carrying capacity", "Biodiversity"],
+    };
+    const bb = byIdOf(baseBio), bigBio = [];
+    Object.keys(BIG).forEach(u => BIG[u].forEach(n => {
+      const id = n.toLowerCase().replace(/[^a-z]+/g, "-");
+      if (bb[id]) { bigBio.push(bb[id]); return; }
+      let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+      const mis = id === "translation", stale = id === "glycolysis" || id === "natural-selection", ready = id === "crossing-over" || id === "transcription";
+      const m = ready ? 0 : mis ? 0.3 : [0, 0, 0, 0.3, 0.4, 0.55, 0.62, 0.8, 0.92][h % 9], t = tierFor(m);
+      const status = mis ? "Weak point · missed 3 times" : stale ? "Last practiced 2 weeks ago" : ready ? "Not started · prerequisites done" : m === 0 ? "Not started" : LABEL[t] + " · practiced Nov " + (1 + h % 12);
+      bigBio.push(C(id, n, u, m, status, { mis, stale, ready, sf: mis ? "#a83a3a" : stale ? "#b4562c" : ready ? "#3e6f8a" : undefined }));
+    }));
+
+    // Map: same layout and links as the Knowledge Tree page, BIO 201 only.
+    const OX = 40, OY = -100;
+    const POS = { "root-bio": [360, 380], "cell-membrane": [255, 285], organelles: [215, 385], "membrane-transport": [150, 232], osmosis: [112, 322], enzymes: [400, 240], "cellular-respiration": [330, 140], photosynthesis: [478, 150], "cell-cycle": [482, 330], "cell-cycle-checkpoints": [578, 262], mitosis: [588, 384], meiosis: [676, 452], cytokinesis: [296, 560], "dna-replication": [452, 508], "mendelian-inheritance": [566, 520], "gene-expression": [532, 606], mutations: [418, 626] };
+    const PRE = { "membrane-transport": ["cell-membrane"], osmosis: ["cell-membrane"], "cellular-respiration": ["enzymes"], photosynthesis: ["enzymes"], "cell-cycle-checkpoints": ["cell-cycle"], mitosis: ["cell-cycle"], meiosis: ["mitosis"], cytokinesis: ["cell-membrane"], "gene-expression": ["dna-replication"], mutations: ["dna-replication"] };
+    const REC = ["meiosis", "cell-cycle-checkpoints", "cytokinesis"];
+    const SC = 1.25;
+    const mapNodesFor = (sel) => {
+      if (!G) return { nodes: [], checks: [], links: [] };
+      const list = [{ id: "root-bio", name: "BIO 201 · Cell Biology", root: true }].concat(baseBio);
+      const byId = {};
+      const nodes = list.map(c => {
+        const p = POS[c.id], x = p[0] * 1.1 - 60, y = (p[1] - 120) * 1.05 + 8, root = !!c.root;
+        const r = root ? G.COURSE_NODE_R : G.radiusFor(c.m, false) * 1.25;
+        const n = { id: c.id, x, y, r, transform: "translate(" + x.toFixed(1) + "," + y.toFixed(1) + ")",
+          d: G.nodePath(c.id, r), fill: root ? BIO : G.shadeFor(BIO, c.id), op: root ? 1 : G.opacityFor(c.tier),
+          glow: REC.indexOf(c.id) >= 0 ? G.nodePath(c.id, r + 7, 0, 0, r) : "", ring: c.id === "meiosis" && sel.panel ? G.nodePath(c.id, r + 4, 0, 0, r) : "",
+          box: Math.ceil((r + 12) * 2), vb: (-(r + 12)) + " " + (-(r + 12)) + " " + Math.ceil((r + 12) * 2) + " " + Math.ceil((r + 12) * 2), bx: (x - r - 12) + "px", by: (y - r - 12) + "px",
+          label: c.name, lx: x + "px", ly: (y + r + 5) + "px", font: root ? "'Aleo',georgia,serif" : "'SUSE',system-ui,sans-serif", fs: root ? "14px" : "11.5px", fw: root ? 600 : 400, lc: root ? BIO : "#3f3b31",
+          cx: (x + r * 0.55) + "px", cy: (y - r - 6) + "px" };
+        byId[c.id] = n; return n;
+      });
+      const links = [];
+      baseBio.forEach(c => {
+        const t = byId[c.id], pre = PRE[c.id];
+        if (!pre) { const s = G.linkSegment(byId["root-bio"], t, false); links.push({ x1: s[0], y1: s[1], x2: s[2], y2: s[3], opacity: 0.1, width: 1.8, marker: "none" }); }
+        else pre.forEach(p => { const s = G.linkSegment(byId[p], t, true); links.push({ x1: s[0], y1: s[1], x2: s[2], y2: s[3], opacity: 0.26, width: G.edgeWidthFor(0.5), marker: "url(#ql-arrow)" }); });
+      });
+      let rootD = "", preD = "", arrD = "";
+      const f1 = v => v.toFixed(1);
+      links.forEach(l => {
+        const seg = "M" + f1(l.x1) + " " + f1(l.y1) + "L" + f1(l.x2) + " " + f1(l.y2);
+        if (l.marker === "none") rootD += seg; else {
+          preD += seg;
+          const dx = l.x2 - l.x1, dy = l.y2 - l.y1, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+          const tx = l.x2 + ux * 6.4, ty = l.y2 + uy * 6.4, bx = l.x2 - ux * 1.6, by = l.y2 - uy * 1.6;
+          arrD += "M" + f1(tx) + " " + f1(ty) + "L" + f1(bx - uy * 4) + " " + f1(by + ux * 4) + "L" + f1(bx + uy * 4) + " " + f1(by - ux * 4) + "Z";
+        }
+      });
+      return { nodes, links, rootD, preD, arrD, checks: nodes.filter(n => sel.ids.indexOf(n.id) >= 0) };
+    };
+
+    const chip = (label, tone) => ({ label, bg: tone === "err" ? "#f5d8d3" : tone === "soft" ? "#f2f6ee" : tone === "warn" ? "#f7e6d8" : "#ebe6dc", fg: tone === "err" ? "#a83a3a" : tone === "soft" ? "#49671d" : tone === "warn" ? "#b4562c" : "#3f3b31", border: tone === "soft" ? "#c5d7b2" : "transparent" });
+    const by = byIdOf(baseBio);
+    const recMain = { title: "Fix Meiosis before Midterm 2", chips: [chip("Weak point", "err"), chip("On Midterm 2", "soft"), chip("Exam in 9 days", "err")],
+      body: "You've mixed up sister chromatids and homologous chromosomes twice. This 15-minute session targets exactly that.",
+      preview: "12 questions · about 15 minutes · Meiosis + 1 prerequisite (Mitosis)", node: node(by.meiosis) };
+    const recAfter = { title: "Next up: Cell cycle checkpoints", chips: [chip("Stale · 12 days", "warn"), chip("On Midterm 2", "soft")],
+      body: "You haven't practiced checkpoints in 12 days, and Midterm 2 covers them. A short session now keeps them from slipping.",
+      preview: "12 questions · about 15 minutes · Cell cycle checkpoints + 1 prerequisite (Cell cycle)", node: node(by["cell-cycle-checkpoints"]) };
+    const alts = [
+      Object.assign(node(by["cell-cycle-checkpoints"]), { title: "Revive Cell cycle checkpoints", chip: "Stale · 12 days", chipBg: "#f7e6d8", chipFg: "#b4562c" }),
+      Object.assign(node(by.cytokinesis), { title: "Learn Cytokinesis next", chip: "Prerequisites done", chipBg: "#dfe9ef", chipFg: "#3e6f8a" }),
+    ];
+    const altsAfter = [
+      Object.assign(node(by.cytokinesis), { title: "Learn Cytokinesis next", chip: "Prerequisites done", chipBg: "#dfe9ef", chipFg: "#3e6f8a" }),
+      Object.assign(node(by.mitosis), { title: "Strengthen Mitosis", chip: "On Midterm 2", chipBg: "#f2f6ee", chipFg: "#49671d" }),
+    ];
+
+    const RTONE = { err: ["#f5d8d3", "#a83a3a"], warn: ["#f7e6d8", "#b4562c"], info: ["#dfe9ef", "#3e6f8a"], soft: ["#f2f6ee", "#49671d"], muted: ["#ebe6dc", "#3f3b31"] };
+    const rv = (id, reason, tone, prompt, st) => Object.assign(node((st || baseBio).find(c => c.id === id)), { name: by[id].name, reason, chipBg: RTONE[tone][0], chipFg: RTONE[tone][1], prompt });
+    const revMain = [
+      rv("meiosis", "Weak point", "err", "Sister chromatids or homologous chromosomes: which separate in meiosis I?"),
+      rv("cell-cycle-checkpoints", "Stale · 12 days", "warn", "What does the G2 checkpoint check before mitosis starts?"),
+      rv("osmosis", "Missed Nov 8", "muted", "A red blood cell is placed in pure water. What happens?"),
+      rv("mitosis", "Prerequisite", "soft", "What holds sister chromatids together until anaphase?"),
+      rv("cytokinesis", "Not started", "info", "A first look: how does a dividing animal cell split in two?"),
+    ];
+    const revAfter = [
+      rv("cell-cycle-checkpoints", "Stale · 12 days", "warn", "What does the G2 checkpoint check before mitosis starts?"),
+      rv("osmosis", "Missed Nov 8", "muted", "A red blood cell is placed in pure water. What happens?"),
+      rv("mitosis", "Prerequisite", "soft", "What holds sister chromatids together until anaphase?"),
+      rv("membrane-transport", "Due today", "muted", "Which kind of transport needs ATP: diffusion or a pump?"),
+      rv("cytokinesis", "Not started", "info", "A first look: how does a dividing animal cell split in two?"),
+    ];
+    const dd = (ids) => ids.map((id, i) => Object.assign(node(by[id]), { name: by[id].name, unit: by[id].unit, bg: i === 0 && ids.length === 1 ? "#f4f1ea" : "transparent" }));
+    const focusName = this.props.focus || "";
+    const tray = ids => ({ trayChips: ids.slice(0, ids.length > 3 ? 2 : 3).map(id => ({ remove: pickToggle(curPick.id, curPick.sel, id), name: id === "meiosis" && focusName ? "Meiosis · " + focusName : by[id].name, color: TC[by[id].tier] })), trayMore: ids.length > 3, trayMoreLabel: "+" + (ids.length - 2) + " more", trayCount: ids.length + (ids.length === 1 ? " concept" : " concepts") });
+
+    const F = (id, label, o) => {
+      o = o || {};
+      const sel = (this.state.pick || {})[id] || o.sel || [], view = o.view || "unit", ck = this.state.course[id] || (o.math ? "math" : "bio"), math = ck !== "bio", after = !!o.after;
+      curPick = { id, sel: o.sel || [] };
+      const set = o.big ? bigBio : after ? afterBio : baseBio;
+      const m = view === "map" ? mapNodesFor({ ids: sel, panel: !!o.panel }) : { nodes: [], checks: [], links: [] };
+      const exam = math ? "Midterm 1" : "Midterm 2", examUnits = math ? ["Limits", "Derivatives"] : ["Cell Structure", "Cell Division"], focus = this.state.exam[id] || (o.filter === "Midterm 2" ? "mid" : "all"), examOn = focus === "mid", exMenu = this.state.exMenu[id] != null ? this.state.exMenu[id] : !!o.exMenu, src0 = math ? mathSet : set, src = examOn ? src0.filter(c => c.exam) : src0;
+      const courseOpen = this.state.dd[id] != null ? this.state.dd[id] : !!o.courseOpen;
+      const sh = view === "map" ? [] : view === "unit" ? unitShelves(src, sel, o, exam, examUnits) : groupShelves(src, sel, o, exam);
+      return Object.assign({
+        id, label, courses: courses(ck, id),
+        isRec: !math, isDiag: math, isAfter: after, why: !!o.why, reviews: after ? revAfter : revMain, revTitle: "Quick Review", revMeta: "5 questions · about 6 minutes", revMore: false, revMoreLabel: "", revBody: after ? "Updated after your last session: Meiosis grew to Learning, so Membrane transport took its place." : "One short question per topic, all in one quiz. Meiosis comes first: you've mixed up sister chromatids and homologous chromosomes twice.",
+        query: o.query || "", dd: !!o.dd, ddBuild: o.dd === "build", ddRows: o.dd === "build" ? dd(["meiosis", "cell-cycle-checkpoints", "mitosis", "membrane-transport"]) : o.dd === "name" ? dd(["meiosis"]) : [],
+        inputBorder: o.dd ? "#597536" : "rgba(42,39,31,0.10)", inputRing: o.dd ? "0 0 0 3px #f2f6ee" : "none",
+        views: views(view), isMap: view === "map",
+        shelves: sh, hasShelves: view === "unit", hasJump: view === "unit",  examOn, examName: exam, exMenu, toggleExMenu: () => this.setState(st => ({ exMenu: Object.assign({}, st.exMenu, { [id]: !exMenu }) })), exChev: exMenu ? "rotate(180deg)" : "none",
+        exLabel: focus === "mid" ? exam : focus === "final" ? "Final" : "All material",
+        exOpts: [["all", "All material", "Every concept in the course"], ["mid", exam, (math ? "Thu, Oct 30" : "Fri, Nov 20") + " · " + src0.filter(c => c.exam).length + " concepts"], ["final", "Final", (math ? "Mon, Dec 14" : "Tue, Dec 15") + " · all units"]].map(([k, label, sub]) => ({ label, sub, on: focus === k, bg: focus === k ? "#f4f1ea" : "transparent", pick: () => this.setState(st => ({ exam: Object.assign({}, st.exam, { [id]: k }), exMenu: Object.assign({}, st.exMenu, { [id]: false }) })) })),
+        exBg: "#fdfcf9", exFg: "#1a1814", exBorder: "rgba(42,39,31,0.18)", exShadow: "#e3ddd0", exPillBg: examOn ? "rgba(255,255,255,0.18)" : "#ebe6dc", exPillFg: examOn ? "#ffffff" : "#3f3b31", exBoxBg: examOn ? "#445D22" : "#fdfcf9", exBoxBorder: examOn ? "#445D22" : "#b9b1a0",
+        course: courseOf(ck), courseOpen, ddBorder: courseOpen ? "#597536" : "rgba(42,39,31,0.14)", ddChev: courseOpen ? "rotate(180deg)" : "none",
+        toggleCourse: () => this.setState(st => ({ dd: Object.assign({}, st.dd, { [id]: !courseOpen }) })),
+        mapNodes: m.nodes, mapChecks: m.checks, mapRootLinks: m.rootD || "", mapPreLinks: m.preD || "", mapArrows: m.arrD || "", zoomRight: o.panel ? "434px" : "14px",
+        panel: !!o.panel, panelBottom: sel.length ? "92px" : "0", addLabel: sel.indexOf("meiosis") >= 0 ? "Remove from selection" : "Add to selection",
+        toast: !!o.toast, tray: sel.length > 0, padBottom: sel.length ? "124px" : "40px",
+        scroll: o.scroll ? "browse" : "", shiftUp: "0",
+      }, tray(sel));
+    };
+
+    const frames = [
+      F("7-default", "7.1 – By unit – 16 concepts"),
+      F("7-from-concept", "7.2 – Arrived from a concept – Meiosis selected", { sel: ["meiosis"] }),
+      F("7-big", "7.3 – By unit – 54 concepts", { big: true }),
+      F("7-tray", "7.4 – Selection tray – Three selected", { sel: ["meiosis", "mitosis", "cell-cycle-checkpoints"], big: true }),
+      F("7-search-name", "7.5 – Search – Concept name", { query: "mei", dd: "name" }),
+      F("7-search-build", "7.6 – Search – Plain-language request", { query: "everything on midterm 2 I'm weak at", dd: "build" }),
+      F("7-build-added", "7.7 – Search – Build added", { sel: ["meiosis", "cell-cycle-checkpoints", "mitosis", "membrane-transport"], toast: true, filter: "Midterm 2" }),
+      F("7-map-detail", "7.8 – Map – Concept detail", { view: "map", panel: true, sel: ["meiosis", "mitosis"], scroll: true }),
+      F("7-detail", "7.9 – Concept detail – From By unit", { panel: true, sel: ["meiosis"] }),
+      F("7-new-course", "7.10 – New course – MATH 151", { math: true }),
+      F("7-course-menu", "7.11 – Course menu open", { courseOpen: true }),
+      F("7-exam-only", "7.12 – Focus on Midterm 2, 54 concepts", { big: true, filter: "Midterm 2" }),
+      F("7-focus-menu", "7.13 – Focus on menu open", { exMenu: true }),
+    ];
+    const only = this.props.only;
+    const shown = only ? frames.filter(f => f.id === only) : frames;
+    const k = mark("meiosis", 0.28), p = mark("mitosis", 0.36);
+const ON = "rgba(250,248,243,0.16)", HOV = "rgba(250,248,243,0.08)";
+    const STROKE = { star: "M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z", pencil: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z", planner: "M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1zM16 6h2a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h2M9 11l1 1 2-2M9 16l1 1 2-2M14.5 11h2.5M14.5 16h2.5" };
+    const LNK = { "/study": "Study Hub v3.dc.html", "/tree": "Knowledge Tree.dc.html" };
+    const nv = (href, label, icon) => { const on = href === "/study", d = STROKE[icon] || ""; return { link: LNK[href] || "#", label, d, isMask: !d, isStroke: !!d, mask: "assets/icons/white/" + icon + ".svg", maskUrl: "url('assets/icons/white/" + icon + ".svg')", bg: on ? ON : "transparent", hoverBg: on ? ON : HOV, fw: on ? 600 : 400 }; };
+    const navSections = [
+      { label: "Learn", items: [nv("/dashboard", "Dashboard", "home"), nv("/learn", "Tutor", "clover"), nv("/tree", "Tree", "trees"), nv("/study", "Study", "study")] },
+      { label: "Organize", items: [nv("/library", "Library", "library"), nv("/calendar", "Calendar", "calendar")] },
+      { label: "Community", items: [nv("/social", "Social", "social"), nv("/achievements", "Achievements", "achievements")] },
+      { label: "Tools", items: [nv("/gradebook", "Grades", "star"), nv("/notetaker", "Notetaker", "pencil"), nv("/course-planner", "Course Planner", "planner")] },
+    ];
+    // Practice from your files: past exams, homework and study guides -> twin problems
+    const PE_TC = { mc: ["Multiple choice", "#688443"], data: ["Data & graphs", "#3e6f8a"], short: ["Short answer", "#c89b5e"], why: ["Answer + reason", "#7A4A78"], calc: ["Calculate", "#b4562c"], case: ["Case study", "#2f4f61"] };
+    const PE_EXAM = [
+      ["mc", "Cell cycle", 3, "Which phase of the cell cycle are most cells in at any one time?", "In a tissue sample, which phase would you expect to see in the fewest cells?"],
+      ["mc", "Mitosis", 3, "What holds sister chromatids together until anaphase?", "What has to be cut before sister chromatids can move apart?"],
+      ["mc", "Membrane transport", 3, "Which molecule crosses the membrane by simple diffusion?", "Which of these needs a channel protein to cross the membrane?"],
+      ["data", "Mitosis", 8, "The graph shows DNA per cell over 30 hours. Mark where S phase happens and explain how you know.", "The graph shows DNA per cell over 24 hours in a faster-dividing cell. Mark where mitosis happens and explain how you know."],
+      ["mc", "Osmosis", 3, "A red blood cell is placed in a hypertonic solution. What happens?", "A plant cell is placed in a hypotonic solution. What happens?"],
+      ["short", "Meiosis", 5, "Explain why meiosis I is called the reductional division.", "Explain why meiosis II is sometimes called the equational division."],
+      ["why", "Meiosis", 6, "A diploid cell with 8 chromosomes goes through meiosis. (a) How many chromosomes are in each cell after meiosis I? (b) Justify your answer.", "A diploid cell with 12 chromosomes goes through meiosis. (a) How many chromosomes are in each cell after meiosis II? (b) Justify your answer."],
+      ["calc", "Osmosis", 6, "Calculate the water potential of a cell with solute potential −0.6 MPa and pressure potential 0.2 MPa.", "Calculate the water potential of a cell with solute potential −0.9 MPa and pressure potential 0.35 MPa."],
+      ["mc", "Cell cycle checkpoints", 3, "What does the G2 checkpoint check for?", "What does the spindle checkpoint check for?"],
+      ["short", "Membrane transport", 5, "Compare active transport and facilitated diffusion.", "Compare simple diffusion and facilitated diffusion."],
+      ["data", "Membrane transport", 8, "The graph shows glucose uptake against glucose concentration. Explain why the curve levels off.", "The graph shows amino acid uptake with and without ATP. Explain the difference between the curves."],
+      ["mc", "Meiosis", 3, "Crossing over happens during which stage?", "Homologous chromosomes line up in pairs during which stage?"],
+      ["calc", "Meiosis", 7, "A cell has 6.4 pg of DNA in G1. How much DNA is in each cell after meiosis II?", "A cell has 9.2 pg of DNA in G1. How much DNA is in each cell after meiosis I?"],
+      ["mc", "Mitosis", 3, "In which phase do chromosomes line up at the cell's equator?", "In which phase do the nuclear envelopes re-form?"],
+      ["short", "Cell cycle checkpoints", 5, "Predict what happens to a cell if p53 stops working.", "Predict what happens to a cell if the spindle checkpoint stops working."],
+      ["calc", "Osmosis", 7, "Potato cores lost 0.8 g from a starting mass of 5.0 g. Calculate the percent change in mass.", "Carrot cores gained 0.6 g from a starting mass of 4.0 g. Calculate the percent change in mass."],
+      ["short", "Meiosis", 5, "Describe two ways meiosis creates genetic variation.", "Describe how independent assortment creates genetic variation."],
+      ["case", "Meiosis", 17, "Case: a karyotype shows trisomy 21 with normal parents. (a) Most likely cause? (b) When could it happen? (c) How many of the four cells are affected?", "Case: a karyotype shows 45,X (Turner syndrome) with normal parents. (a) Most likely cause? (b) Which parent could it come from? (c) How many of the four cells are affected?"],
+    ];
+    const PE_HW = [
+      ["calc", "Meiosis", 0, "A cell has 2n = 10. How many chromatids are in each cell at metaphase II?", "A cell has 2n = 14. How many chromatids are in each cell at metaphase II?"],
+      ["short", "Mitosis", 0, "Describe what happens in prometaphase.", "Describe what happens in telophase."],
+      ["data", "Cell cycle", 0, "Use the DNA-content histogram to label the G1, S and G2 peaks.", "Use the histogram from drug-treated cells to say which phase they are stuck in."],
+      ["calc", "Osmosis", 0, "Solute potential is −0.8 MPa and pressure potential is 0.3 MPa. Which way does water move?", "Solute potential is −0.5 MPa and pressure potential is 0.4 MPa. Which way does water move?"],
+      ["why", "Meiosis", 0, "Is a cell in anaphase II haploid? Explain.", "Is a cell in prophase II haploid? Explain."],
+      ["calc", "Membrane transport", 0, "Use Fick's law to find the diffusion rate when the area doubles.", "Use Fick's law to find the diffusion rate when the membrane is twice as thick."],
+      ["short", "Cell cycle checkpoints", 0, "Predict what happens if cyclin B is never broken down.", "Predict what happens if CDK1 can't be switched on."],
+      ["case", "Meiosis", 0, "Case: a pedigree with an aneuploidy. (a) Which parent? (b) Which division? (c) Risk for a sibling?", "Case: a pedigree with Klinefelter syndrome. (a) Which parent? (b) Which division? (c) Risk for a sibling?"],
+    ];
+    const peUp = (id, patch) => this.setState(st => ({ pe: Object.assign({}, st.pe, { [id]: Object.assign({}, (st.pe || {})[id] || {}, patch) }) }));
+    const PE_STEPS = ["Upload", "Review", "Set up", "Practice"];
+    const peSteps = cur => PE_STEPS.map((l, i) => ({ n: String(i + 1), label: l, fw: i === cur ? 700 : 500, fg: i <= cur ? "#1a1814" : "#5c5647", bg: i <= cur ? "#445D22" : "#ebe6dc", numFg: i <= cur ? "#fff" : "#5c5647", sep: i < PE_STEPS.length - 1 }));
+    const peSeg = (opts, cur, set) => opts.map((o2, i) => { const on = cur === i; return { title: o2[0], sub: o2[1] || "", hasSub: !!o2[1], on, pick: () => set(i), bg: on ? "#f2f6ee" : "#fdfcf9", border: on ? "#445D22" : "rgba(42,39,31,0.14)", shadow: on ? "#9cbb73" : "#e3ddd0", fg: on ? "#2f4016" : "#1a1814" }; });
+    const peTypes = (list, incl, pts) => { const m2 = {}; list.forEach((q2, i) => { if (incl && !incl[i]) return; const e = m2[q2[0]] = m2[q2[0]] || { n: 0, p: 0 }; e.n++; e.p += q2[2]; });
+      return Object.keys(PE_TC).filter(k2 => m2[k2]).map(k2 => ({ name: PE_TC[k2][0], color: PE_TC[k2][1], flex: String(pts ? m2[k2].p : m2[k2].n), label: pts ? m2[k2].n + " · " + m2[k2].p + " pts" : String(m2[k2].n) })); };
+    const peTopics = (list, incl, pts) => { const m2 = {}; let tot = 0; list.forEach((q2, i) => { if (incl && !incl[i]) return; const v = pts ? q2[2] : 1; m2[q2[1]] = (m2[q2[1]] || 0) + v; tot += v; });
+      return Object.keys(m2).sort((x2, y2) => m2[y2] - m2[x2]).map(k2 => ({ name: k2, share: Math.round(m2[k2] / (tot || 1) * 100) + "%" })); };
+    const peFrame = (id, label, kind) => {
+      const st = (this.state.pe || {})[id] || {}, up = patch => peUp(id, patch);
+      const base = { id, label, isUpload: kind === "upload", isReading: kind === "reading", isBlueprint: kind === "blueprint", isSettings: kind === "settings", isLibrary: kind === "library", steps: peSteps({ upload: 0, reading: 0, blueprint: 1, settings: 2, library: 3 }[kind]) };
+      if (kind === "upload") {
+        const filled = st.filled != null ? st.filled : id === "pe-uploaded", fk = st.fk || [0, 1], KINDS = [["Past exam"], ["Homework"], ["Study guide"], ["Practice exam"]];
+        const files = [["BIO201_Midterm1_2025.pdf", "6 pages · 2.4 MB · answer key found"], ["HW4_Cell_Division.pdf", "3 pages · 0.8 MB · no answer key"]].map((f2, i) => ({ name: f2[0], meta: f2[1], kinds: peSeg(KINDS, fk[i], j => { const a = fk.slice(); a[i] = j; up({ fk: a }); }) }));
+        return Object.assign(base, { empty: !filled, filled, files, choose: () => up({ filled: true }), clear: () => up({ filled: false }),
+          tips: [{ t: "Copies the format, not the questions", s: "Twins keep the skill, type and points, with new numbers or a new setup." }, { t: "Every question cites its source", s: "Like “Twin of Midterm 1, Q7” or “Twin of HW 4, problem 3”." }, { t: "Private to you", s: "Only you can see files you upload. Scans and handwriting work too." }] });
+      }
+      if (kind === "reading") return Object.assign(base, {
+        pages: [{ x: "40px", y: "60px", rot: "-6deg", scan: false, blocks: [0, 1, 2, 3].map(() => ({ border: "#c5d7b2", bg: "#f2f6ee" })) }, { x: "120px", y: "30px", rot: "3deg", scan: false, blocks: [0, 1, 2, 3].map(() => ({ border: "#c5d7b2", bg: "#f2f6ee" })) }, { x: "190px", y: "80px", rot: "-1deg", scan: true, blocks: [0, 1, 2, 3].map(i => ({ border: i < 2 ? "#c5d7b2" : "transparent", bg: i < 2 ? "#f2f6ee" : "transparent" })) }],
+        readSteps: [["Reading 2 files", "9 pages", 2], ["Finding the questions", "18 + 8 found", 2], ["Matching to BIO 201 concepts", "", 1], ["Learning each question's style and points", "", 0]].map(g2 => ({ label: g2[0], detail: g2[1], done: g2[2] === 2, active: g2[2] === 1, pending: g2[2] === 0, op: g2[2] === 0 ? "0.5" : "1", fw: g2[2] === 1 ? 600 : 400 })) });
+      if (kind === "blueprint") {
+        const hw = st.tab === 1, list = hw ? PE_HW : PE_EXAM, exKey = hw ? "exHw" : "ex", ex = st[exKey] || {}, incl = list.map((_, i) => !ex[i]);
+        const sel = st.sel != null && st.sel < list.length ? st.sel : (hw ? 0 : 6), q2 = list[sel];
+        const tabs = [["Midterm 1 (2025)", "Past exam"], ["Homework 4", "Homework"]].map((t2, i) => { const on = (hw ? 1 : 0) === i; return { label: t2[0], sub: t2[1], on, pick: () => up({ tab: i, sel: null }), bg: on ? "#445D22" : "#fdfcf9", fg: on ? "#fff" : "#1a1814", border: on ? "#445D22" : "rgba(42,39,31,0.14)" }; });
+        const nIn = incl.filter(Boolean).length;
+        return Object.assign(base, { tabs, bpTitle: hw ? "Homework 4: Cell division" : "Midterm 1 (2025)", bpSub: hw ? "8 problems. Each one gets a twin problem with new numbers or a new setup." : "This is the blueprint Sapling found. Every practice exam follows it.",
+          stats: (hw ? [["8", "problems"], ["4", "concepts"], ["3", "pages"], ["~45 min", "recommended"]] : [["18", "questions"], ["100", "points"], ["50 min", "time limit"], ["6", "pages"]]).map(x2 => ({ big: x2[0], small: x2[1] })),
+          types: peTypes(list, incl, !hw), topics: peTopics(list, incl, !hw), inclLabel: nIn + " of " + list.length + " used for practice",
+          qs: list.map((x2, i) => { const on = sel === i, inc = incl[i]; return { n: (hw ? "P" : "Q") + (i + 1), text: x2[3], type: PE_TC[x2[0]][0], color: PE_TC[x2[0]][1], concept: x2[1], pts: hw ? "" : x2[2] + " pts", inc, op: inc ? "1" : "0.45", bg: on ? "#f2f6ee" : "#fdfcf9", border: on ? "#597536" : "rgba(42,39,31,0.10)", boxBg: inc ? "#445D22" : "#fdfcf9", boxBorder: inc ? "#445D22" : "rgba(42,39,31,0.3)", toggle: () => { const e2 = Object.assign({}, ex); e2[i] = !e2[i]; up({ [exKey]: e2 }); }, pick: () => up({ sel: i }) }; }),
+          selCite: hw ? "HW 4 · problem " + (sel + 1) : "Midterm 1 · Q" + (sel + 1) + " · page " + (Math.floor(sel / 3) + 1), selOrig: q2[3], selTwin: q2[4],
+          selKept: [PE_TC[q2[0]][0], q2[1]].concat(hw ? ["Same difficulty"] : [q2[2] + " points"]), selChanged: "new numbers or a new example, so the answer is different but the method is the same." });
+      }
+      if (kind === "settings") {
+        const mk = st.mk || 0, v = st.v || 0, cov = st.cov || 0, n = st.n || 0, sw = st.sw !== false;
+        const list = mk === 1 ? PE_HW : mk === 2 ? PE_EXAM.slice(0, 10).concat(PE_HW.slice(0, 5)) : PE_EXAM;
+        return Object.assign(base, {
+          makeOpts: peSeg([["Practice exam", "Copies Midterm 1: same types, topics, points and length."], ["Homework set", "A twin of every problem in Homework 4."], ["Mixed", "A shorter set drawing from both files."]], mk, i => up({ mk: i })),
+          closeOpts: peSeg([["Twin", "Same skill and format, new numbers or setup."], ["Stretch", "Same topics, with harder twists."], ["Mix", "Half twin, half stretch."]], v, i => up({ v: i })),
+          covOpts: peSeg([["Same as the original", "Topics and points split the same way."], ["More on my weak spots", "Extra questions on Meiosis and Osmosis."]], cov, i => up({ cov: i })),
+          nOpts: peSeg([["1"], ["3"], ["5"]], n, i => up({ n: i })),
+          sw, toggleSw: () => up({ sw: !sw }), swBg: sw ? "#445D22" : "#cfc7b6", swKnob: sw ? "18px" : "2px", swSub: sw ? (mk === 0 ? "50 min recommended, like the real exam" : "Recommended time per problem") : "Off. Your time won't be tracked.",
+          sumTitle: ["Practice exam", "Homework practice set", "Mixed practice set"][mk] + (n ? " ×" + ["1", "3", "5"][n] : ""), sumMeta: [["18 questions · 100 points · about 50 min"], ["8 problems · about 45 min"], ["15 questions · about 35 min"]][mk][0],
+          sumTypes: peTypes(list, null, mk === 0), covNote: cov ? "Meiosis and Osmosis get about 10% more of the questions; the rest shrink to match." : "Same topics and balance as your file. Each question cites the one it's a twin of.",
+          genLabel: n ? "Make " + ["1", "3", "5"][n] + " sets" : "Make my practice" });
+      }
+      const extra = st.extra || 0;
+      const EXI = "M9 3h6v3H9zM7 4.5H5V21h14V4.5h-2M9 14l2 2 4-4", HWI = "M5 4h14v16H5zM9 8h6M9 12h6M9 16h4";
+      const row = (name, meta, score, sub, done, hwRow, fresh) => ({ name, meta, score, scoreSub: sub, action: done ? "Review" : "Start", icon: hwRow ? HWI : EXI, iconBg: hwRow ? "#f6ead6" : "#e1ecd7", iconFg: hwRow ? "#8a5a1c" : "#445D22",
+        btnBg: done ? "#fdfcf9" : "#445D22", btnFg: done ? "#1a1814" : "#fff", btnBorder: done ? "rgba(42,39,31,0.14)" : "#445D22", btnShadow: done ? "#e3ddd0" : "#2f4016", anim: fresh ? "qs-drop .3s both" : "none" });
+      const sets = [row("Practice exam 1", "Twin of Midterm 1 · 18 questions · Nov 24", "72%", "score", true), row("Practice exam 2", "Twin of Midterm 1 · 18 questions · Nov 27", "81%", "score", true), row("Homework 4 practice", "Twins of HW 4 problems 1–8 · Today", "5/8", "so far", false, true), row("Practice exam 3", "Twin of Midterm 1 · more Data & graphs · just made", "", "not started", false)];
+      for (let i = 0; i < extra; i++) sets.push(row("Practice exam " + (4 + i), "Twin of Midterm 1 · 18 questions · just made", "", "not started", false, false, true));
+      return Object.assign(base, { sets, makeAnother: () => up({ extra: extra + 1 }), srcFiles: [{ name: "Midterm 1 (2025)", meta: "18 questions" }, { name: "Homework 4", meta: "8 problems" }], scoreBars: [["72%", 72, "1"], ["81%", 81, "2"]].map(b2 => ({ v: b2[0], h: Math.round(b2[1] * 1.2) + "px", n: b2[2] })) });
+    };
+    const peAll = [peFrame("pe-upload", "8.1 – Upload: empty", "upload"), peFrame("pe-uploaded", "8.2 – Upload: an exam and a homework set added", "upload"), peFrame("pe-reading", "8.3 – Reading the files", "reading"),
+      peFrame("pe-blueprint", "8.4 – Blueprint and twin preview (switch to Homework 4 with the tabs)", "blueprint"), peFrame("pe-settings", "8.5 – Set up practice", "settings"), peFrame("pe-library", "8.6 – Your practice", "library")];
+    const peOnly = !!only && only.indexOf("pe-") === 0;
+    return {
+      navSections,
+      peFrames: peOnly ? peAll.filter(x => x.id === only) : peAll, showPe: !only || peOnly, peCols: only ? "1440px" : "repeat(3,1440px)",
+      frames: shown,
+      detail: { d: k.d, fill: k.fill, op: k.opacity }, focusOn: !!focusName, focusName, quizLabel: focusName ? "Quiz this section" : "Quiz this concept", prereq: { d: p.d, fill: p.fill, op: p.opacity },
+      back: this.backTarget(), preOn: !this.state.preOff, preBg: this.state.preOff ? "#d6cfbf" : "#445D22", preKnob: this.state.preOff ? "2px" : "18px", togglePre: () => this.setState(st => ({ preOff: !st.preOff })),
+      showHead: !only, rootPad: only ? "0" : "120px", rootBg: only ? "transparent" : "#e6e1d6", gridCols: only ? "1440px" : "repeat(3,1440px)",
+      frameShadow: only ? "none" : "0 20px 48px rgba(25,37,11,0.10),0 4px 8px rgba(25,37,11,0.04)",
+    };
+  }
+}
+</script>
+</body>
+</html>

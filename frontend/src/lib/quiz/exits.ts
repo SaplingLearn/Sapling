@@ -9,7 +9,7 @@
  */
 
 import { isSafeReturnPath } from "./source";
-import type { QuizSession, QuizSource, SourceKind } from "./types";
+import type { QuizSession, SourceKind } from "./types";
 
 /** The dashboard honours `?node=<id>` by opening that concept's card (C1). The
  *  Tree page it used to open is gone (#950); old `/tree` links redirect here. */
@@ -46,44 +46,4 @@ const SOURCE_LABELS: Record<SourceKind, string> = {
  *  dashboard, which is where `returnToSource` falls back to as well. */
 export function sourceLabel(kind: SourceKind): string {
   return SOURCE_LABELS[kind] ?? SOURCE_LABELS.dashboard;
-}
-
-/** Where Cancel on quiz home goes: the origin if there was one, else the
- *  dashboard (§5 B1.8) — cancelling out of a quiz you never started should not
- *  drop you on a concept you didn't come from. */
-export function cancelTarget(session: QuizSession): string {
-  return safeReturn(session.source.returnTo) ?? "/dashboard";
-}
-
-/** What the page a back link returns to is called, by its path. */
-const BACK_LABELS: Record<string, string> = {
-  "/study": "Study",
-  "/dashboard": "Dashboard",
-  "/notetaker": "Notes",
-};
-
-/** Where a back link lands when the page it would return to is hidden from
- *  this student: where NavFeatureGate sends a hidden feature's routes. */
-const VISIBLE_FALLBACK = "/dashboard";
-
-/**
- * The back button in the quiz page's header: where it goes and what it says.
- *
- * It returns to wherever the quiz was opened from. With no origin (the URL
- * typed in, a bare `/quiz`) it goes to the Study hub, which is where the quiz
- * lives in the nav and the one page every quiz can be started from.
- *
- * `isHidden` says whether a path's feature is switched off for this student
- * (a `hide_*` flag, lib/useNavHidden.ts). Quiz has a flag of its own, so it
- * can be open while Study (or the page it was opened from) is hidden: the
- * link then goes to the Dashboard instead of a page that would only bounce
- * there.
- */
-export function backLink(
-  source: QuizSource,
-  isHidden: (path: string) => boolean = () => false,
-): { href: string; label: string } {
-  const wanted = safeReturn(source.returnTo) ?? "/study";
-  const href = isHidden(wanted) ? VISIBLE_FALLBACK : wanted;
-  return { href, label: BACK_LABELS[href.split(/[?#]/)[0]] ?? "Back" };
 }

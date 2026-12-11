@@ -95,6 +95,8 @@ const paths: Record<string, string | IconSpec> = {
   more: { d: "M5 12h.01M12 12h.01M19 12h.01", strokeWidth: 3, linecap: "round" },
   chev: "M9 18l6-6-6-6",
   send: "M22 2L11 13M22 2l-7 20-4-9-9-4z",
+  /** The composer's send (owner, 2026-12-05): an arrow up, out of the box. */
+  "arrow-up": { d: "M12 19V5M6 11l6-6 6 6", strokeWidth: 2.2 },
   max: "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7",
   bolt: {
     d: "m12.165 7.835 1.3 -1.3a3.536 3.536 0 0 0 -5 -5l-1.3 1.3c-0.437 0.437 -0.97 0.767 -1.558 0.963L3.5 4.5v0.25l6.75 6.75h0.25l0.703 -2.107c0.195 -0.587 0.525 -1.12 0.962 -1.558Zm0 0L12.27 8a9.724 9.724 0 0 0 5.365 4.38M6.5 10.5a1.414 1.414 0 1 1 -2 -2m8.964 -6.964L14.6 0.4M12 20.5c0 -0.66 0.113 -1.322 0.415 -1.91a10.533 10.533 0 0 1 5.264 -4.88M12 20.5c5.5 0 8.5 2 8.5 2v1h-17v-1s3 -2 8.5 -2Zm5.678 -6.79a1.5 1.5 0 1 0 -0.044 -1.33m0.044 1.33a1.493 1.493 0 0 1 -0.044 -1.33",
@@ -112,7 +114,45 @@ const paths: Record<string, string | IconSpec> = {
   pencil: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
   palette: "M12 22a10 10 0 1 1 10-10c0 2-1 3-3 3h-2a2 2 0 0 0-1 4 2 2 0 0 1-1 3 7 7 0 0 1-3 0",
   heart: "M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 1 0-7.8 7.8l1 1L12 21l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.6z",
+  /** A beetle: report a problem. Head, body with its centre seam, three legs a side, two feelers. */
+  bug: "M9 8.5V8a3 3 0 0 1 6 0v.5M7 8.5h10V14a5 5 0 0 1-10 0zM12 11.5v7M10 5.8L8.5 3.5M14 5.8l1.5-2.3M7 11L3.5 9.5M17 11l3.5-1.5M7 14H3M17 14h4M7.5 17L4 19M16.5 17l3.5 2",
   planner: "M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1zM16 6h2a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h2M9 11l1 1 2-2M9 16l1 1 2-2M14.5 11h2.5M14.5 16h2.5",
+  // Artifacts pane (Chat.dc.html / Artifacts.dc.html)
+  "art-plan": { d: "M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5", strokeWidth: 2.2 },
+  "art-map": { d: "M6 5.5v3M18 7.5v3M12 16.5v3M7 7.5l10 1.5M7 8l4.5 9M17 10l-4 7", strokeWidth: 2.2 },
+  "art-doc": { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6", strokeWidth: 2.2 },
+  "art-cards": { d: "M4 7h13v13H4zM8 3h12v12", strokeWidth: 2.2 },
+  "art-notes": { d: "M5 4h13v16H5zM9 8h5M9 12h5", strokeWidth: 2.2 },
+  "art-bulb": { d: "M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z", strokeWidth: 2.2 },
+  "art-play": { d: "M7 5l11 7-11 7z", strokeWidth: 2.2 },
+  "art-table": { d: "M4 5h16v14H4zM4 10h16M12 5v14", strokeWidth: 2.2 },
+  "art-alert": { d: "M12 8v5M12 16.5v.5M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", strokeWidth: 2.2 },
+  "art-check": { d: "M5 12l5 5L20 7", strokeWidth: 2.2 },
+  "art-bookmark": { d: "M7 4h10v16l-5-4-5 4z", strokeWidth: 2.2 },
+  "art-code": { d: "M8 8l-4 4 4 4M16 8l4 4-4 4", strokeWidth: 2.2 },
+  "art-sliders": { d: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1", strokeWidth: 2.2 },
+  "art-plus": { d: "M12 5v14M5 12h14", strokeWidth: 2.2 },
+  expand: { d: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", strokeWidth: 1.8 },
+  "chev-left": { d: "m15 6-6 6 6 6", strokeWidth: 2 },
+  // Quiz v2 design handoff §4.4 ("ink" set). Source: docs/design/quiz-v2-reference/
+  // assets/icons/ink/*.svg — each is stroke-width 1.8, round cap/join (this
+  // registry's defaults), so the shapes are carried over unchanged: a <circle>/
+  // <rect> becomes the equivalent arc/rounded-rect path (same geometry, just
+  // expressed the only way this registry can render it — stroking a <path>),
+  // and every original <path> d is copied verbatim.
+  clock: { d: ["M4 13a8 8 0 1 0 16 0a8 8 0 1 0 -16 0", "M12 9v4l2.5 2M9 2h6"] },
+  lock: {
+    d: ["M7 11H17A2 2 0 0 1 19 13V19A2 2 0 0 1 17 21H7A2 2 0 0 1 5 19V13A2 2 0 0 1 7 11Z", "M8 11V8a4 4 0 0 1 8 0v3"],
+  },
+  mic: { d: ["M12 2A3 3 0 0 1 15 5V11A3 3 0 0 1 12 14A3 3 0 0 1 9 11V5A3 3 0 0 1 12 2Z", "M5 11a7 7 0 0 0 14 0M12 18v4"] },
+  stop: "M8 6H16A2 2 0 0 1 18 8V16A2 2 0 0 1 16 18H8A2 2 0 0 1 6 16V8A2 2 0 0 1 8 6Z",
+  target: {
+    d: [
+      "M2.5 12a9.5 9.5 0 1 0 19 0a9.5 9.5 0 1 0 -19 0",
+      "M6.5 12a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0",
+      "M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0",
+    ],
+  },
 };
 
 const brandAliases: Record<string, string> = {

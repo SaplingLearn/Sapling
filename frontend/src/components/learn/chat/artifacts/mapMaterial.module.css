@@ -1,0 +1,115 @@
+@layer components {
+/* The concept map and material artifacts (MapMaterialViews.tsx).
+
+   Both lay out by the PANE's width (container `mapmat`), never the viewport:
+   the window beside the chat runs from 360px to most of the screen, and full
+   screen is wider again. Type follows the study guide reader: sans for what
+   you act on and the labels, the serif role for anything you read as prose,
+   the display face for a heading. The kind's preview hue (Thumb.tsx `HUE`:
+   plum for the map, brown for a material) is the one accent. */
+
+.wrap { container: mapmat / inline-size; }
+
+/* ── the concept map ─────────────────────────────────────────────────────── */
+
+.map {
+  --hue: var(--c-plum);
+  display: flex; flex-direction: column; gap: var(--sp-7);
+  margin: 0; padding: var(--sp-6);
+}
+@container mapmat (min-width: 520px) { .map { padding: var(--sp-9); gap: var(--sp-8); } }
+
+/* The graph's own frame: a quiet canvas, so the map reads as a picture and
+   the pane's background as the page around it. */
+.canvas {
+  position: relative; overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--hue) 18%, var(--border));
+  border-radius: var(--r-md);
+  background:
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--hue) 14%, transparent) 1px, transparent 0) 0 0 / var(--sp-9) var(--sp-9),
+    var(--bg-subtle);
+}
+.canvas:focus-within { outline: 2px solid var(--brand-forest); outline-offset: 2px; }
+
+.foot { display: flex; flex-direction: column; gap: var(--sp-6); }
+@container mapmat (min-width: 600px) {
+  .foot { flex-direction: row; align-items: flex-start; justify-content: space-between; gap: var(--sp-12); }
+  .foot > .caption { flex: 1 1 0; }
+  .foot > .key { flex: 0 1 auto; max-width: 62%; justify-content: flex-end; }
+}
+
+.caption {
+  margin: 0; font-family: var(--font-serif); font-size: var(--fs-base); line-height: 1.6; color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.caption strong { font-weight: 600; color: var(--text); }
+
+.key { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-8); }
+.keyItem {
+  display: inline-flex; align-items: center; gap: var(--sp-3);
+  font-size: var(--fs-md); color: var(--text-dim); white-space: nowrap;
+}
+.keyCount { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--text); }
+.dot { flex: none; width: var(--sp-6); height: var(--sp-6); border-radius: var(--r-full); }
+/* The graph's two marks: an outline round a concept answered this session,
+   a (pulsing) halo round the one being taught. */
+.ring { box-sizing: border-box; background: var(--bg-panel); border: 2px solid var(--text); }
+.halo { background: var(--text-muted); outline: 2px solid color-mix(in srgb, var(--text-muted) 45%, transparent); outline-offset: 2px; }
+
+/* ── a material ──────────────────────────────────────────────────────────── */
+
+.material {
+  --hue: var(--c-brown);
+  display: flex; flex-direction: column; gap: var(--sp-9);
+  padding: var(--sp-9);
+}
+
+/* The file: a small cover, then what kind of file it is. */
+.file { display: flex; gap: var(--sp-8); align-items: center; }
+.cover {
+  position: relative; flex: none; display: grid; place-items: center; width: var(--sp-24); height: var(--sp-32);
+  border: 1px solid color-mix(in srgb, var(--hue) 30%, var(--border));
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--hue) 7%, var(--bg-panel));
+  color: var(--hue);
+  overflow: hidden;
+}
+.cover::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: var(--hue); }
+.coverExt {
+  position: absolute; bottom: var(--sp-3); left: 50%; transform: translateX(-50%);
+  padding: 0 var(--sp-2); border-radius: var(--r-xs);
+  background: var(--hue); color: var(--ink-0);
+  font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.04em; line-height: 1.5;
+}
+
+.facts { flex: 1 1 auto; min-width: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-6) var(--sp-10); }
+@container mapmat (min-width: 480px) { .facts { column-gap: var(--sp-16); } }
+.fact { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.fact dt { font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
+.fact dd { margin: 0; font-size: var(--fs-lg); font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+
+/* What the file covers: the summary as prose, then its concepts. */
+.covers { display: flex; flex-direction: column; gap: var(--sp-6); padding-top: var(--sp-9); border-top: 1px solid var(--border); }
+.coversHead { margin: 0; font-family: var(--font-display); font-weight: 500; font-size: var(--fs-xl); line-height: 1.2; letter-spacing: -0.015em; color: var(--text); }
+.summary { margin: 0; max-width: 68ch; font-family: var(--font-serif); font-size: var(--fs-lg); line-height: 1.65; color: var(--text); overflow-wrap: anywhere; }
+.concepts { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.concept {
+  display: flex; gap: var(--sp-6); padding: var(--sp-6) var(--sp-7);
+  border-bottom: 1px solid var(--border); background: var(--bg-panel); min-width: 0;
+}
+.concept:last-child { border-bottom: 0; }
+.conceptN {
+  flex: none; display: grid; place-items: center; width: var(--sp-12); height: var(--sp-12); border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--hue) 12%, var(--bg-panel)); color: var(--hue);
+  font-size: var(--fs-sm); font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.conceptText { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.conceptName { font-weight: 700; overflow-wrap: anywhere; }
+.conceptWhy { font-size: var(--fs-md); line-height: 1.5; color: var(--text-dim); overflow-wrap: anywhere; }
+.more { font-size: var(--fs-md); color: var(--text-muted); }
+
+/* The way in: start on it with Clov, or open it where it is filed. */
+.go { display: flex; flex-direction: column; gap: var(--sp-5); padding-top: var(--sp-9); border-top: 1px solid var(--border); }
+.goRow { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: center; }
+.goNote { margin: 0; font-size: var(--fs-md); color: var(--text-muted); }
+}

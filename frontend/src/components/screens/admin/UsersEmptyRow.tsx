@@ -6,7 +6,7 @@ import React from "react";
 export function UsersEmptyRow({ failed, query, onRetry }: { failed: boolean; query: string; onRetry: () => void }) {
   return (
     <tr className="border-t border-t-border">
-      <td colSpan={6} className="py-6 px-4 text-center text-text-muted" data-testid="admin-users-empty">
+      <td colSpan={7} className="py-6 px-4 text-center text-text-muted" data-testid="admin-users-empty">
         {failed ? (
           <>
             Couldn&apos;t load users.{" "}

@@ -11,7 +11,7 @@
 # Server PIDs are tracked in .e2e/*.pid. Each server was started under setsid,
 # so the recorded PID is its process-group leader and one group signal takes
 # down the whole tree (npm → next-server, etc.). Stale or missing PID files are
-# cleaned up silently. Runs only inside a cycle (or CI) — see below. LOCAL ONLY.
+# cleaned up silently. Runs only inside a cycle — see below. LOCAL ONLY.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -27,11 +27,11 @@ set_docker_host_for_podman
 # A step of scripts/e2e-cycle.sh, which owns the stack (its slot and its
 # checkout locks) and calls this from its teardown with E2E_SLOT_LOCKED=1 —
 # so this never has to guess whose stack it is stopping. To end a stack you
-# hold: `make e2e-down` (= scripts/e2e-cycle.sh --stop). CI (slot 0) calls it
-# directly.
+# hold: `make e2e-down` (= scripts/e2e-cycle.sh --stop).
 source "$REPO_ROOT/scripts/lib/e2e-slot.sh"
-E2E_DIR="$REPO_ROOT/.e2e"
-if [ "${E2E_SLOT_LOCKED:-0}" != "1" ] && [ "${CI:-}" != "true" ]; then
+# .e2e/, or a shard's own directory (scripts/e2e-shards.sh; see e2e-cycle.sh).
+E2E_DIR="${E2E_STATE_DIR:-$REPO_ROOT/.e2e}"
+if [ "${E2E_SLOT_LOCKED:-0}" != "1" ]; then
   echo "✗ e2e-down.sh is a step of an E2E cycle. Stop this checkout's held stack with"
   echo "  \`make e2e-down\` (scripts/e2e-cycle.sh --stop); a foreground cycle tears down when it ends."
   exit 1
@@ -62,9 +62,9 @@ stop_tracked() { # name pidfile
     # Windows fallback. Without setsid (Git Bash) the recorded PID leads no
     # process group, so both group kills above no-op and a plain SIGKILL to the
     # `npm run start:test` wrapper leaves the real next-server child running
-    # and holding :3000 — the next e2e-up then fails its port preflight. Walk
+    # and holding its port — the next e2e-up then fails its port preflight. Walk
     # the actual process tree instead. Only reached when the PID survived the
-    # POSIX path, so it never fires on Linux/CI.
+    # POSIX path, so it never fires on Linux.
     if kill -0 "$pid" 2>/dev/null && command -v taskkill >/dev/null 2>&1; then
       echo "  still running — taskkill /T (no setsid on this platform)"
       taskkill //T //F //PID "$pid" >/dev/null 2>&1 || true
@@ -81,19 +81,19 @@ stop_tracked "job worker (opt-in)" "$E2E_DIR/worker.pid"
 
 # A slot's database is throwaway: dropping its volume means the next run on
 # the slot migrates and seeds from empty, so no run inherits another branch's
-# tables or another checkout's ENCRYPTION_KEY canary. Slot 0 (CI) keeps the
-# old behaviour.
-STOP_ARGS=()
-[ "$E2E_SLOT" != "0" ] && STOP_ARGS=(--no-backup)
+# tables or another checkout's ENCRYPTION_KEY canary.
 echo "▶ Stopping Supabase (slot $E2E_SLOT, project $SUPABASE_PROJECT_ID)…"
 rc=0
-supabase stop "${SUPABASE_ARGS[@]}" "${STOP_ARGS[@]}" || { echo "✗ supabase stop failed"; rc=1; }
+supabase stop "${SUPABASE_ARGS[@]}" --no-backup || { echo "✗ supabase stop failed"; rc=1; }
 
 # The manifest pointed the harnesses at this stack; it is gone now — even when
 # the stop failed. .e2e/booted stays when it failed: it is what lets
 # `make e2e-down` (or this checkout's next cycle) find the stack and retry.
 rm -f "$E2E_DIR/stack.json" "$E2E_DIR/env.sh"
 [ "$rc" = "0" ] && rm -f "$E2E_DIR/booted"
+# A shard served its own copy of the frontend build (e2e-up.sh); nothing reads
+# it once its server is stopped.
+[ -n "${E2E_STATE_DIR:-}" ] && rm -rf "$REPO_ROOT/frontend/.next-e2e-$E2E_SLOT"
 
 [ "$rc" = "0" ] && echo "✅ E2E stack (slot $E2E_SLOT) is down. Logs from the last run are kept in .e2e/."
 exit "$rc"

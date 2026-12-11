@@ -1,7 +1,7 @@
 "use client";
 import React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { MotionGlobalConfig } from "framer-motion";
+import { AnimatePresence, MotionGlobalConfig } from "framer-motion";
 import { IS_TEST_MODE } from "@/lib/testMode";
 
 // Deterministic DOM for browser tests (#383): framer-motion's own test
@@ -12,27 +12,27 @@ import { IS_TEST_MODE } from "@/lib/testMode";
 if (IS_TEST_MODE) MotionGlobalConfig.skipAnimations = true;
 import { TopBar } from "../TopBar";
 import { DocumentUploadModal } from "../DocumentUploadModal";
-import { CalendarAgendaSkeleton } from "../Skeleton";
+import { CalendarLoading } from "./CalendarSkeleton";
 import { useToast } from "../ToastProvider";
 import { useConfirm } from "@/lib/useConfirm";
 import { useUser } from "@/context/UserContext";
 import {
-  getAllAssignments,
-  getCourses,
-  getCalendarStatus,
   disconnectCalendar,
   syncCalendar,
   calendarAuthUrl,
   importGoogleEvents,
-  type Assignment,
-  type EnrolledCourse,
   type GoogleEvent,
 } from "@/lib/api";
 import { now } from "@/lib/testMode";
+import { useRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
 import { humanizeError } from "@/lib/errorMessage";
 import { CALENDAR_ERROR_PARAM, calendarConnectError } from "@/lib/calendarConnect";
 import { CalendarV2 } from "../calendar/v2/CalendarV2";
 import { GOOGLE_EVENTS_DAYS, GoogleEventsModal } from "../calendar/GoogleEventsModal";
+
+/** A syllabus's assignments land after the upload returns; reload once more after this. */
+const SYLLABUS_RELOAD_DELAY_MS = 1500;
 
 function dateKey(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -55,69 +55,63 @@ function csvCell(value: string): string {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
+/** `data-google` on the screen: nothing until the connection is known. */
+function googleMark(known: boolean, connected: boolean): "connected" | "off" | undefined {
+  if (!known) return undefined;
+  return connected ? "connected" : "off";
+}
+
 export function Calendar() {
   const router = useRouter();
   const search = useSearchParams();
   const toast = useToast();
   const { userId, userReady } = useUser();
 
-  const [assignments, setAssignments] = React.useState<Assignment[]>([]);
-  const [courses, setCourses] = React.useState<EnrolledCourse[]>([]);
-  const [googleConnected, setGoogleConnected] = React.useState(false);
+  const u = userReady && userId ? userId : null;
+  const assignmentsRead = useRead(u ? reads.allAssignments(u) : null);
+  const coursesRead = useRead(u ? reads.courses(u) : null);
+  // A failed status read is "unknown", not "disconnected": a refresh keeps
+  // the last answer (a first load stays at the default, off).
+  const statusRead = useRead(u ? reads.calendarStatus(u) : null);
+  const assignments = React.useMemo(() => assignmentsRead.data?.assignments ?? [], [assignmentsRead.data]);
+  const courses = React.useMemo(() => coursesRead.data?.courses ?? [], [coursesRead.data]);
+  // What this page last did to the connection (connect, disconnect) wins over
+  // the status read it has not re-read yet.
+  const [connectedOverride, setGoogleConnected] = React.useState<boolean | null>(null);
+  const googleConnected = connectedOverride ?? Boolean(statusRead.data?.connected);
+  // Known once the status read has answered either way (or this page changed
+  // the connection): until then "not connected" is only the default.
+  const googleKnown = connectedOverride !== null || statusRead.data !== undefined || statusRead.error !== undefined;
   const [uploadOpen, setUploadOpen] = React.useState(false);
   const [googleEvents, setGoogleEvents] = React.useState<GoogleEvent[] | null>(null);
   const [importingGoogle, setImportingGoogle] = React.useState(false);
-  const [loading, setLoading] = React.useState(true);
-  const [loadError, setLoadError] = React.useState<string | null>(null);
 
-  // True once a load has succeeded — gates HOW a later failure surfaces.
-  // `load` doubles as the background reload (the page's onReload after an
-  // edit, the OAuth-reconnect effect, upload onComplete), and a reload failure
-  // must never blank an already-populated calendar behind the full-page
-  // banner (PR #463 review; same `error && !data` gating as the Gradebook
-  // screen's ErrorBanner).
-  const hasLoadedRef = React.useRef(false);
-
-  const load = React.useCallback(async () => {
-    if (!userId) return;
-    try {
-      const [a, c, s] = await Promise.all([
-        getAllAssignments(userId),
-        getCourses(userId),
-        // A failed status read is "unknown", not "disconnected": a refresh
-        // keeps the last answer (a first load stays at the default, off).
-        getCalendarStatus(userId).catch(() => null),
-      ]);
-      setAssignments(a.assignments || []);
-      setCourses(c.courses || []);
-      if (s) setGoogleConnected(Boolean(s.connected));
-      setLoadError(null);
-      hasLoadedRef.current = true;
-    } catch (err) {
-      // Surface the failure (#185) — a swallowed error here renders a
-      // normal-looking empty calendar, indistinguishable from an empty
-      // account. Initial load → full-page banner (there is nothing else to
-      // show); background reload → toast, keeping the loaded view intact.
-      console.error("calendar load failed", err);
-      const message = humanizeError(err, "Check your connection and try again.");
-      if (hasLoadedRef.current) {
-        toast.error(`Couldn't refresh the calendar. ${message}`);
-      } else {
-        setLoadError(message);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [userId, toast]);
-
-  const retryLoad = React.useCallback(() => {
-    setLoading(true);
-    void load();
-  }, [load]);
-
+  // Surface a failure (#185) — a swallowed error renders a normal-looking
+  // empty calendar, indistinguishable from an empty account. With nothing on
+  // screen yet it is the full-page banner; a failed refresh of a calendar
+  // already showing is a toast and keeps the view (PR #463 review; same
+  // `error && !data` gating as the Gradebook screen's ErrorBanner).
+  const main = [assignmentsRead, coursesRead];
+  const shown = main.every(r => r.data !== undefined);
+  const failure = main.find(r => r.error !== undefined)?.error;
+  const loadError = !shown && failure !== undefined ? humanizeError(failure, "Check your connection and try again.") : null;
+  const loading = !shown && failure === undefined;
+  const refreshFailed = shown && failure !== undefined;
   React.useEffect(() => {
-    if (userReady && userId) load();
-  }, [userReady, userId, load]);
+    if (!refreshFailed) return;
+    toast.error(`Couldn't refresh the calendar. ${humanizeError(failure, "Check your connection and try again.")}`);
+  }, [refreshFailed, failure, toast]);
+
+  // The page's onReload after an edit, the OAuth reconnect, an upload's
+  // onComplete, Retry: re-read all three. Stable, so effects can depend on it.
+  const reloads = React.useRef<Array<() => Promise<void>>>([]);
+  React.useEffect(() => {
+    reloads.current = [assignmentsRead.reload, coursesRead.reload, statusRead.reload];
+  });
+  const load = React.useCallback(async () => {
+    await Promise.all(reloads.current.map(reload => reload()));
+  }, []);
+  const retryLoad = React.useCallback(() => { void load(); }, [load]);
 
   // Clear ?connected=true after OAuth success.
   React.useEffect(() => {
@@ -206,16 +200,19 @@ export function Calendar() {
   };
 
   return (
+    // `data-google` is for the deadlines tour (components/tour/tours.ts),
+    // which has a Google Calendar step only for a student yet to connect it.
     // Pinned to <main>'s height (as FullHeightScreen) while the Agenda fills it
     // (CalendarV2's data-fill), so its list scrolls instead of the page. The
     // other views keep their natural height, and the page scrolls under the
     // sticky TopBar as before.
-    <div className="flex flex-col min-h-full has-[[data-fill]]:h-full">
+    <div
+      data-testid="calendar-screen"
+      data-google={googleMark(googleKnown, googleConnected)}
+      className="flex flex-col min-h-full has-[[data-fill]]:h-full"
+    >
       {loading ? (
-        <>
-          <TopBar title="Calendar" />
-          <CalendarAgendaSkeleton />
-        </>
+        <CalendarLoading />
       ) : loadError ? (
         <>
           <TopBar title="Calendar" />
@@ -237,18 +234,23 @@ export function Calendar() {
           const hasSyllabus = items.some(it => it.category === "syllabus");
           await load();
           if (hasSyllabus) {
-            setTimeout(load, 1500);
+            setTimeout(load, SYLLABUS_RELOAD_DELAY_MS);
             toast.success("Syllabus processed — new assignments added.");
           }
         }}
       />
 
-      {googleEvents !== null && (
-        <GoogleEventsModal
-          events={googleEvents}
-          onClose={() => setGoogleEvents(null)}
-        />
-      )}
+      {/* The dialog animates out (GoogleEventsModal's exit), so it stays
+          mounted under AnimatePresence until that finishes. */}
+      <AnimatePresence>
+        {googleEvents !== null && (
+          <GoogleEventsModal
+            key="google-events"
+            events={googleEvents}
+            onClose={() => setGoogleEvents(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

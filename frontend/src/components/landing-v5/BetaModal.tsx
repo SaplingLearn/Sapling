@@ -3,41 +3,41 @@
 /**
  * Beta waitlist dialog.
  *
- * This is the modal the previous landing page shipped — recovered rather than
- * reinvented: a two-column card, brand and beta-tester panel on the left,
- * waitlist signup on the right. It used to lead with the newsletter, but
- * the address lands in `newsletter_emails`, which is the beta waitlist
- * (admins grant access from it via /api/admin/allowlist/approve). So the
- * dialog leads with the waitlist, and the newsletter is the footnote.
+ * A two-column card: an inset panel with the landing page's constellation
+ * gathering into the knowledge graph on the left (only that and the
+ * wordmark; a perks list there read as too busy), the signup on the right. The
+ * address lands in `newsletter_emails`, which is the beta waitlist (admins
+ * grant access from it via /api/admin/allowlist/approve), so the dialog
+ * leads with the waitlist and the newsletter is the footnote. It shares its
+ * pieces and its look with /pending (components/waitlist), so the dialog
+ * and the page a Google sign-in lands on read as one flow.
  *
  * A departure from `Sapling Landing v5.dc.html`, which wires both beta CTAs
  * to scroll down to the newsletter section instead. Requested.
  *
  * Not built on the shared `Dialog`: that caps at 760px (`size="xl"`) and this
- * card is `min(1040px, 94vw)` with a two-column grid. The behaviour `Dialog`
- * would have brought — scroll lock, Escape, focus move, `aria-modal` — is
- * wired explicitly below instead.
+ * card is a two-column grid up to 1024px. The behaviour `Dialog` would have
+ * brought (scroll lock, Escape, focus move, `aria-modal`) is wired
+ * explicitly below instead.
  *
- * One behavioural change from the original: it POSTed and then showed success
- * unconditionally, swallowing failures in an empty `catch`. Submission now
- * goes through `useLanding`'s `subscribe`, which only reports success on a
- * 2xx and surfaces a readable message otherwise.
+ * Submission goes through `useLanding`'s `subscribe`, which only reports
+ * success on a 2xx and surfaces a readable message otherwise. On success
+ * the dialog keeps its size and only the right column changes, to
+ * `BetaSuccess` (what happens next, and a button that takes focus). It used
+ * to collapse to a one-line card.
+ *
+ * On a phone the left panel is hidden and the graph sits small above the
+ * heading instead, so the form still fits a 664px-tall screen unscrolled.
  */
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { SaplingWordmark } from '@/components/SaplingWordmark';
-import { HeroCard } from '@/components/marketing/HeroCard';
+import { WaitlistConstellation } from '@/components/waitlist/WaitlistConstellation';
+import { Eyebrow, PRIMARY_BUTTON, Spinner } from '@/components/waitlist/WaitlistParts';
 import { useScrollLock } from '@/lib/useScrollLock';
 import { cn } from "@/lib/cn";
 
-/** The three perks of being on the list, each with its own accent dot.
- *  Waitlist perks first, the newsletter's last — phones show only the
- *  first two. */
-const PERKS = [
-  { dot: '#445D22', title: 'New features, first.', body: 'Every study mode, knowledge tool, and capability before anyone else sees it.' },
-  { dot: '#8A63D2', title: 'Your input shapes what we build.', body: 'Early polls, roadmap previews, and a direct line to the people building it.' },
-  { dot: '#D97706', title: 'Real notes from the team.', body: "What we're figuring out as we build. Honest, occasional, and worth opening." },
-];
+import { BetaSuccess } from './BetaSuccess';
 
 export function BetaModal({
   open,
@@ -61,6 +61,7 @@ export function BetaModal({
   const [closing, setClosing] = useState(false);
   const [localError, setLocalError] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const doneRef = useRef<HTMLButtonElement>(null);
   const labelId = useId();
 
   useScrollLock(open);
@@ -76,10 +77,11 @@ export function BetaModal({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') dismiss(); };
     document.addEventListener('keydown', onKey);
-    const t = setTimeout(() => inputRef.current?.focus(), 60);
+    // the form's input, or once they are on the list the success panel's button
+    const t = setTimeout(() => (subscribed ? doneRef.current : inputRef.current)?.focus(), 60);
     return () => { document.removeEventListener('keydown', onKey); clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, subscribing]);
+  }, [open, subscribing, subscribed]);
 
   if (!open) return null;
 
@@ -88,52 +90,24 @@ export function BetaModal({
     const trimmed = email.trim();
     const [local, domain] = trimmed.split('@');
     if (!local || !domain || !domain.includes('.')) {
-      setLocalError('Enter a valid email (e.g. you@example.com)');
+      setLocalError('Enter a valid email, like you@example.com');
       return;
     }
     setLocalError('');
     onSubscribe();
   };
 
-  // ── success ──
-  if (subscribed) {
-    return (
-      <div
-        className={cn(`fixed inset-0 z-[100] flex items-center justify-center p-4 ${closing ? 'modal-backdrop-out' : 'modal-backdrop-in'}`, "[background:rgba(12,18,26,0.45)]")}
-        onClick={dismiss}
-      >
-        <HeroCard
-          className={closing ? 'modal-card-out' : 'modal-card-in'}
-          style={{ padding: '40px 52px', textAlign: 'center' }}
-          onClick={(e) => e.stopPropagation()}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={labelId}
-        >
-          <h2 id={labelId} className="m-0 font-serif text-5xl leading-[1.1] font-semibold tracking-[-0.02em] text-[#1a1a1a]">
-            You&apos;re on the <span className="italic text-brand-forest">waitlist.</span>
-          </h2>
-          <p className="mt-2.5 mx-0 mb-0 text-[17px] text-[#4b5563] italic">
-            We&apos;ll be in touch when your spot opens - The Team
-          </p>
-        </HeroCard>
-      </div>
-    );
-  }
-
-  // ── form ──
   return (
     <div
-      className={cn(`fixed inset-0 z-[100] flex items-center justify-center p-4 ${closing ? 'modal-backdrop-out' : 'modal-backdrop-in'}`, "[background:rgba(12,18,26,0.65)]")}
+      className={cn(`fixed inset-0 z-[100] flex items-center justify-center p-4 max-sm:p-3 ${closing ? 'modal-backdrop-out' : 'modal-backdrop-in'}`, "[background:rgba(12,18,26,0.55)] backdrop-blur-sm")}
       onClick={dismiss}
     >
-      <HeroCard
-        className={`relative w-full ld-betacard ${closing ? 'modal-card-out' : 'modal-card-in'}`}
-        style={{
-          maxWidth: 'min(1040px, 94vw)', width: '100%',
-          display: 'grid', gridTemplateColumns: '1fr 1px 1fr',
-          minHeight: 560, maxHeight: 'calc(100vh - 48px)', overflow: 'hidden',
-        }}
+      <div
+        className={cn(
+          'ld-betacard relative grid w-full max-w-5xl gap-2 overflow-y-auto overscroll-contain rounded-xl border border-white bg-white p-2 shadow-lg sm:grid-cols-[1fr_1.05fr]',
+          'max-h-[calc(100dvh-32px)] max-sm:max-h-[calc(100dvh-24px)]',
+          closing ? 'modal-card-out' : 'modal-card-in',
+        )}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -142,112 +116,115 @@ export function BetaModal({
         <button
           onClick={dismiss}
           aria-label="Close dialog"
-          className="ld-betaclose absolute top-4.5 right-4.5 z-10 w-8 h-8 rounded-lg flex items-center justify-center text-[#4b5563] text-[20px] leading-none [background:none] border-0 cursor-pointer [transition:background_0.15s]"
+          className="ld-betaclose absolute top-4 right-4 z-10 flex size-9 items-center justify-center rounded-full border border-moss-100 bg-white text-moss-500 cursor-pointer transition-colors duration-200 hover:text-moss-900"
         >
-          ×
+          <svg viewBox="0 0 16 16" aria-hidden="true" className="size-4">
+            <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
         </button>
 
-        {/* ── left: brand + beta tester role ── */}
-        <div className="hero-surface ld-beta-left pt-9 px-9 pb-8 flex flex-col gap-5.5">
-          <SaplingWordmark width={88} />
+        {/* ── left: the knowledge graph, and nothing else (tablet and up) ── */}
+        <aside className="ld-beta-left hidden min-h-96 flex-col overflow-hidden rounded-lg bg-leaf-50 pt-7 sm:flex">
+          <SaplingWordmark width={84} className="mx-7" />
+          <WaitlistConstellation className="flex-1" />
+        </aside>
 
-          <div>
-            <div className="font-sans text-[12.5px] text-[#6b7280] mb-3.5 font-semibold">
-              Early access
-            </div>
-            <h2 className="m-0 font-serif text-[44px] leading-[1.05] font-bold text-[#1a1a1a] tracking-[-0.02em]">
-              Learn early.<br />
-              <span className="italic font-extrabold text-brand-forest font-serif">Grow</span> with us.
-            </h2>
-            <p className="mt-3.5 mx-0 mb-0 text-[13.5px] leading-[1.55] text-[#4b5563] max-w-90">
-              Sapling is being built alongside the students who&apos;ll use it most. Join early and
-              help shape what it becomes.
-            </p>
-          </div>
-
-          <div className="h-px shrink-0 bg-[rgba(107,114,128,0.15)]" />
-
-          <div>
-            <h3 className="mt-0 mx-0 mb-3 font-serif text-2xl font-bold text-[#1a1a1a] tracking-[-0.02em]">
-              Beta Tester Role
-            </h3>
-            <div className="rounded-[12px] px-4 py-3 flex items-center gap-3 bg-ink-100 border border-[#D6D1C6]">
-              <div className="w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 bg-[#374151] text-md font-bold text-accent-fg font-sans tracking-[0.02em]">
-                AK
-              </div>
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-base font-bold text-[#111827] font-sans">Alex Kim</span>
-                  <span
-                    className="inline-flex items-center py-[3px] px-2.5 rounded-full text-sm font-medium font-sans bg-[rgba(212,175,55,0.08)] text-[#C9A227] border-[1.5px] border-[rgba(212,175,55,0.55)]"
-                  >
-                    Beta Tester
-                  </span>
-                </div>
-                <span className="text-xs text-[#9CA3AF] font-sans">@alexkim</span>
-              </div>
-            </div>
-            <p className="mt-2.5 mx-0.5 mb-0 text-[12.5px] text-[#6b7280] leading-[1.5] italic">
-              The first mark on your profile. A permanent record of showing up early.
-            </p>
-          </div>
+        {/* ── right: the waitlist form, or once on the list what happens next ── */}
+        <div className="ld-beta-right flex flex-col justify-center px-5 pt-5 pb-5 sm:px-10 sm:py-12">
+          {subscribed ? (
+            <BetaSuccess ref={doneRef} labelId={labelId} email={email} onClose={dismiss} />
+          ) : (
+            <BetaForm
+              labelId={labelId}
+              inputRef={inputRef}
+              email={email}
+              subscribing={subscribing}
+              error={localError || error}
+              onEmail={(v) => { onEmail(v); setLocalError(''); }}
+              onSubmit={submit}
+            />
+          )}
         </div>
+      </div>
+    </div>
+  );
+}
 
-        <div className="ld-beta-divider [background:rgba(107,114,128,0.15)] self-stretch" />
+/** The form column: the pitch, the address and the button. */
+function BetaForm({
+  labelId,
+  inputRef,
+  email,
+  subscribing,
+  error,
+  onEmail,
+  onSubmit,
+}: {
+  labelId: string;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  email: string;
+  subscribing: boolean;
+  error: string | null;
+  onEmail: (v: string) => void;
+  onSubmit: (e: React.FormEvent) => void;
+}) {
+  const inputId = useId();
+  const errorId = useId();
+  return (
+    <div className="flex flex-col gap-5">
+      <WaitlistConstellation className="aspect-[2/1] rounded-md bg-leaf-50 sm:hidden" />
+      <Eyebrow>Sapling beta</Eyebrow>
+      <div className="flex flex-col gap-3">
+        <h1 id={labelId} className="ld-beta-title m-0 font-display text-5xl font-semibold leading-tight tracking-tight text-moss-900 sm:text-6xl">
+          Join the waitlist
+        </h1>
+        <p className="m-0 text-lg leading-relaxed text-moss-700">
+          Leave your email and we&apos;ll let you in when your spot opens.
+        </p>
+      </div>
 
-        {/* ── right: newsletter ── */}
-        <div className="hero-surface ld-beta-right pt-11 px-10.5 pb-9 flex flex-col">
-          <h1 id={labelId} className="ld-beta-title m-0 font-serif text-[48px] leading-[1.05] font-semibold tracking-[-0.025em] text-[#1a1a1a]">
-            Join the{' '}
-            <span className="italic font-extrabold text-brand-forest font-serif">Waitlist</span>
-          </h1>
-          <p className="mt-3.5 mx-0 mb-0 text-[15px] text-[#4b5563] leading-[1.5]">
-            Leave your email and we&apos;ll let you in when your spot opens.
-          </p>
-
-          <div className="ld-beta-perks mt-7 flex flex-col gap-4">
-            {PERKS.map(({ dot, title, body }) => (
-              <div key={title} className="grid grid-cols-[auto_1fr] gap-3 [align-items:start]">
-                <div className="w-2 h-2 rounded-[50%] mt-2 shrink-0" style={{ background: dot, boxShadow: `0 0 8px ${dot}55` }} />
-                <div>
-                  <div className="text-[14.5px] font-semibold text-[#1a1a1a] mb-0.5 tracking-[-0.005em]">{title}</div>
-                  <div className="text-[12.5px] text-[#4b5563] leading-[1.5]">{body}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <form onSubmit={submit} className="ld-beta-form mt-auto pt-7">
-            <div className="relative mb-2.5">
-              <input
-                ref={inputRef}
-                type="text"
-                aria-label="Email address"
-                placeholder="you@example.com"
-                value={email}
-                disabled={subscribing}
-                onChange={(e) => { onEmail(e.target.value); setLocalError(''); }}
-                className="ld-betainput w-full py-3.5 px-4 text-base [background:rgba(255,255,255,0.6)] border-[1.5px] border-[rgba(107,114,128,0.25)] rounded-md [transition:border-color_0.15s,_box-shadow_0.15s] font-sans text-[#1a1a1a] box-border"
-              />
-              {(localError || error) && (
-                <p role="alert" className="mt-1.5 mx-0 mb-0 text-[11.5px] text-[#dc2626] font-sans">
-                  {localError || error}
-                </p>
-              )}
-            </div>
-            <button
-              type="submit"
-              disabled={subscribing}
-              className={cn("ld-betasubmit", "w-full py-3.5 px-4 rounded-md text-accent-fg text-base font-semibold tracking-[0.02em] [box-shadow:0_8px_24px_rgba(68,93,34,0.3)] border-0 [transition:all_0.18s] flex items-center justify-center gap-2 font-sans", subscribing ? "[background:#4b5563]" : "[background:var(--brand-forest)]", subscribing ? "cursor-default" : "cursor-pointer")}
-            >
-              {subscribing ? 'Planting your node…' : <>Join the Waitlist <span className="opacity-70">→</span></>}
-            </button>
-            <p className="mt-3 mx-0 mb-0 text-[11.5px] text-[#6b7280] text-center leading-[1.5]">
-              You&apos;ll also get our occasional newsletter while you wait.
+      <form onSubmit={onSubmit} noValidate className="ld-beta-form flex flex-col gap-3 pt-3 sm:pt-5">
+        <label htmlFor={inputId} className="text-sm font-semibold text-moss-700">
+          Email address
+        </label>
+        <div>
+          <input
+            id={inputId}
+            ref={inputRef}
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            value={email}
+            disabled={subscribing}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(e) => onEmail(e.target.value)}
+            className={cn(
+              'ld-betainput box-border h-12 w-full rounded-lg border bg-white px-4 font-sans text-base text-moss-900 shadow-sm outline-none',
+              'placeholder:text-moss-400 transition-[border-color,box-shadow] duration-200 disabled:bg-moss-50 disabled:text-moss-700',
+              error
+                ? 'border-err focus:border-err focus:shadow-[0_0_0_4px_var(--color-err-soft)]'
+                : 'border-moss-200 focus:border-leaf-500 focus:shadow-[0_0_0_4px_var(--color-leaf-100)]',
+            )}
+          />
+          {error && (
+            <p id={errorId} role="alert" className="mt-2 mb-0 flex items-center gap-1.5 text-md font-medium text-err">
+              <svg viewBox="0 0 16 16" aria-hidden="true" className="size-4 shrink-0">
+                <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                <path d="M8 4.8v3.6M8 10.8v.2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+              {error}
             </p>
-          </form>
+          )}
         </div>
-      </HeroCard>
+        <button type="submit" disabled={subscribing} aria-busy={subscribing} className={cn('ld-betasubmit', PRIMARY_BUTTON)}>
+          {subscribing && <Spinner className="size-4" />}
+          {subscribing ? 'Joining…' : 'Join the waitlist'}
+        </button>
+        <p className="m-0 text-center text-sm text-moss-500">
+          You&apos;ll also get our occasional newsletter while you wait.
+        </p>
+      </form>
     </div>
   );
 }

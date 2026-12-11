@@ -79,6 +79,14 @@ function summarySize(s: AdminAccountSummary): string | null {
   return null;
 }
 
+// The banner's tint per environment: production is the error tone, staging the
+// warning one, anything else the panel's own quiet ground.
+const ENV_TONE = {
+  prod: "border-err bg-err-soft text-err",
+  staging: "border-transparent bg-warn-soft text-warn",
+  other: "border-border bg-bg-soft text-text-dim",
+} as const;
+
 function envTone(env: string): "prod" | "staging" | "other" {
   const e = env.toLowerCase();
   if (e === "production" || e === "prod") return "prod";
@@ -96,27 +104,11 @@ function EnvBadge({ env, testid = "admin-account-env", badgeTestid = "admin-acco
   message?: string;
 }) {
   const tone = envTone(env);
-  const box: React.CSSProperties =
-    tone === "prod"
-      ? { background: "var(--err-soft)", color: "var(--err)", borderColor: "var(--err)" }
-      : tone === "staging"
-        ? { background: "var(--warn-soft)", color: "var(--warn)", borderColor: "transparent" }
-        : { background: "var(--bg-soft)", color: "var(--text-dim)", borderColor: "var(--border)" };
   return (
     <div
       data-testid={testid}
       data-env={env}
-      style={{
-        ...box,
-        border: `1px solid ${box.borderColor}`,
-        borderRadius: "var(--r-sm)",
-        padding: "10px 14px",
-        marginBottom: 16,
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        flexWrap: "wrap",
-      }}
+      className={cn("mb-4 flex flex-wrap items-center gap-2.5 rounded-sm border px-3.5 py-2.5", ENV_TONE[tone])}
     >
       <span className="label-micro text-inherit">{label}</span>
       <strong

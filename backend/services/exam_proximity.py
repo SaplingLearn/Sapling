@@ -55,7 +55,7 @@ def is_exam(assignment: dict[str, Any]) -> bool:
     """
     atype = (assignment.get("assignment_type") or "").lower()
     title = (assignment.get("title") or "").lower()
-    return atype == "exam" or any(kw in title for kw in _EXAM_KEYWORDS)
+    return atype != "project" and (atype == "exam" or any(kw in title for kw in _EXAM_KEYWORDS))
 
 
 def is_exam_strict(assignment: dict[str, Any]) -> bool:
@@ -75,8 +75,9 @@ def is_exam_strict(assignment: dict[str, Any]) -> bool:
         that genuinely is.
       * word-anchored, so "Final draft - essay 2" is no longer a final.
     """
-    if (assignment.get("assignment_type") or "").lower() == "exam":
-        return True
+    kind = (assignment.get("assignment_type") or "").lower()
+    if kind in ("exam", "project"):
+        return kind == "exam"
     return bool(_STRICT_EXAM_PATTERN.search(assignment.get("title") or ""))
 
 

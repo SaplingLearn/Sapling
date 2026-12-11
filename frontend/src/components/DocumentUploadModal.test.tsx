@@ -18,7 +18,7 @@
 
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, waitFor, cleanup } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // Hoisted mock module: vitest evaluates the vi.mock factory before imports,
@@ -30,6 +30,7 @@ vi.mock("@/lib/api", () => {
     updateDocumentCategory: vi.fn(),
     addCourse: vi.fn(),
     onboardingCoursesSearch: vi.fn(async () => ({ courses: [] })),
+    getGraph: vi.fn(async () => ({ nodes: [], edges: [], stats: {} })),
   };
 });
 
@@ -39,6 +40,7 @@ import {
   uploadDocumentStream,
   addCourse,
   onboardingCoursesSearch,
+  getGraph,
   type UploadOutcome,
   type EnrolledCourse,
   type OnboardingCourse,
@@ -47,6 +49,7 @@ import {
 const mockedUpload = vi.mocked(uploadDocumentStream);
 const mockedAddCourse = vi.mocked(addCourse);
 const mockedSearch = vi.mocked(onboardingCoursesSearch);
+const mockedGraph = vi.mocked(getGraph);
 
 const COURSE: EnrolledCourse = {
   enrollment_id: "e1",
@@ -91,6 +94,8 @@ let clipboardWrite: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   mockedUpload.mockReset();
+  mockedGraph.mockReset();
+  mockedGraph.mockResolvedValue({ nodes: [], edges: [], stats: {} });
   // jsdom 29 only exposes navigator.clipboard in secure contexts, so it's
   // undefined here by default. Inject a fresh stub via the Navigator
   // prototype (assigning to navigator.clipboard directly hits a getter-only
@@ -229,6 +234,18 @@ describe("DocumentUploadModal SSE error UX", () => {
     expect(row).not.toHaveTextContent("Fresh abstract.");
     expect(row).not.toHaveTextContent("Backprop");
     expect(pending.signal?.aborted).toBe(false);
+  });
+
+  it("a finished upload says its checks are drafting, with no Quiz until they are ready (W8.1)", async () => {
+    mockedUpload.mockResolvedValue(PROCESSED);
+
+    const user = userEvent.setup();
+    renderModal();
+    await addFile(user);
+    await user.click(screen.getByRole("button", { name: /start upload/i }));
+
+    await waitFor(() => expect(screen.getByTestId("upload-modal-file-row-0")).toHaveTextContent("Checks drafting"));
+    expect(screen.queryByTestId("upload-next-0-quiz")).toBeNull();
   });
 
   it("surfaces request_id with a copy button on failed rows", async () => {
@@ -443,7 +460,7 @@ describe("DocumentUploadModal inline course add (#186)", () => {
     await inlineAddCourse(user);
     await addFile(user);
 
-    await user.click(screen.getByRole("button", { name: "Course" }));
+    await user.click(screen.getByRole("button", { name: /^Course\b/ }));
     // Both the enrolled course and the just-added one are options.
     expect(screen.getByRole("option", { name: /CS101/ })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /MATH200/ })).toBeInTheDocument();
@@ -469,7 +486,7 @@ describe("DocumentUploadModal inline course add (#186)", () => {
     // The row's course select defaults to the just-added course, not the
     // "Pick a course" placeholder (pre-#186 the default was courses[0] of
     // the stale prop, i.e. empty).
-    expect(screen.getByRole("button", { name: "Course" })).toHaveTextContent("MATH200");
+    expect(screen.getByRole("button", { name: /^Course\b/ })).toHaveTextContent("MATH200");
   });
 
   it("resets inline-added courses when the modal is closed and reopened", async () => {
@@ -489,7 +506,7 @@ describe("DocumentUploadModal inline course add (#186)", () => {
 
     await inlineAddCourse(user);
     await addFile(user);
-    await user.click(screen.getByRole("button", { name: "Course" }));
+    await user.click(screen.getByRole("button", { name: /^Course\b/ }));
     expect(screen.getByRole("option", { name: /MATH200/ })).toBeInTheDocument();
 
     // Close (parent refreshes `courses` via onComplete in the real flow)
@@ -498,8 +515,67 @@ describe("DocumentUploadModal inline course add (#186)", () => {
     rerender(modal(true));
 
     await addFile(user);
-    await user.click(screen.getByRole("button", { name: "Course" }));
+    await user.click(screen.getByRole("button", { name: /^Course\b/ }));
     expect(screen.getByRole("option", { name: /CS101/ })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /MATH200/ })).not.toBeInTheDocument();
+  });
+});
+
+/** A dropped folder whose contents arrive only when the test lets them. */
+function slowFolderDrop(names: string[]) {
+  let release: () => void = () => {};
+  const entry = {
+    isFile: false, isDirectory: true, name: "course",
+    createReader: () => {
+      let done = false;
+      return {
+        readEntries: (ok: (e: unknown[]) => void) => {
+          if (done) { ok([]); return; }
+          done = true;
+          release = () => ok(names.map(name => ({
+            isFile: true, isDirectory: false, name,
+            file: (got: (f: File) => void) => got(new File(["%PDF"], name, { type: "application/pdf" })),
+          })));
+        },
+      };
+    },
+  };
+  const dataTransfer = { items: [{ kind: "file", webkitGetAsEntry: () => entry }], files: [], types: ["Files"] };
+  return { dataTransfer, release: () => release() };
+}
+
+const rowCount = () => document.querySelectorAll('[data-testid^="upload-modal-file-row-"]').length;
+
+describe("DocumentUploadModal folder drops", () => {
+  it("a folder read while Browse filled the modal still stops at five files", async () => {
+    const user = userEvent.setup();
+    renderModal();
+    const folder = slowFolderDrop(["w1.pdf", "w2.pdf", "w3.pdf"]);
+    fireEvent.drop(screen.getByTestId("upload-modal-dropzone"), { dataTransfer: folder.dataTransfer });
+
+    const picks = Array.from({ length: 5 }, (_, i) => new File(["%PDF"], `p${i}.pdf`, { type: "application/pdf" }));
+    await user.upload(screen.getByTestId("upload-modal-file-input") as HTMLInputElement, picks);
+    expect(rowCount()).toBe(5);
+
+    await act(async () => { folder.release(); });
+    await waitFor(() => expect(screen.getByText("3 files were left out: 5 at a time.")).toBeInTheDocument());
+    expect(rowCount()).toBe(5);
+  });
+
+  it("a folder still being read when the modal closed never lands in the next session", async () => {
+    const modal = (open: boolean) => (
+      <ToastProvider>
+        <DocumentUploadModal open={open} userId="u1" courses={[COURSE]} onClose={() => {}} onComplete={() => {}} />
+      </ToastProvider>
+    );
+    const { rerender } = render(modal(true));
+    const folder = slowFolderDrop(["old.pdf"]);
+    fireEvent.drop(screen.getByTestId("upload-modal-dropzone"), { dataTransfer: folder.dataTransfer });
+
+    rerender(modal(false));
+    rerender(modal(true));
+    await act(async () => { folder.release(); });
+    await new Promise(r => setTimeout(r, 0));
+    expect(rowCount()).toBe(0);
   });
 });

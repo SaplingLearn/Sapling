@@ -62,6 +62,8 @@ cross-user and cross-session moves, not moves inside one session.
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -104,6 +106,17 @@ def _load_key() -> bytes:
 
 _KEY = _load_key()
 _AESGCM = AESGCM(_KEY)
+
+
+def derive_key(purpose: str) -> bytes:
+    """A 32-byte server secret for `purpose`, derived from ENCRYPTION_KEY as
+    HMAC-SHA256(key, "sapling/" + purpose): deterministic, never the AES key
+    itself, and a different key for every purpose. For keyed hashes a client
+    must not be able to recompute (e.g. the check items' correct-option slot,
+    learning-loop spec §13 A37) — never for encryption."""
+    if not purpose:
+        raise ValueError("derive_key needs a non-empty purpose")
+    return hmac.new(_KEY, f"sapling/{purpose}".encode("utf-8"), hashlib.sha256).digest()
 
 
 def _cipher_for(kid: str) -> AESGCM | None:
@@ -204,6 +217,9 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     # session, the owner key that survives the copy.
     ColumnSpec("messages", "content", key=("session_id",),
                note="owner fallback: SQL copies the pending greeting into messages"),
+    # The tutor's activity trail of one reply (services/tutor_activity.py):
+    # written only by `save_message`, which mints the row id first.
+    ColumnSpec("messages", "activity_json", JSON),
     ColumnSpec("tutor_pending_sessions", "assistant_reply", key=("session_id",),
                pk=("session_id",), aad_table="messages", aad_column="content",
                note="sealed for messages.content: materialisation copies it as is"),
@@ -228,10 +244,43 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
                note="upserted on (user_id, concept_node_id); its id is never sent"),
     ColumnSpec("quiz_responses", "answer_text", JSON, key=("attempt_id", "question_index"),
                note="one row per (attempt, question): the natural key"),
+    # Quiz v2 (docs/design/quiz-v2.md §3). Every id is minted in Python before
+    # the row is sealed, so the primary key is the row key everywhere here.
+    # payload_json and key_json are SEPARATE columns on purpose: a read that
+    # serves an unanswered item must not be able to carry the key with it
+    # (learning-loop invariant 6).
+    *_cols("quiz_v2_sessions", {"plan_json": JSON, "draft_json": JSON, "title": TEXT}),
+    *_cols("quiz_v2_items", {"payload_json": JSON, "key_json": JSON, "hints_json": JSON}),
+    *_cols("quiz_v2_item_responses", {"answer_json": JSON, "feedback_json": JSON}),
+    *_cols("quiz_v2_blueprints", {"stem_summary": TEXT}),
     # Study.
     *_cols("flashcards", {"front": TEXT, "back": TEXT}),
+    # The Tutor's lesson artifacts (services/tutor_artifacts/store.py mints the id first).
+    *_cols("tutor_artifacts", {"title": TEXT, "topic": TEXT, "content": JSON}),
     *_cols("study_guides", {"content": JSON, "previous_content": JSON, "answers": JSON}),
+    # The Tutor's plans: the student's note for the tutor
+    # (services/plans/store.py mints the id first).
+    ColumnSpec("plans", "note"),
     ColumnSpec("room_summaries", "summary", key=("room_id",), pk=("room_id",)),
+    # Learning loop. check_items ids are minted in Python (item_id: a hash of
+    # course, concept key and question hash); a re-tag that moves an item to a
+    # new id re-seals every value for the new row (check_item_service).
+    *_cols("check_items", {
+        "prompt": TEXT, "reference_answer": TEXT, "final_answer": TEXT,
+        "rubric_json": JSON, "common_wrong_json": JSON, "options_json": JSON,
+        "correct_option": TEXT, "canonical_answer": TEXT, "surface_context": TEXT,
+    }),
+    ColumnSpec("sessions", "close_json", JSON),
+    ColumnSpec("sessions", "loop_brief"),
+    # Upserted by SQL on (user_id, node_id, wrong_key) WHERE resolved_at IS
+    # NULL, which keeps an existing row's id: bind to that natural key.
+    ColumnSpec("misconceptions", "evidence_text", key=("user_id", "node_id", "wrong_key"),
+               note="the upsert keeps an existing row's id: its natural key"),
+    # id is a DB default; one row per (user, session, node).
+    ColumnSpec("learning_prequestions", "guess_json", JSON,
+               key=("user_id", "session_id", "node_id"),
+               note="id is a DB default: the row's unique natural key"),
+    ColumnSpec("learning_self_explanations", "reply_text"),
     # The key canary: read with legacy always allowed, never backfilled (a v2
     # canary would make a rollback to pre-v2 code refuse to boot).
     ColumnSpec("encryption_key_check", "canary", backfill=False),
@@ -276,6 +325,34 @@ def bind(table: str, column: str, row: Any) -> Binding:
 def claim_binding(claim: str) -> Binding:
     """Binding for one claim of the pending sign-up token (not a column)."""
     return Binding(TOKEN_CLAIMS, claim, "claims")
+
+
+#: Ciphertexts stored INSIDE a plaintext jsonb column rather than as a column
+#: of their own: (table, column, path). Not in ENCRYPTED_COLUMNS (a real
+#: column's registry); bound with `nested_bind`. The AAD backfill re-seals them
+#: in every table that holds the column (db/backfill_encryption_aad.py
+#: NESTED_HOLDERS) and the account bundle re-keys them (NESTED_ENCRYPTED), so a
+#: new path here is covered by both.
+#: sessions.loop_state carries the student's goal text (ADR 0033), a step's
+#: or probe's sealed grade checkpoint (ADR 0038), and a free/teachback check's
+#: optional reason-before-submit prose (W2.3; never evidence), all keyed on
+#: the session.
+NESTED_CIPHERTEXTS: frozenset[tuple[str, str, str]] = frozenset({
+    ("sessions", "loop_state", "goal.text_encrypted"),
+    ("sessions", "loop_state", "grade_checkpoint"),
+    ("sessions", "loop_state", "reasoning_encrypted"),
+})
+
+
+def nested_bind(table: str, column: str, path: str, row_key: Any) -> Binding:
+    """The binding for a ciphertext at ``path`` inside ``table.column`` of the
+    row keyed ``row_key``. Refuses a (table, column, path) not listed in
+    NESTED_CIPHERTEXTS, and an empty row key, like `bind`."""
+    if (table, column, path) not in NESTED_CIPHERTEXTS:
+        raise UnknownColumn(f"{table}.{column}#{path} is not in encryption.NESTED_CIPHERTEXTS")
+    if row_key is None or row_key == "":
+        raise MissingRowKey(f"{table}.{column}#{path}: empty row key")
+    return Binding(table, f"{column}#{path}", str(row_key))
 
 
 # ── Settings (read per call: cheap, and tests can flip them) ────────────────
@@ -332,13 +409,31 @@ def reset_security_counts() -> None:
         _counts.clear()
 
 
+#: Tables whose AAD row key is personal data rather than an opaque id:
+#: `newsletter_emails.first_name` binds to the plaintext email (ADR 0026). A
+#: refusal there logs a fingerprint of the key, never the address itself.
+_PII_ROW_KEY_TABLES = frozenset({"newsletter_emails"})
+
+
+def _loggable_row_key(bind_: Binding | None) -> str | None:
+    """The row key as the WARNING may show it: as is for an opaque id, a
+    short SHA-256 fingerprint where the key is personal data."""
+    if bind_ is None:
+        return None
+    if bind_.table in _PII_ROW_KEY_TABLES:
+        digest = hashlib.sha256(bind_.row_key.encode("utf-8")).hexdigest()[:12]
+        return f"sha256:{digest}"
+    return bind_.row_key
+
+
 def _report(kind: str, bind_: Binding | None, reason: str, version: str) -> None:
-    """Count and log one refusal. Never the value, never the plaintext."""
+    """Count and log one refusal. Never the value, never the plaintext, and
+    never a row key that is itself personal data (`_PII_ROW_KEY_TABLES`)."""
     table_, column = (bind_.table, bind_.column) if bind_ else ("<unbound>", "<unbound>")
     with _counts_lock:
         _counts[(kind, table_, column)] += 1
     logger.warning("encryption %s: %s.%s (%s, %s) row_key=%s", kind, table_, column,
-                   reason, version, bind_.row_key if bind_ else None)
+                   reason, version, _loggable_row_key(bind_))
     try:
         from services import events_service
 
@@ -499,7 +594,7 @@ def decrypt_json(value: str, *, bind: Binding | None = None) -> dict | list:
         try:
             return json.loads(value)
         except Exception:
-            raise e
+            raise e from None
 
 
 def decrypt_json_column(value: Any, *, bind: Binding | None = None) -> Any:

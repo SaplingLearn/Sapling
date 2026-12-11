@@ -19,7 +19,7 @@
 
 import React from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 
 // Stable across renders, as the real hooks' values are (between URL changes).
 const nav = vi.hoisted(() => {
@@ -54,8 +54,8 @@ vi.mock("../DocumentUploadModal", () => ({
   DocumentUploadModal: ({ open }: { open: boolean }) => (open ? <div data-testid="upload-modal" /> : null),
 }));
 
-vi.mock("../Skeleton", () => ({
-  CalendarAgendaSkeleton: () => <div data-testid="calendar-skeleton" />,
+vi.mock("./CalendarSkeleton", () => ({
+  CalendarLoading: () => <div data-testid="calendar-skeleton" />,
 }));
 
 vi.mock("../TopBar", () => ({
@@ -279,6 +279,30 @@ describe("Calendar — Google", () => {
     await waitFor(() => expect(toastSpies.success).toHaveBeenCalledWith("Synced 2 events to Google."));
     await waitFor(() => expect(getCalendarStatus).toHaveBeenCalledTimes(2));
     expect(screen.getByTestId("calendar-page").getAttribute("data-google")).toBe("true");
+  });
+
+  it("marks the screen with the connection only once it is known (the deadlines tour reads it)", async () => {
+    let answer: (status: { connected: boolean }) => void = () => {};
+    vi.mocked(getCalendarStatus).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    vi.mocked(getAllAssignments).mockResolvedValueOnce(ONE);
+    render(<Calendar />);
+    // The page is up on its default, "not connected", before the status read answers.
+    const page = await screen.findByTestId("calendar-page");
+    expect(page.getAttribute("data-google")).toBe("false");
+    const marked = screen.getByTestId("calendar-screen");
+    expect(marked.contains(page)).toBe(true);
+    expect(marked.hasAttribute("data-google")).toBe(false);
+    await act(async () => { answer({ connected: true }); });
+    expect(marked.getAttribute("data-google")).toBe("connected");
+  });
+
+  it("marks a calendar with no Google connection, and one whose status could not be read, as off", async () => {
+    render(<Calendar />);
+    await waitFor(() => expect(screen.getByTestId("calendar-screen").getAttribute("data-google")).toBe("off"));
+    cleanup();
+    vi.mocked(getCalendarStatus).mockRejectedValueOnce(new Error("offline"));
+    render(<Calendar />);
+    await waitFor(() => expect(screen.getByTestId("calendar-screen").getAttribute("data-google")).toBe("off"));
   });
 
   it("View Google events reads the next 60 days and opens the list", async () => {

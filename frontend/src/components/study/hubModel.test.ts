@@ -1,18 +1,20 @@
 import { describe, it, expect } from "vitest";
 import type { Assignment } from "@/lib/api";
 import type { AttemptSummary } from "@/lib/quiz/types";
+import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
 import type { GuideCard } from "@/lib/studyGuide/types";
 import {
   assessmentsForCourse,
   cardCounts,
   cardsFor,
+  capRoadmap,
   cardsOfCourse,
   chipsThatFit,
   conceptMarks,
   courseLabel,
   draftsOf,
   dueThisWeek,
-  examTabs,
+  ALL_TAB, examTabs,
   focusCardsLabel,
   newDraft,
   planDates,
@@ -83,19 +85,19 @@ describe("examTabs", () => {
   const list = [assessment("old", "Exam", 1), assessment("hw", "Homework", 9), assessment("next", "Quiz", 12), assessment("later", "Exam", 20)];
 
   it("gives every exam and quiz a tab, past or not, and never homework", () => {
-    expect(examTabs(list, TODAY, null).exams.map(e => e.id)).toEqual(["old", "next", "later"]);
+    expect(examTabs(list, null).exams.map(e => e.id)).toEqual(["old", "next", "later"]);
   });
 
-  it("defaults to the next one ahead, else the most recent", () => {
-    expect(examTabs(list, TODAY, null).exam?.id).toBe("next");
-    expect(examTabs(list.slice(0, 2), TODAY, null).exam?.id).toBe("old");
-    expect(examTabs([], TODAY, null).exam).toBeNull();
+  it("defaults to All concepts (no exam)", () => {
+    expect(examTabs(list, null).exam).toBeNull();
+    expect(examTabs(list, ALL_TAB).exam).toBeNull();
+    expect(examTabs([], null).exam).toBeNull();
   });
 
-  it("follows the selection while it is still a tab", () => {
-    expect(examTabs(list, TODAY, "later").exam?.id).toBe("later");
-    expect(examTabs(list, TODAY, "gone").exam?.id).toBe("next");
-    expect(examTabs(list, TODAY, "hw").exam?.id).toBe("next"); // homework is not a tab
+  it("follows the selection while it is still a tab, else All concepts", () => {
+    expect(examTabs(list, "later").exam?.id).toBe("later");
+    expect(examTabs(list, "gone").exam).toBeNull();
+    expect(examTabs(list, "hw").exam).toBeNull(); // homework is not a tab
   });
 });
 
@@ -180,6 +182,41 @@ describe("conceptMarks", () => {
   it("prerequisites resolve in order and drop unknown ids", () => {
     expect(prerequisitesOf(b, byId)).toEqual([a]);
     expect(prerequisitesOf(null, byId)).toEqual([]);
+  });
+});
+
+describe("capRoadmap", () => {
+  const none: RoadmapMarks = { sel: null, rec: null, hot: null, lvl: null };
+  // Two columns of 4: Foundations m0 m1 (mastered) n2 n3, then Core n4..n7.
+  const list = [
+    concept("m0", "mastered"), concept("m1", "mastered"), concept("n2", "new"), concept("n3", "progress"),
+    ...[4, 5, 6, 7].map(i => concept(`n${i}`, "new", { group: "Core", step: 1 })),
+  ];
+  const ids = (marks: RoadmapMarks, limit: number, expanded = false) =>
+    roadmapColumns(list, marks, "c1", {}, capRoadmap(list, marks, expanded, limit).visible).map(col => [col.label, col.shown.map(x => x.t.id)]);
+
+  it("shows everything under the cap, and every one once expanded", () => {
+    expect(capRoadmap(list, none, false, 20)).toMatchObject({ total: 8, shown: 8, hidden: 0 });
+    expect(capRoadmap(list, none, true, 3)).toMatchObject({ total: 8, shown: 8, hidden: 0 });
+  });
+
+  it("keeps the ones not yet mastered first, in column order, and says how many it hides", () => {
+    expect(capRoadmap(list, none, false, 3)).toMatchObject({ total: 8, shown: 3, hidden: 5 });
+    expect(ids(none, 3)).toEqual([["Foundations", ["n2", "n3"]], ["Core", ["n4"]]]);
+  });
+
+  it("never hides the clicked, Up Next or hovered concept", () => {
+    const marks = { ...none, sel: list[0], rec: list[7] };
+    expect(ids(marks, 2)).toEqual([["Foundations", ["m0", "n2", "n3"]], ["Core", ["n7"]]]);
+  });
+
+  it("counts over the selected exam's concepts only", () => {
+    expect(capRoadmap(list, { ...none, covered: new Set(["n4", "n5", "n6"]) }, false, 2)).toMatchObject({ total: 3, shown: 2, hidden: 1 });
+  });
+
+  it("a column the cap empties is left out; a kept column's head still counts all its concepts", () => {
+    const cols = roadmapColumns(list, none, "c1", {}, capRoadmap(list, none, false, 2).visible);
+    expect(cols.map(col => [col.label, col.frac, col.bars.length])).toEqual([["Foundations", "2/4", 4]]);
   });
 });
 
@@ -315,7 +352,7 @@ describe("recentActivity", () => {
   const at = (day: number, hour: number) => new Date(2026, 10, day, hour).toISOString();
   const attempt = (id: string, over: Partial<AttemptSummary> = {}): AttemptSummary => ({
     quiz_id: id, status: "completed", concept_node_id: "rec", concept_name: "Recursion", course_id: "c1",
-    score: 6, total: 10, difficulty: "medium", mastery_before: 0.25, mastery_after: 0.3, mastery_delta: 0.05,
+    score: 6, total: 10, difficulty: "medium", mastery_before: 0.25, mastery_after: 0.3, p_delta: 0.05,
     created_at: at(7, 10), completed_at: at(7, 11), ...over,
   });
   const guide = (id: string, over: Partial<GuideCard> = {}): GuideCard => ({
@@ -327,7 +364,15 @@ describe("recentActivity", () => {
   const course = { course_id: "c1", course_code: "CS101", course_name: "Intro to CS" };
   const topics = [concept("rec", "review", { name: "Recursion" }), concept("loop", "progress", { name: "Loops" })];
   const rows = (input: Partial<Parameters<typeof recentActivity>[0]>) =>
-    recentActivity({ attempts: [], cards: [], guides: [], topics, course, today: TODAY, ...input });
+    recentActivity({ attempts: [], sessions: [], cards: [], guides: [], topics, course, today: TODAY, ...input });
+  const session = (id: string, over: Partial<QuizV2HistoryRow> = {}): QuizV2HistoryRow => ({
+    id, course_id: "c1", completed_at: at(8, 9), questions: 5, answered: 4, correct: 3,
+    concepts: [
+      { concept_id: "rec", name: "Recursion", before: 0.25, after: 0.39, answered: 3, correct: 2 },
+      { concept_id: "loop", name: "Loops", before: 0.6, after: 0.6, answered: 1, correct: 1 },
+    ],
+    ...over,
+  });
 
   it("a finished quiz is a row with its score and the concept's mastery change", () => {
     expect(rows({ attempts: [attempt("a1")] })).toEqual([{
@@ -342,7 +387,7 @@ describe("recentActivity", () => {
       attempt("unscored", { score: null }),
       attempt("empty", { total: 0 }),
       attempt("elsewhere", { course_id: "c2", concept_node_id: "other" }),
-      attempt("by-concept", { course_id: null, mastery_delta: null }), // no course on the row, but one of its concepts
+      attempt("by-concept", { course_id: null, p_delta: null }), // no course on the row, but one of its concepts
     ] });
     expect(out.map(r => r.key)).toEqual(["qby-concept"]);
     expect(out[0].chips).toEqual([]);
@@ -408,8 +453,50 @@ describe("recentActivity", () => {
     expect(rows({ attempts: many })).toHaveLength(RECENT_MAX);
   });
 
+  it("a finished quiz v2 session is a row that opens its summary, with its score and what it moved", () => {
+    expect(rows({ sessions: [session("qs_1")] })).toEqual([{
+      key: "vqs_1", at: Date.parse(at(8, 9)), kind: "quiz", title: "Recursion · Loops", meta: "Quiz · Today",
+      result: "75%", resultColor: "var(--warn)",
+      // Loops did not move: no chip, never "+0".
+      chips: [{ id: "rec", name: "Recursion", delta: 14 }],
+      href: "/quiz/session/qs_1",
+    }]);
+  });
+
+  it("a session that kept no score or change shows its date and nothing made up", () => {
+    const flat = (id: string) => ({ concept_id: id, name: "Recursion", before: 0, after: 0, answered: null, correct: null });
+    const [old, bare] = rows({ sessions: [
+      // Ended before counts were kept, with nothing measuring mastery.
+      session("old", { questions: null, answered: null, correct: null, concepts: [flat("rec")] }),
+      // Ended with no snapshot at all.
+      session("bare", { completed_at: at(7, 9), questions: null, answered: null, correct: null, concepts: [] }),
+    ] });
+    expect([old.title, old.meta, old.result, old.chips, old.href]).toEqual(["Recursion", "Quiz · Today", "", [], "/quiz/session/old"]);
+    expect([bare.title, bare.meta, bare.result, bare.chips]).toEqual(["Your quiz", "Quiz · Yesterday", "", []]);
+  });
+
+  it("leaves out other courses' sessions and one with no finish time", () => {
+    const out = rows({ sessions: [
+      session("elsewhere", { course_id: "c2", concepts: [] }),
+      session("undated", { completed_at: null }),
+      // No course on the row, but on one of this course's concepts.
+      session("by-concept", { course_id: null }),
+    ] });
+    expect(out.map(r => r.key)).toEqual(["vby-concept"]);
+  });
+
+  it("both quizzes' rows are one list, newest first", () => {
+    const out = rows({
+      attempts: [attempt("a1", { completed_at: at(7, 11) }), attempt("a2", { completed_at: at(8, 11) })],
+      sessions: [session("s1", { completed_at: at(8, 9) }), session("s2", { completed_at: at(6, 9) })],
+    });
+    expect(out.map(r => r.key)).toEqual(["qa2", "vs1", "qa1", "vs2"]);
+    // An old attempt has nowhere to open; a session opens its summary.
+    expect(out.map(r => r.href)).toEqual([undefined, "/quiz/session/s1", undefined, "/quiz/session/s2"]);
+  });
+
   it("with no course there is nothing to show", () => {
-    expect(recentActivity({ attempts: [attempt("a1")], cards: [], guides: [guide("g1")], topics: [], course: null, today: TODAY })).toEqual([]);
+    expect(recentActivity({ attempts: [attempt("a1")], sessions: [session("s1", { course_id: null })], cards: [], guides: [guide("g1")], topics: [], course: null, today: TODAY })).toEqual([]);
   });
 });
 

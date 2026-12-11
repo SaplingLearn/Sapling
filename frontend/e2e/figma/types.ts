@@ -5,7 +5,7 @@
  * Figma's capture.js.
  *
  * Rules for recipe authors:
- * - Key = the inventory state id, verbatim (e.g. "quiz/home-ready").
+ * - Key = the inventory state id, verbatim (e.g. "cards/front").
  * - Desktop only (1440×900). No mobile/phone/tablet states.
  * - Prefer NON-destructive paths: the showcase DB is shared by every recipe in
  *   a run (no per-test reset). For empty/error/loading states mock the API

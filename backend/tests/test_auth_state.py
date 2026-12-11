@@ -93,6 +93,161 @@ class TestOAuthCookieRoundTrip:
         assert auth_module._decode_oauth_cookie(bogus) is None
 
 
+# ── Per-purpose derived keys (P1-10) ──────────────────────────────────────────
+
+_KEY_SECRET = "p1-10-state-secret-at-least-32-bytes-long"
+
+
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _sign(key: bytes, payload: dict) -> str:
+    """A cookie in the state format, signed with `key` (an independent
+    re-implementation: no code under test)."""
+    import hashlib
+    import hmac
+
+    payload_b64 = _b64(json.dumps(payload, separators=(",", ":")).encode())
+    return f"{payload_b64}.{_b64(hmac.new(key, payload_b64.encode(), hashlib.sha256).digest())}"
+
+
+def _session_request(token: str):
+    from fastapi import Request
+
+    return Request({
+        "type": "http", "method": "GET", "path": "/probe",
+        "headers": [(b"cookie", f"sapling_session={token}".encode())], "query_string": b"",
+    })
+
+
+class TestOAuthCookieDerivedKey:
+    """The state cookie is signed with a key derived from SESSION_SECRET, not
+    the raw secret that signs sessions, so neither verifies as the other."""
+
+    STATE = {"n": "abc123", "cv": "verifier", "popup_id": None, "rt": None, "bh": None}
+
+    @pytest.fixture(autouse=True)
+    def _secret(self, monkeypatch):
+        set_auth_session_secret(monkeypatch, _KEY_SECRET)
+
+    def test_a_new_cookie_is_signed_with_the_derived_key(self):
+        from services.auth.oauth_state import OAUTH_STATE_KEY_LABEL
+        from services.session_tokens import derived_key
+
+        cookie = auth_module._encode_oauth_cookie(self.STATE)
+        assert cookie == _sign(derived_key(OAUTH_STATE_KEY_LABEL, secret=_KEY_SECRET), self.STATE)
+        assert cookie != _sign(_KEY_SECRET.encode(), self.STATE)
+
+    def test_a_cookie_signed_with_the_raw_session_secret_is_refused(self):
+        """No transition window: the old raw-secret signature is never accepted,
+        so a state cookie and a session can never share a key."""
+        assert auth_module._decode_oauth_cookie(_sign(_KEY_SECRET.encode(), self.STATE)) is None
+        assert auth_module._decode_oauth_cookie(
+            auth_module._encode_oauth_cookie(self.STATE)
+        ) == self.STATE
+
+    def test_a_tampered_cookie_is_refused(self):
+        good = auth_module._encode_oauth_cookie(self.STATE)
+        payload_b64, sig_b64 = good.rsplit(".", 1)
+        evil_b64 = _b64(json.dumps({**self.STATE, "n": "evil"}, separators=(",", ":")).encode())
+        assert auth_module._decode_oauth_cookie(f"{evil_b64}.{sig_b64}") is None
+        bad_sig = ("A" if sig_b64[0] != "A" else "B") + sig_b64[1:]
+        assert auth_module._decode_oauth_cookie(f"{payload_b64}.{bad_sig}") is None
+
+    def test_a_cookie_signed_with_another_secret_is_refused(self):
+        from services.auth.oauth_state import OAUTH_STATE_KEY_LABEL
+        from services.session_tokens import derived_key
+
+        other = "a-completely-different-secret-of-32-bytes"
+        assert auth_module._decode_oauth_cookie(_sign(other.encode(), self.STATE)) is None
+        assert auth_module._decode_oauth_cookie(
+            _sign(derived_key(OAUTH_STATE_KEY_LABEL, secret=other), self.STATE)
+        ) is None
+
+    def test_a_session_token_is_not_a_state_cookie(self):
+        """A session (raw-secret signature) never verifies as a state cookie."""
+        from services.session_tokens import mint_session
+
+        assert auth_module._decode_oauth_cookie(mint_session("user_alice", secret=_KEY_SECRET)) is None
+        legacy_session = _sign(_KEY_SECRET.encode(), {"user_id": "user_alice", "exp": 2**31})
+        assert auth_module._decode_oauth_cookie(legacy_session) is None
+
+    def test_a_state_cookie_is_not_a_session_even_with_session_fields(self, monkeypatch):
+        """The P1-10 scenario: a state cookie that one day carries user_id /
+        exp / typ still fails the session's signature check."""
+        import time
+
+        from fastapi import HTTPException
+
+        from services import auth_guard
+
+        monkeypatch.setattr(auth_guard, "SESSION_SECRET", _KEY_SECRET)
+        now = time.time()
+        session_shaped = {
+            "user_id": "user_alice", "exp": int(now) + 600, "typ": "session",
+            "iat": now, "iat_precision": "ms", "n": "abc123",
+        }
+        cookie = auth_module._encode_oauth_cookie(session_shaped)
+        assert auth_module._decode_oauth_cookie(cookie) == session_shaped  # a valid state cookie
+        with pytest.raises(HTTPException) as exc:
+            auth_guard._real_decode_session(_session_request(cookie))
+        assert exc.value.status_code == 401
+        # Control: the same payload signed with the raw secret IS a session.
+        raw = _sign(_KEY_SECRET.encode(), session_shaped)
+        assert auth_guard._real_decode_session(_session_request(raw))["user_id"] == "user_alice"
+
+    def test_a_state_cookie_is_not_a_handoff(self):
+        from services.auth.handoff import HandoffRefused, verify_handoff
+
+        cookie = auth_module._encode_oauth_cookie({
+            "user_id": "user_alice", "exp": 2**31, "typ": "handoff",
+            "jti": "j" * 24, "bh": "b" * 43,
+        })
+        with pytest.raises(HandoffRefused):
+            verify_handoff(cookie, secret=_KEY_SECRET)
+
+    def test_sign_in_and_calendar_cookies_do_not_cross(self):
+        from services.auth.oauth_state import CALENDAR_OAUTH_STATE_KEY_LABEL
+
+        calendar = auth_module._encode_oauth_cookie(
+            {"n": "n1", "cv": "v", "uid": "user_alice"}, key_label=CALENDAR_OAUTH_STATE_KEY_LABEL,
+        )
+        signin = auth_module._encode_oauth_cookie(self.STATE)
+        assert auth_module._decode_oauth_cookie(calendar) is None
+        assert auth_module._decode_oauth_cookie(
+            signin, key_label=CALENDAR_OAUTH_STATE_KEY_LABEL,
+        ) is None
+        assert auth_module._decode_oauth_cookie(
+            calendar, key_label=CALENDAR_OAUTH_STATE_KEY_LABEL,
+        )["uid"] == "user_alice"
+
+    def test_every_derived_key_label_is_distinct(self):
+        from services import email_service
+        from services.auth import oauth_state, pending
+
+        labels = [
+            pending.PENDING_KEY_LABEL,
+            email_service._HASH_LABEL,
+            email_service._UNSUB_LABEL,
+            oauth_state.OAUTH_STATE_KEY_LABEL,
+            oauth_state.CALENDAR_OAUTH_STATE_KEY_LABEL,
+        ]
+        assert len(set(labels)) == len(labels)
+
+    def test_the_existing_derived_keys_did_not_change(self):
+        """Routing pending/email through derived_key must not rotate them:
+        sent unsubscribe links and live pending tokens must keep verifying."""
+        import hashlib
+        import hmac
+
+        from services.auth import pending
+
+        assert pending._pending_token_key() == hmac.new(
+            _KEY_SECRET.encode(), b"sapling-pending-v1", hashlib.sha256
+        ).hexdigest()
+
+
 # ── _clean_popup_id ───────────────────────────────────────────────────────────
 
 

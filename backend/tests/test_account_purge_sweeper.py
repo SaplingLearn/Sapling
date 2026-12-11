@@ -352,3 +352,171 @@ def test_the_claim_is_executable_by_service_role_only():
 def test_the_rls_lockdown_lane_knows_the_rpc():
     lockdown = (Path(__file__).resolve().parent / "integration" / "test_rls_lockdown_db.py").read_text(encoding="utf-8")
     assert '"claim_accounts_for_purge"' in lockdown
+
+
+# ── #685: the PostHog erasure reconciliation ────────────────────────────────
+
+
+@pytest.fixture
+def erasures(monkeypatch):
+    """The reconciliation's two seams: the `users` read and the PostHog
+    erasure. The `posthog_erasure_sweep` flag is on (as seeded)."""
+    from services import posthog_client
+
+    monkeypatch.setenv("SAPLING_FLAG_POSTHOG_ERASURE_SWEEP", "on")
+    state = {"rows": [], "selects": [], "sent": [], "fail": None}
+
+    class _Users:
+        def select(self, columns, **kw):
+            state["selects"].append(dict(kw, columns=columns))
+            if state["fail"] is not None:
+                raise state["fail"]
+            return list(state["rows"])
+
+    monkeypatch.setattr(sw, "table", lambda name: _Users() if name == "users" else None)
+    monkeypatch.setattr(posthog_client, "reconcile_erasures",
+                        lambda ids: state["sent"].append(list(ids)) or len(ids))
+    return state
+
+
+def _deleted(uid, days_ago=1):
+    from datetime import datetime, timedelta, timezone
+
+    when = datetime.now(timezone.utc) - timedelta(days=days_ago)
+    return {"id": uid, "deleted_at": when.isoformat()}
+
+
+def test_the_pass_re_issues_the_person_delete_for_recently_deleted_accounts(erasures):
+    erasures["rows"] = [_deleted("user_a"), _deleted("user_b", 6)]
+
+    assert sw.reconcile_posthog_erasures() == 2
+    assert erasures["sent"] == [["user_a", "user_b"]]
+
+
+def test_the_scan_is_windowed_ordered_and_capped(erasures):
+    erasures["rows"] = [_deleted("user_a")]
+    sw.reconcile_posthog_erasures()
+
+    (read,) = erasures["selects"]
+    assert read["limit"] == sw.POSTHOG_ERASURE_SCAN_LIMIT
+    # Newest first: past the cap it is the RECENT deletes that must be
+    # re-issued, since those are the ones ingestion lag may have undone.
+    # Ascending starved them — a burst re-sent the oldest thousand forever.
+    assert read["order"] == "deleted_at.desc"
+    # `deleted_at >= cutoff` excludes every live account (NULL never matches).
+    assert read["filters"]["deleted_at"].startswith("gte.")
+    assert sw.POSTHOG_ERASURE_WINDOW_DAYS >= 2
+
+
+def test_a_live_account_is_never_handed_to_an_erasure(erasures):
+    """Belt and braces on the filter: a row with no `deleted_at` is dropped in
+    Python, so a filter regression can never erase a live student's person."""
+    erasures["rows"] = [{"id": "user_live", "deleted_at": None},
+                        {"id": None, "deleted_at": "2026-01-01T00:00:00Z"},
+                        _deleted("user_gone")]
+
+    assert sw.reconcile_posthog_erasures() == 1
+    assert erasures["sent"] == [["user_gone"]]
+
+
+def test_nothing_deleted_recently_issues_no_erasure(erasures):
+    assert sw.reconcile_posthog_erasures() == 0
+    assert erasures["sent"] == []
+
+
+def test_the_erasure_flag_is_registered_off_first_and_seeded_on():
+    fd = REGISTRY["posthog_erasure_sweep"]
+    assert fd.variants == ("off", "on") and fd.client_visible is False
+    migrations = Path(__file__).resolve().parents[1] / "db" / "migrations"
+    seeded = [p for p in migrations.glob("*_posthog_erasure_sweep_flag.sql")
+              if "('posthog_erasure_sweep', 'on')" in p.read_text(encoding="utf-8")]
+    assert len(seeded) == 1
+
+
+def test_the_kill_switch_stops_the_erasure_reconciliation(monkeypatch, erasures, leases):
+    monkeypatch.setenv("SAPLING_FLAG_POSTHOG_ERASURE_SWEEP", "off")
+    monkeypatch.setenv("SAPLING_FLAG_STATELESS_LOCKS", "on")
+    erasures["rows"] = [_deleted("user_a")]
+
+    assert sw.reconcile_posthog_erasures() == 0
+    assert erasures["selects"] == [] and erasures["sent"] == []
+    assert leases.calls == []
+
+
+def test_an_unreadable_erasure_flag_skips_the_reconciliation(monkeypatch, erasures):
+    def broken(key, user_id):
+        raise RuntimeError("flag store down")
+
+    monkeypatch.setattr(sw, "flag_on", broken)
+    erasures["rows"] = [_deleted("user_a")]
+    assert sw.reconcile_posthog_erasures() == 0
+    assert erasures["sent"] == []
+
+
+def test_a_failed_scan_never_raises(erasures):
+    erasures["fail"] = RuntimeError("db down")
+    assert sw.reconcile_posthog_erasures() == 0
+    assert erasures["sent"] == []
+
+
+def test_a_pass_reconciles_erasures_even_with_the_purge_flag_off(
+    monkeypatch, claims, purged, leftovers, erasures,
+):
+    """Erasure is due at the delete, not at the 30-day purge: the `account_purge`
+    flag does not gate it (nor does `product_analytics`, in posthog_client)."""
+    monkeypatch.setenv("SAPLING_FLAG_ACCOUNT_PURGE", "off")
+    erasures["rows"] = [_deleted("user_a")]
+
+    sw.run_pass()
+
+    assert erasures["sent"] == [["user_a"]]
+    assert claims["calls"] == [] and purged == []
+
+
+def test_a_pass_that_starts_stopped_reconciles_nothing(erasures):
+    import threading
+
+    stop = threading.Event()
+    stop.set()
+    erasures["rows"] = [_deleted("user_a")]
+    assert sw.reconcile_posthog_erasures(stop) == 0
+    assert erasures["selects"] == [] and erasures["sent"] == []
+
+
+def test_the_reconciliation_is_skipped_while_another_replica_holds_its_lease(
+    monkeypatch, leases, erasures,
+):
+    monkeypatch.setenv("SAPLING_FLAG_STATELESS_LOCKS", "on")
+    leases.rows[sw.POSTHOG_ERASURE_LEASE_KEY] = ("other-replica", float("inf"))
+    erasures["rows"] = [_deleted("user_a")]
+
+    assert sw.reconcile_posthog_erasures() == 0
+    assert erasures["selects"] == [] and erasures["sent"] == []
+
+
+def test_the_reconciliation_holds_its_own_lease_and_lets_it_go(monkeypatch, leases, erasures):
+    monkeypatch.setenv("SAPLING_FLAG_STATELESS_LOCKS", "on")
+    held_during: list[bool] = []
+    from services import posthog_client
+
+    monkeypatch.setattr(posthog_client, "reconcile_erasures",
+                        lambda ids: held_during.append(
+                            sw.POSTHOG_ERASURE_LEASE_KEY in leases.rows) or len(ids))
+    erasures["rows"] = [_deleted("user_a")]
+
+    assert sw.reconcile_posthog_erasures() == 1
+
+    assert held_during == [True]
+    assert sw.POSTHOG_ERASURE_LEASE_KEY not in leases.rows  # released on exit
+    assert sw.POSTHOG_ERASURE_LEASE_KEY != sw.CREDENTIAL_SWEEP_LEASE_KEY
+    claim = next(c for c in leases.calls if c[0] == "claim_lease")
+    assert claim[1]["p_key"] == sw.POSTHOG_ERASURE_LEASE_KEY
+
+
+def test_an_unavailable_lease_store_still_reconciles(monkeypatch, leases, erasures):
+    # Fail open, like every pg_lease caller: re-deleting an already-erased
+    # person costs a 400, so duplicate work is the only cost.
+    monkeypatch.setenv("SAPLING_FLAG_STATELESS_LOCKS", "on")
+    leases.error = RuntimeError("db down")
+    erasures["rows"] = [_deleted("user_a")]
+    assert sw.reconcile_posthog_erasures() == 1

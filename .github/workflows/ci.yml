@@ -2,14 +2,16 @@ name: CI
 
 # Closes the #162 gap: nothing ran the test suites / typecheck / lint on PRs.
 # This gates every PR and push to main on the backend lint, type and import
-# ratchets and the pytest suite. The frontend gate is frontend.yml.
+# ratchets and the pytest suite. Pushes to production (the merge commit
+# `make promote` lands) run it too, so that commit carries a CI status.
+# The frontend gate is frontend.yml.
 #
 # No `paths` filter, unlike frontend.yml: the backend tests also read files
 # outside backend/ (frontend sources they keep in step with, docs, CLAUDE.md,
 # this workflow), so a PR that touches nothing in backend/ can still fail them.
 on:
   push:
-    branches: [main]
+    branches: [main, production]
   pull_request:
 
 # Least privilege: the GITHUB_TOKEN is read-only unless a job
@@ -31,6 +33,12 @@ jobs:
         working-directory: ./backend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history: the learning-loop invariant inv_08 ("series
+          # migrations are never modified") reads `git log --diff-filter=M`,
+          # which is vacuous on the default depth-1 clone, so it FAILS on a
+          # shallow clone under CI=true.
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"

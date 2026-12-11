@@ -3,9 +3,12 @@ these; each of its handlers' bodies lives here under the handler's own name.
 
 - ``cards``: card rows (``get_flashcards`` / ``rate_card`` / ``delete_card``,
   the row a new card is stored as, the library-document read).
-- ``context``: what grounds a generation (session summary, course documents,
-  weak concepts).
-- ``generation``: ``generate`` (topic → agent → stored cards).
+- ``context``: what grounds a generation (the session summary, and the
+  course documents, passages and weak concepts read through
+  ``services/grounding``'s ``flashcards`` profile).
+- ``generation``: ``generate`` (topic → agent → stored cards), also exported
+  as ``generate_topic_cards`` for the Tutor's in-chat decks
+  (services/tutor_artifacts/references.py).
 - ``concept_topic``: whether a generation's topic is one of the student's
   graph concepts (a crisis match then shows the card beside the cards).
 - ``import_flow``: ``import_commit`` / ``import_parse`` / ``import_generate``
@@ -18,6 +21,7 @@ these; each of its handlers' bodies lives here under the handler's own name.
 """
 from services.flashcards import cards, concept_topic, generation, import_flow
 from services.flashcards.cards import library_doc_source_text, list_flashcards
+from services.flashcards.generation import generate as generate_topic_cards
 from services.flashcards.errors import (
     FlashcardError,
     FlashcardSetError,
@@ -57,6 +61,7 @@ from services.flashcards.suggest import suggest_flashcard_set
 
 __all__ = [
     "FlashcardError",
+    "generate_topic_cards",
     "FlashcardSetError",
     "FlashcardSetInvalid",
     "FlashcardSetLimitReached",

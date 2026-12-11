@@ -533,7 +533,9 @@ def test_admin_db_scope_report_groups_events_and_includes_the_process_tally(monk
     assert body["process"]["divergences"][0]["count"] == 1
     # Only the three db_user_scope events are scanned, newest first, bounded.
     assert "db.rls_denied" in store.filters["event_type"]
-    assert store.orders == ["created_at.desc"]
+    # #599: the tiebreaker makes the paging order total (offset paging over
+    # `created_at` alone can skip or duplicate rows across a page boundary).
+    assert store.orders == ["created_at.desc,id.desc"]
     assert body["scan_cap"] == analytics._DB_SCOPE_SCAN_CAP
 
 
@@ -572,7 +574,9 @@ def test_admin_db_scope_report_caps_scan_and_window(monkeypatch):
     client = TestClient(main.app)
     body = client.get("/api/admin/analytics/db-scope").json()
     assert body["truncated"] is True and body["scan_cap"] == 3
-    assert body["total"] == 4  # two pages of two, then the cap stops the scan
+    # #599: the cap is tested before the row that would overflow it is kept,
+    # so the scan holds exactly `cap` rows and `truncated` means rows went unread.
+    assert body["total"] == 3
     over = client.get("/api/admin/analytics/db-scope",
                       params={"hours": analytics._DB_SCOPE_MAX_HOURS + 1})
     assert over.status_code == 422

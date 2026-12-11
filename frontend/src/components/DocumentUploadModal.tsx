@@ -16,14 +16,24 @@ import {
   type EnrolledCourse,
   type OnboardingCourse,
   type UploadEvent,
-  type UploadResultData,
 } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
 import { cn } from "@/lib/cn";
+import { libraryNext } from "@/lib/libraryNext";
+import { useIsNavHidden } from "@/lib/useNavHidden";
+import { LibraryNextCtas } from "@/components/library/LibraryNextCtas";
+import { UPLOAD_ACCEPT } from "@/lib/uploadLimits";
+import { FOLDER_INPUT_PROPS, filesFromDrop, skippedMessage, sortUploadable, type DroppedFiles } from "@/lib/upload/folderFiles";
+import { UploadStageBar } from "@/components/upload/UploadStageBar";
+import { cappedNoteOf, conceptNamesOf, doingFor, isUploadStep } from "@/lib/upload/stages";
 
 const MAX_FILES = 5;
-const MAX_SIZE = 100 * 1024 * 1024;
-const ALLOWED = /\.(pdf|docx|pptx)$/i;
+/** The inline "+ Add a course" search shows while the student has fewer courses than this. */
+const INLINE_ADD_COURSE_BELOW = 10;
+/** How many of a processed file's concepts its row previews. */
+const CONCEPT_PREVIEW = 4;
+/** How much of a failed upload's request id the row shows. */
+const REQUEST_ID_PREVIEW = 8;
 const UPLOAD_TIMEOUT_MS = 4 * 60 * 1000;
 const TIMEOUT_MESSAGE = "Processing took longer than 4 minutes — try a smaller file.";
 const CANCELLED_MESSAGE = "Upload cancelled.";
@@ -58,9 +68,13 @@ interface UploadItem {
   category?: string;
   summary?: string;
   conceptNames?: string[];
+  /** The cap note when the upload left new concepts out (`cappedNoteOf`). */
+  cappedNote?: string;
   abort?: AbortController;
   /** Latest progress message from the SSE stream (visible while uploading). */
   progress?: string;
+  /** The server's latest step the progress bar can place (`lib/upload/stages`). */
+  step?: string;
   /**
    * X-Request-ID of the current upload attempt, surfaced on a failed row as
    * "Reference: …" for support. Retry of the SAME file to the SAME course
@@ -97,6 +111,9 @@ const CATEGORY_OPTIONS = [
 
 export function DocumentUploadModal({ open, userId, courses, onClose, onComplete }: Props) {
   const toast = useToast();
+  const isNavHidden = useIsNavHidden();
+  const treeHidden = isNavHidden("/tree");
+  const quizHidden = isNavHidden("/quiz");
   const [items, setItems] = React.useState<UploadItem[]>([]);
   const [dragging, setDragging] = React.useState(false);
   const [courseQuery, setCourseQuery] = React.useState("");
@@ -118,9 +135,19 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   React.useEffect(() => abortAll, [abortAll]);
 
 
+  // The rows as last set, so two adds before a re-render (a Browse while a
+  // dropped folder is still being read) share one MAX_FILES budget.
+  const itemsRef = React.useRef(items);
+  React.useEffect(() => { itemsRef.current = items; }, [items]);
+  // Bumped on close: a folder still being read when the modal closed never
+  // lands in the next session.
+  const session = React.useRef(0);
+
   React.useEffect(() => {
     if (!open) {
+      session.current++;
       abortAll();
+      itemsRef.current = [];
       setItems([]);
       setCourseQuery("");
       setCourseResults([]);
@@ -172,28 +199,21 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
     finish();
   };
 
-  const addFiles = (fileList: File[]) => {
+  /** Files picked, dropped, or found in a folder: keep what fits, say what didn't. */
+  const addFiles = (fileList: File[], drop?: Pick<DroppedFiles, "unreadable" | "truncated">) => {
     const defaultCourseId = allCourses[0]?.course_id || "";
-    const candidates = fileList
-      .slice(0, MAX_FILES - items.length)
-      .filter(f => {
-        if (!ALLOWED.test(f.name)) {
-          toast.error(`${f.name}: only PDF / DOCX / PPTX are accepted.`);
-          return false;
-        }
-        if (f.size > MAX_SIZE) {
-          toast.error(`${f.name}: exceeds the 100 MB limit.`);
-          return false;
-        }
-        return true;
-      })
-      .map<UploadItem>(f => ({
-        id: `${f.name}-${f.size}-${f.lastModified}-${Math.random().toString(36).slice(2, 6)}`,
-        file: f,
-        courseId: defaultCourseId,
-        status: "pending",
-      }));
+    const room = Math.max(0, MAX_FILES - itemsRef.current.length);
+    const sorted = sortUploadable(fileList, room, drop);
+    const skipped = skippedMessage(sorted, MAX_FILES);
+    if (skipped) toast.error(skipped);
+    const candidates = sorted.files.map<UploadItem>(f => ({
+      id: `${f.name}-${f.size}-${f.lastModified}-${Math.random().toString(36).slice(2, 6)}`,
+      file: f,
+      courseId: defaultCourseId,
+      status: "pending",
+    }));
     if (candidates.length === 0) return;
+    itemsRef.current = [...itemsRef.current, ...candidates];
     setItems(prev => [...prev, ...candidates]);
   };
 
@@ -213,10 +233,10 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
     // previous run's docId/summary/concepts on screen (#759).
     setItems(prev => prev.map(i => i.id === item.id ? {
       ...i,
-      status: "uploading", abort: ac, progress: "Starting upload…",
+      status: "uploading", abort: ac, progress: "Starting upload…", step: "starting",
       requestId, requestCourseId: item.courseId,
       error: undefined, docId: undefined, category: undefined,
-      summary: undefined, conceptNames: undefined,
+      summary: undefined, conceptNames: undefined, cappedNote: undefined,
     } : i));
     const settle = (patch: Partial<UploadItem>) =>
       setItems(prev => prev.map(i => i.id === item.id ? { ...i, progress: undefined, ...patch } : i));
@@ -233,6 +253,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
         setItems(prev => prev.map(i => i.id === item.id ? {
           ...i,
           progress: ev.message,
+          ...(isUploadStep(ev.step) ? { step: ev.step } : {}),
           ...(typeof evRid === "string" && evRid.length > 0 ? { requestId: evRid } : {}),
         } : i));
       }, ac.signal, requestId);
@@ -243,7 +264,8 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
           docId: outcome.documentId,
           category: resp.classification?.category || "other",
           summary: resp.summary?.abstract || undefined,
-          conceptNames: extractConceptNames(resp),
+          conceptNames: conceptNamesOf(resp),
+          cappedNote: cappedNoteOf(resp) ?? undefined,
         });
       } else {
         // The server's error is the row's error, shown once (#759) — also
@@ -336,7 +358,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
     <div
       onClick={handleClose}
       onKeyDown={onOverlayKeyDown}
-      className="fixed inset-0 bg-[rgba(25,_37,_11,0.45)] z-200 grid place-items-center p-5"
+      className="fixed inset-0 bg-scrim z-200 grid place-items-center p-5"
     >
       <div
         data-testid="upload-modal"
@@ -366,15 +388,19 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
             onDrop={e => {
               e.preventDefault();
               setDragging(false);
-              addFiles(Array.from(e.dataTransfer.files));
+              // A dropped folder is opened up into its files.
+              const at = session.current;
+              void filesFromDrop(e.dataTransfer).then(drop => {
+                if (session.current === at) addFiles(drop.files, drop);
+              });
             }}
             className={cn(cn("rounded-md p-7 text-center [transition:all_var(--dur-fast)_var(--ease)]", dragging ? "bg-accent-soft" : "bg-bg-subtle"), dragging ? "border-2 border-dashed border-accent" : "border-2 border-dashed border-border-strong")}
           >
             <div className="h-serif text-[17px] mb-1.5">
-              {dragging ? "Drop to add files" : "Drag & drop up to 5 files"}
+              {dragging ? "Drop to add files" : "Drag & drop up to 5 files or a folder"}
             </div>
             <div className="text-sm text-text-muted mb-3">
-              PDF, DOCX, PPTX · max 100 MB each
+              PDF, DOCX, PPTX, XLSX · max 100 MB each
             </div>
             <label data-testid="upload-modal-browse" className="btn btn--primary btn--sm">
               <Icon name="upload" size={12} /> Browse
@@ -382,7 +408,20 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
                 data-testid="upload-modal-file-input"
                 type="file"
                 multiple
-                accept=".pdf,.docx,.pptx"
+                accept={UPLOAD_ACCEPT}
+                hidden
+                onChange={e => {
+                  if (e.target.files) addFiles(Array.from(e.target.files));
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            <label data-testid="upload-modal-browse-folder" className="btn btn--ghost btn--sm ml-2">
+              <Icon name="upload" size={12} /> Folder
+              <input
+                data-testid="upload-modal-folder-input"
+                type="file"
+                {...FOLDER_INPUT_PROPS}
                 hidden
                 onChange={e => {
                   if (e.target.files) addFiles(Array.from(e.target.files));
@@ -392,7 +431,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
             </label>
           </div>
 
-          {allCourses.length < 10 && (
+          {allCourses.length < INLINE_ADD_COURSE_BELOW && (
             <div className="mt-4">
               <div className="label-micro mb-1.5">+ Add a course</div>
               <SearchField
@@ -488,12 +527,16 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
                     </button>
                   )}
                 </div>
-                {item.status === "uploading" && item.progress && (
-                  <div
-                    aria-live="polite"
-                    className="text-sm text-text-muted italic leading-[1.4]"
-                  >
-                    {item.progress}
+                {item.status === "uploading" && (
+                  <div className="flex flex-col gap-1.5">
+                    <UploadStageBar
+                      status="uploading"
+                      step={item.step}
+                      testid={`upload-modal-file-bar-${idx}`}
+                    />
+                    <div aria-live="polite" className="text-sm text-text-muted leading-[1.4]">
+                      {item.step ? doingFor(item.step) : item.progress}
+                    </div>
                   </div>
                 )}
                 {item.summary && (
@@ -501,17 +544,33 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
                 )}
                 {item.conceptNames && item.conceptNames.length > 0 && (
                   <div className="flex flex-wrap gap-1">
-                    {item.conceptNames.slice(0, 4).map(t => (
+                    {item.conceptNames.slice(0, CONCEPT_PREVIEW).map(t => (
                       <span key={t} className="chip chip--accent">{t}</span>
                     ))}
                   </div>
+                )}
+                {item.cappedNote && (
+                  <div className="text-xs text-text-dim">{item.cappedNote}</div>
+                )}
+                {item.status === "processed" && (
+                  <LibraryNextCtas
+                    testIdPrefix={`upload-next-${idx}`}
+                    next={libraryNext({
+                      courseId: item.courseId || null,
+                      conceptCount: item.conceptNames?.length ?? 0,
+                      checkItemsStatus: null,
+                      treeHidden,
+                      quizHidden,
+                      justUploaded: true,
+                    })}
+                  />
                 )}
                 {item.error && (
                   <div className="text-xs text-err">{item.error}</div>
                 )}
                 {item.status === "error" && item.requestId && (
                   <div className="text-xs text-text-muted flex gap-1.5 items-center">
-                    <span>Reference: {item.requestId.slice(0, 8)}…</span>
+                    <span>Reference: {item.requestId.slice(0, REQUEST_ID_PREVIEW)}…</span>
                     <button
                       type="button"
                       data-testid={`upload-modal-file-copy-request-id-${idx}`}
@@ -560,19 +619,6 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
     </div>,
     document.body,
   );
-}
-
-/**
- * Concept names off a stream `result` ({ concepts: { concepts: [{ name }] } }).
- * One shape since #759: the backend normalises an idempotent replay to the
- * fresh DocumentProcessingResult keys instead of sending the DB row.
- */
-function extractConceptNames(resp: UploadResultData): string[] {
-  const concepts = resp.concepts?.concepts;
-  if (!Array.isArray(concepts)) return [];
-  return concepts
-    .map(c => c?.name)
-    .filter((n): n is string => typeof n === "string" && n.length > 0);
 }
 
 function StatusBadge({ status }: { status: UploadStatus }) {

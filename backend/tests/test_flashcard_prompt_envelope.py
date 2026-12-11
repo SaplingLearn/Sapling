@@ -8,7 +8,7 @@ code-built header) and the material sits inside the untrusted envelope; the
 system prompt says only the task outside the envelope is instructions.
 
 Also pins the M10 audit fixes on the other agents that read student or
-document content (course_summary, concept_scan).
+document content (concept_scan).
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ PAYLOAD = (
 
 def _captured(fn, *args, **kwargs) -> str:
     seen: list[str] = []
-    with patch.object(importing, "_run_flashcard_agent", side_effect=lambda p: seen.append(p) or []):
+    with patch.object(importing, "_run_flashcard_agent", side_effect=lambda p, **_: seen.append(p) or []):
         fn(*args, **kwargs)
     assert len(seen) == 1
     return seen[0]
@@ -98,6 +98,67 @@ def test_generation_from_course_material_and_topic():
     assert prompt.count(UNTRUSTED_END) == 1
 
 
+def test_retrieved_passages_ride_inside_the_envelope_and_none_leave_the_prompt_as_it_was():
+    """Course passages (the grounding base's retrieval for the topic) are
+    document text: inside the one envelope, a forged END neutralised. With
+    none (retrieval off, failed or empty) the prompt is the one it was."""
+    prompt = _captured(importing.generate_flashcards, topic="Recursion", count=3,
+                       passages=["A base case stops it. " + PAYLOAD])
+    for marker in ("COURSE PASSAGES", "A base case stops it."):
+        assert _inside_envelope(prompt, marker), marker
+    _assert_enveloped(prompt)
+    without = _captured(importing.generate_flashcards, topic="Recursion", count=3)
+    assert "COURSE PASSAGES" not in without
+    assert _captured(importing.generate_flashcards, topic="Recursion", count=3, passages=[]) == without
+    assert _captured(importing.generate_flashcards, topic="Recursion", count=3, passages=["  "]) == without
+
+
+def test_a_deck_on_one_topic_asks_for_cards_on_it_alone():
+    """A deck the student asked the Tutor for on one concept: every card on
+    it, no weak concepts mixed in; and every generation is told a card's type
+    is no label and a computation's back gives the result."""
+    focused = _captured(importing.generate_flashcards, topic="Bitwise Operators", count=6,
+                        weak_concepts=["Two's Complement"], on_topic_only=True)
+    assert "Every card is about the Topic" in focused and "LOW MASTERY" not in focused
+    mixed = _captured(importing.generate_flashcards, topic="Bitwise Operators", count=6,
+                      weak_concepts=["Two's Complement"])
+    assert "Every card is about the Topic" not in mixed and "LOW MASTERY" in mixed
+    for prompt in (focused, mixed):
+        assert "never label a card with its" in prompt and "gets the result on its back first" in prompt
+
+
+def test_a_deck_on_one_topic_reads_only_that_topics_concept_notes():
+    notes = [{"name": "Binary Numbers", "description": "Place values."},
+             {"name": "Bitwise Operators", "description": "AND, OR, XOR, shifts."},
+             {"name": "Two's Complement", "description": "Negative numbers."}]
+    doc = [{"file_name": "notes.pdf", "category": "lecture", "summary": "Bits, all three.", "concept_notes": notes}]
+    focused = _captured(importing.generate_flashcards, topic="Bitwise Operators", count=6,
+                        documents=doc, on_topic_only=True)
+    assert "AND, OR, XOR, shifts." in focused
+    assert "Place values." not in focused and "Negative numbers." not in focused
+    assert "Bits, all three." not in focused  # a course-wide summary is not read when a note is on topic
+    every = _captured(importing.generate_flashcards, topic="Bitwise Operators", count=6, documents=doc)
+    assert "Place values." in every and "Negative numbers." in every and "Bits, all three." in every
+    unnoted = _captured(importing.generate_flashcards, topic="Shifts", count=6, documents=doc, on_topic_only=True)
+    assert "Bits, all three." in unnoted  # no note on the topic: the summary grounds it
+
+
+@pytest.mark.parametrize(("front", "kept"), [
+    ("Application: What is 1100 AND 1010?", "What is 1100 AND 1010?"),
+    ("Recall: define XOR.", "Define XOR."),
+    ("[Conceptual] Why does flipping and adding one negate?", "Why does flipping and adding one negate?"),
+    ("**Application:** Compute 5 >> 1.", "Compute 5 >> 1."),
+    ("Recall question - what is a bit?", "What is a bit?"),
+    ("Application of XOR to masks: what does x ^ x give?", "Application of XOR to masks: what does x ^ x give?"),
+    ("Concept map of binary", "Concept map of binary"),
+    ("Recall:", "Recall:"),
+])
+def test_a_card_type_label_never_reaches_a_front(front, kept):
+    from agents.flashcard import FlashCard
+
+    assert FlashCard(front=front, back="b").front == kept
+
+
 def test_the_agent_takes_instructions_only_from_the_task():
     from agents.flashcard import _SYSTEM_PROMPT
 
@@ -106,7 +167,7 @@ def test_the_agent_takes_instructions_only_from_the_task():
     assert DOCUMENT_INPUT_GUARD_PROMPT in _SYSTEM_PROMPT
 
 
-@pytest.mark.parametrize("module", ["agents.course_summary", "agents.concept_scan",
+@pytest.mark.parametrize("module", ["agents.concept_scan",
                                     "agents.social_summary"])
 def test_audited_agents_carry_the_guard(module):
     import importlib
@@ -123,20 +184,3 @@ def test_concept_scan_message_envelopes_graph_and_document_text():
     )
     assert msg.count(UNTRUSTED_BEGIN_PREFIX) == 2
     assert msg.count(UNTRUSTED_END) == 2
-
-
-def test_course_summary_message_envelopes_concept_names():
-    from services import course_context_service as ccs
-
-    seen: list[str] = []
-
-    async def _run(message):
-        seen.append(message)
-        raise RuntimeError("stop")
-
-    with patch.object(ccs.course_summary_agent, "run", side_effect=_run):
-        ccs._generate_summary_with_gemini(
-            "CS101", "Intro", 0.5, ["Loops " + PAYLOAD], ["Variables"], 3,
-        )
-    assert seen and seen[0].count(UNTRUSTED_BEGIN_PREFIX) == 2
-    assert seen[0].count(UNTRUSTED_END) == 2

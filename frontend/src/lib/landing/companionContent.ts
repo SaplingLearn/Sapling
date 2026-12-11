@@ -6,10 +6,10 @@
  */
 
 import {
-  JOURNAL_ARTICLES,
   articleText,
   dateLabel,
   readTime,
+  type JournalArticle,
 } from './journalArticles';
 
 export const ABOUT_DIFFERENTIATORS = [
@@ -48,22 +48,22 @@ export const TEAM_WAYS = [
 
 export const FAQ_GROUPS = [
   { label: 'Academic integrity', items: [
-    { q:"Isn\u2019t using AI to study just cheating?", a:"No, because Sapling never hands you the answer. It guides you toward the understanding: Socratic questioning, explanations you have to apply yourself, and TeachBack, where you do the explaining. Using Sapling is like having a tutor, not a ghostwriter. The work, and the learning, is still yours." },
-    { q:"Will it just do my homework for me?", a:"It won't, by design. Answer engines hand over the solution; Sapling walks you through the process and adapts to how you learn. If you paste a homework problem, expect guiding questions, not a finished answer to copy." },
-    { q:"Are tools like Sapling allowed in my classes?", a:"Sapling is a study aid, the same category as flashcards, tutoring, or a study group. It doesn't produce submittable work. That said, every course sets its own rules, so check your syllabus." },
-    { q:"Won\u2019t I become dependent on the AI?", a:"We built Sapling to make you less dependent over time. Mastery only turns green when you can demonstrate understanding, and TeachBack literally requires you to explain concepts yourself. The goal is that you walk into the exam without us." },
+    { q:"Isn\u2019t using AI to study just cheating?", a:"Not the way Sapling works, because it never hands you an answer to copy. The tutor asks you questions, points you to the slide that covers the idea and has you explain it back in your own words, so the work and the learning stay yours." },
+    { q:"Will it just do my homework for me?", a:"Paste in a homework problem and you’ll get a question back or a hint about where to start, but never a finished answer to copy, because the point of a problem set is being able to do it yourself." },
+    { q:"Are tools like Sapling allowed in my classes?", a:"Sapling is a study aid in the same way flashcards, a tutor or a study group are, and it doesn’t write anything you hand in. Every course sets its own rules, though, so check your syllabus, and you can read our position on academic integrity in the Journal." },
+    { q:"Won\u2019t I become dependent on the AI?", a:"Sapling is built to prevent that, since a concept only turns green when you answer questions on it without help and some checks ask you to explain it in your own words. The goal is that you walk into the exam without us." },
   ]},
   { label: 'How it differs', items: [
-    { q:"How is this different from just using ChatGPT?", a:"A general chatbot forgets you the moment you close the tab. Sapling maps what you know, remembers what you struggled with, schedules reviews before you forget, and grounds itself in your actual course materials. It's a study system, not a conversation." },
-    { q:"What if the AI gets something wrong?", a:"It can, which is why Sapling grounds answers in your uploaded course materials and shows its reasoning instead of just a verdict. You stay the judge. Spot an error and flag it in one click, and the tutor corrects course." },
-    { q:"Do I have to upload anything to get value?", a:"You can start with a single syllabus and still get a full semester of dates plus a first pass at the concept graph. The more of your own material you add, the more the quizzes and guides look like your course rather than a generic one." },
-    { q:"Does it work for every subject?", a:"It works wherever your course has readable material and named concepts, which covers most lecture-based courses. Heavily studio or performance-based courses get less out of it, and we would rather say that than oversell." },
+    { q:"How is this different from just using ChatGPT?", a:"ChatGPT starts from zero each time you open it, while Sapling keeps a map of what you know in each course, remembers what you got wrong last week and answers from your own slides and notes. Its study guides also spend the most pages on your weakest topics." },
+    { q:"What if the AI gets something wrong?", a:"It can, which is why the tutor answers from the course materials you uploaded and shows where each answer came from so you can check it. If something looks wrong, flag it in one click and the tutor fixes its answer." },
+    { q:"Do I have to upload anything to get value?", a:"One syllabus is enough to put your semester’s dates on a calendar and draw a first map of the course, and the more of your own material you add, the more the quizzes and guides sound like your class instead of a generic one." },
+    { q:"Does it work for every subject?", a:"It works for most lecture-based courses, anywhere the material can be read and the concepts have names. Studio and performance courses get less out of it, and we’d rather tell you that up front." },
   ]},
   { label: 'Access and data', items: [
-    { q:"What does it cost?", a:"Nothing during beta. Beta testers get every feature free while we build, and a say in what we build next. Join the list and you're in line." },
-    { q:"What happens to my notes and documents?", a:"They stay yours. Uploads, notes, and messages are encrypted at rest with AES-256, used only to build your graph and study materials, and never sold or used to train outside models. Delete a document and its data goes with it." },
-    { q:"Can I study with people from my class?", a:"Yes. Study rooms put a live chat next to a shared graph, so the room can see which concepts nobody has locked down and turn any gap into a quiz everyone takes." },
-    { q:"When does the beta open?", a:"We are onboarding in small groups so we can actually read the feedback. Sign up and we will tell you which group you are in rather than leaving you on a silent list." },
+    { q:"What does it cost?", a:"It’s free during the beta, and beta testers get every feature while we build along with a say in what we build next. Join the list to get in line." },
+    { q:"What happens to my notes and documents?", a:"Your uploads, notes and messages are encrypted at rest (AES-256), used to build your map and study materials, and never sold or used to train outside models. Your notes and finished work stay private, and with Class intel on, course material like lecture slides can also help your classmates. Delete a document and its data goes with it." },
+    { q:"Can I study with people from my class?", a:"Study rooms put a live chat next to a shared map, so the room can see which concepts nobody has nailed yet and turn any of them into a quiz everyone takes." },
+    { q:"When does the beta open?", a:"We’re letting people in a small group at a time so we can read every piece of feedback, and when you sign up we’ll tell you which group you’re in instead of leaving you on a silent list." },
   ]},
 ] as const;
 
@@ -105,22 +105,27 @@ export const GALLERY_FILTERS = [
 /**
  * The /news index cards.
  *
- * Derived from the article table (#601): these used to be six hand-typed
+ * Derived from the article list (#601): these used to be six hand-typed
  * literals carrying their own tag, `6/12/2026`-style date, read time and an
- * `assets/...` image path that /news had to remap. `body` rides along so the
- * search box can match the prose, not just the excerpt.
+ * `assets/...` image path that /news had to remap. `text` (the body as
+ * prose) rides along so the search box can match the prose, not just the
+ * excerpt.
  */
-export const NEWS_POSTS = JOURNAL_ARTICLES.map((article) => ({
-  cat: article.cat,
-  tag: article.tag,
-  date: dateLabel(article.publishedAt),
-  time: readTime(article.body),
-  art: article.art,
-  slug: article.slug,
-  title: article.title,
-  excerpt: article.deck,
-  text: articleText(article.body),
-}));
+export function toNewsPosts(articles: readonly JournalArticle[]) {
+  return articles.map((article) => ({
+    cat: article.cat,
+    tag: article.tag,
+    date: dateLabel(article.publishedAt),
+    time: readTime(article.body),
+    art: article.art,
+    slug: article.slug,
+    title: article.title,
+    excerpt: article.deck,
+    text: articleText(article.body),
+  }));
+}
+
+export type NewsPost = ReturnType<typeof toNewsPosts>[number];
 
 export const NEWS_FILTERS = [
   { key:'all', label:'All' },
@@ -189,25 +194,28 @@ export const WIKI_GRAPH_TERMS = [
   { term:'Scope', def:'Your graph is yours, and it keys to the course rather than the section. Retake a course and your mastery carries over instead of resetting.' },
 ] as const;
 
-/** backend/config.py::get_mastery_tier. The floors are MASTERY_MASTERED_MIN
- *  0.75 / MASTERY_LEARNING_MIN 0.45 / MASTERY_STRUGGLING_MIN 0.1 — the
- *  page had 0.40 and 0.01 before, which were nobody’s thresholds. */
+/** backend/learning/bkt.py::tier_for (PKG-14b). The floors are learning/params.py
+ *  BKT_PROFICIENT 0.95 / BAND_NOVICE_MAX 0.30 / TIER_UNEXPLORED_MAX 0.10
+ *  (the retired 0.75 / 0.45 / 0.10 cuts are gone). */
 export const WIKI_TIERS = [
-  { name:'Mastered', range:'0.75 – 1.00', dot:'background:' + TIER.mastered + ';', meaning:'The top tier. Achievements that count mastered concepts count these.' },
-  { name:'Learning', range:'0.45 – 0.74', dot:'background:' + TIER.learning + ';', meaning:'Partly there. Still eligible for the recommendations on your dashboard.' },
-  { name:'Struggling', range:'0.10 – 0.44', dot:'background:' + TIER.struggling + ';', meaning:'Repeated misses. Quiz generation leans hardest on this tier.' },
+  { name:'Mastered', range:'0.95 – 1.00', dot:'background:' + TIER.mastered + ';', meaning:'The top tier. Achievements that count mastered concepts count these.' },
+  { name:'Learning', range:'0.30 – 0.94', dot:'background:' + TIER.learning + ';', meaning:'Partly there. Still eligible for the recommendations on your dashboard.' },
+  { name:'Struggling', range:'0.10 – 0.29', dot:'background:' + TIER.struggling + ';', meaning:'Repeated misses. Quiz generation leans hardest on this tier.' },
   { name:'Unexplored', range:'0.00 – 0.09', dot:'background:' + TIER.unexplored + ';', meaning:'Planted but never demonstrated. Every new concept lands here at 0.00.' },
 ] as const;
 
-/** The one arithmetic on the page. Quiz deltas are services/quiz_config.py
- *  MASTERY_DELTA_PER_CORRECT / _PER_WRONG; the tutor bound is the validated
- *  range on agents/tools/graph.py::MasteryUpdate.mastery_delta. */
-export const WIKI_MASTERY_FORMULA = 'after = clamp(before + correct × 0.03 − wrong × 0.02, 0, 1)';
+/** The one arithmetic on the page (PKG-14b): every graded answer is evidence for
+ *  a Bayesian knowledge-tracing update — backend/learning/bkt.py::update over
+ *  learning/params.py (guess/slip per channel, the learn step BKT_T). No flat
+ *  delta exists any more, and the tutor records no mastery.
+ *  UI/UX: copy updated for the new model; polish pending (HANDOFF-14). */
+export const WIKI_MASTERY_FORMULA = 'after = P(knows it | your answer), then + learning step';
 
 export const WIKI_MASTERY_MOVES = [
-  { source:'Quiz answer', value:'+0.03 / −0.02', note:'Per question, right or wrong. Mastery is earned faster than it is lost, so a rough quiz dents progress without erasing it.' },
-  { source:'Tutor turn', value:'−0.10 … +0.30', note:'The tutor proposes a change per concept and the range is enforced, so no conversation can hand you a mastered node.' },
-  { source:'New concept', value:'0.00', note:'Whatever planted it (a document, a note, a tutor session), a concept arrives unexplored. Extracting seeds your tree, it does not grade it.' },
+  { source:'Quiz answer', value:'evidence', note:'Each question is one piece of evidence, weighed by how easy it is to guess. A question counts once a day, and answers on a concept within the same few hours count for less after the first, so retaking a quiz cannot farm mastery.' },
+  { source:'Graded check', value:'evidence', note:'A check item you answer in Learn. Hints you used lower the credit, and a shown answer earns none.' },
+  { source:'Tutor turn', value:'no change', note:'Conversation never moves mastery. Only graded answers do, so no chat can hand you a mastered node.' },
+  { source:'New concept', value:'0.00', note:'Whatever planted it — a document, a note, a tutor session — a concept arrives unexplored. Extracting seeds your tree, it does not grade it.' },
   { source:'Flashcard rating', value:'no change', note:'Rating a card records the rating. It does not write to the concept the card tests.' },
   { source:'Assignment score', value:'no change', note:'Your gradebook tracks the grade on your transcript. It runs alongside your graph rather than into it.' },
 ] as const;
@@ -238,7 +246,7 @@ export const WIKI_MODES = [
 
 /** routes/documents.py: ALLOWED_EXTENSIONS and MAX_FILE_SIZE. */
 export const WIKI_UPLOAD_SPECS = [
-  { label:'File types', value:'PDF · DOCX · PPTX', note:'Anything else is refused at upload. Photos and images are not accepted here.' },
+  { label:'File types', value:'PDF · DOCX · PPTX · XLSX', note:'Anything else is refused at upload. Photos and images are not accepted here.' },
   { label:'Size limit', value:'100 MB', note:'Per file. A larger one is rejected before any processing starts.' },
   { label:'Text extraction', value:'Docling, then Tesseract', note:'A layout-aware pass first, falling back to plain OCR. A clean digital PDF reads better than a scan, and a scan better than handwriting.' },
   { label:'Retries', value:'Processed once', note:'An upload that gets retried after a flaky connection or a second tap is recognised as the same request and not run through the pipeline again.' },

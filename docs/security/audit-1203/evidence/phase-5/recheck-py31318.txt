@@ -1,0 +1,56 @@
+Phase 5 re-check on the deployed interpreter. Sandbox sec-audit-1203, 2026-12-03 18:06-18:20 UTC, range DOWN.
+Interpreter: CPython 3.13.18, zlib 1.3.1, in a `python:3.13-slim` container (name p5py318) with
+backend/requirements.lock installed hash-checked into /venv (pypdf 6.21.4), the repo mounted read-only.
+The lead's /home/daytona/py318 wrapper (same image) ran the test file. NOT /home/daytona/venv318: uv could
+not download 3.13.18 and that directory was a 3.13.11 venv.
+Host load average during the runs: 60 to 105, with a spike to 356 at 18:10. Best of 3 runs unless marked;
+every run is its own child process (RLIMIT_AS 4 GiB); peak RSS is the child's ru_maxrss (idle import: 185 MB).
+Script: ~/aud/p5/fn318.py. Files: the same ones as parser-limits.txt (gen/gen_parser_cases.py, spin.py).
+"_flate" = how many times pdf_safety._flate (the loop that never ends on 3.13.11) was entered.
+
+== the zlib loop itself (~/aud/p5/zl.py) on 3.13.18 ==
+decoded 2048 KiB, trailing b'\n':   loop ran 1 times, eof=True, unconsumed_tail=b'', unused_data=b'\n'
+decoded 2048 KiB, trailing b'\r\n': loop ran 1 times, eof=True, unconsumed_tail=b''
+(3.13.11, parser-limits.txt B: loop ran 1000 times, stopped by the test, unconsumed_tail=b'\n')
+
+== AUD-P5-07: extract_text_from_file (check_zip_bounds + check_office_xml + mammoth), as the worker calls it ==
+ok.docx                       900 B   0.02s                      186 MB  _flate 0  text 215 chars
+markup_600k.docx            6,171 B   0.03s                      190 MB  _flate 0  ArchiveTooLarge (over 500,000 tags)   <- control
+hidden_markup_600k.docx     6,485 B  14.98s (15.0/15.9/21.2)     709 MB  _flate 0  text 215 chars
+hidden_markup_1200k.docx   11,738 B  32.79s (33.5/34.0/32.8)   1,241 MB  _flate 0  text 215 chars
+hidden_markup_2400k.docx   22,230 B  53.90s (one run)          2,301 MB  _flate 0  text 215 chars
+hidden_billion_laughs.docx  1,321 B   3.21s                      198 MB  _flate 0  ExpatError (expat's amplification limit)
+   3.13.11 on the range, through the worker: 600k 12.1 s / 751 MB; 1200k 25.2 s / 1,267 MB.
+
+== AUD-P5-09: pypdf text extraction ==
+native = extract_text_from_pdf_native(pdf, max_pages=25); upload = extract_text_from_file
+native ok.pdf                  678 B    0.00s                    182 MB  _flate 0
+native spin_text_1mb.pdf     4,242 B    1.31s (1.4/1.3/1.3)      200 MB  _flate 0  722,780 chars
+native spin_text_4mb.pdf    14,913 B    7.71s (8.1/7.7/9.6)      254 MB  _flate 0  2,891,191 chars
+upload spin_text_4mb.pdf    14,913 B    8.25s (12.0/10.9/8.2)    250 MB  _flate 0
+native text_ops_16mb_x1.pdf 57,635 B  106.28s (111.3/106.3; 2 runs) 449 MB _flate 0  11,564,835 chars
+upload text_ops_16mb_x1.pdf 57,635 B   91.80s (91.8/99.6; 2 runs)   460 MB _flate 0
+upload text_ops_4mb_x50.pdf 15,215 B  KILLED at 200 s (still running; one run; 50 pages sharing the 4 MB stream)
+upload text_node_60mb.docx  62,087 B   84.47s (one run)             424 MB _flate 0  text 62,914,776 chars
+   3.13.11 on the range: 0.9 s / 6.0 s / 73.7 s for 1 / 4 / 16 MB; worker job 75.7 s for the 16 MB file;
+   the x50 file and the text-node DOCX still running at the 90 s cap.
+
+== AUD-P5-08: POST /api/extract/pdf through the real handler (routes.extract.router in a one-route ASGI app,
+   _enforce_ocr_limits stubbed, httpx ASGITransport), a 50 ms ticker task on the same event loop ==
+handler ok.pdf                 678 B   0.36s   http 200, event loop held 0.01s   _flate 0
+handler spin_text_4mb.pdf   14,913 B   9.41s (10.2/9.4/9.5)   http 200, event loop held 9.05s   _flate 0   251 MB
+   3.13.11 on the range, over HTTP: GET /api/health 6.7 s while the same file parsed.
+
+== AUD-P5-10 does not happen here: the same two files that hung on 3.13.11 ==
+upload spin_path_2mb.pdf     6,716 B  22.62s (26.2/25.9/22.6)   263 MB  _flate 1  RuntimeError: Docling unavailable ... (no OCR engine)
+upload path_ops_8mb.pdf     25,028 B  66.74s (66.8/66.7/67.2)   389 MB  _flate 1  ImageTooLarge: a PDF page took too long to render
+   The pre-flight returns; the second file then costs pypdf's walk plus the sandbox's full 60 s page timeout,
+   in the calling process's time, and is refused cleanly.
+
+== the test file ==
+/home/daytona/py318 --version -> Python 3.13.18
+CI env (ENCRYPTION_KEY=64 zeros, GEMINI_API_KEY/ANTHROPIC_API_KEY=dummy, SUPABASE_URL=https://dummy.supabase.co,
+SUPABASE_SERVICE_KEY=dummy-service-key, SESSION_SECRET=dummy-session-secret), at 1f62332f6:
+/home/daytona/py318 -m pytest tests/test_aud1203_p5_uploads.py -q -p no:cacheprovider -rxX
+   14 passed, 29 xfailed in 6.38s        (no XPASS line; the 29 XFAIL lines are the strict ones, AUD-P5-01 to -10)
+3.14.10 (laptop), same env: 14 passed, 29 xfailed.   3.13.11 (range venv), earlier: 13 passed, 30 xfailed.

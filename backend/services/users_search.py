@@ -10,13 +10,17 @@ require_admin.
 
 import base64
 import binascii
+import logging
 from typing import Optional
 
 from db.connection import table
 from db.scope import runs_as_service
 from services.encryption import bind, decrypt_if_present
 from services.open_access import access_filter, gate_open
+from services.ai_plans import attach_tiers
 from services.profiles import get_display_names
+
+logger = logging.getLogger("sapling.users_search")
 
 _DEFAULT_PAGE_SIZE = 50
 _MAX_PAGE_SIZE = 200
@@ -89,6 +93,21 @@ def _attach_roles(users: list[dict]) -> None:
         user["roles"] = by_user.get(user["id"], [])
 
 
+def _attach_ai_tiers(users: list[dict]) -> None:
+    """Each row's AI plan tier (``ai_tier``, ``ai_tier_name``, ``ai_limit_mode``;
+    services/ai_plans).
+    A failed read leaves them out, so the list still loads and shows no tier
+    rather than a wrong one."""
+    try:
+        attach_tiers(users)
+    except Exception as exc:  # noqa: BLE001 — the list loads without its tier column
+        logger.warning("admin users: AI plan tiers unavailable (%s)", type(exc).__name__)
+        for user in users:
+            user.pop("ai_tier", None)
+            user.pop("ai_tier_name", None)
+            user.pop("ai_limit_mode", None)
+
+
 def _still_encrypted(value: Optional[str]) -> bool:
     """Whether a value that already went through decrypt_if_present is still
     ciphertext: it fails soft, so a row sealed under a different ENCRYPTION_KEY
@@ -155,6 +174,7 @@ def paginate_users(
         _attach_names(rows)
         _mark_undecryptable(rows)
         _attach_roles(rows)
+        _attach_ai_tiers(rows)
         return {"users": rows, "total": total, "page": page, "page_size": page_size}
 
     # Search path: name moved to user_profiles, so PostgREST can't filter it
@@ -173,4 +193,5 @@ def paginate_users(
     total = len(filtered)
     page_rows = filtered[offset : offset + page_size]
     _attach_roles(page_rows)
+    _attach_ai_tiers(page_rows)
     return {"users": page_rows, "total": total, "page": page, "page_size": page_size}

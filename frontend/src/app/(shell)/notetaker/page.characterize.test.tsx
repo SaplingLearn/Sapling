@@ -2,7 +2,7 @@
 /**
  * Characterization of the notetaker screen's top-level wiring, pinned before
  * `NotetakerScreen` was split for the complexity budget: the loading and
- * empty states, the four-rail layout (styles + aria-hidden per fullscreen
+ * empty states, the four-rail layout (styles + inert per fullscreen
  * mode), Escape handling, the course / concept pickers, tags, the agent
  * actions not already covered by page.stateMachines.test.tsx, the list
  * filters, and that switching notes reuses the editor's DOM (no remount)
@@ -163,20 +163,39 @@ function layout(container: HTMLElement) {
 }
 
 describe("loading and empty states", () => {
-  it("shows the loading copy until the first load settles", async () => {
-    vi.mocked(getCourses).mockReturnValue(new Promise(() => {}));
+  it("shows the editor layout's skeleton until the first load settles", async () => {
+    let release!: (v: { courses: EnrolledCourse[] }) => void;
+    vi.mocked(getCourses).mockReturnValue(new Promise((resolve) => { release = resolve; }));
     const { container } = render(<NotetakerPage />);
-    expect(screen.getByText("Loading notes…")).toBeInTheDocument();
-    expect(container.firstElementChild as HTMLElement).toHaveTwStyle({
-      display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "var(--text-muted)", fontSize: "13px",
-    });
+    const loading = screen.getByTestId("notetaker-skeleton");
+    expect(container.firstElementChild).toBe(loading);
+    expect(loading.getAttribute("aria-busy")).toBe("true");
+    expect((loading.firstElementChild as HTMLElement).children).toHaveLength(4);
     expect(screen.queryByPlaceholderText("Untitled note")).toBeNull();
+
+    // The loaded screen's own frame, so nothing moves when the notes land:
+    // the root, the rail row, the four rails (the chat rail closed) and the
+    // editor's frame style the same before and after.
+    const frame = () => {
+      const l = layout(container);
+      return {
+        root: twStyle(container.firstElementChild as HTMLElement).cssText,
+        row: twStyle(l.row).cssText,
+        rails: [l.list, l.editor, l.detail, l.chat].map((r) => twStyle(r).cssText),
+        editorFrame: twStyle(l.editor.firstElementChild as HTMLElement).cssText,
+      };
+    };
+    const skeleton = frame();
+    expect(skeleton.root).toContain("height: 100%");
+    release({ courses: [COURSE, COURSE_2] });
+    await screen.findByPlaceholderText("Untitled note");
+    expect(frame()).toEqual(skeleton);
   });
 
-  it("shows the loading copy while the user is not ready, without fetching", () => {
+  it("shows the skeleton while the user is not ready, without fetching", () => {
     userState = { userId: null, userReady: false };
     render(<NotetakerPage />);
-    expect(screen.getByText("Loading notes…")).toBeInTheDocument();
+    expect(screen.getByTestId("notetaker-skeleton")).toBeInTheDocument();
     expect(getCourses).not.toHaveBeenCalled();
   });
 
@@ -271,17 +290,17 @@ describe("four-rail layout", () => {
     ],
   };
 
-  it("pins rail styles and aria-hidden in normal and fullscreen modes, toggled by the button and Escape", async () => {
+  it("pins rail styles and inert in normal and fullscreen modes, toggled by the button and Escape", async () => {
     const { container } = await renderPage();
     const snapshot = (l: ReturnType<typeof layout>) => ({
       row: twStyle(l.row).cssText,
-      list: [twStyle(l.list).cssText, l.list.getAttribute("aria-hidden")],
+      list: [twStyle(l.list).cssText, String(l.list.hasAttribute("inert"))],
       editor: [
         twStyle(l.editor).cssText,
         (l.editor.firstElementChild as HTMLElement).getAttribute("style"),
       ],
-      detail: [twStyle(l.detail).cssText, l.detail.getAttribute("aria-hidden")],
-      chat: [twStyle(l.chat).cssText, l.chat.getAttribute("aria-hidden")],
+      detail: [twStyle(l.detail).cssText, String(l.detail.hasAttribute("inert"))],
+      chat: [twStyle(l.chat).cssText, String(l.chat.hasAttribute("inert"))],
     });
     const normal = layout(container);
     expect(snapshot(normal)).toEqual(NORMAL);

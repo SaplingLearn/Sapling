@@ -53,6 +53,11 @@ vi.mock("./Avatar", () => ({
 vi.mock("./Icon", () => ({
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
 }));
+vi.mock("./ReportIssueFlow", () => ({
+  ReportIssueFlow: ({ onClose }: { onClose: () => void }) => (
+    <div role="dialog" aria-label="Report an issue"><button onClick={onClose}>Close</button></div>
+  ),
+}));
 
 import { SideNav, SIDE_NAV_EXPANDED, SIDE_NAV_COLLAPSED, HOVER_OPEN_MS, HOVER_CLOSE_MS } from "./SideNav";
 import { usePathname } from "next/navigation";
@@ -176,7 +181,9 @@ describe("SideNav — the logo", () => {
   it("shows the wordmark wide and the Sapling symbol narrow, both as a live home link", () => {
     let rail = renderRail(false);
     let home = screen.getByRole("link", { name: "Sapling — home" });
-    expect(home.getAttribute("href")).toBe("/dashboard");
+    // The way back out of the app: the landing, with the `?home=1` the
+    // middleware needs to leave a signed-in visitor there.
+    expect(home.getAttribute("href")).toBe("/?home=1");
     expect(symbolOf(rail)).toHaveTwStyle({ opacity: "0" });
     cleanup();
     rail = renderRail(true);
@@ -238,6 +245,41 @@ describe("SideNav — the account footer", () => {
     const expand = screen.getByRole("button", { name: "Expand sidebar" });
     expect(footerOf(rail).firstElementChild).toBe(expand);
     expect(within(expand).getByText("Collapse")).toHaveTwStyle({ opacity: "0" });
+  });
+
+  it("puts Report, a bug icon, directly above the profile block, Admin or not", () => {
+    for (const admin of [false, true]) {
+      mockUser.isAdmin = admin;
+      const rail = renderRail(true);
+      const report = screen.getByTestId("nav-report-issue");
+      expect(report.parentElement).toBe(footerOf(rail));
+      expect(report.nextElementSibling?.contains(screen.getByRole("link", { name: "Settings" }))).toBe(true);
+      expect(report.getAttribute("aria-label")).toBe("Report an issue");
+      expect(report.getAttribute("title")).toBe("Report an issue");
+      expect(within(report).getByTestId("icon-bug")).toBeTruthy();
+      // Built like Collapse: same row geometry and colours.
+      const collapse = screen.getByRole("button", { name: "Expand sidebar" });
+      expect(report.className).toBe(collapse.className);
+      expect(report.getAttribute("style")).toBe(collapse.getAttribute("style"));
+      cleanup();
+    }
+  });
+
+  it("labels Report in the wide rail and drops the tooltip there", () => {
+    renderRail(false);
+    const report = screen.getByTestId("nav-report-issue");
+    expect(within(report).getByText("Report an issue")).toHaveTwStyle({ opacity: "1" });
+    expect(report.getAttribute("title")).toBeNull();
+  });
+
+  it("opens the report dialog outside the rail, and closes it", () => {
+    const rail = renderRail(true);
+    act(() => screen.getByTestId("nav-report-issue").click());
+    const dialog = screen.getByRole("dialog", { name: "Report an issue" });
+    expect(document.body.contains(dialog)).toBe(true);
+    expect(rail.contains(dialog)).toBe(false);
+    act(() => screen.getByRole("button", { name: "Close" }).click());
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("pins the footer and scrolls only the destinations, scrollbar hidden", () => {
@@ -514,3 +556,63 @@ describe("SideNav — opens on hover", () => {
   });
 });
 
+describe("SideNav — in a recording (the landing page's picture of the app)", () => {
+  beforeEach(() => {
+    mockedUsePathname.mockReturnValue("/");
+    mockUser.userName = "Andres";
+    mockUser.isAuthenticated = false;
+    mockUser.isAdmin = true;
+  });
+  afterEach(() => {
+    mockUser.isAuthenticated = true;
+    mockUser.isAdmin = false;
+    mockedUsePathname.mockReturnValue("/dashboard");
+  });
+
+  const recording = (pathname: string, onNavigate = vi.fn()) => ({ pathname, userName: "Maya", onNavigate });
+  const link = (href: string) => document.querySelector(`[data-app-sidenav] a[data-testid="nav-link-${href.slice(1)}"]`) as HTMLAnchorElement;
+  const marked = (href: string) => link(href).style.fontWeight;
+
+  it("stands on the recording's page under the sample student's name, whoever is signed in", () => {
+    render(<SideNav recording={recording("/learn")} />);
+    expect(marked("/learn")).toBe("600");
+    expect(marked("/dashboard")).toBe("400");
+    expect(screen.getByTestId("avatar").textContent).toBe("Maya");
+    expect(screen.queryByText("Andres")).toBeNull();
+    // never the visitor's admin link
+    expect(document.querySelector('[data-app-sidenav] a[href^="/admin"]')).toBeNull();
+  });
+
+  it("a destination tells the recording and never navigates", () => {
+    const onNavigate = vi.fn();
+    render(<SideNav recording={recording("/learn", onNavigate)} />);
+    const press = new MouseEvent("click", { bubbles: true, cancelable: true });
+    act(() => { link("/dashboard").dispatchEvent(press); });
+    expect(onNavigate).toHaveBeenCalledWith("/dashboard");
+    expect(press.defaultPrevented).toBe(true);
+  });
+
+  it("follows the recording from page to page, closing as the app's rail does on a navigation", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<SideNav recording={recording("/learn")} />);
+    const rail = document.querySelector("[data-app-sidenav]") as HTMLElement;
+    act(() => { fireEvent.pointerEnter(rail, { pointerType: "mouse" }); });
+    act(() => { vi.advanceTimersByTime(HOVER_OPEN_MS); });
+    expect(rail.getAttribute("data-floating")).toBe("open");
+    rerender(<SideNav recording={recording("/dashboard")} />);
+    expect(rail.getAttribute("data-floating")).toBe("closed");
+    expect(marked("/dashboard")).toBe("600");
+    expect(marked("/learn")).toBe("400");
+    vi.useRealTimers();
+  });
+
+  it("is marked, so a phone's picture of the desktop app keeps its rail (components.css)", () => {
+    const { unmount } = render(<SideNav recording={recording("/dashboard")} />);
+    expect(document.querySelector("[data-app-sidenav]")!.hasAttribute("data-recorded")).toBe(true);
+    expect(document.querySelector("[data-sidenav-slot]")!.hasAttribute("data-recorded")).toBe(true);
+    unmount();
+    mockUser.isAuthenticated = true;
+    render(<SideNav />);
+    expect(document.querySelector("[data-app-sidenav]")!.hasAttribute("data-recorded")).toBe(false);
+  });
+});

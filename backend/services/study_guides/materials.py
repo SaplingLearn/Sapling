@@ -1,28 +1,30 @@
 """The documents a study guide is made from: the class's materials, the set
 suggested for a scope, their text for the prompt, and what arrived since.
 
-Only the student's own ``documents`` rows are read, never the shared
-``course_chunks`` pool, so a classmate's material cannot reach a guide.
+Only the student's own ``documents`` rows are read, through the grounding
+base's ``study_guide`` profile (`services/grounding`), never a classmate's
+material: a section's passages too come only from these documents' own
+chunks (`SourcePassage`).
 """
 from __future__ import annotations
 
-import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 
-from db.connection import pg_quote_value, table
+from db.connection import table
 from models.study_guide import MaterialOption, Source
-from services.encryption import bind, decrypt, decrypt_json_column
-from services.study_guides.scopes import MAX_ID_CHARS, Scope
+from services import grounding
+from services.study_guides.scopes import Scope
 
-logger = logging.getLogger(__name__)
+profiles = grounding.profiles
 
 #: The source budget, as the topic outline reads the same columns
-#: (`services/topic_checklist_service.py`).
-MAX_SOURCES = 30
-MAX_SOURCE_CHARS = 10_000
-MAX_TOTAL_CHARS = 60_000
+#: (`services/topic_checklist_service.py`); the profile holds it.
+MAX_SOURCES = profiles.STUDY_GUIDE_MAX_SOURCES
+MAX_SOURCE_CHARS = profiles.STUDY_GUIDE_SOURCE_CHARS
+MAX_TOTAL_CHARS = profiles.STUDY_GUIDE_TOTAL_CHARS
+#: A source's id is its document's, prefixed.
+DOCUMENT_PREFIX = "document:"
 
 SYLLABUS = "syllabus"
 LECTURE_CATEGORIES = ("lecture_notes", "slides")
@@ -36,6 +38,17 @@ class SourceText:
     label: str
     source: Source
     concepts: list[str]
+    text: str
+
+
+@dataclass(frozen=True)
+class SourcePassage:
+    """A passage of one of the guide's sources, retrieved for one section:
+    more of that document than its share of the budget held. It is cited as
+    its source (``label``, ``source_id``). ``text`` is not wrapped."""
+
+    label: str
+    source_id: str
     text: str
 
 
@@ -92,7 +105,7 @@ def suggest_materials(
     syllabus. With no date, or nothing in that window, it takes every
     material but the syllabus. Past the `MAX_SOURCES` a guide reads, the
     newest are suggested: the oldest material is the one left out, as the
-    source budget leaves it out (`_arows`).
+    source budget leaves it out (`aload_sources`).
     """
     if scope.kind == "course":
         chosen = materials
@@ -105,127 +118,25 @@ def suggest_materials(
 # ── Source text for the prompt ────────────────────────────────────────────────
 
 
-async def _arows(
-    user_id: str, offering_id: str, material_ids: list[str], columns: str,
-) -> list[dict]:
-    """The chosen documents, oldest first. An id that is not the student's,
-    not in the class or deleted matches nothing and is left out.
-
-    Past the budget the last ids given are the ones read. Callers give them
-    oldest first, with the lectures new to a guide at the end, so it is the
-    oldest material that is left out and never the new."""
-    known = [i for i in dict.fromkeys(material_ids) if len(i) <= MAX_ID_CHARS]
-    ids = known[-MAX_SOURCES:]
-    if not ids:
-        return []
-    return await table("documents").aselect(
-        columns,
-        filters=_live(
-            user_id,
-            offering_id=f"eq.{offering_id}",
-            id=f"in.({','.join(pg_quote_value(i) for i in ids)})",
-        ),
-        order="created_at.asc,id.asc",
-    ) or []
-
-
-def _column(row: dict, column: str, *, as_json: bool = False) -> Any:
-    """One column of a document opened (JSON when ``as_json``), or None when
-    it is empty or cannot be read (a wrong key, a damaged or moved value, not
-    JSON). An unreadable column is left out with a warning and costs the
-    document only that column; its value is never used as text. Bound to the
-    document's id (M13)."""
-    value = row.get(column)
-    if not value:
-        return None
-    try:
-        binding = bind("documents", column, row)
-        if as_json:
-            return decrypt_json_column(value, bind=binding)
-        return decrypt(value, bind=binding)
-    except Exception as exc:
-        logger.warning(
-            "study guide: document %s %s did not decrypt (%s); left out",
-            row.get("id"), column, type(exc).__name__,
-        )
-        return None
-
-
-def _notes(row: dict) -> list[tuple[str, str]]:
-    """The document's ``concept_notes`` as (name, description) pairs. Notes
-    stored before encryption (plain JSON) read as they are
-    (``decrypt_json_column``); notes that are not a list of notes (a sentence
-    some old rows hold) are none."""
-    raw = _column(row, "concept_notes", as_json=True)
-    if not isinstance(raw, list):
-        return []
-    pairs = [
-        (str(n.get("name") or "").strip(), str(n.get("description") or "").strip())
-        for n in raw if isinstance(n, dict)
-    ]
-    return [(name, description) for name, description in pairs if name]
-
-
-def _text(row: dict, column: str) -> str:
-    text = _column(row, column)
-    return text.strip() if isinstance(text, str) else ""
-
-
-def _concepts(row: dict) -> list[str]:
-    return [name for name, _ in _notes(row)]
-
-
 def _kind(file_name: str) -> str:
     _, dot, extension = file_name.rpartition(".")
     return extension.upper() if dot and extension.isalnum() and len(extension) <= 5 else "FILE"
 
 
-def _note_lines(notes: list[tuple[str, str]]) -> str:
-    lines = [f"- {name}: {description}" if description else f"- {name}" for name, description in notes]
-    return "Key concepts:\n" + "\n".join(lines) if lines else ""
-
-
-def _unlabelled(row: dict) -> SourceText:
-    """One row as a source with its whole text, before labels and budget.
-    Old rows have no ``extracted_text``; they read from the other two. Each
-    column is read on its own, so one that does not decrypt costs only
-    itself."""
-    notes = _notes(row)
-    summary = _text(row, "summary")
-    body = _text(row, "extracted_text")
-    parts = [f"Summary: {summary}" if summary else "", _note_lines(notes), body]
+def _source_text(doc: grounding.SourceDoc) -> SourceText:
     return SourceText(
-        label="",
-        source=Source(
-            id=f"document:{row['id']}",
-            name=row["file_name"][:200],
-            kind=_kind(row["file_name"]),
-        ),
-        concepts=[name for name, _ in notes],
-        text="\n\n".join(part for part in parts if part),
+        label=doc.label,
+        source=Source(id=f"{DOCUMENT_PREFIX}{doc.id}", name=doc.file_name[:200], kind=_kind(doc.file_name)),
+        concepts=doc.concepts,
+        text=doc.body,
     )
-
-
-def _decrypted(rows: list[dict], read) -> list:
-    """``read(row)`` for every row that can be read. One that cannot is left
-    out with a warning, so a single bad row cannot fail the guide (a column
-    that does not decrypt is already left out on its own, `_column`)."""
-    out = []
-    for row in rows:
-        try:
-            out.append(read(row))
-        except Exception as exc:  # a wrong key, a damaged value, not JSON
-            logger.warning(
-                "study guide: document %s did not decrypt (%s); left out",
-                row.get("id"), type(exc).__name__,
-            )
-    return out
 
 
 def source_chars(count: int) -> int:
     """Characters each of ``count`` sources may bring. An even share of the
     total, so the last material chosen is read as much as the first."""
-    return min(MAX_SOURCE_CHARS, MAX_TOTAL_CHARS // max(count, 1))
+    share = grounding.source_chars(count, profiles.STUDY_GUIDE_DOCUMENTS)
+    return MAX_SOURCE_CHARS if share is None else share
 
 
 async def aload_sources(
@@ -233,17 +144,13 @@ async def aload_sources(
 ) -> list[SourceText]:
     """The chosen documents as labelled sources (``S1``, ``S2``, ... oldest
     first), each with its concept names and its text within the budget. A
-    document with nothing to read is left out."""
-    rows = await _arows(
-        user_id, offering_id, material_ids,
-        "id,file_name,summary,concept_notes,extracted_text",
-    )
-    sources = [s for s in _decrypted(rows, _unlabelled) if s.text]
-    share = source_chars(len(sources))
-    return [
-        replace(source, label=f"S{number}", text=source.text[:share])
-        for number, source in enumerate(sources, start=1)
-    ]
+    document with nothing to read is left out. Past the budget the last ids
+    given are the ones read: callers give them oldest first, with the
+    lectures new to a guide at the end, so it is the oldest material that is
+    left out and never the new."""
+    read = profiles.study_guide_documents(material_ids)
+    docs = await grounding.aread_documents(user_id, read, offering_ids=[offering_id])
+    return [_source_text(doc) for doc in docs]
 
 
 async def aload_concepts(
@@ -251,8 +158,40 @@ async def aload_concepts(
 ) -> list[str]:
     """The chosen documents' concept names, oldest document first. The planned
     outline needs only these, so the documents' text is not read."""
-    rows = await _arows(user_id, offering_id, material_ids, "id,concept_notes")
-    return [name for names in _decrypted(rows, _concepts) for name in names]
+    return await grounding.aconcept_names(
+        user_id, material_ids, offering_ids=[offering_id], max_sources=MAX_SOURCES,
+    )
+
+
+def document_id(source: SourceText) -> str:
+    """The ``documents`` id a source was read from."""
+    return source.source.id.removeprefix(DOCUMENT_PREFIX)
+
+
+def _squeezed(text: str) -> str:
+    return " ".join(text.split())
+
+
+async def aload_passages(user_id: str, sources: list[SourceText], query: str) -> list[SourcePassage]:
+    """Passages of ``sources`` that bear on ``query`` (a section's concept),
+    best first, each under its source's label: the later parts of a long
+    lecture that its share of the budget cut off. Only these documents' own
+    chunks, and only rows the student uploaded or contributed to, never the
+    class's pool (the ``study_guide_section`` profile). A passage the
+    source's text already holds is left out.
+
+    [] when retrieval is off (function mode, no key), fails or finds nothing:
+    the section is written from the sources alone, as before passages."""
+    by_doc = {document_id(source): source for source in sources}
+    read = profiles.study_guide_passages(query, list(by_doc))
+    found = await grounding.aread_passages(user_id, read, feature=profiles.STUDY_GUIDE)
+    out: list[SourcePassage] = []
+    for passage in found.passages:
+        source = by_doc.get(passage.doc_id or "")
+        if source is None or _squeezed(passage.text) in _squeezed(source.text):
+            continue
+        out.append(SourcePassage(label=source.label, source_id=source.source.id, text=passage.text))
+    return out
 
 
 # ── New lectures since a guide was made ───────────────────────────────────────

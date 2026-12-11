@@ -8,6 +8,8 @@
  */
 
 import React from "react";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import type { QuizActions } from "@/lib/quiz/useQuizSession";
@@ -30,6 +32,9 @@ vi.mock("./AskPanel", () => ({
     askProps.last = props;
     return props.open ? <div data-testid="ask-stub" /> : null;
   },
+}));
+vi.mock("./StudyGuideDrawer", () => ({
+  StudyGuideDrawer: () => null,
 }));
 
 const CONCEPT: QuizConceptSummary = {
@@ -83,6 +88,7 @@ function makeSession(over: Partial<QuizSession> = {}): QuizSession {
     deliveredShort: false,
     sourceAttemptId: null,
     reserved: null,
+    prereq: null,
     ...over,
   };
 }
@@ -166,9 +172,38 @@ describe("QuizQuestion — header and grounding", () => {
       }),
       { concept: { ...CONCEPT, courseCode: "", color: "" } },
     );
-    expect(screen.getByText("Recursion")).toHaveClass("quiz-question__concept");
+    expect(screen.getByTestId("quiz-question-meta").querySelector(".quiz-question__concept"))
+      .toHaveTextContent("Recursion");
     expect(document.querySelector(".quiz-question__header .badge")).toBeNull();
-    expect(screen.queryByText("MEDIUM")).toBeNull();
+    expect(screen.queryByText("Medium")).toBeNull();
+  });
+
+  it("names the concept with its course; the level is the dot, not a chip", () => {
+    renderScreen(makeSession({ cursor: 1 }));
+    const meta = screen.getByTestId("quiz-question-meta");
+    expect(meta.querySelector(".quiz-question__concept")).toHaveTextContent("Recursion · CS101");
+    expect(screen.queryByTestId("quiz-tier-chip")).toBeNull();
+    // The page's own TopBar names the quiz: no session strip of its own.
+    expect(screen.queryByTestId("quiz-session-top")).toBeNull();
+  });
+
+  it("keeps main's footer: Leave | pager | Submit, with Submit the primary and the stem open", () => {
+    renderScreen(makeSession({ cursor: 1 }));
+    expect(screen.getByTestId("quiz-leave")).toHaveTextContent("Leave");
+    expect(screen.getByTestId("quiz-submit-answer")).toHaveClass("btn", "btn--primary");
+    expect(screen.getByTestId("quiz-submit-answer")).toHaveTextContent("Submit");
+    const prompt = screen.getByTestId("quiz-panel").querySelector(".quiz-question__prompt");
+    expect(prompt).not.toBeNull();
+    expect(prompt!.closest(".card")).toBeNull();
+  });
+
+  it("W7.4: confidence row CSS stays visible under the answer (not collapsed by session chrome)", () => {
+    const css = fs.readFileSync(path.resolve(__dirname, "question.css"), "utf8");
+    const rule = css.match(/\.quiz-question__confidence\s*\{([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    expect(rule![1]).toMatch(/flex-shrink:\s*0/);
+    expect(rule![1]).toMatch(/margin-top:\s*var\(--quiz-q-confidence-mt\)/);
+    expect(rule![1]).not.toMatch(/display:\s*none|visibility:\s*hidden|height:\s*0|opacity:\s*0\b/);
   });
 
   it("shows the question's own difficulty over the quiz's", () => {
@@ -227,7 +262,7 @@ describe("QuizQuestion — every verdict line", () => {
         items: [item(0, { selectedIndex: 2, verdict: { ...wrongB, correctAnswer: "The exit" } }), item(1), item(2)],
       }),
     );
-    expect(feedback()).toHaveTextContent("Not quite — the expected answer is The exit.");
+    expect(feedback()).toHaveTextContent("Not quite. The expected answer is The exit.");
   });
 
   it("shows a correct answer's explanation alone in the card", () => {
@@ -259,7 +294,7 @@ describe("QuizQuestion — every verdict line", () => {
       }),
     );
     const line = feedback().querySelector(".quiz-question__verdict-line")!;
-    expect(line).toHaveTextContent("Not quite — the expected answer is x2 + 1.");
+    expect(line).toHaveTextContent("Not quite. The expected answer is x2 + 1.");
     expect(line.querySelector(".quiz-question__verdict-expr sup")).toHaveTextContent("2");
     expect(document.querySelector(".quiz-question__written")).toHaveClass("quiz-question__written--symbolic");
     expect(document.querySelector(".quiz-written")).toHaveAttribute("data-verdict", "incorrect");
@@ -281,7 +316,7 @@ describe("QuizQuestion — at-end reveal rules", () => {
       }),
     );
     expect(feedback()).toHaveAttribute("data-outcome", "incorrect");
-    expect(feedback()).toHaveTextContent("Not quite — the answer is B.");
+    expect(feedback()).toHaveTextContent("Not quite. The answer is B.");
     expect(screen.getByTestId("quiz-next")).toHaveTextContent("See results");
     expect(document.activeElement).toBe(feedback());
   });

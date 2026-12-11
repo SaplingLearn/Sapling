@@ -8,7 +8,7 @@ import db.seed_local_rich as rich
 import db.seed_local_study as study
 from db import local_study_data, seed_helpers as h, seed_local_owner as owner_seed
 from e2e_oracles import judges
-from e2e_oracles.gather import _CIPHERTEXT_MANIFEST
+from e2e_oracles.gather import ciphertext_manifest
 from models.study_guide import GuideContent
 from services.encryption import ENCRYPTED_COLUMNS, bind, decrypt, decrypt_json, encrypt
 from services import profiles
@@ -26,6 +26,52 @@ def test_guard_allows_local(monkeypatch):
     monkeypatch.setenv("APP_ENV", "local")
     monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321")
     rich._guard_local()  # no raise
+
+
+# ── PKG-14 final fix round: seeded tiers follow the launch cuts (A95) ────────
+
+
+def _seeded_graph_nodes(monkeypatch) -> list[dict]:
+    """Every graph_nodes row the rich seed writes (seed_graph + the loop users),
+    captured at the helper seam — no database."""
+    from unittest.mock import MagicMock
+
+    rows: list[dict] = []
+
+    def upsert(name, row, **kw):
+        if name == "graph_nodes":
+            rows.append(dict(row))
+
+    monkeypatch.setattr(rich.h, "upsert", upsert)
+    monkeypatch.setattr(rich.h, "insert_if_absent", lambda *a, **k: None)
+    monkeypatch.setattr(rich, "table", lambda name: MagicMock(select=MagicMock(return_value=[])))
+    rich.seed_graph()
+    rich.seed_learning_loop()
+    return rows
+
+
+def test_every_seeded_tier_is_tier_for_its_score(monkeypatch):
+    from learning.bkt import tier_for
+
+    rows = _seeded_graph_nodes(monkeypatch)
+    assert rows, "the seed writes no graph_nodes rows"
+    for row in rows:
+        assert row["mastery_tier"] == tier_for(row["mastery_score"]), row["id"]
+
+
+def test_the_seeded_student_covers_every_tier(monkeypatch):
+    """frontend/e2e/graph.spec.ts's journey guard: the rich seed has a node in
+    EVERY tier for rich-user-active — after the launch cuts (mastered ≥ 0.95)."""
+    from learning.bkt import tier_for
+
+    tiers = {
+        tier_for(score)
+        for nodes in rich._GRAPH_NODES.values()
+        for _id, _name, score in nodes
+    }
+    assert tiers == {"mastered", "learning", "struggling", "unexplored"}
+    active = [r for r in _seeded_graph_nodes(monkeypatch) if r["user_id"] == rich.USER_ACTIVE]
+    assert {r["mastery_tier"] for r in active} == tiers
 
 
 def test_guard_allows_test_environment(monkeypatch):
@@ -137,7 +183,7 @@ def test_owner_chunks_key_on_course_code_and_invite_codes_are_joinable(local_dat
 def test_owner_seed_keeps_oracle_ciphertext_and_foreign_keys_clean(database, request):
     local_database = request.getfixturevalue(database)
     _seed_personal()
-    for table_name, pk, column in _CIPHERTEXT_MANIFEST:
+    for table_name, pk, column in ciphertext_manifest():
         # .get: the database, not the study seed, numbers an outline row.
         rows = [row for row in local_database.rows[table_name] if row.get(column) is not None]
         pairs = [(row.get(pk), row[column]) for row in rows]
@@ -309,7 +355,7 @@ def test_two_owners_get_independent_datasets_and_sample_fixtures_remain_unchange
     rich.main(["--owner-user-id", "user-second-owner"])
     assert [row for row in local_database.rows["graph_nodes"] if row["user_id"] == rich.USER_ACTIVE] == baseline_nodes
     assert all(row in local_database.rows["assignments"] for row in baseline_assignments)
-    assert len(local_database.rows["graph_nodes"]) == 39
+    assert len(local_database.rows["graph_nodes"]) == 39 + len(rich.LOOP_USERS) * rich.SEED_LOOP_CONCEPTS
     assert len(local_database.rows["rooms"]) == 6
 
 
@@ -424,6 +470,31 @@ def test_owner_seed_existence_probes_select_only_key_columns(local_database):
     assert chunk_probes == {"id"}
 
 
+def test_default_seed_retains_learning_loop_assets(local_database):
+    """The owner-aware CLI must still supply the full function-mode E2E bank."""
+    rich.main([])
+    expected_nodes = {
+        rich.loop_node_id(user_id, slug)
+        for user_id in rich.LOOP_USERS
+        for slug, _name, _text in rich.LOOP_NODES
+    }
+    nodes = [row for row in local_database.rows["graph_nodes"] if row["user_id"] in rich.LOOP_USERS]
+    assert {row["id"] for row in nodes} == expected_nodes
+    assert len(local_database.rows["check_items"]) == rich.SEED_LOOP_CONCEPTS * rich.SEED_LOOP_ITEMS_PER_CONCEPT
+    assert {row["user_id"] for row in local_database.rows["llm_usage"]} == {rich.USER_CAPPED}
+    assert any(row["id"] == rich.LOOP_DOC_ID for row in local_database.rows["documents"])
+
+
+def test_owner_seed_does_not_copy_loop_qa_identity_or_budget(local_database):
+    """Automatic owner samples cannot seed unrelated QA learning/billing state."""
+    _seed_personal()
+    assert not any(row["id"] in rich.LOOP_USERS for row in local_database.rows["users"])
+    assert not any(row["user_id"] in rich.LOOP_USERS for row in local_database.rows["graph_nodes"])
+    assert local_database.rows["check_items"] == []
+    assert local_database.rows["llm_usage"] == []
+    assert local_database.rows["feature_flags"] == []
+
+
 # ── the study dataset: an account's first seed only ─────────────────────────
 
 
@@ -529,7 +600,17 @@ def test_a_first_seed_that_stopped_before_the_study_dataset_gets_it_on_the_next_
 # ── the default dataset: the baseline every other lane asserts on ───────────
 
 #: sha256 of the default dataset, encrypted columns decrypted (see _digest).
-BASELINE_DIGEST = "8a9c6974d31c7c1790ed946084d5e354cbf5aeccb8fc4cf75b588df785d5ecef"  # M8: min_mistake_contributors on the stats rows
+#: Includes the learning loop's seed (the loop users, the check-item bank, the
+#: capped student's spend and due card), M8's min_mistake_contributors, the
+#: active student's finished Tutor plan (seed_plans), the two sessions rows
+#: without the dead `name` column (main), and the CS101 syllabus's three
+#: concepts (a study guide is written as the outline planned from them).
+BASELINE_DIGEST = "e737bef34cc90cd7744c30eaaff1fb54afe81eebff95a1573647ed51dc3c41c4"
+
+#: Stamped from the clock on every seed, by design (seed_learning_loop: the
+#: capped student's spend and due card must be "today" on every run), so the
+#: digest reads them as a marker.
+_CLOCK_COLUMNS = {("flashcards", "due_at"), ("llm_usage", "created_at")}
 
 
 _SEALED = {(spec.table, spec.column) for spec in ENCRYPTED_COLUMNS}
@@ -546,7 +627,12 @@ def _digest(db) -> str:
         except Exception:
             return value
 
-    rows = {name: [{key: plain(name, key, value, row) for key, value in row.items()}
+    def cell(name, key, value, row):
+        if (name, key) in _CLOCK_COLUMNS and value is not None:
+            return "<now>"
+        return plain(name, key, value, row)
+
+    rows = {name: [{key: cell(name, key, value, row) for key, value in row.items()}
                    for row in table_rows]
             for name, table_rows in sorted(db.rows.items())}
     return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
@@ -556,9 +642,72 @@ def test_the_default_dataset_is_unchanged_and_never_runs_the_study_seed(monkeypa
     """The `rich-*` accounts are what the E2E journeys, the oracles and the
     integration suite assert on, row for row. If this fails because the
     dataset was changed on purpose, check those lanes, then update the digest."""
+    import config
+
     db = _database(monkeypatch)
     db.rows["users"], db.rows["user_profiles"] = [], []  # no developer account: the fixtures only
+    # The capped student's spend is priced off the daily cap: pin the
+    # owner-approved default, which a local .env may raise for dev testing.
+    monkeypatch.setattr(config, "STUDENT_DAILY_BUDGET_USD", 0.20)
     monkeypatch.setattr(study, "apply", lambda *_, **__: pytest.fail("the study seed ran"))
     rich.main([])
     assert not any(str(row.get("id", "")).startswith("study-") for rows in db.rows.values() for row in rows)
     assert _digest(db) == BASELINE_DIGEST
+
+
+class _ConflictRecorder:
+    """Writer stand-in that only records what each upsert keys on."""
+
+    def __init__(self):
+        self.targets = []
+
+    def upsert(self, table_name, row, on_conflict):
+        self.targets.append((table_name, on_conflict))
+
+    def insert_if_absent(self, table_name, row_id, row):
+        pass
+
+
+def test_rooms_upsert_on_the_primary_key_not_the_invite_code():
+    """#610. `rooms.id` is the PK; `invite_code` is a UNIQUE column that other
+    local tooling (db/seed_showcase.py) rewrites. Keyed on the code, a re-seed
+    after that rewrite matched nothing and collided on `rooms_pkey` instead."""
+    recorder = _ConflictRecorder()
+
+    rich.seed_rooms(writer=recorder)
+
+    assert ("rooms", "id") in recorder.targets
+    assert not any(name == "rooms" and target == "invite_code"
+                   for name, target in recorder.targets)
+
+
+def test_a_rich_reseed_after_the_showcase_overlay_restores_the_rooms(local_database, monkeypatch):
+    """The two-seed round trip #610 broke: rich → showcase overlay → rich.
+
+    The overlay renames both rooms and both invite codes for the /gallery
+    captures. The second rich seed used to find no row under the old code, fall
+    through to an INSERT and die on the primary key — a PostgREST 409 that
+    aborted the seed and, with it, `e2e-up`. Now it writes its own name and code
+    back over the overlay's, so the round trip settles exactly where it started.
+    """
+    import db.seed_showcase as showcase
+
+    monkeypatch.setattr(showcase, "table", local_database.table)
+
+    rich.seed_rooms()
+    baseline = deepcopy(local_database.rows["rooms"])
+    assert {row["invite_code"] for row in baseline} == {"RICH-CS101", "RICH-LOUNGE"}
+
+    showcase.overlay_rooms()
+    assert {row["invite_code"] for row in local_database.rows["rooms"]} == {
+        "CS101-FALL", "LATE-NIGHT"}
+
+    rich.seed_rooms()
+
+    assert local_database.rows["rooms"] == baseline
+    assert len(local_database.rows["rooms"]) == 2
+
+    # And the overlay is still idempotent from there.
+    showcase.overlay_rooms()
+    showcase.overlay_rooms()
+    assert len(local_database.rows["rooms"]) == 2

@@ -2,6 +2,9 @@
 
 import { SaplingWordmark } from '@/components/SaplingWordmark';
 import { cn } from "@/lib/cn";
+import { SAPLING_SYMBOL_SRC, saplingSymbolWidth } from "@/lib/saplingSymbol";
+
+const SYMBOL_HEIGHT = 65;
 
 export function IntroOverlay({
   heroMounted,
@@ -18,7 +21,7 @@ export function IntroOverlay({
       className={cn("fixed inset-0 z-60 items-center justify-center bg-[#f2f4f0] [background-image:radial-gradient(ellipse_100%_70%_at_50%_30%,_rgba(255,255,255,0.9)_0%,_transparent_62%)] [transition:opacity_700ms_cubic-bezier(0.22,1,0.36,1)]", introGone ? "hidden" : "flex", heroMounted ? "opacity-0" : "opacity-100", heroMounted ? "pointer-events-none" : "pointer-events-auto")}
     >
       <div className="flex flex-col items-center">
-        <img src="/design/sapling/originals/logo-symbol.svg" alt="" aria-hidden="true" width={46} height={65} />
+        <img src={SAPLING_SYMBOL_SRC} alt="" aria-hidden="true" width={saplingSymbolWidth(SYMBOL_HEIGHT)} height={SYMBOL_HEIGHT} />
         <div
           className="mt-[13px] font-serif font-bold text-[33px] tracking-[-0.025em] text-brand-forest leading-none whitespace-nowrap [animation:s1Word_2.4s_cubic-bezier(0.22,1,0.36,1)_both]"
         >

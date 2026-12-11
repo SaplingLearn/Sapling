@@ -470,3 +470,5 @@ def test_misconceptions_read_asks_only_for_rows_that_carry_text():
     assert (captured.get("filters") or {}).get("common_misconceptions") == "neq.{}", (
         "the read must spend its row budget on rows that actually carry text"
     )
+
+

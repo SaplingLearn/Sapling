@@ -1,0 +1,73 @@
+/*
+ * The page's colour bands (owner, 2026-12-09: the later sections change
+ * colour, as StudyFetch's do). A band is a full-width ground of its own
+ * under one section, meeting its neighbours at a straight edge. Everything
+ * in it is the section it always was: the band re-points the tokens that
+ * section's classes already read (the moss scale, the brand green and what
+ * sits on it), so its words, rules and buttons turn to suit the ground
+ * without a second set of classes.
+ *
+ *   sand     the dashboard reel: a warm, light ground that is not green,
+ *            so the recorded app's green sidebar stands out on it;
+ *   deep     the journal and the questions: the page's darkest ground,
+ *            moss at its deepest;
+ *   white    the ending and the footer: plain white, the call to action
+ *            the brand's green button on it.
+ *
+ * Deep is a dark ground: Body marks it `data-band="dark"`, which is what
+ * the bar's Sign In reads to turn pale over it (navTheme). Sand and white
+ * keep the page's own ink.
+ */
+.sand {
+  background: #f1e3cf;
+}
+
+/* On a phone the sand has no straight edge at its top (owner, 2026-12-10):
+   it starts in the section before it (`sandLead`, on that section), well
+   above the band, growing out of the page's paper behind that section's
+   cards on eased stops, and is the full sand where the band begins. The
+   band's foot keeps its straight edge. The same sand throughout, with its
+   alpha moving, so the fade never passes through grey. */
+@media (max-width: 639px) {
+  .sandLead {
+    --lead: min(40svh, 320px);
+    background: linear-gradient(
+      to bottom,
+      rgb(241 227 207 / 0) calc(100% - var(--lead)),
+      rgb(241 227 207 / 0.12) calc(100% - var(--lead) * 0.7),
+      rgb(241 227 207 / 0.42) calc(100% - var(--lead) * 0.4),
+      rgb(241 227 207 / 0.8) calc(100% - var(--lead) * 0.15),
+      #f1e3cf 100%
+    );
+  }
+}
+
+.white {
+  background: #ffffff;
+}
+
+.deep {
+  position: relative;
+  background: #1c2614;
+  color: var(--moss-900);
+  /* The words: warm neutrals, so nothing on the dark reads as green. */
+  --band-ink: #efe9dd;
+  --moss-900: #f7f4ee;
+  --moss-700: #ddd6ca;
+  --moss-500: #b5ad9f;
+  --moss-400: #9d9588;
+  --moss-300: #877f73;
+  /* Hairlines and washes: the band's pale ink, thinned. */
+  --moss-200: color-mix(in srgb, var(--band-ink) 28%, transparent);
+  --moss-100: color-mix(in srgb, var(--band-ink) 17%, transparent);
+  --moss-75: color-mix(in srgb, var(--band-ink) 11%, transparent);
+  --moss-50: color-mix(in srgb, var(--band-ink) 8%, transparent);
+  --moss-25: color-mix(in srgb, var(--band-ink) 5%, transparent);
+  /* The links' hover (components.css `.ld-navlink`). */
+  --ld-ink: var(--moss-900);
+  /* Links and marks: white, not green (owner, 2026-12-09); the underline
+     and weight set a link apart from the words around it. */
+  --brand-forest: #ffffff;
+  --brand-forest-hover: #ffffff;
+  --accent-fg: #1c2614;
+}

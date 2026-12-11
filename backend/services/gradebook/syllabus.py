@@ -12,6 +12,7 @@ from __future__ import annotations
 import uuid
 
 from db.connection import table
+from services.assignment_types import coerce_assignment_type
 from services.encryption import bind, encrypt_if_present
 from services.gradebook.errors import DocumentNotOwned, InvalidCategoryWeights
 
@@ -69,7 +70,10 @@ def apply_syllabus_to_enrollment(enr: dict, body) -> None:
             "enrollment_id": enr["id"],
             "title": title,
             "due_date": a.get("due_date"),
-            "assignment_type": a.get("assignment_type"),
+            # The extraction's value, echoed by the review step: coerced to
+            # the column's CHECK list rather than failing the insert.
+            "assignment_type": coerce_assignment_type(
+                a.get("assignment_type"), where="syllabus apply"),
             "notes": encrypt_if_present(a.get("notes"), bind=bind("assignments", "notes", new_id)),
             "category_id": None,
             "points_possible": None,

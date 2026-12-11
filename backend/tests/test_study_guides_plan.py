@@ -39,7 +39,7 @@ def test_weights_follow_the_room_each_tier_gets():
 
 def test_a_weaker_tier_never_gets_less_room():
     for mix in product(TIERS, repeat=5):
-        shares = dict(zip(mix, plan.weights(list(mix), use_history=True)))
+        shares = dict(zip(mix, plan.weights(list(mix), use_history=True), strict=True))
         ranked = [shares[t] for t in ("struggling", "learning", "mastered") if t in shares]
         assert ranked == sorted(ranked, reverse=True), mix
 
@@ -61,8 +61,11 @@ def test_a_long_lopsided_outline_still_gives_every_section_a_point():
 # ── Sections ──────────────────────────────────────────────────────────────────
 
 CONCEPTS = ["Variables", "Loops", "Functions", "Recursion", "Pointers", "Structs"]
+# The skill every screen shows, cut by the one ladder (spec §13 A160,
+# learning/mastery.py::ladder_tier): "mastered" (Proficient) from 0.80,
+# struggling below 0.30, None (never graded) unexplored.
 SCORES = {
-    "Variables": 0.9, "Loops": 0.5, "Functions": 0.3, "Recursion": 0.15, "Pointers": 0.8,
+    "Variables": 0.98, "Loops": 0.5, "Functions": 0.25, "Recursion": 0.15, "Pointers": 0.96,
 }
 
 
@@ -86,7 +89,7 @@ def test_repeated_concepts_are_one_section_under_the_first_spelling():
 
 def test_with_history_the_weakest_concepts_are_kept_in_their_original_order():
     # cram keeps 3 of 6: Structs (not in the tree, counts as 0), Recursion
-    # (0.15) and Functions (0.3), in the order the materials gave them.
+    # (0.15) and Functions (0.25), in the order the materials gave them.
     sections = plan.plan_sections(CONCEPTS, SCORES, depth="cram", use_history=True)
     assert [(s.title, s.tier) for s in sections] == [
         ("Functions", "struggling"), ("Recursion", "struggling"), ("Structs", "unexplored"),
@@ -119,11 +122,48 @@ def test_fewer_concepts_than_the_depth_allows_are_all_kept():
     ]
 
 
+def test_an_update_keeps_its_written_concepts_and_makes_room_for_new_lectures():
+    # A cram guide wrote Variables and Pointers (both mastered, so a fresh
+    # cram plan would drop them); one new lecture adds a section's room.
+    sections = plan.plan_sections(
+        CONCEPTS, SCORES, depth="cram", use_history=True,
+        keep=["variables", "Pointers"], new_count=1,
+    )
+    # The one free place goes to the weakest: Structs, never graded.
+    assert [s.title for s in sections] == ["Variables", "Pointers", "Structs"]
+    sections = plan.plan_sections(
+        CONCEPTS, SCORES, depth="cram", use_history=True, keep=["Variables", "Pointers"], new_count=2,
+    )
+    assert [s.title for s in sections] == ["Variables", "Recursion", "Pointers", "Structs"]
+
+
+def test_a_kept_concept_the_materials_no_longer_name_is_planned_last():
+    sections = plan.plan_sections(["Loops"], {}, depth="cram", use_history=True, keep=["Graphs"])
+    assert [s.title for s in sections] == ["Loops", "Graphs"]
+
+
+def test_materials_that_name_no_concept_plan_nothing_even_on_an_update():
+    assert plan.plan_sections([], {}, depth="cram", use_history=True, keep=["Graphs"]) == []
+
+
 def test_scores_match_concepts_whatever_the_case_and_spacing():
     sections = plan.plan_sections(
-        ["supply  and demand"], {"Supply and Demand": 0.9}, depth="cram", use_history=True,
+        ["supply  and demand"], {"Supply and Demand": 0.98}, depth="cram", use_history=True,
     )
     assert (sections[0].title, sections[0].tier) == ("supply  and demand", "mastered")
+
+
+def test_the_tiers_are_the_ladders_and_a_concept_never_graded_is_not_started():
+    """Spec §13 A160: 0.85 is Proficient on every screen, so its section is
+    one; a concept with no graded answer is Not started and, being unknown,
+    among the weakest."""
+    scores = {"Variables": 0.85, "Loops": 0.5, "Recursion": None, "Pointers": 0.96}
+    sections = plan.plan_sections(
+        ["Variables", "Loops", "Recursion", "Pointers"], scores, depth="cram", use_history=True,
+    )
+    assert [(s.title, s.tier) for s in sections] == [
+        ("Variables", "mastered"), ("Loops", "learning"), ("Recursion", "unexplored"),
+    ]
 
 
 def test_no_concepts_plan_no_sections():
@@ -147,13 +187,13 @@ def reads(monkeypatch):
         calls["concepts"].append((user_id, offering_id, list(material_ids)))
         return CONCEPTS if material_ids else []
 
-    async def amastery(user_id, course_id):
+    async def askills(user_id, course_id):
         calls["mastery"].append((user_id, course_id))
         return SCORES
 
     monkeypatch.setattr(plan, "aresolve_offering", aresolve_offering)
     monkeypatch.setattr(plan, "aload_concepts", aload_concepts)
-    monkeypatch.setattr(plan, "amastery", amastery)
+    monkeypatch.setattr(plan, "askills", askills)
     return calls
 
 

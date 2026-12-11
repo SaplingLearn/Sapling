@@ -159,6 +159,7 @@ def _at_rest(content: GuideContent) -> dict:
     return {
         **content.model_dump(mode="json"),
         **{name: getattr(content, name) for name in ("last_section_number", "materials_read_at")},
+        "plan": None if content.plan is None else [entry.model_dump(mode="json") for entry in content.plan],
     }
 
 

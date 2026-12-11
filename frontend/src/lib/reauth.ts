@@ -73,9 +73,11 @@ export function startReauth(): void {
 }
 
 /**
- * The admin page `startReauth` left from, once, then forgotten. Only an
- * in-app `/admin` path is honoured, so the stash can never send the browser
- * anywhere else (no open redirect).
+ * The admin page `startReauth` left from, or the promo card page a card's
+ * sign-in started from (app/card), once, then forgotten. Only an in-app
+ * `/admin` path or `/card` (optionally with a well-formed `?c=` code) is
+ * honoured, so the stash can never send the browser anywhere else (no open
+ * redirect).
  */
 export function takePostSignInPath(): string | null {
   if (typeof window === 'undefined') return null;
@@ -86,6 +88,7 @@ export function takePostSignInPath(): string | null {
   } catch {
     return null;
   }
-  if (!path || !/^\/admin(?:[/?#]|$)/.test(path)) return null;
+  if (!path) return null;
+  if (!/^\/admin(?:[/?#]|$)/.test(path) && !/^\/card(?:\?c=[A-Za-z0-9_-]{8,64})?$/.test(path)) return null;
   return path;
 }

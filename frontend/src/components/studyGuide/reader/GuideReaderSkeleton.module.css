@@ -1,0 +1,233 @@
+@layer components {
+/* The study-guide reader in outline (GuideReaderSkeleton.tsx). The frames
+   are reader.module.css's and rail.module.css's; this sheet sizes the blocks
+   against the text they stand in for. A text block is centred in its line
+   box: its margin is half of (line height - block height). A block's radius
+   sits on `:global(.skeleton).x` so it outranks the primitive's own. */
+
+/* ── header ──────────────────────────────────────────────────────────────── */
+
+/* The title: reader.module.css .header .title's size on its 1.04 leading. */
+.title {
+  --title-fs: clamp(34px, 4.4vw, 52px);
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+:global(.skeleton).titleLine {
+  width: 82%;
+  height: calc(var(--title-fs) * 0.78);
+  margin: calc(var(--title-fs) * 0.13) 0;
+  border-radius: var(--r-md);
+}
+.titleShort { width: 46%; }
+
+/* The three-dot menu: 44px, 4px down. */
+:global(.skeleton).menu {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-top: var(--sp-2);
+  border-radius: var(--r-md);
+}
+
+/* The deck: 19px italic on a 1.5 leading, two lines. */
+.deck {
+  --deck-fs: 19px;
+  max-width: 58ch;
+  display: flex;
+  flex-direction: column;
+}
+
+.deckLine {
+  width: 100%;
+  height: calc(var(--deck-fs) * 0.8);
+  margin: calc(var(--deck-fs) * 0.35) 0;
+}
+.deckShort { width: 64%; }
+
+/* Chip's own 28px pill: the AI badge, then the goal and depth chips. */
+:global(.skeleton).chip {
+  width: 104px;
+  height: 28px;
+  border-radius: var(--r-full);
+}
+.chip:nth-child(2) { width: 80px; }
+.chip:nth-child(3) { width: 72px; }
+.chipNote { width: 140px; height: 13px; }
+
+/* The space panel (.space, line height 1.45): the 14px title and 13px note,
+   the 12px bar, then SpaceBar's legend, one 13px line 10px under it. */
+.spaceTitle {
+  width: 220px;
+  max-width: 60%;
+  height: calc(var(--fs-base) * 0.8);
+  margin: calc(var(--fs-base) * 0.325) 0;
+}
+.spaceNote {
+  width: 170px;
+  max-width: 40%;
+  height: calc(var(--fs-md) * 0.8);
+  margin: calc(var(--fs-md) * 0.325) 0;
+}
+
+:global(.skeleton).spaceBar {
+  height: 12px;
+  border-radius: var(--r-full);
+}
+
+.spaceLegend {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-9);
+  height: calc(var(--fs-md) * 1.45);
+}
+.spaceLegendItem { width: 190px; max-width: 30%; height: calc(var(--fs-md) * 0.8); }
+.spaceLegendItem:nth-child(2) { width: 150px; }
+
+/* ── the first lines of the guide ────────────────────────────────────────── */
+
+/* .takeaways: its label's 22px line, 10px over the list. */
+.lines {
+  --tk-label-lh: 22px;
+  --tk-label-h: 13px;
+  --tk-rule: 1px;
+  display: flex;
+  flex-direction: column;
+}
+.lines .label {
+  margin: calc((var(--tk-label-lh) - var(--tk-label-h)) / 2) 0
+    calc((var(--tk-label-lh) - var(--tk-label-h)) / 2 + var(--sp-5));
+}
+
+.label { width: 96px; height: 13px; }
+
+/* A takeaway row (.takeawayList li): 14px padding (4px on the first) round
+   a 30px line (the 18px text on the 28px number's baseline), a hairline
+   under every row but the last. */
+.takeaway {
+  height: 18px;
+  margin: calc(var(--sp-7) + var(--sp-3)) 0 calc(var(--sp-7) + var(--sp-3) + var(--tk-rule));
+}
+.takeaway:nth-child(2) { width: 92%; margin-top: calc(var(--sp-2) + var(--sp-3)); }
+.takeaway:last-child { margin-bottom: calc(var(--sp-7) + var(--sp-3)); }
+.takeaway:nth-child(3) { width: 84%; }
+.takeaway:nth-child(4) { width: 70%; }
+
+:global(.skeleton).block {
+  height: 220px;
+  border-radius: var(--r-lg);
+}
+
+/* ── rail ────────────────────────────────────────────────────────────────── */
+
+:global(.skeleton).ring {
+  flex: none;
+  width: 76px;
+  height: 76px;
+  border-radius: var(--r-full);
+}
+
+/* .progressText: the 19px title on a 1.2 leading, then (4px down) the 13px
+   scope on the rail's 1.45. */
+.progressLines { display: flex; flex-direction: column; width: 160px; max-width: 100%; }
+.progressTitle {
+  width: 100%;
+  height: calc(var(--progress-title-fs) * 0.8);
+  margin: calc(var(--progress-title-fs) * 0.2) 0;
+}
+.progressScope {
+  width: 100%;
+  height: calc(var(--fs-md) * 0.8);
+  margin: calc(var(--fs-md) * 0.325) 0;
+}
+.progressShort { width: 62%; }
+
+/* The rail's 15px type on its 1.45 leading. */
+.rail {
+  --progress-title-fs: 19px;
+  --rail-fs: 15px;
+}
+
+/* "In this guide", a 13px label on the rail's leading. */
+.outlineLabel {
+  width: 96px;
+  height: calc(var(--fs-md) * 0.8);
+  margin: calc(var(--fs-md) * 0.325) 0;
+}
+
+/* An outline row: the read mark's 40px column, the title over its status. */
+.outlineRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 48px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* The 22px read mark at the head of its 40px column. */
+:global(.skeleton).outlineMark {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: var(--sp-9);
+  border-radius: var(--r-full);
+}
+
+/* .outlineLink: 6px padding round the bold title (1.25) over the 12px
+   status (1.45). */
+.outlineText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-3) 0;
+}
+
+.outlineTitle {
+  width: 72%;
+  height: calc(var(--rail-fs) * 0.8);
+  margin: calc(var(--rail-fs) * 0.225) 0;
+}
+.outlineStatus {
+  width: 40%;
+  height: calc(var(--fs-sm) * 0.8);
+  margin: calc(var(--fs-sm) * 0.325) 0;
+}
+
+/* "Ask about this guide", on the rail's leading. */
+.askLabel {
+  width: 128px;
+  height: calc(var(--rail-fs) * 0.8);
+  margin: calc(var(--rail-fs) * 0.325) 0;
+}
+
+:global(.skeleton).askInput {
+  flex: 1;
+  height: 40px;
+  border-radius: var(--r-sm);
+}
+
+:global(.skeleton).askSend {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-sm);
+}
+
+/* The note: two 13px lines on the rail's leading. */
+.note {
+  display: flex;
+  flex-direction: column;
+}
+
+.noteLine {
+  width: 100%;
+  height: calc(var(--fs-md) * 0.8);
+  margin: calc(var(--fs-md) * 0.325) 0;
+}
+.noteShort { width: 70%; }
+
+}

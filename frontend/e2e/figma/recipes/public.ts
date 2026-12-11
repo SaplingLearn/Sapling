@@ -226,7 +226,7 @@ function lab(i: number): Recipe {
 
 async function openBeta(page: Page): Promise<void> {
   await openLanding(page);
-  await page.getByRole("button", { name: /Sign up for Beta Testing/ }).first().click();
+  await page.getByRole("button", { name: /Join the beta/ }).first().click();
   await expect(page.locator(".ld-betacard")).toBeVisible({ timeout: T });
   await page.waitForTimeout(500);
 }
@@ -408,7 +408,7 @@ export const RECIPES_PUBLIC: RecipeBook = {
     run: async (page) => {
       await openLanding(page);
       await expect(page.locator(".floating-card").first()).toBeVisible({ timeout: T });
-      await expect(page.getByRole("button", { name: /Sign up for Beta Testing/ }).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: /Join the beta/ }).first()).toBeVisible();
     },
   },
   "landing/nav-visible": {
@@ -655,7 +655,7 @@ export const RECIPES_PUBLIC: RecipeBook = {
     run: async (page) => {
       await openBeta(page);
       await expect(page.getByRole("dialog")).toContainText("Join the");
-      await expect(page.locator(".ld-betasubmit")).toHaveText(/Join the Waitlist/);
+      await expect(page.locator(".ld-betasubmit")).toHaveText(/Join the waitlist/);
     },
   },
   "landing/beta-modal-validation": {
@@ -672,7 +672,7 @@ export const RECIPES_PUBLIC: RecipeBook = {
       await hold(page, SUBSCRIBE, "POST");
       await openBeta(page);
       await betaSubmit(page, "figma.capture@example.com");
-      await expect(page.locator(".ld-betasubmit")).toHaveText(/Planting your node/, { timeout: T });
+      await expect(page.locator(".ld-betasubmit")).toHaveText(/Joining…/, { timeout: T });
     },
   },
   "landing/beta-modal-error": {
@@ -682,7 +682,7 @@ export const RECIPES_PUBLIC: RecipeBook = {
       await openBeta(page);
       await betaSubmit(page, "figma.capture@example.com");
       await expect(page.locator(".ld-betacard [role=alert]")).toBeVisible({ timeout: T });
-      await expect(page.locator(".ld-betasubmit")).toHaveText(/Join the Waitlist/);
+      await expect(page.locator(".ld-betasubmit")).toHaveText(/Join the waitlist/);
     },
   },
   "landing/beta-modal-success": {

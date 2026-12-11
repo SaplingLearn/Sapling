@@ -20,11 +20,15 @@ through this module, and every send goes through ONE path:
         no foreign ids, event_category;
         an exception as a plain frame
         summary — no file I/O)
-      → enqueue ─────────────────────────→ product_analytics flag (bounded
-        (bounded; drop-oldest)               read, failures cached briefly);
-                                             consent_for(actor) (may block: it
-                                             is this thread's job); build the
-                                             $exception_list → capture, or drop
+      → enqueue ─────────────────────────→ drain a BATCH (<= _BATCH_MAX);
+        (bounded; drop-oldest)               product_analytics flag (bounded
+                                             read, failures cached briefly);
+                                             one consent read for the whole
+                                             batch (warm_consent_cache), then
+                                             consent_for(actor) per item (may
+                                             block: it is this thread's job);
+                                             build the $exception_list →
+                                             capture, or drop
 
 The request path does no consent work and no I/O, so no event-loop thread
 ever waits on the database, and a cold consent cache DELAYS an event on the
@@ -40,8 +44,10 @@ Uses:
   no second taxonomy. Routes never call PostHog directly.
 * **LLM analytics** — ``capture_ai_generation``, called only from
   ``agents/usage.py::record_agent_usage`` (the chokepoint every agent run
-  already reports through): a ``$ai_generation`` with model, provider,
-  tokens, cost and trace id — never ``$ai_input`` / ``$ai_output``.
+  already reports through) and, for the topic checklist's receipt (a row its
+  reconcile writes itself), ``events_service.note_written_llm_usage``: a
+  ``$ai_generation`` with model, provider, tokens, cost and trace id — never
+  ``$ai_input`` / ``$ai_output``.
 * **Exceptions** — ``capture_exception`` from main.py's 500 handler. No
   local variables, and ``_scrub_event`` redacts exception messages before
   the SDK queues anything.
@@ -378,18 +384,71 @@ def _ensure_worker() -> None:
         _worker.start()
 
 
+#: Items one worker turn drains before it resolves consent for all of them in
+#: one read (#685). Bounded: a turn still finishes promptly, so `flush_queue`'s
+#: progress counters keep moving and shutdown stays inside its timeout.
+_BATCH_MAX = 50
+
+
+def _drain_batch(first: _Item) -> tuple[list[_Item], bool]:
+    """``first`` plus whatever is already queued behind it, up to
+    ``_BATCH_MAX``, and whether the stop sentinel was reached (it is consumed
+    here, exactly once, like ``_work``'s own read of it)."""
+    batch = [first]
+    while len(batch) < _BATCH_MAX:
+        try:
+            nxt = _queue.get_nowait()
+        except queue.Empty:
+            break
+        if nxt is _STOP:
+            _queue.task_done()  # the sentinel is not an item: no finished count
+            return batch, True
+        batch.append(nxt)  # type: ignore[arg-type]
+    return batch, False
+
+
 def _work() -> None:
     while True:
         item = _queue.get()
         if item is _STOP:
             _queue.task_done()
             return
-        try:
-            _deliver(item)
-        except Exception:  # pragma: no cover - _deliver guards itself
-            logger.debug("PostHog worker slipped; item dropped", exc_info=True)
-        finally:
-            _mark_finished()
+        batch, stopping = _drain_batch(item)
+        _prime_consent(batch)
+        for queued in batch:
+            try:
+                _deliver(queued)
+            except Exception:  # pragma: no cover - _deliver guards itself
+                logger.debug("PostHog worker slipped; item dropped", exc_info=True)
+            finally:
+                _mark_finished()
+        if stopping:
+            return
+
+
+def _prime_consent(batch: list[_Item]) -> None:
+    """Resolve the batch's consent in ONE read before delivering any of it
+    (#685), so a batch of N students costs one round trip instead of N
+    serialized 3 s-bounded ones.
+
+    Only the actors whose ``product_analytics`` flag is on are asked about —
+    the others are dropped by ``_deliver`` anyway, and their consent is nobody's
+    business. ``_deliver`` still asks ``consent_for`` per item and still drops
+    an unknown, unreadable or opted-out student; it now answers from the cache
+    this filled. Consent is still read HERE, on the worker. Never raises.
+    """
+    if _client is None:
+        return  # nothing will be delivered: do no reads at all
+    if len(batch) < 2:
+        return  # one actor: consent_for's own read is the same one round trip
+    try:
+        from services.analytics_consent import warm_consent_cache
+
+        warm_consent_cache({
+            item.actor for item in batch if _product_analytics_on(item.actor)
+        })
+    except Exception:  # noqa: BLE001 — the worker must survive; per-item reads follow
+        logger.debug("PostHog consent warm failed; per-item reads follow", exc_info=True)
 
 
 def _mark_finished() -> None:
@@ -561,11 +620,14 @@ def _submit(
 #: analytics, so it never leaves our own `events` table, where only admins
 #: can count it; a third-party analytics processor, its person profiles and
 #: everyone with PostHog access would otherwise hold it, consent or not.
+#: room.join_failed (security review P1-03) is a brute-force signal for admins,
+#: not product analytics.
 _NOT_MIRRORED: frozenset[str] = frozenset({
     "error.4xx", "flag.changed",
     "account.seed", "account.wipe", "account.copy_push", "account.copy_pull",
     "account.export", "account.import",
     "safety.crisis_support_shown",
+    "room.join_failed",
 })
 
 #: Payload keys that carry a request path. Whatever the emitter put there (a
@@ -649,8 +711,10 @@ def capture_ai_generation(
     """Queue a privacy-mode ``$ai_generation`` for PostHog LLM analytics.
 
     Called only from ``events_service.log_llm_usage`` (which every agent run
-    reaches through ``agents/usage.py::record_agent_usage``), with the same
-    values as the ``llm_usage`` row. Carries ONLY model, provider (as
+    reaches through ``agents/usage.py::record_agent_usage``) and, for a row its
+    writer committed itself (the topic checklist's receipt), from
+    ``events_service.note_written_llm_usage``, with the same values as the
+    ``llm_usage`` row. Carries ONLY model, provider (as
     recorded; derived from the model name only when missing), token counts,
     cost, the request id as trace id, and the feature/task name — never
     ``$ai_input`` / ``$ai_output`` or any other content. Same queue and
@@ -907,12 +971,14 @@ def delete_person(user_id: str) -> None:
     would re-create the person. The second pass runs after TTL + margin (a
     daemon timer: lost if this process exits first — logged, and in the ADR).
 
-    Not airtight: PostHog-side ingestion lag, or the SDK's retry backoff
-    during an outage, can outlast the second pass, so an event handed to the
-    SDK just before the deletion can still re-create an (ids/counts-only)
-    person afterwards. A periodic reconciliation — delete every PostHog
-    person whose ``users`` row is soft-deleted — is the complete fix and is
-    tracked as a follow-up (ADR 0028).
+    Not airtight on its own: PostHog-side ingestion lag, or the SDK's retry
+    backoff during an outage, can outlast the second pass, so an event handed
+    to the SDK just before the deletion can still re-create an
+    (ids/counts-only) person afterwards. The daily reconciliation closes that
+    (#685): ``services/account_purge_sweeper.py::reconcile_posthog_erasures``
+    re-issues ``bulk_delete`` (through :func:`reconcile_erasures`) for every
+    account soft-deleted in the last few days, so a person that came back is
+    deleted again instead of surviving the erasure silently.
 
     Runs whenever the personal key, project id and API host are configured —
     even with no project token or the product_analytics flag off, because
@@ -963,56 +1029,79 @@ def _log_unconfigured_delete(user_id: str, *, key: str, project_id: str) -> None
     )
 
 
+def _erasure_target(log_id: str) -> tuple[str, str, str] | None:
+    """The personal key, project id and API host erasure needs, or None (with
+    the reason logged) when erasure cannot run in this process.
+
+    Erasure is not capture: an unset token or an off flag stops sending, not
+    deleting (a person sent before either changed still exists). Only the test
+    / deterministic-lane reasons block it."""
+    reason = disabled_reason(for_erasure=True)
+    if reason is not None:
+        logger.warning("PostHog person delete skipped for %s: %s", log_id, reason)
+        return None
+    key = config.posthog_personal_api_key()
+    project_id = config.posthog_project_id()
+    api_host = config.posthog_api_host() if key and project_id else None
+    if not (key and project_id and api_host):
+        _log_unconfigured_delete(log_id, key=key, project_id=project_id)
+        return None
+    return key, project_id, api_host
+
+
+def _bulk_delete(
+    distinct_ids: list[str], *, key: str, project_id: str, api_host: str, label: str,
+) -> None:
+    """One ``bulk_delete`` for one or many distinct ids. Logs the outcome;
+    raises only what httpx raises (every caller guards itself)."""
+    # The one sanctioned direct httpx call outside db/ (CLAUDE.md): a
+    # third-party REST API, not Supabase — like the OAuth exchange.
+    import httpx
+
+    url = f"{api_host}/api/projects/{project_id}/persons/bulk_delete/"
+    resp = httpx.post(
+        url,
+        headers={"Authorization": f"Bearer {key}"},
+        json={"distinct_ids": distinct_ids, "delete_events": True},
+        timeout=_PERSON_DELETE_TIMEOUT_S,
+    )
+    # Ids only in the log line — never the body, never any property.
+    who = distinct_ids[0] if len(distinct_ids) == 1 else f"{len(distinct_ids)} id(s)"
+    if resp.status_code < 300:
+        logger.info("PostHog person delete (%s pass) queued for %s", label, who)
+    elif resp.status_code == 400:
+        # With delete_events=True PostHog 400s a distinct id that matches no
+        # person — a user who never produced an event (or, on a later pass,
+        # the normal case: nothing re-created it).
+        logger.warning(
+            "PostHog person delete (%s pass) for %s returned 400 (usually: "
+            "no person for this id)", label, who,
+        )
+    else:
+        # Status only — never the body.
+        logger.warning(
+            "PostHog person delete (%s pass) for %s failed: HTTP %s",
+            label, who, resp.status_code,
+        )
+
+
 def _delete_pass(user_id: str, *, label: str) -> bool:
     """One drain + ``bulk_delete``. Returns whether the request was ISSUED
     (False = skipped as unconfigured/gated, so no second pass is scheduled).
     Never raises."""
     try:
-        # Erasure is not capture: an unset token or an off flag stops sending,
-        # not deleting (a person sent before either changed still exists).
-        # Only the test / deterministic-lane reasons block it.
-        reason = disabled_reason(for_erasure=True)
-        if reason is not None:
-            logger.warning("PostHog person delete skipped for %s: %s", user_id, reason)
+        target = _erasure_target(user_id)
+        if target is None:
             return False
-        key = config.posthog_personal_api_key()
-        project_id = config.posthog_project_id()
-        api_host = config.posthog_api_host() if key and project_id else None
-        if not (key and project_id and api_host):
-            _log_unconfigured_delete(user_id, key=key, project_id=project_id)
-            return False
+        key, project_id, api_host = target
 
         # Our queue, then the SDK's — both bounded.
         flush(timeout_seconds=_PERSON_DELETE_TIMEOUT_S)
 
-        # The one sanctioned direct httpx call outside db/ (CLAUDE.md): a
-        # third-party REST API, not Supabase — like the OAuth exchange.
-        import httpx
-
-        url = f"{api_host}/api/projects/{project_id}/persons/bulk_delete/"
-        resp = httpx.post(
-            url,
-            headers={"Authorization": f"Bearer {key}"},
-            json={"distinct_ids": [str(user_id)], "delete_events": True},
-            timeout=_PERSON_DELETE_TIMEOUT_S,
+        _bulk_delete(
+            [str(user_id)],
+            key=key, project_id=project_id, api_host=api_host, label=label,
         )
-        if resp.status_code < 300:
-            logger.info("PostHog person delete (%s pass) queued for %s", label, user_id)
-        elif resp.status_code == 400:
-            # With delete_events=True PostHog 400s a distinct id that matches
-            # no person — a user who never produced an event (or, on the
-            # second pass, the normal case: nothing re-created it). Say so: a
-            # 400 for any other reason reads the same.
-            logger.warning(
-                "PostHog person delete (%s pass) for %s returned 400 (usually: "
-                "no person for this id)", label, user_id,
-            )
-        else:
-            # Status only — never the body.
-            logger.warning(
-                "PostHog person delete (%s pass) for %s failed: HTTP %s",
-                label, user_id, resp.status_code,
-            )
         return True
     except Exception as exc:
         logger.warning(
@@ -1020,3 +1109,54 @@ def _delete_pass(user_id: str, *, label: str) -> bool:
             label, user_id, type(exc).__name__,
         )
         return True
+
+
+#: Distinct ids one reconciliation request carries. PostHog's ``bulk_delete``
+#: takes a list; a small batch keeps each request quick and makes a failure
+#: cost one batch, not the pass.
+RECONCILE_BATCH_SIZE = 100
+
+
+def reconcile_erasures(user_ids: list[str]) -> int:
+    """Re-issue ``bulk_delete`` for students whose account is already erased
+    (#685), in batches of :data:`RECONCILE_BATCH_SIZE`.
+
+    Returns how many ids were sent (0 when erasure cannot run here). The
+    account-deletion passes in :func:`delete_person` are best-effort twice:
+    PostHog-side ingestion lag, or the SDK's retry backoff during a ``/batch``
+    outage, can outlast both, so an event handed to the SDK just before the
+    deletion can re-create the person afterwards. This is the pass that
+    notices: ``services/account_purge_sweeper.py`` lists the soft-deleted
+    accounts of the last few days once a day and hands them here, so a person
+    that came back is deleted again.
+
+    Idempotent: deleting a person that is already gone answers 400 ("no person
+    for this id"), which is the normal case and not an error. Not gated by the
+    ``product_analytics`` flag or the project token — erasure never is — only
+    by the personal key, project id and API host. Our queue and the SDK's are
+    drained once before the first request, so nothing this process captured
+    before the pass arrives after it. Never raises.
+    """
+    ids = list(dict.fromkeys(str(uid).strip() for uid in user_ids if str(uid).strip()))
+    if not ids:
+        return 0
+    target = _erasure_target(f"{len(ids)} already-deleted account(s)")
+    if target is None:
+        return 0
+    key, project_id, api_host = target
+    flush(timeout_seconds=_PERSON_DELETE_TIMEOUT_S)
+    sent = 0
+    for start in range(0, len(ids), RECONCILE_BATCH_SIZE):
+        batch = ids[start:start + RECONCILE_BATCH_SIZE]
+        try:
+            _bulk_delete(
+                batch, key=key, project_id=project_id, api_host=api_host,
+                label="reconcile",
+            )
+            sent += len(batch)
+        except Exception as exc:  # noqa: BLE001 — one batch's failure, retried next pass
+            logger.warning(
+                "PostHog erasure reconciliation failed for a batch of %d (%s); "
+                "retried on the next pass", len(batch), type(exc).__name__,
+            )
+    return sent

@@ -1,0 +1,33 @@
+### P3-S9 / P2-S6: the browser-held Realtime JWT against PostgREST. db_user_scope=enforce, 2026-12-03T10:54:51Z
+GET /api/auth/realtime-token as sec-user-outsider -> HTTP 200, keys ['token', 'expires_at']
+claims: {'iss': 'sapling-realtime', 'sub': 'sec-user-outsider', 'role': 'authenticated', 'aud': 'authenticated', 'iat': 1796295291, 'exp': 1796298891}
+With "Authorization: Bearer <that token>" and "apikey: <the anon key>" against the slot's REST port (http://127.0.0.1:54421):
+GET /rest/v1/users?select=id&limit=5 -> 200  []
+GET /rest/v1/documents?select=id,user_id&limit=5 -> 200  []
+GET /rest/v1/course_chunks?select=id&limit=5 -> 200  []
+GET /rest/v1/notes?select=id&limit=5 -> 200  []
+GET /rest/v1/user_profiles?select=user_id&limit=5 -> 200  []
+GET /rest/v1/room_messages?select=id&limit=5 -> 200  []
+GET /rest/v1/sessions?select=id&limit=5 -> 200  []
+GET /rest/v1/messages?select=id&limit=5 -> 200  []
+GET /rest/v1/graph_nodes?select=id&limit=5 -> 200  []        (not even the token holder's own rows)
+GET /rest/v1/feature_flags?select=key&limit=5 -> 403  {"code":"42501","message":"permission denied for table feature_flags"}
+POST /rest/v1/rpc/match_course_chunks {"query_embedding": "[1,0,…]", "match_count": 30, "filter_course_id": "CS101", "filter_user_id": "rich-user-active"} -> 200  []
+POST /rest/v1/rpc/chunk_in_reader_school {"p_chunk_id": "x", "p_reader": "rich-user-active"} -> 404  {"code":"PGRST202",…}
+POST /rest/v1/rpc/chunk_in_reader_school [Content-Profile: app_auth] -> 406  {"code":"PGRST106","hint":"Only the following schemas are exposed: public, graphql_public","message":"Invalid schema: app_auth"}
+POST /rest/v1/rpc/apply_mastery_delta {} -> 404  {"code":"PGRST202",…}
+GET /rest/v1/ (OpenAPI) -> 200  61 paths listed (table names: /achievements, /assignments, /cosmetics, …)
+POST /graphql/v1 introspection -> 200  {"data": {"__schema": {"queryType": {"fields": [{"name": "achievement_cosmeticsCollection"}, …, {"name": "course_chunk_contributorsCollection"}, …
+      (names only, as phase 3 expected; no row was read through either)
+-- the same with the anon key alone (no user token):
+GET /rest/v1/course_chunks?select=id&limit=5 -> 401  {"code":"42501","message":"permission denied for table course_chunks"}
+GET /rest/v1/users?select=id&limit=5 -> 401  {"code":"42501","message":"permission denied for table users"}
+GET /rest/v1/room_messages?select=id&limit=5 -> 401  {"code":"42501","message":"permission denied for table room_messages"}
+-- the same as SQL:
+begin; set local role authenticated;
+set local request.jwt.claims = '{"iss":"sapling-realtime","sub":"sec-user-outsider","role":"authenticated"}';
+select count(*) from course_chunks / from documents / from match_course_chunks(<vec>, 30, 'CS101', 'rich-user-active');
+course_chunks | documents | rpc_rows
+0 | 0 | 0
+rollback;
+(scope=off rerun 11:03 UTC: same answers; the mode changes what the backend sends, not the database's policies)

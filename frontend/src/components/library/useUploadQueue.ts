@@ -19,6 +19,13 @@ import React from "react";
 
 import { uploadDocumentStream, type UploadEvent } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
+import { cappedNoteOf, conceptNamesOf, isUploadStep } from "@/lib/upload/stages";
+
+/**
+ * How many files stream at once. A folder can add up to 20; each upload holds
+ * a connection open and runs the document agents, so the rest wait their turn.
+ */
+export const UPLOAD_CONCURRENCY = 3;
 
 /** Processing is given four minutes before the client stops waiting. */
 const UPLOAD_TIMEOUT_MS = 4 * 60 * 1000;
@@ -53,6 +60,18 @@ export interface UploadRow {
   status: UploadStatus;
   /** The live message from the stream while uploading. */
   progress?: string;
+  /**
+   * The server's latest step the progress bar can place (`lib/upload/stages`);
+   * `starting` before the first event. Kept on a failed row, so its bar stays
+   * where the upload stopped.
+   */
+  step?: string;
+  /** The concepts the document was linked to, once it is saved. */
+  concepts?: string[];
+  /** The cap note when the upload left new concepts out (`cappedNoteOf`). */
+  cappedNote?: string;
+  /** The order this row finished in, so the tree grows in that order. */
+  finishedSeq?: number;
   error?: string;
   documentId?: string;
   /** The saved category, so the caller can re-poll after a syllabus. */
@@ -99,8 +118,19 @@ export interface UploadQueue {
 export function useUploadQueue(userId: string): UploadQueue {
   const [rows, setRows] = React.useState<UploadRow[]>([]);
   const controllers = React.useRef(new Set<AbortController>());
+  const finishSeq = React.useRef(0);
+  // The rows as last rendered, for `start` to read without a state updater.
+  const rowsRef = React.useRef(rows);
+  React.useEffect(() => { rowsRef.current = rows; }, [rows]);
+  // Rows a `start` has taken, so a second call never runs one twice.
+  const claimed = React.useRef(new Set<string>());
+  // Rows waiting for a slot, and how many slots are taken.
+  const waiting = React.useRef<{ id: string; courseId: string | null; reuseRequestId: boolean }[]>([]);
+  const active = React.useRef(0);
 
   const cancelAll = React.useCallback(() => {
+    // A waiting row never starts once the run is cancelled.
+    waiting.current = [];
     controllers.current.forEach(ac => abortWith(ac, "cancelled"));
     controllers.current.clear();
   }, []);
@@ -129,10 +159,14 @@ export function useUploadQueue(userId: string): UploadQueue {
       status: "uploading" as const,
       abort: ac,
       progress: "Starting upload…",
+      step: "starting",
       requestId,
       requestCourseId: courseId,
       error: undefined,
       documentId: undefined,
+      concepts: undefined,
+      cappedNote: undefined,
+      finishedSeq: undefined,
     } : r)));
 
     const settle = (patch: Partial<UploadRow>) =>
@@ -150,6 +184,7 @@ export function useUploadQueue(userId: string): UploadQueue {
         setRows(prev => prev.map(r => (r.id === row.id ? {
           ...r,
           progress: ev.message,
+          ...(isUploadStep(ev.step) ? { step: ev.step } : {}),
           ...(typeof evRid === "string" && evRid ? { requestId: evRid } : {}),
         } : r)));
       }, ac.signal, requestId);
@@ -159,6 +194,9 @@ export function useUploadQueue(userId: string): UploadQueue {
           status: "done",
           documentId: outcome.documentId,
           category: outcome.result.classification?.category || "other",
+          concepts: conceptNamesOf(outcome.result),
+          cappedNote: cappedNoteOf(outcome.result) ?? undefined,
+          finishedSeq: finishSeq.current++,
         });
       } else {
         settle({
@@ -181,20 +219,47 @@ export function useUploadQueue(userId: string): UploadQueue {
     }
   }, [userId]);
 
-  const start = React.useCallback((courseId: string | null) => {
-    setRows(prev => {
-      prev.filter(r => r.status === "pending").forEach(r => { void run(r, courseId, false); });
-      return prev;
-    });
+  /**
+   * The one scheduler: first runs and retries wait here and take a slot as
+   * one frees up, so no more than `UPLOAD_CONCURRENCY` ever stream at once.
+   * A job names its row by id and reads the row when its slot comes, so a
+   * row that was cleared or replaced meanwhile is passed over, never run.
+   */
+  const pump = React.useCallback(function pumpQueue() {
+    while (active.current < UPLOAD_CONCURRENCY && waiting.current.length) {
+      const job = waiting.current.shift()!;
+      const row = rowsRef.current.find(r => r.id === job.id);
+      if (!row) continue;
+      active.current++;
+      void run(row, job.courseId, job.reuseRequestId).finally(() => {
+        active.current--;
+        pumpQueue();
+      });
+    }
   }, [run]);
 
+  /** Run every pending row, `UPLOAD_CONCURRENCY` at a time. */
+  const start = React.useCallback((courseId: string | null) => {
+    const pending = rowsRef.current.filter(r => r.status === "pending" && !claimed.current.has(r.id));
+    for (const r of pending) {
+      claimed.current.add(r.id);
+      waiting.current.push({ id: r.id, courseId, reuseRequestId: false });
+    }
+    pump();
+  }, [pump]);
+
+  /** Run a failed row again when a slot is free; it waits like any other. */
   const retry = React.useCallback((id: string, courseId: string | null) => {
-    setRows(prev => {
-      const row = prev.find(r => r.id === id);
-      if (row) void run(row, courseId, true);
-      return prev;
-    });
-  }, [run]);
+    const row = rowsRef.current.find(r => r.id === id);
+    if (row?.status !== "error") return;
+    waiting.current.push({ id, courseId, reuseRequestId: true });
+    // Shown as waiting until its slot comes; `run` reads the request id it
+    // may reuse off the row, which this leaves in place.
+    const waitingRow: UploadRow = { ...row, status: "pending", error: undefined };
+    rowsRef.current = rowsRef.current.map(r => (r.id === id ? waitingRow : r));
+    setRows(prev => prev.map(r => (r.id === id ? { ...r, status: "pending", error: undefined } : r)));
+    pump();
+  }, [pump]);
 
   const cancel = React.useCallback((id: string) => {
     setRows(prev => {
@@ -206,6 +271,7 @@ export function useUploadQueue(userId: string): UploadQueue {
 
   const reset = React.useCallback(() => {
     cancelAll();
+    claimed.current.clear();
     setRows([]);
   }, [cancelAll]);
 

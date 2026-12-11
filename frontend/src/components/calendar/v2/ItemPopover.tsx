@@ -11,8 +11,9 @@ import type { EnrolledCourse } from "@/lib/api";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui";
 import type { CalItem } from "./calendarModel";
 import { ItemCard, type CardControl } from "./ItemCard";
+import type { CoveredConcept } from "./useCoverage";
 
-export function ItemPopover({ item, anchor, userId, courses, today, googleConnected, onClose, onChanged }: {
+export function ItemPopover({ item, anchor, userId, courses, today, googleConnected, onClose, onChanged, prepareHref = null, coverage }: {
   item: CalItem;
   /** The pill or card it was opened from: the card sits beside it. */
   anchor: HTMLElement | null;
@@ -25,6 +26,10 @@ export function ItemPopover({ item, anchor, userId, courses, today, googleConnec
   onClose: (how?: "outside") => void;
   /** Something was written: reload the calendar (and close on a delete). */
   onChanged: (closed: boolean) => void;
+  /** Where an upcoming exam's Prepare goes. */
+  prepareHref?: string | null;
+  /** What it covers, handed in (a recording): not read. */
+  coverage?: CoveredConcept[];
 }) {
   // Radix measures the anchor through a ref-shaped object.
   const anchorRef = React.useMemo(() => ({ current: anchor }), [anchor]);
@@ -47,7 +52,7 @@ export function ItemPopover({ item, anchor, userId, courses, today, googleConnec
         // on a real dismiss (Escape), and not on a press elsewhere.
         onCloseAutoFocus={(e) => e.preventDefault()}>
         <ItemCard item={item} userId={userId} courses={courses} today={today} googleConnected={googleConnected}
-          onChanged={onChanged} control={card} />
+          onChanged={onChanged} control={card} prepareHref={prepareHref} coverage={coverage} />
       </PopoverContent>
     </Popover>
   );

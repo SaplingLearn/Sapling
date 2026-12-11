@@ -7,9 +7,11 @@ and removes its Google tokens and Gradescope login at once
 services/account_purge_sweeper.py claims the account and runs
 :func:`purge_account`, which:
 
-1. runs the admin wipe (`account_wipe.wipe_account_data`: every study table,
-   documents with their chunks withdrawn the #629/#630 way — a shared chunk a
-   classmate still holds survives for them);
+1. runs the admin wipe (`account_wipe.wipe_account_data`: every study table
+   and learning-loop row, the student's check-item reports and tutor-call
+   counts included (#879), documents with their chunks withdrawn the
+   #629/#630 way — a shared chunk a classmate still holds survives for them —
+   and every check item drafted from them retired, A23);
 2. removes the credentials again (and revokes the Google grant, best effort);
 3. TOMBSTONES the student's room messages instead of deleting them: text,
    image and author name are cleared (`is_deleted`, `user_name` =
@@ -26,8 +28,14 @@ services/account_purge_sweeper.py claims the account and runs
    requests, feedback and issue reports (+ their screenshots), cosmetics,
    roles, settings, the legal acceptances, the profile (+ the avatar files),
    the waitlist/newsletter row the account was joined from, and any
-   chunk-contributor row a failed withdrawal left behind;
-6. turns the `users` row into an anonymised STUB (no email, no google_id,
+   chunk-contributor row a failed withdrawal left behind. BEFORE those
+   deletes it replaces the student's email address in `admin_audit_log`
+   (`PURGED_ADDRESS`): an allowlist approve or revoke logs the address in
+   `target_id` and `payload`. The entry itself stays (who did what, when), and
+   so does an account id it names, exactly as the stub below keeps its id;
+6. deletes the admin-set overrides that name the account
+   (`PURGE_SCOPED_DELETES`: feature-flag targets, the model token budget);
+7. turns the `users` row into an anonymised STUB (no email, no google_id,
    unapproved, `purged_at` set). The row stays because shared rows point at
    it: `rooms.created_by` (NOT NULL), the tombstoned messages, a former
    admin's `admin_audit_log` rows (ON DELETE RESTRICT), and `llm_usage`'s
@@ -52,9 +60,12 @@ from urllib.parse import unquote
 
 from db.connection import page_all, table
 from models import LeaveRoomBody
-from services import account_credentials, account_wipe, events_service, storage_service
+from services import (
+    account_credentials, account_wipe, events_service, feature_flags, llm_budget, storage_service,
+)
 from services.account_wipe import _delete_keys, _in_list
 from services.analytics_consent import clear_analytics_consent_cache
+from services.encryption import bind, decrypt_if_present
 from services.social import rooms
 from services.social.errors import Forbidden, NotFound
 from services.social_cache_service import invalidate as invalidate_summary
@@ -86,6 +97,12 @@ PURGE_DELETES: tuple[tuple[str, str], ...] = (
     ("issue_reports", "user_id"),
     ("user_cosmetics", "user_id"),
     ("user_roles", "user_id"),
+    # The AI plan (tier + limit override): admin-set account configuration
+    # the wipe keeps; a reopened stub starts on Free like any new account.
+    ("user_ai_plans", "user_id"),
+    # Launch promo card claims (/card). Deleting one never reopens a premium
+    # slot: promo_cards.premium_claimed only counts up.
+    ("promo_card_claims", "user_id"),
     ("user_settings", "user_id"),
     ("user_profiles", "user_id"),
     # The Terms / Privacy versions accepted at onboarding. The admin wipe keeps
@@ -96,6 +113,21 @@ PURGE_DELETES: tuple[tuple[str, str], ...] = (
     ("newsletter_emails", "joined_user_id"),
 )
 
+#: Rows that name the account through a polymorphic column: (table,
+#: discriminator column, id column), deleted where the discriminator is
+#: `USER_KIND` and the id is the student's. They have no `user_id` column and
+#: no foreign key, so the schema scans in the tests cannot see them; a CHECK
+#: list admitting 'user' is how tests/test_account_purge.py finds each one.
+#: The admin wipe keeps them (admin-set account configuration, like
+#: user_roles). The purge does not: the stub is reopened as a FRESH account
+#: by a later sign-in (services/auth/signin.py), which must not inherit the
+#: old one's flag variants or token budget.
+PURGE_SCOPED_DELETES: tuple[tuple[str, str, str], ...] = (
+    ("feature_flag_targets", "target_type", "target_id"),
+    ("llm_budgets", "scope", "subject"),
+)
+USER_KIND = "user"
+
 #: Removed by dedicated steps: table -> how.
 PURGED_BY_STEP: dict[str, str] = {
     "oauth_tokens": "account_credentials.remove_credentials (+ Google revoke)",
@@ -104,10 +136,17 @@ PURGED_BY_STEP: dict[str, str] = {
     "course_chunk_contributors": "leftover rows of failed withdrawals",
 }
 
+#: What stands in for the student's email address in `admin_audit_log`.
+PURGED_ADDRESS = "[purged]"
+
 #: Rows the purge keeps but strips of personal content: table -> how.
 PURGE_ANONYMIZES: dict[str, str] = {
     "room_messages": "tombstoned: text, image and author name cleared",
     "users": "stub: email, google_id cleared; purged_at set",
+    "admin_audit_log": (
+        "the student's email address in target_id / payload replaced by "
+        "PURGED_ADDRESS; the action, its actor and its time stay"
+    ),
 }
 
 #: Per-user tables whose rows the purge leaves as they are, with the reason.
@@ -121,6 +160,10 @@ KEPT_AFTER_PURGE: dict[str, str] = {
         "fingerprint); PostHog's copy was deleted at the student's own delete"
     ),
     "room_bans": "moderation record: a (room, user id) pair, no content",
+    "checklist_budget_accounts": (
+        "AI budget: the spend account and its over-budget trip; amounts only, never content"
+    ),
+    "checklist_budget_reservations": "AI budget: spend reserved against the account; amounts only",
 }
 
 
@@ -135,7 +178,8 @@ class AccountPurgeIncomplete(RuntimeError):
 def purged_tables() -> frozenset[str]:
     """Every per-user table the purge empties of the student's rows."""
     return (account_wipe.wiped_tables() | frozenset(PURGED_BY_STEP)
-            | frozenset(name for name, _ in PURGE_DELETES))
+            | frozenset(name for name, _ in PURGE_DELETES)
+            | frozenset(name for name, _, _ in PURGE_SCOPED_DELETES))
 
 
 def _parse_ts(value) -> datetime | None:
@@ -161,6 +205,20 @@ def _due_account(user_id: str, now: datetime) -> dict:
 
 def _delete_where(name: str, column: str, user_id: str) -> int:
     return len(table(name).delete(filters={column: f"eq.{user_id}"}) or [])
+
+
+def _delete_overrides(user_id: str) -> dict[str, int]:
+    """`PURGE_SCOPED_DELETES`, then both per-process caches (each admin write
+    of these tables clears its own the same way)."""
+    removed = {
+        name: len(table(name).delete(
+            filters={kind: f"eq.{USER_KIND}", column: f"eq.{user_id}"}) or [])
+        for name, kind, column in PURGE_SCOPED_DELETES
+    }
+    if any(removed.values()):
+        feature_flags.clear_feature_flags_cache()
+        llm_budget.clear_llm_budget_cache(user_id)
+    return removed
 
 
 def _object_path(path: str) -> str | None:
@@ -275,6 +333,76 @@ def _drop_leftover_contributions(user_id: str) -> int:
     return len(chunk_ids)
 
 
+def _address(value) -> str | None:
+    """`value` as the allowlist bodies normalise an address (stripped,
+    lowercased), or None when it is not one."""
+    if not isinstance(value, str) or "@" not in value:
+        return None
+    return value.strip().lower()
+
+
+def _addresses(user_id: str) -> set[str]:
+    """The student's email addresses: the account's own (🔒 `users.email`) and
+    every waitlist spelling the account was joined from. Read before the
+    purge deletes the waitlist rows and clears the account's."""
+    found = [
+        decrypt_if_present(r.get("email"), bind=bind("users", "email", user_id))
+        for r in table("users").select("id,email", filters={"id": f"eq.{user_id}"}) or []
+    ]
+    found += [r.get("email") for r in page_all(
+        table("newsletter_emails"), "id,email",
+        filters={"joined_user_id": f"eq.{user_id}"}, order="id",
+    )]
+    return {a for a in map(_address, found) if a}
+
+
+def _without_addresses(value, addresses: set[str]):
+    """`value` (a target id, or a JSON payload at any depth) with every string
+    that IS one of `addresses` replaced. Whole values only: a substring match
+    could eat part of a classmate's longer address."""
+    if isinstance(value, str):
+        return PURGED_ADDRESS if _address(value) in addresses else value
+    if isinstance(value, list):
+        return [_without_addresses(v, addresses) for v in value]
+    if isinstance(value, dict):
+        return {k: _without_addresses(v, addresses) for k, v in value.items()}
+    return value
+
+
+def _scrub_audit_log(user_id: str) -> int:
+    """Replace the student's email address wherever `admin_audit_log` holds
+    it; returns the entries changed. The whole log is read (admin actions are
+    few, and this runs once per purged account off the request path) rather
+    than only today's allowlist actions, so an entry written by a later kind
+    of admin action is covered too.
+
+    A revoke lists the accounts its address was linked to
+    (`payload.user_ids`), so an entry naming this account gives up its address
+    even when the account's own can no longer be read."""
+    addresses = _addresses(user_id)
+    entries = list(page_all(table("admin_audit_log"), "id,target_id,payload", order="id"))
+    for e in entries:
+        payload = e.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        linked = payload.get("user_ids")
+        if isinstance(linked, list) and user_id in linked:
+            addresses.update(a for a in map(_address, (e.get("target_id"), payload.get("email"))) if a)
+    if not addresses:
+        return 0
+    changed = 0
+    for e in entries:
+        patch = {
+            column: clean for column in ("target_id", "payload")
+            if (clean := _without_addresses(e.get(column), addresses)) != e.get(column)
+        }
+        if patch:
+            table("admin_audit_log").update(
+                patch, filters={"id": f"eq.{e['id']}"}, prefer_return_minimal=True)
+            changed += 1
+    return changed
+
+
 def _stub_user(user_id: str, now: datetime) -> None:
     table("users").update(
         {"email": None, "google_id": None, "is_approved": False, "open_access_at": None,
@@ -305,8 +433,12 @@ def purge_account(user_id: str, *, now: datetime | None = None) -> dict[str, int
         counts["room_members"] = _leave_rooms(user_id)
         _delete_files(user_id)
         counts["course_chunk_contributors"] += _drop_leftover_contributions(user_id)
+        # BEFORE the deletes: they remove the waitlist rows that spell the
+        # student's address.
+        counts["admin_audit_log"] = _scrub_audit_log(user_id)
         for name, column in PURGE_DELETES:
             counts[name] = counts.get(name, 0) + _delete_where(name, column, user_id)
+        counts.update(_delete_overrides(user_id))
         # user_settings (the analytics opt-out) is gone: drop the cached answer.
         clear_analytics_consent_cache(user_id)
         _stub_user(user_id, now)

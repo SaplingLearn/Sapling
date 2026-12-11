@@ -25,3 +25,7 @@ def docx_bytes() -> bytes:
 
 def pptx_bytes() -> bytes:
     return _zip("ppt/presentation.xml")
+
+
+def xlsx_bytes() -> bytes:
+    return _zip("xl/workbook.xml")

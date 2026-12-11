@@ -27,9 +27,26 @@ export const SAVED_GUIDES_PARAM = "saved";
  * every class's guides. Under /study, so it is auth-gated, flag-gated
  * (hide_study) and keeps Study lit in the nav with no list of its own to
  * maintain (unlike /flashcards: see `flashcardsHref`).
+ *
+ * Optional `concept` / `course` mirror Quiz/Teach deep links (W8.2): Tree
+ * Guide actions stamp the same concept id so the spine stays concept-scoped
+ * even though Guides home does not yet open a per-concept create flow.
  */
-export function studyGuideHref({ saved = false }: { saved?: boolean } = {}): string {
-  return saved ? `/study/guide?${SAVED_GUIDES_PARAM}=1` : "/study/guide";
+export function studyGuideHref(opts?: {
+  concept?: string | null;
+  course?: string | null;
+  assignment?: string | null;
+  semester?: string | null;
+  /** The home opens on the saved guides only. */
+  saved?: boolean;
+}): string {
+  const p = new URLSearchParams();
+  if (opts?.course) p.set("course", opts.course);
+  if (opts?.concept) p.set("concept", opts.concept);
+  if (opts?.assignment) p.set("assignment", opts.assignment);
+  if (opts?.semester) p.set("semester", opts.semester);
+  if (opts?.saved) p.set(SAVED_GUIDES_PARAM, "1");
+  return p.size ? `/study/guide?${p.toString()}` : "/study/guide";
 }
 
 /** One guide, in the reader. */
@@ -100,24 +117,6 @@ export function flashcardsHref(
   if (concepts.length) p.set(CONCEPTS_PARAM, encodeConcepts(concepts));
   if (opts.start) p.set(START_PARAM, "1");
   return p.size ? `/flashcards?${p.toString()}` : "/flashcards";
-}
-
-/**
- * The live URL still asks to start. A tool reads this rather than only the
- * params it parsed on arrival: closing a quiz remounts its home, and a stale
- * `start` there would start it again, so it could never be left.
- *
- * Only for an EFFECT (or an event handler), never for a render. On a
- * client-side navigation the page renders BEFORE the router writes its URL to
- * the address bar, so during that first render the live URL is still the page
- * being left and says nothing about this one: Flashcards read it there and
- * took the hub's `start=1` link for one that did not ask to start. A render
- * reads the router's params (`useSearchParams`), which `consumeStartParam`
- * keeps true.
- */
-export function startStillRequested(): boolean {
-  if (typeof window === "undefined") return false;
-  return new URL(window.location.href).searchParams.get(START_PARAM) === "1";
 }
 
 /**

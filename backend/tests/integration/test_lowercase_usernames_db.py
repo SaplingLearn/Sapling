@@ -37,6 +37,12 @@ def _usernames(db_conn) -> dict:
 
 def test_lowercases_every_handle_that_has_no_case_twin(db_conn):
     with db_conn.transaction(force_rollback=True):
+        # This test recreates the mixed-case state from BEFORE the migration
+        # under test. A later migration (schema_hardening_constraints) added a
+        # CHECK that refuses exactly those handles, so it steps aside for the
+        # length of this rolled-back transaction.
+        db_conn.execute(
+            "ALTER TABLE user_profiles DROP CONSTRAINT IF EXISTS user_profiles_username_lowercase")
         for user_id, username in _PROFILES.items():
             db_conn.execute(
                 "INSERT INTO users (id, email) VALUES (%s, %s)",

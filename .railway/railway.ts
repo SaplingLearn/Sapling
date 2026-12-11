@@ -88,6 +88,14 @@ const HANDLER_VARIABLES = [
   "GEMINI_VISION_OCR_MAX_PAGES",
   "GOT_OCR_ENABLED",
   "GOT_OCR_MODEL_PATH",
+  // #704: the kill switch for the Docling boot/health probe. The probe loads
+  // Docling's PDF pipeline, which on a cold start can mean a model download,
+  // and boot waits for it. The worker is the service that HAS the OCR stack,
+  // so an operator who turns the probe off on the API must have it off there
+  // too — otherwise the switch silently applies to the one process that was
+  // never going to pay for it.
+  "OCR_BOOT_PROBE",
+  "GOT_OCR_MODEL_REVISION",
   // services/cache.py: the content-addressed OCR cache, shared with the API
   "REDIS_URL",
   // services/document_indexing.py (document.index)
@@ -113,6 +121,20 @@ const HANDLER_VARIABLES = [
   "FEATURE_FLAGS_VERSION_CHECK_S",
   // config.py (read on import; the worker does not configure Logfire yet)
   "LOGFIRE_TOKEN",
+  // config.py, the learning loop: its gate clock and the per-student AI caps
+  // (services/ai_budget.py) that check-item generation is held to
+  "LEARNING_GATE_TIME_SCALE",
+  "STUDENT_DAILY_BUDGET_USD",
+  "BUDGET_NOVICE_MULTIPLIER",
+  "STUDENT_SOFT_FRACTION",
+  "STUDENT_MONTHLY_BUDGET_USD",
+  "STUDENT_DAILY_TOKENS",
+  "STUDENT_DAILY_GRADES",
+  "LEARN_RATE_LIMIT_PER_MIN",
+  "STUDENT_DAILY_TUTOR_CALLS",
+  "PLATFORM_DAILY_BUDGET_USD",
+  "PLATFORM_ALERT_FRACTION",
+  "PLATFORM_CHECK_INTERVAL_S",
 ];
 
 /** Every server-side flag's env kill switch (services/feature_flags.py
@@ -138,6 +160,8 @@ const FLAG_KILL_SWITCHES = [
   "stateless_rate_limit",
   "stateless_locks",
   "stateless_tutor_sessions",
+  // the "What's clicking?" feedback pulse (frontend only; shared so the switch reads the same everywhere)
+  "feedback_pulse",
   // services/spend_alerts.py: the API's hourly admin alert emails. No job
   // reads it; shared so the switch reads the same on every service.
   "spend_alerts",
@@ -145,6 +169,12 @@ const FLAG_KILL_SWITCHES = [
   // services/account_purge_sweeper.py: the daily leftover-credential sweep.
   // No job reads it; shared so the switch reads the same on every service.
   "credential_sweep",
+  // services/account_purge_sweeper.py: the daily PostHog erasure
+  // reconciliation (#685). No job reads it; shared so the switch reads the
+  // same on every service.
+  "posthog_erasure_sweep",
+  // the guided onboarding (frontend only; shared so the switch reads the same everywhere)
+  "guided_onboarding",
   // docs/safety/crisis-support.md: the crisis-support screen on student AI
   // routes. No job reads it; shared so the switch reads the same everywhere.
   "crisis_support",
@@ -152,15 +182,24 @@ const FLAG_KILL_SWITCHES = [
   // in the auth guard. No job reads it; shared so the switch reads the same
   // everywhere.
   "open_access",
+  // services/rag_service.py: own-term-first ordering of retrieved chunks. No
+  // job reads it today; shared so the switch reads the same everywhere.
+  "rag_term_preference",
+  // services/tutor/context_policy.py: skip the tutor's catalog, RAG and
+  // graph context on an acknowledgement turn (#639). No job reads it today;
+  // shared so the switch reads the same everywhere.
 ].map((key) => `SAPLING_FLAG_${key.toUpperCase()}`);
 
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,
  * `SAPLING_MODEL_FALLBACK_<TASK>`) for the agent tasks a worker runs:
  * classifier/summary/concepts/syllabus (document.process), ocr_vision
- * (page OCR), course_summary (course_context.refresh). Without them a slot
- * rolled back on the API would still run the default model in the worker. */
+ * (page OCR), course_summary (course_context.refresh), and the learning
+ * loop's check-item drafting and its two checks (check_items.document).
+ * Without them a slot rolled back on the API would still run the default
+ * model in the worker. */
 const WORKER_AGENT_TASKS = [
   "classifier", "summary", "concepts", "syllabus", "ocr_vision", "course_summary",
+  "check_items", "check_items_verify", "check_items_solve",
 ];
 const MODEL_SLOT_VARIABLES = WORKER_AGENT_TASKS.flatMap((task) => [
   `SAPLING_MODEL_${task.toUpperCase()}`,

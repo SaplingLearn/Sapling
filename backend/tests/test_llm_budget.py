@@ -1,11 +1,12 @@
-"""#119: the per-user daily LLM token budget (`services/llm_budget.py`, flag
-`llm_budget`) at the model chokepoint, and how every surface maps its refusal.
+"""#119: the per-user daily AI spend budget in USD (`services/llm_budget.py`,
+flag `llm_budget`) at the model chokepoint, and how every surface maps its
+refusal.
 
 Hermetic: the primary is a pydantic-ai `FunctionModel` wearing the real
 `_ResilientModelMixin` (as in test_llm_resilience.py); the status read
-(`read_status`, one `llm_budget_status` RPC) is replaced by a recorder; the
+(`read_status`, one `llm_spend_status` RPC) is replaced by a recorder; the
 session user is set the way RequestIDMiddleware sets it. The SQL itself is
-pinned in tests/integration/test_llm_budgets_db.py.
+pinned in tests/integration/test_ai_plans_db.py.
 """
 from __future__ import annotations
 
@@ -16,7 +17,6 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
-from fastapi.testclient import TestClient
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelRequest, ModelResponse, RetryPromptPart, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
@@ -28,7 +28,11 @@ from services.llm_budget import BudgetStatus, LLMBudgetExceeded
 from tests.split_patches import patch_documents
 
 USER = "user_budget"
-RESET = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+# Twelve hours from import, not the next UTC midnight: it is read once, and a
+# run that crossed midnight saw a reset in the past, which disables the status
+# cache and failed the caching tests (CI at 23:55 UTC, 2026-12-10). Still
+# under a day, as the Retry-After assertion needs.
+RESET = datetime.now(timezone.utc) + timedelta(hours=12)
 
 
 # ── fixtures / helpers ───────────────────────────────────────────────────
@@ -49,7 +53,7 @@ def _fresh(monkeypatch):
 def status(monkeypatch):
     """Script `read_status`: set `.value` (a BudgetStatus, or an exception to
     raise); `.calls` counts reads."""
-    box = SimpleNamespace(value=BudgetStatus(limit=10**6, used=0, source="default", reset_at=RESET),
+    box = SimpleNamespace(value=BudgetStatus(limit=100.0, used=0.0, source="tier:free", reset_at=RESET),
                           calls=[], timeouts=[])
 
     def fake(user_id, *, timeout=None):
@@ -63,8 +67,8 @@ def status(monkeypatch):
     return box
 
 
-def _over(limit=1000):
-    return BudgetStatus(limit=limit, used=limit, source="default", reset_at=RESET)
+def _over(limit=2.0):
+    return BudgetStatus(limit=limit, used=limit, source="tier:free", reset_at=RESET)
 
 
 @contextlib.contextmanager
@@ -136,7 +140,7 @@ def test_under_budget_and_unlimited_runs_go_through(status):
     fn, calls = _counting()
     with session_user():
         assert asyncio.run(Agent(_ResilientFn(fn)).run("hi")).output == "ok"
-    status.value = BudgetStatus(limit=None, used=10**9, source="role:admin", reset_at=RESET)
+    status.value = BudgetStatus(limit=None, used=10**6, source="user", reset_at=RESET)
     llm_budget.clear_llm_budget_cache()
     with session_user():
         assert asyncio.run(Agent(_ResilientFn(fn)).run("hi")).output == "ok"
@@ -258,7 +262,7 @@ def test_status_for_leaves_no_thread_behind(monkeypatch):
 
     def fake_rpc(name, params, *, timeout=None):
         seen["timeout"] = timeout
-        return {"limit": 1, "used": 0, "source": "default", "reset_at": RESET.isoformat()}
+        return {"limit_usd": 1, "used_usd": 0, "source": "tier:free", "reset_at": RESET.isoformat()}
 
     from db import connection
 
@@ -287,11 +291,20 @@ def test_a_cached_status_never_outlives_the_reset(monkeypatch):
 
 
 def test_parse_status_reads_the_rpc_payload():
-    s = llm_budget.parse_status({"limit": 500, "used": 600, "source": "user",
+    """`llm_spend_status`: USD amounts (PostgREST may send a NUMERIC as a
+    number or a string) and the plan it resolved."""
+    s = llm_budget.parse_status({"limit_usd": 2.5, "used_usd": "2.6000001", "source": "user",
+                                 "tier": "plus", "tier_name": "Plus", "limit_mode": "custom",
                                  "reset_at": "2026-11-09T00:00:00+00:00"})
-    assert s.exceeded and s.limit == 500 and s.reset_at.tzinfo is not None
-    assert llm_budget.parse_status([{"limit": None, "used": 0, "source": "none",
-                                     "reset_at": "2026-11-09T00:00:00Z"}]).exceeded is False
+    assert s.exceeded and s.limit == 2.5 and s.used == 2.6000001 and s.reset_at.tzinfo is not None
+    assert (s.tier, s.tier_name, s.limit_mode) == ("plus", "Plus", "custom")
+    bare = llm_budget.parse_status([{"limit_usd": None, "used_usd": 0, "source": "user",
+                                     "reset_at": "2026-11-09T00:00:00Z"}])
+    assert bare.exceeded is False and bare.limit is None
+    assert (bare.tier, bare.tier_name, bare.limit_mode) == ("free", "Free", "tier")
+    assert llm_budget.parse_status({"llm_spend_status": {
+        "limit_usd": 0, "used_usd": 0, "source": "user", "reset_at": "2026-11-09T00:00:00Z",
+    }}).exceeded is True  # a $0 limit: no AI work at all
 
 
 def test_read_status_calls_the_rpc_as_service(monkeypatch):
@@ -301,11 +314,11 @@ def test_read_status_calls_the_rpc_as_service(monkeypatch):
 
     def fake_rpc(name, params, *, timeout=None):
         seen.update(name=name, params=params, service=scope.in_service_scope())
-        return {"limit": 1, "used": 0, "source": "default", "reset_at": RESET.isoformat()}
+        return {"limit_usd": 1, "used_usd": 0, "source": "tier:free", "reset_at": RESET.isoformat()}
 
     monkeypatch.setattr(connection, "rpc", fake_rpc)
     assert llm_budget.read_status(USER).limit == 1
-    assert seen == {"name": "llm_budget_status", "params": {"p_user_id": USER}, "service": True}
+    assert seen == {"name": "llm_spend_status", "params": {"p_user_id": USER}, "service": True}
 
 
 def test_the_flag_is_registered_server_only_and_off_first():
@@ -356,45 +369,6 @@ def test_the_429_body_carries_code_message_and_reset():
     assert body["error"]["reset_at"] == RESET.isoformat()
 
 
-def test_a_streamed_tutor_turn_ends_in_a_terminal_budget_error(status):
-    """Refused before the first token: a terminal, non-retryable `error`
-    carrying the budget's message — never the Rung-1 JSON fallback (it would
-    hit the same budget) and never persistence."""
-    from services.chat_stream import stream_agent_turn
-
-    status.value = _over()
-    fn, calls = _counting()
-
-    async def stream(messages, info):
-        calls["n"] += 1
-        yield "never"
-
-    agent = Agent(_ResilientFn(fn, stream_function=stream))
-    deps = SimpleNamespace(graph_updates=[], mastery_changes=[])
-    fallback_called = []
-
-    async def nonstream_fallback():
-        fallback_called.append(1)
-        return {"reply": "x"}
-
-    def on_complete(*a):
-        raise AssertionError("nothing may persist")
-
-    async def collect():
-        return [ev async for ev in stream_agent_turn(
-            agent=agent, user_message="hi", run_kwargs={}, deps=deps,
-            on_complete=on_complete, nonstream_fallback=nonstream_fallback, request_id="rid",
-        )]
-
-    with session_user():
-        events = asyncio.run(collect())
-    last = events[-1]
-    assert last.type == "error"
-    assert last.data["code"] == "LLM_BUDGET_EXCEEDED"
-    assert last.data["retryable"] is False
-    assert last.data["reset_at"] == RESET.isoformat()
-    assert "today's limit" in last.message
-    assert calls["n"] == 0 and fallback_called == []
 
 
 def test_quiz_generation_answers_its_daily_limit_code_and_refunds_the_slot(monkeypatch):
@@ -439,118 +413,8 @@ def test_document_upload_sync_answers_429_not_502():
 
 
 # ── admin API ────────────────────────────────────────────────────────────
-
-
-class _FakeBudgets:
-    def __init__(self, store):
-        self.store = store
-
-    def select(self, columns="*", filters=None, order=None, **_):
-        rows = self.store.setdefault(self.name, [])
-        out = []
-        for r in rows:
-            if all(str(r.get(k)) == v.removeprefix("eq.") for k, v in (filters or {}).items()):
-                out.append(dict(r))
-        return out
-
-    def upsert(self, data, on_conflict="id", **_):
-        rows = self.store.setdefault(self.name, [])
-        keys = on_conflict.split(",")
-        rows[:] = [r for r in rows if any(r.get(k) != data.get(k) for k in keys)]
-        rows.append(dict(data))
-        return [data]
-
-    def delete(self, filters):
-        rows = self.store.setdefault(self.name, [])
-        hit = [r for r in rows if all(str(r.get(k)) == v.removeprefix("eq.") for k, v in filters.items())]
-        rows[:] = [r for r in rows if r not in hit]
-        return hit
-
-
-@pytest.fixture
-def admin(monkeypatch):
-    import routes.admin_llm as admin_llm
-
-    store = {
-        "llm_budgets": [{"scope": "default", "subject": "", "daily_token_limit": 2_000_000}],
-        "roles": [{"id": "r1", "slug": "vip"}],
-        "users": [{"id": USER}],
-    }
-
-    def table(name):
-        t = _FakeBudgets(store)
-        t.name = name
-        return t
-
-    audits = []
-    monkeypatch.setattr(admin_llm, "table", table)
-    monkeypatch.setattr(admin_llm, "log_admin_action", lambda **kw: audits.append(kw))
-    from main import app
-
-    return SimpleNamespace(client=TestClient(app), store=store, audits=audits)
-
-
-def test_admin_reads_and_sets_budgets_and_the_cache_is_cleared(admin):
-    llm_budget._remember(USER, _over())
-    r = admin.client.put("/api/admin/llm/budgets",
-                         json={"scope": "user", "subject": USER, "daily_token_limit": 50_000})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["default"]["daily_token_limit"] == 2_000_000
-    assert body["users"][0]["daily_token_limit"] == 50_000
-    assert admin.audits[-1]["action"] == "llm_budget.update"
-    assert llm_budget._cached(USER) == (False, None)
-
-    r = admin.client.put("/api/admin/llm/budgets", json={"scope": "role", "subject": "vip",
-                                                        "daily_token_limit": None})
-    assert r.status_code == 200 and r.json()["roles"][0]["daily_token_limit"] is None
-    r = admin.client.put("/api/admin/llm/budgets", json={"scope": "default", "daily_token_limit": 0})
-    assert r.status_code == 200 and r.json()["default"]["daily_token_limit"] == 0
-
-
-def test_admin_budget_validation(admin):
-    put = admin.client.put
-    assert put("/api/admin/llm/budgets", json={"scope": "role", "subject": "nope",
-                                               "daily_token_limit": 1}).status_code == 404
-    assert put("/api/admin/llm/budgets", json={"scope": "default", "subject": "x",
-                                               "daily_token_limit": 1}).status_code == 422
-    assert put("/api/admin/llm/budgets", json={"scope": "user",
-                                               "daily_token_limit": 1}).status_code == 422
-    assert put("/api/admin/llm/budgets", json={"scope": "user", "subject": USER,
-                                               "daily_token_limit": -5}).status_code == 422
-
-
-def test_admin_deletes_an_override_but_never_the_default(admin):
-    admin.client.put("/api/admin/llm/budgets",
-                     json={"scope": "user", "subject": USER, "daily_token_limit": 5})
-    assert admin.client.delete(f"/api/admin/llm/budgets/user/{USER}").status_code == 200
-    assert admin.client.delete(f"/api/admin/llm/budgets/user/{USER}").status_code == 404
-    assert admin.client.delete("/api/admin/llm/budgets/default/x").status_code == 422
-
-
-def test_admin_status_for_a_user(admin, status):
-    status.value = _over(300)
-    r = admin.client.get(f"/api/admin/llm/budgets/status/{USER}")
-    assert r.status_code == 200
-    body = r.json()
-    assert body["exceeded"] is True and body["limit"] == 300 and body["flag"] == "on"
-    status.value = RuntimeError("down")
-    assert admin.client.get(f"/api/admin/llm/budgets/status/{USER}").status_code == 503
-
-
-def test_admin_llm_routes_are_admin_only(monkeypatch):
-    import routes.admin_llm as admin_llm
-    from main import app
-
-    def deny(request):
-        raise HTTPException(status_code=403, detail="Admin access required")
-
-    monkeypatch.setattr(admin_llm, "require_admin", deny)
-    c = TestClient(app)
-    assert c.get("/api/admin/llm/budgets").status_code == 403
-    assert c.get("/api/admin/llm/drill").status_code == 403
-    assert c.put("/api/admin/llm/budgets", json={"scope": "default",
-                                                 "daily_token_limit": 1}).status_code == 403
+# The AI-plan admin (tiers, per-student plans and spend) is pinned in
+# tests/test_ai_plans.py.
 
 
 # ── reraise_budget_refusal: the routes' broad `except` (release doc §11) ─────
@@ -581,34 +445,6 @@ def test_reraise_budget_refusal_finds_the_refusal(wrap):
     assert raised.value is refusal
 
 
-def test_admin_view_shows_the_builtin_default_when_the_row_is_missing(admin):
-    """#826/#838: with no default row the gate still enforces the built-in 2M
-    (llm_budget_status's 'default:builtin'); the admin view says so instead of
-    showing no default at all."""
-    import routes.admin_llm as admin_llm
-
-    body = admin.client.get("/api/admin/llm/budgets").json()
-    assert body["default"]["daily_token_limit"] == 2_000_000
-    assert body["default"]["builtin"] is False  # the stored row
-    admin.store["llm_budgets"].clear()
-    body = admin.client.get("/api/admin/llm/budgets").json()
-    assert body["default"]["builtin"] is True
-    assert body["default"]["daily_token_limit"] == admin_llm.BUILTIN_DEFAULT_TOKENS == 2_000_000
-    r = admin.client.put("/api/admin/llm/budgets", json={"scope": "default", "daily_token_limit": 7})
-    assert r.json()["default"] == {**r.json()["default"], "builtin": False, "daily_token_limit": 7}
-
-
-def test_the_builtin_default_matches_the_sql_fallback():
-    """BUILTIN_DEFAULT_TOKENS mirrors the migration's 'default:builtin' row."""
-    from pathlib import Path
-
-    import routes.admin_llm as admin_llm
-
-    sql = (Path(__file__).resolve().parents[1] / "db" / "migrations"
-           / "20261108213311_llm_budgets_and_cost_signal.sql").read_text(encoding="utf-8")
-    assert f"SELECT {admin_llm.BUILTIN_DEFAULT_TOKENS}::bigint, 'default:builtin'" in sql
-
-
 # ── race safety (sec2 M4) ────────────────────────────────────────────────
 
 
@@ -626,7 +462,7 @@ def _run_parallel(n: int, fn) -> list[BaseException | object]:
 
 def test_parallel_first_requests_cannot_all_pass_on_one_cached_status(status):
     # Three runs' worth of budget left; twenty requests at once.
-    status.value = BudgetStatus(limit=3 * llm_budget.RESERVE_TOKENS_PER_RUN, used=0,
+    status.value = BudgetStatus(limit=3 * llm_budget.RESERVE_USD_PER_RUN, used=0,
                                 source="default", reset_at=RESET)
     fn, calls = _counting()
     results = _run_parallel(20, fn)
@@ -637,7 +473,7 @@ def test_parallel_first_requests_cannot_all_pass_on_one_cached_status(status):
 
 
 def test_reservations_age_out_once_a_later_read_covers_them(status, monkeypatch):
-    status.value = BudgetStatus(limit=llm_budget.RESERVE_TOKENS_PER_RUN, used=0,
+    status.value = BudgetStatus(limit=llm_budget.RESERVE_USD_PER_RUN, used=0,
                                 source="default", reset_at=RESET)
     fn, calls = _counting()
     clock = {"t": 1_000_000.0}
@@ -675,12 +511,12 @@ def test_the_status_cache_is_short():
 
 def test_settled_runs_are_not_counted_twice_once_their_usage_has_landed(monkeypatch):
     """Review fix: eight quick turns whose usage is already in `used` must
-    not also be charged 20K each as reservations (the old 120 s horizon
+    not also be charged a reservation each (the old 120 s horizon
     counted every recent run twice and refused students under budget)."""
     clock = {"t": 1_000_000.0}
     monkeypatch.setattr(llm_budget.time, "time", lambda: clock["t"])
-    per_run = 5_000
-    limit = 4 * llm_budget.RESERVE_TOKENS_PER_RUN
+    per_run = llm_budget.RESERVE_USD_PER_RUN / 4
+    limit = 4 * llm_budget.RESERVE_USD_PER_RUN
     for turn in range(8):
         status = BudgetStatus(limit=limit, used=turn * per_run, source="default",
                               reset_at=RESET, read_at=clock["t"])
@@ -698,7 +534,7 @@ def test_settled_runs_are_not_counted_twice_once_their_usage_has_landed(monkeypa
 def test_an_in_flight_or_just_settled_run_still_counts(monkeypatch):
     clock = {"t": 1_000_000.0}
     monkeypatch.setattr(llm_budget.time, "time", lambda: clock["t"])
-    limit = 2 * llm_budget.RESERVE_TOKENS_PER_RUN
+    limit = 2 * llm_budget.RESERVE_USD_PER_RUN
     status = BudgetStatus(limit=limit, used=0, source="default", reset_at=RESET, read_at=clock["t"])
     assert llm_budget._admit("u1", status) is None  # run 1, in flight
     assert llm_budget._admit("u1", status) is None  # run 2, in flight

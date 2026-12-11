@@ -39,7 +39,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: "Tools",
     items: [
-      { href: "/gradebook",      label: "Grades",         icon: "star",    flag: "hide_grades" },
+      { href: "/gradebook", label: "Grades", icon: "star", flag: "hide_grades" },
       { href: "/notetaker",      label: "Notetaker",      icon: "pencil",  flag: "hide_notetaker" },
       { href: "/course-planner", label: "Course Planner", icon: "planner", flag: "hide_course_planner" },
     ],

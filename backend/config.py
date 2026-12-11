@@ -1,5 +1,8 @@
+import logging
 import os
 from dotenv import load_dotenv
+
+from learning.params import PROBE_PLAN_READS_PER_MIN
 
 load_dotenv()
 
@@ -36,16 +39,25 @@ SECURE_COOKIES_EXPLICIT: bool = _sc_env is not None and _sc_env.strip().lower() 
 # dev. A process that looks like a real deployment refuses to boot in those
 # modes (validate_config).
 APP_ENV = os.getenv("APP_ENV", "production").strip().lower()
-IS_LOCAL = APP_ENV in {"local", "development", "dev", "test"}
+LOCAL_APP_ENVS = frozenset({"local", "development", "dev", "test"})  # every other value = production
+IS_LOCAL = APP_ENV in LOCAL_APP_ENVS
 
 # ── Session lifetime, revocation and admin step-up ──────────────────────────
 # A `sapling_session` token carries `iat` (issued at, unix seconds to the
 # millisecond). The guard (services/auth_guard.py) refuses a session older than
 # SESSION_MAX_AGE_SECONDS whatever its `exp` says, and the frontend BFF mints cookies with the same
 # lifetime (frontend/src/lib/sessionToken.ts SESSION_MAX_AGE; keep them equal).
-SESSION_MAX_AGE_SECONDS = 7 * 24 * 3600
-# Admin routes need a session issued within this window (step-up: an older one
-# answers 401 `reauth_required` and the admin signs in with Google again).
+# The frontend middleware RENEWS a live session (a fresh `iat`) when a student
+# uses the app, so this is the longest a student can stay away and still be
+# signed in, not how long a session lasts.
+SESSION_MAX_AGE_SECONDS = 14 * 24 * 3600
+# However often it is renewed, a session ends this long after the Google
+# sign-in it descends from (its `auth_time` claim, carried across renewals;
+# the twin is frontend/src/lib/sessionToken.ts SESSION_ABSOLUTE_MAX_AGE).
+SESSION_ABSOLUTE_MAX_AGE_SECONDS = 90 * 24 * 3600
+# Admin routes need a Google sign-in within this window (step-up: an older one
+# answers 401 `reauth_required` and the admin signs in with Google again). A
+# renewal is not a sign-in: the window is measured from `auth_time`.
 ADMIN_REAUTH_WINDOW_SECONDS = int(os.getenv("ADMIN_REAUTH_WINDOW_SECONDS", str(12 * 3600)))
 # The stricter window for destructive admin actions: account wipe/seed/copy,
 # role changes, email broadcasts and feature-flag changes.
@@ -57,6 +69,58 @@ ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS = int(
 # removed, docs/design/open-access-gate.md): the waitlist is the only gate, and
 # a non-school address is a "Non-BU" label in Admin → Allowlist
 # (services/open_access.py), never a refusal.
+
+# Spec §13 A5: every GATE_* seconds constant is scaled by this factor (production never
+# sets it; the E2E lane sets 0.01 so hint gates open in seconds). learning.params stays
+# config-free (invariant 2), so the loop (services/loop/) reads it here and passes
+# time_scale= to learning.gates (HANDOFF-06). Must be finite and > 0 (params.gate_seconds).
+LEARNING_GATE_TIME_SCALE = float(os.getenv("LEARNING_GATE_TIME_SCALE", "1.0"))
+
+# AI budget (spec §3.5, §13 A20): owner-approved caps (†), env-overridable without a code change.
+# services/ai_budget.py reads them at call time. Since AI plans (2026-12-07) the student's plan
+# sets the daily $ cap (and ten times it a month, ai_plans.PLAN_MONTHLY_MULTIPLIER); these two
+# are the fallback for an unreadable plan.
+# They bind learning-loop students only (owner decision 2026-11-18: "caps only when the loop is
+# on"): with the loop off, the legacy tutor and the topic checklist read none of them.
+STUDENT_DAILY_BUDGET_USD = float(os.getenv("STUDENT_DAILY_BUDGET_USD", "0.20"))
+BUDGET_NOVICE_MULTIPLIER = float(os.getenv("BUDGET_NOVICE_MULTIPLIER", "2.5"))
+STUDENT_SOFT_FRACTION = float(os.getenv("STUDENT_SOFT_FRACTION", "0.8"))
+STUDENT_MONTHLY_BUDGET_USD = float(os.getenv("STUDENT_MONTHLY_BUDGET_USD", "2.00"))
+STUDENT_DAILY_TOKENS = int(os.getenv("STUDENT_DAILY_TOKENS", "400000"))
+STUDENT_DAILY_GRADES = int(os.getenv("STUDENT_DAILY_GRADES", "300"))
+LEARN_RATE_LIMIT_PER_MIN = int(os.getenv("LEARN_RATE_LIMIT_PER_MIN", "20"))
+
+
+def _positive_int_env(name: str, default: int) -> int:
+    """Keep a request guard enabled if a deployment override is invalid."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        value = 0
+    if value <= 0:
+        logging.getLogger(__name__).warning(
+            "%s=%r is not a positive integer; using the policy default %d", name, raw, default
+        )
+        return default
+    return value
+
+
+# The no-model diagnostic/goal/plan guard keeps the policy's production default.
+# Only the scripted E2E launcher raises its process-wide burst allowance.
+LOOP_PROBE_PLAN_READS_PER_MIN = _positive_int_env(
+    "LOOP_PROBE_PLAN_READS_PER_MIN", PROBE_PLAN_READS_PER_MIN
+)
+# † Tutor calls per student per UTC day (owner decision A38, HANDOFF-06b): a COUNT cap that
+# holds when llm_usage cost reads wrong (#689) or EVENTS_LOGGING_ENABLED=false writes no rows.
+STUDENT_DAILY_TUTOR_CALLS = int(os.getenv("STUDENT_DAILY_TUTOR_CALLS", "200"))
+# Platform spend alert: alert-only, never blocks a request. Unset = no alert (the owner sets it).
+_platform_budget = os.getenv("PLATFORM_DAILY_BUDGET_USD", "").strip()
+PLATFORM_DAILY_BUDGET_USD: float | None = float(_platform_budget) if _platform_budget else None
+PLATFORM_ALERT_FRACTION = float(os.getenv("PLATFORM_ALERT_FRACTION", "0.8"))
+PLATFORM_CHECK_INTERVAL_S = int(os.getenv("PLATFORM_CHECK_INTERVAL_S", "300"))
 
 # Google Calendar access. Asked for ONLY by the calendar consent flow
 # (GET /api/calendar/auth-url, from onboarding's Connect step or the Calendar
@@ -373,63 +437,12 @@ def _warn_db_user_scope_config() -> None:
         log.warning(msg, "; ".join(problems))
 
 
-# ── Mastery tiers (#557) ────────────────────────────────────────────────────
+# ── Mastery tiers ───────────────────────────────────────────────────────────
 #
-# THE thresholds. Every Python surface that classifies a mastery score reads
-# them from here — the graph writes that denormalize `mastery_tier`, the
-# tutor's progress tool, flashcard selection, the seeds. Three sets used to
-# exist (this one, the tutor's 0.7/0.4, and flashcards' ad-hoc <0.4), which
-# meant a student could read "Struggling" on the Tree and be counted as
-# in-progress by the tutor in the same session.
-#
-# ONE mirror is unavoidable and is therefore pinned by test rather than by
-# hope: `frontend/src/components/screens/Learn.tsx::tierForScore` re-declares
-# these to classify a STREAMED mastery delta client-side, so the live Tree
-# agrees with the refetch that follows it. It cannot import from here, so
-# `tests/test_mastery_tier_unification.py` reads that file and asserts the
-# numbers match. Change these and that test tells you what else to change.
-#
-# If a surface ever needs a genuinely different cut, name it HERE as its own
-# constant with the reason. A local literal is how the last three diverged.
-MASTERY_MASTERED_MIN = 0.75
-MASTERY_LEARNING_MIN = 0.45
-MASTERY_STRUGGLING_MIN = 0.1
-
-
-def get_mastery_tier(score: float) -> str:
-    """The tier for a score. Persisted on graph_nodes.mastery_tier (#766):
-    the atomic ``apply_mastery_delta`` SQL function takes these thresholds as
-    parameters (never its own literals) and re-tiers a node on every write; a
-    threshold change leaves untouched rows stale until
-    ``scripts/backfill_mastery_tiers.py --apply``.
-
-    "unexplored" covers BOTH never-studied and studied-but-below-the-floor;
-    ``graph_nodes.times_studied == 0`` is what tells them apart. The stored
-    vocabulary is exactly these four ('subject_root' is a get_graph payload
-    marker only, never persisted)."""
-    if score >= MASTERY_MASTERED_MIN:
-        return "mastered"
-    elif score >= MASTERY_LEARNING_MIN:
-        return "learning"
-    elif score >= MASTERY_STRUGGLING_MIN:
-        return "struggling"
-    return "unexplored"
-
-
-def is_mastered(score: float) -> bool:
-    """The top tier — the same one the Tree labels "mastered"."""
-    return score >= MASTERY_MASTERED_MIN
-
-
-def is_weak(score: float) -> bool:
-    """Below the learning floor: "struggling" OR "unexplored".
-
-    Both mean "not yet learning this", which is the question every caller is
-    actually asking — which concepts need work (weak counts, flashcard drills,
-    quiz focus). Splitting them here would just push the union back out to the
-    call sites, which is where the drift came from.
-    """
-    return score < MASTERY_LEARNING_MIN
+# PKG-14b (spec §11.2): the one score → tier map is learning/bkt.py::tier_for
+# (with in_mastered_tier / is_weak), on the spec §3.1 cuts in learning/params.py
+# (TIER_UNEXPLORED_MAX / BAND_NOVICE_MAX / BKT_PROFICIENT). The legacy copy
+# that lived here (#557) is deleted.
 
 
 def canopy_metrics_token() -> str:

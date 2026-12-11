@@ -1,0 +1,143 @@
+@layer components {
+/* The worked example (ExampleView): a problem, steps revealed one at a time
+   with their math set apart from the reasoning, a progress track and the
+   result. The type follows the study guide reader's worked example
+   (studyGuide/reader/blocks/blocks.module.css): the problem in the body serif
+   a step above the app's size, UI in the sans, code in the mono token. The
+   kind's preview hue (Thumb.tsx HUE: rose) marks where the student is.
+
+   Laid out by the block's own width (a container), not the viewport: the
+   pane runs from 360px to most of the screen. */
+
+.root {
+  container: example / inline-size;
+  --ex-fs-body: 15px;   /* the reader's block body: between --fs-base and --fs-lg */
+  --ex-fs-lead: 17px;   /* the reader's worked problem */
+  --ex-badge: 26px;     /* a step's number */
+  --ex-hue: var(--c-rose);
+  display: flex; flex-direction: column; gap: var(--sp-10);
+  padding: var(--sp-9);
+  font-size: var(--ex-fs-body);
+}
+
+.label { margin: 0; }
+
+/* ── the problem ─────────────────────────────────────────────────────────── */
+
+.problem { display: flex; flex-direction: column; gap: var(--sp-5); }
+.prose {
+  margin: 0; font-family: var(--font-serif); font-size: var(--ex-fs-lead); line-height: 1.55;
+  color: var(--text); overflow-wrap: anywhere; text-wrap: pretty;
+}
+.code {
+  margin: 0; padding: var(--sp-6) var(--sp-8); overflow-x: auto;
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-subtle);
+  font-family: var(--font-code); font-size: var(--fs-md); line-height: 1.6; white-space: pre; color: var(--text);
+}
+.code:focus-visible { outline: 2px solid var(--brand-forest); outline-offset: 2px; }
+.inlineCode {
+  padding: 0 var(--sp-2); border-radius: var(--r-xs); background: var(--bg-soft);
+  font-family: var(--font-code); font-size: 0.88em;
+}
+
+/* ── progress ────────────────────────────────────────────────────────────── */
+
+.solutionHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-4) var(--sp-8); }
+.track { display: flex; flex: 1 1 120px; max-width: 280px; gap: var(--sp-2); }
+.seg {
+  flex: 1; height: 6px; border-radius: var(--r-full); background: var(--bg-soft);
+  transition: background-color var(--dur) var(--ease);
+}
+.seg[data-state="done"] { background: var(--brand-forest); }
+.seg[data-state="current"] { background: var(--ex-hue); }
+
+/* ── the steps ───────────────────────────────────────────────────────────── */
+
+.steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.step {
+  display: grid; grid-template-columns: var(--ex-badge) minmax(0, 1fr); column-gap: var(--sp-7);
+  padding: var(--sp-8) 0; border-top: 1px solid var(--border);
+}
+.steps > :first-child { border-top: 0; padding-top: var(--sp-2); }
+.num {
+  width: var(--ex-badge); height: var(--ex-badge); border-radius: 50%; display: grid; place-items: center;
+  background: var(--sap-100); color: var(--brand-forest); font-size: var(--fs-md); font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.step[data-current="true"] .num { background: var(--brand-forest); color: var(--text-on-fill); }
+.stepBody { display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
+.stepTitle { margin: 0; padding-top: var(--sp-1); font-size: var(--ex-fs-body); font-weight: 700; line-height: 1.4; }
+.step:not([data-current="true"]) .stepTitle { color: var(--text-dim); }
+
+/* What the step does (the math) beside why it is allowed (the reasoning). */
+.work { display: flex; flex-direction: column; gap: var(--sp-4); }
+.math {
+  align-self: flex-start; max-width: 100%; padding: var(--sp-4) var(--sp-7);
+  border-radius: var(--r-md); background: var(--bg-subtle); color: var(--sap-900);
+  overflow-wrap: anywhere;
+}
+.math[data-kind="math"] { font-family: var(--font-serif); font-size: var(--fs-xl); line-height: 1.35; }
+/* LaTeX, typeset by KaTeX at its own size; a line too wide for the pane scrolls. */
+.math[data-kind="tex"] { font-size: var(--fs-lg); line-height: 1.5; overflow-x: auto; overflow-wrap: normal; }
+.math[data-kind="code"] { font-family: var(--font-code); font-size: var(--fs-base); line-height: 1.5; }
+.math i { font-style: italic; padding-right: 0.04em; }
+.math sup, .why sup, .resultText sup { font-size: 0.68em; line-height: 0; }
+.step[data-current="true"] .math { background: color-mix(in srgb, var(--ex-hue) 7%, var(--bg-panel)); }
+.why {
+  margin: 0;
+  color: var(--text-dim); line-height: 1.55; overflow-wrap: anywhere;
+}
+.whyLabel { margin-right: var(--sp-3); font-size: var(--fs-sm); font-weight: 700; color: var(--text-muted); }
+
+/* The next step, not shown yet: a nudge to try it first. */
+.upcoming {
+  display: grid; grid-template-columns: var(--ex-badge) minmax(0, 1fr); column-gap: var(--sp-7); align-items: center;
+  padding: var(--sp-8) 0 var(--sp-2); border-top: 1px solid var(--border); color: var(--text-muted);
+}
+.upcomingNum {
+  width: var(--ex-badge); height: var(--ex-badge); border-radius: 50%; display: grid; place-items: center;
+  border: 1.5px dashed var(--border-strong); font-size: var(--fs-md); font-weight: 700;
+}
+.upcomingText { font-size: var(--fs-md); line-height: 1.45; }
+
+/* ── the result ──────────────────────────────────────────────────────────── */
+
+.result {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--sp-6); align-items: start;
+  padding: var(--sp-8) var(--sp-9); border: 1px solid var(--sap-200); border-radius: var(--r-md);
+  background: var(--sap-50); color: var(--sap-900);
+}
+.result:focus { outline: none; }
+.result:focus-visible { outline: 2px solid var(--brand-forest); outline-offset: 2px; }
+.resultIcon {
+  width: var(--ex-badge); height: var(--ex-badge); border-radius: 50%; display: grid; place-items: center;
+  background: var(--brand-forest); color: var(--text-on-fill);
+}
+.resultBody { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.resultLabel { margin: 0; font-size: var(--fs-sm); font-weight: 700; color: var(--sap-700); }
+.resultText { margin: 0; font-family: var(--font-serif); font-size: var(--ex-fs-lead); line-height: 1.45; overflow-wrap: anywhere; }
+
+.actions { display: flex; flex-wrap: wrap; gap: var(--sp-4); }
+
+/* ── wider: the math and its reason side by side, a proof's two columns ──── */
+
+@container example (min-width: 560px) {
+  .root { gap: var(--sp-12); padding: var(--sp-12) var(--sp-14); }
+  .work { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); column-gap: var(--sp-10); align-items: start; }
+  .math { justify-self: start; }
+  .why { padding-top: var(--sp-3); }
+}
+
+/* Full screen: a reading measure, not a line across the whole display. */
+@container example (min-width: 880px) {
+  .root > * { width: 100%; max-width: 760px; margin-inline: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seg { transition: none; }
+}
+
+@media print {
+  .actions, .upcoming { display: none; }
+}
+}

@@ -105,8 +105,17 @@ describe('startReauth / takePostSignInPath', () => {
     expect(takePostSignInPath()).toBeNull();
   });
 
-  it.each(['//evil.example.org/admin', 'https://evil.example.org', '/dashboard', '/administrator', ''])(
-    'refuses %j (only an in-app /admin path)',
+  it.each(['/card', '/card?c=Lc7mQ2vXk9TzR4bN'])('returns a promo card path %j once', (path) => {
+    window.sessionStorage.setItem(POST_SIGNIN_PATH_KEY, path);
+    expect(takePostSignInPath()).toBe(path);
+    expect(takePostSignInPath()).toBeNull();
+  });
+
+  it.each([
+    '//evil.example.org/admin', 'https://evil.example.org', '/dashboard', '/administrator', '',
+    '/cards', '/card?c=bad', '/card?c=Lc7mQ2vXk9TzR4bN&next=//evil.example.org', '/card/../dashboard',
+  ])(
+    'refuses %j (only an in-app /admin or /card path)',
     (path) => {
       window.sessionStorage.setItem(POST_SIGNIN_PATH_KEY, path);
       expect(takePostSignInPath()).toBeNull();

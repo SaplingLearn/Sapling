@@ -22,7 +22,7 @@ _HOUR = 60 * 60
 
 # ── AI tutor (routes/learn.py) ──────────────────────────────────────────────
 
-#: Tutor turns — /chat, /chat/stream, /action, /mode-switch share one budget.
+#: Tutor turns — /chat, /chat/stream and the loop's turn routes share one budget.
 #: A fast typist sends a turn every few seconds; 20 a minute is far past that.
 TUTOR_TURN = abuse_limit(
     "tutor-turn", limit=20, window_sec=_MINUTE,
@@ -34,6 +34,27 @@ TUTOR_SESSION_START = abuse_limit(
     detail="You've started a lot of tutor sessions in a short time.",
 )
 
+# ── Learning-loop tutor (routes/learn_loop.py, audit Z02) ───────────────────
+# The loop's own routes charge TUTOR_SESSION_START (its starts) and TUTOR_TURN
+# (every turn a student writes: chat, action, a check, probe, post-test or
+# prequestion answer, a step attempt, a self-explanation) exactly as the
+# legacy routes that delegate to them do. Its no-model writers share this one:
+# a hint, the next check, a rating, a report, a review card, the plan approval.
+
+#: The loop's no-model writes. A fast flashcard review is a card a second;
+#: 120 a minute is past that.
+LOOP_ACTION = abuse_limit(
+    "loop-action", limit=120, window_sec=_MINUTE,
+    detail="You're moving through the tutor faster than we can keep up.",
+)
+
+# ── The Tutor's artifacts (services/tutor_artifacts/chat.py, §13 A154) ─────
+#: Making an artifact the student asked for in a conversation: one model call
+#: (or a deck's generation) per ask.
+TUTOR_ARTIFACT = abuse_limit(
+    "tutor-artifact", limit=10, window_sec=_MINUTE,
+    detail="You've asked for a lot of artifacts in a short time.",
+)
 # ── Notes agent actions (routes/notes.py) ───────────────────────────────────
 
 #: summarize / extract-concepts / chat on a note share one budget: each is a
@@ -57,6 +78,13 @@ NOTE_LOOKUP = abuse_limit(
 DOCUMENT_UPLOAD = abuse_limit(
     "doc-upload", limit=30, window_sec=10 * _MINUTE,
     detail="You've uploaded a lot of documents in a short time.",
+)
+#: /doc/{id}/restore: taking a document out of the Trash re-embeds every chunk
+#: (the delete withdrew them), so a delete/restore loop is an unbounded
+#: embedding bill without it. The Trash restores one document per click.
+DOCUMENT_RESTORE = abuse_limit(
+    "doc-restore", limit=30, window_sec=10 * _MINUTE,
+    detail="You've restored a lot of documents in a short time.",
 )
 #: Syllabus extraction (routes/calendar.py /extract): OCR plus a model call.
 SYLLABUS_EXTRACT = abuse_limit(
@@ -134,6 +162,14 @@ SOCIAL_MESSAGE_EDIT = abuse_limit(
     "social-edit", limit=30, window_sec=_MINUTE,
     detail="You're editing messages too quickly.",
 )
+#: Invite-code joins (POST /rooms/join), per student. A code is the only key
+#: to a private room, so this caps how fast anyone can guess one. Every
+#: attempt counts, found or not: a budget on successful joins alone would
+#: never stop a guesser. Ten in ten minutes is past any real student's pace.
+ROOM_JOIN = abuse_limit(
+    "room-join", limit=10, window_sec=10 * _MINUTE,
+    detail="You've tried a lot of invite codes in a short time.",
+)
 #: Reaction toggles (each is a write and a live update for the room).
 SOCIAL_REACTION = abuse_limit(
     "social-react", limit=60, window_sec=_MINUTE,
@@ -176,6 +212,16 @@ NEWSLETTER_SUBSCRIBE = abuse_limit(
     "newsletter", limit=30, window_sec=_HOUR,
     detail="We've received a lot of sign-ups from this connection.",
 )
+#: GET /api/journal and /api/journal/{slug} (the landing site's /news): reads
+#: with no write behind them, so this only stops a scraper hammering the
+#: database. Sized for server rendering, not browsers: the frontend Worker
+#: renders /, /news and every article server-side, so all visitors' reads
+#: arrive from a few Cloudflare egress addresses, and with no incremental
+#: cache yet (#1022) each page view is one read.
+JOURNAL_READ = abuse_limit(
+    "journal-read", limit=3000, window_sec=_MINUTE,
+    detail="We're getting a lot of requests from this connection.",
+)
 
 # The same routes when the caller's address is not a public one: behind a
 # proxy that uvicorn has not been told to trust, every caller arrives from the
@@ -189,4 +235,24 @@ CAREERS_APPLY_SHARED = abuse_limit(
 NEWSLETTER_SUBSCRIBE_SHARED = abuse_limit(
     "newsletter-shared", limit=600, window_sec=_HOUR,
     detail="We're receiving a lot of sign-ups right now.",
+)
+JOURNAL_READ_SHARED = abuse_limit(
+    "journal-read-shared", limit=3000, window_sec=_MINUTE,
+    detail="We're getting a lot of requests right now.",
+)
+
+# ── Promo cards (/card, routes/promo_card.py) ───────────────────────────────
+# A launch QR scan opens the page and previews the card once; a claim is one
+# per account and card. Codes are 96-bit random, so these only stop floods.
+CARD_PREVIEW = abuse_limit(
+    "card-preview", limit=60, window_sec=_MINUTE,
+    detail="That's a lot of card checks from this connection.",
+)
+CARD_PREVIEW_SHARED = abuse_limit(
+    "card-preview-shared", limit=1200, window_sec=_MINUTE,
+    detail="We're getting a lot of card scans right now.",
+)
+CARD_CLAIM = abuse_limit(
+    "card-claim", limit=20, window_sec=_MINUTE,
+    detail="You're claiming cards faster than we can check them.",
 )

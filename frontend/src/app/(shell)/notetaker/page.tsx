@@ -5,8 +5,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { SearchField } from "@/components/ui/SearchField";
 import { useUser } from "@/context/UserContext";
+import { useRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
 import {
-  listNotes,
   createNote as createNoteApi,
   deleteNote as deleteNoteApi,
   listNoteConcepts,
@@ -17,7 +18,6 @@ import {
   generateQuizFromNote,
   sendNoteToTutor,
   noteChat,
-  getCourses,
   getGraph,
   type EnrolledCourse,
 } from "@/lib/api";
@@ -27,11 +27,15 @@ import type {
   GraphNode,
 } from "@/lib/types";
 import { now } from "@/lib/testMode";
+import { NotetakerSkeleton } from "./NotetakerSkeleton";
 import { useToast } from "@/components/ToastProvider";
 import { humanizeError } from "@/lib/errorMessage";
+import { withheldNotice } from "@/lib/integrityNotice";
 import { quizHrefForNote } from "@/lib/quiz/noteHref";
-import { useNoteAutosave, type AutosaveStatus } from "@/lib/notes/useNoteAutosave";
-import { CHAT_MESSAGE_MAX, NOTE_BODY_MAX, NOTE_TITLE_MAX } from "@/lib/inputLimits";
+import { noteTutorHref } from "@/lib/data";
+import { useIsNavHidden } from "@/lib/useNavHidden";
+import { useNoteAutosave } from "@/lib/notes/useNoteAutosave";
+import { CHAT_MESSAGE_MAX } from "@/lib/inputLimits";
 import { CrisisSupportCard, useCrisisSupport } from "@/components/safety/CrisisSupportCard";
 import { crisisSupportIn, crisisSupportInError, markNoteCardShown, type CrisisSupport } from "@/lib/crisisSupport";
 import {
@@ -43,67 +47,33 @@ import {
 } from "@/lib/notes/notetakerLayout";
 import { sentenceCase } from "@/lib/sentenceCase";
 import { cn } from "@/lib/cn";
-
-type Mastery = "mastered" | "learning" | "struggling" | "unexplored";
+import {
+  MASTERY_COLOR,
+  NoteDetail,
+  NoteEditor,
+  NotesList,
+  type Concept,
+  type Course,
+  type Mastery,
+  type Note,
+} from "@/components/notetaker/NotetakerPanes";
 
 type NoteAction = "delete" | "summarize" | "extract" | "quiz" | "tutor";
-
-type Course = {
-  id: string;
-  name: string;
-  code: string;
-  color: string;
-};
-
-type Concept = {
-  id: string;
-  name: string;
-  course: string;
-  mastery: Mastery;
-};
-
-type Note = {
-  id: string;
-  title: string;
-  body: string;
-  courseId: string;
-  updatedAt: Date;
-  tags: string[];
-  linkedConcepts: Concept[];
-  lastSummary: string | null;
-};
-
-const MASTERY_COLOR: Record<Mastery, string> = {
-  mastered: "var(--state-mastery)",
-  learning: "var(--state-progress)",
-  struggling: "var(--state-struggle)",
-  unexplored: "var(--state-neutral)",
-};
 
 function normalizeMastery(tier: string): Mastery {
   if (tier === "mastered" || tier === "learning" || tier === "struggling") return tier;
   return "unexplored";
 }
 
-function relTime(d: Date) {
-  const diff = now() - d.getTime();
-  const mins = Math.round(diff / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.round(hrs / 24);
-  if (days === 1) return "yesterday";
-  if (days < 7) return `${days}d ago`;
-  return d.toLocaleDateString();
-}
+/** A course with no colour of its own (#74a25d before the tokens, now the ramp's step). */
+const COURSE_FALLBACK_COLOR = "var(--sap-400)";
 
 function enrolledToCourse(e: EnrolledCourse): Course {
   return {
     id: e.course_id,
     name: e.nickname || e.course_name,
     code: e.course_code,
-    color: e.color || "#74a25d",
+    color: e.color || COURSE_FALLBACK_COLOR,
   };
 }
 
@@ -125,6 +95,7 @@ function apiConceptToConcept(c: ApiLinkedConcept, courseCode: string): Concept {
     id: c.id,
     name: c.concept_name,
     course: courseCode,
+    courseId: c.course_id ?? null,
     mastery: normalizeMastery(c.mastery_tier),
   };
 }
@@ -136,33 +107,70 @@ function apiConceptToConcept(c: ApiLinkedConcept, courseCode: string): Concept {
  */
 export default function NotetakerPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<NotetakerSkeleton />}>
       <NotetakerScreen />
     </Suspense>
   );
+}
+
+/**
+ * Courses and notes through the read cache (lib/readCache.ts): a revisit
+ * shows the list at once. The list is the cached/fresh read until the
+ * student changes something here; from their first edit on it is this page's
+ * own (autosave keeps the server in step), so a refresh landing mid-edit
+ * never replaces what they typed. Linked concepts are kept apart, so loading
+ * them is not an edit.
+ */
+function useNotetakerData(userId: string, userReady: boolean) {
+  const u = userReady && userId ? userId : null;
+  const coursesRead = useRead(u ? reads.courses(u) : null);
+  const notesRead = useRead(u ? reads.notes(u) : null);
+  const courses = React.useMemo(
+    () => (coursesRead.data?.courses ?? []).map(enrolledToCourse),
+    [coursesRead.data],
+  );
+  const seed = React.useMemo(
+    () => (notesRead.data ? (notesRead.data.notes ?? []).map(apiNoteToNote) : null),
+    [notesRead.data],
+  );
+  const [own, setOwn] = React.useState<Note[] | null>(null);
+  const setNotes = (update: (prev: Note[]) => Note[]) => setOwn((prev) => update(prev ?? seed ?? []));
+  const [conceptsByNote, setConceptsByNote] = React.useState<Record<string, Concept[]>>({});
+  const notes = React.useMemo(
+    () => (own ?? seed ?? []).map((n) => (conceptsByNote[n.id] ? { ...n, linkedConcepts: conceptsByNote[n.id] } : n)),
+    [own, seed, conceptsByNote],
+  );
+  const [pickedId, setActiveId] = React.useState<string | null>(null);
+  const activeId = pickedId && notes.some((n) => n.id === pickedId) ? pickedId : notes[0]?.id ?? null;
+  // A failed read is logged and shows the empty state, as before.
+  const failed = notesRead.error ?? coursesRead.error;
+  React.useEffect(() => {
+    if (failed) console.error("Failed to load notetaker data", failed);
+  }, [failed]);
+  const loading = (notesRead.data === undefined || coursesRead.data === undefined) && !failed;
+
+  return { courses, notes, setNotes, setConceptsByNote, activeId, setActiveId, loading };
 }
 
 function NotetakerScreen() {
   const { userId, userReady } = useUser();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const isNavHidden = useIsNavHidden();
   const toast = useToast();
   // docs/safety/crisis-support.md: the card a note action's answer carries.
   // A note that matched never blocks its action: the card shows BESIDE the
   // result (`crisis_support_alongside`), or beside an error that carries it.
   const crisis = useCrisisSupport();
 
-  const [courses, setCourses] = React.useState<Course[]>([]);
-  const [notes, setNotes] = React.useState<Note[]>([]);
-  const [activeId, setActiveId] = React.useState<string | null>(null);
+  const { courses, notes, setNotes, setConceptsByNote, activeId, setActiveId, loading } =
+    useNotetakerData(userId, userReady);
   const [query, setQuery] = React.useState("");
   const [courseFilter, setCourseFilter] = React.useState<string | null>(null);
   const [fullscreen, setFullscreen] = React.useState(false);
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [conceptPickerOpen, setConceptPickerOpen] = React.useState(false);
-  const [loading, setLoading] = React.useState(true);
-
-  const active = notes.find((n) => n.id === activeId) ?? notes[0] ?? null;
+  const active = notes.find((n) => n.id === activeId) ?? null;
 
   const courseFor = React.useCallback(
     (id: string): Course =>
@@ -174,32 +182,6 @@ function NotetakerScreen() {
       },
     [courses],
   );
-
-  // Initial load: courses + notes.
-  React.useEffect(() => {
-    if (!userReady || !userId) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const [coursesRes, notesRes] = await Promise.all([
-          getCourses(userId),
-          listNotes(userId),
-        ]);
-        if (cancelled) return;
-        setCourses(coursesRes.courses.map(enrolledToCourse));
-        const built = (notesRes.notes ?? []).map(apiNoteToNote);
-        setNotes(built);
-        setActiveId(built[0]?.id ?? null);
-      } catch (e) {
-        console.error("Failed to load notetaker data", e);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [userReady, userId]);
 
   // `?note=<id>` reopens a specific note by URL — the arrival half of the
   // "Generate quiz" round trip (returnTo: `/notetaker?note=<id>`, §6). Applied
@@ -213,10 +195,11 @@ function NotetakerScreen() {
     if (appliedNoteParamRef.current === noteParam) return;
     appliedNoteParamRef.current = noteParam;
     if (notes.some((n) => n.id === noteParam)) setActiveId(noteParam);
-  }, [searchParams, notes]);
+  }, [searchParams, notes, setActiveId]);
 
   // Load linked concepts when the active note changes.
   const activeIdForConcepts = active?.id ?? null;
+  const activeCourseId = active?.courseId ?? "";
   React.useEffect(() => {
     if (!activeIdForConcepts || !userId) return;
     let cancelled = false;
@@ -224,16 +207,11 @@ function NotetakerScreen() {
       try {
         const res = await listNoteConcepts(activeIdForConcepts, userId);
         if (cancelled) return;
-        setNotes((prev) =>
-          prev.map((n) => {
-            if (n.id !== activeIdForConcepts) return n;
-            const code = courseFor(n.courseId).code;
-            return {
-              ...n,
-              linkedConcepts: (res.concepts || []).map((c) => apiConceptToConcept(c, code)),
-            };
-          }),
-        );
+        const code = courseFor(activeCourseId).code;
+        setConceptsByNote((prev) => ({
+          ...prev,
+          [activeIdForConcepts]: (res.concepts || []).map((c) => apiConceptToConcept(c, code)),
+        }));
       } catch (e) {
         console.error("Failed to load concepts", e);
       }
@@ -241,7 +219,7 @@ function NotetakerScreen() {
     return () => {
       cancelled = true;
     };
-  }, [activeIdForConcepts, userId, courseFor]);
+  }, [activeIdForConcepts, activeCourseId, userId, courseFor, setConceptsByNote]);
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -356,18 +334,10 @@ function NotetakerScreen() {
     try {
       const res = await listNoteConcepts(active.id, userId);
       const code = courseFor(active.courseId).code;
-      setNotes((prev) =>
-        prev.map((n) =>
-          n.id === active.id
-            ? {
-                ...n,
-                linkedConcepts: (res.concepts || []).map((c) =>
-                  apiConceptToConcept(c, code),
-                ),
-              }
-            : n,
-        ),
-      );
+      setConceptsByNote((prev) => ({
+        ...prev,
+        [active.id]: (res.concepts || []).map((c) => apiConceptToConcept(c, code)),
+      }));
     } catch (e) {
       console.error("Refresh concepts failed", e);
     }
@@ -408,6 +378,8 @@ function NotetakerScreen() {
       try {
         const res = await extractNoteConcepts(noteId, userId);
         if (crisis.intercept(res) && !res.crisis_support_alongside) return; // nothing was linked
+        // spec §13 A125: names held back for giving away an open check's answer
+        if (res?.withheld) toast.warn(withheldNotice(res.withheld, "concept"));
         await refreshActiveConcepts();
       } catch (e) {
         console.error("Extract failed", e);
@@ -442,10 +414,7 @@ function NotetakerScreen() {
         // `note` names the note, so a start on its title unchanged is screened
         // as the student's stored material, not as a topic they typed
         // (docs/safety/crisis-support.md): the card shows beside the session.
-        const open = () => router.push(
-          `/learn?topic=${encodeURIComponent(res.topic ?? "")}&course=${encodeURIComponent(res.course_id ?? "")}`
-            + `&note=${encodeURIComponent(noteId)}`,
-        );
+        const open = () => router.push(noteTutorHref(res, noteId, active.linkedConcepts)); // K05
         // Beside a result, the tutor opens once the card is closed, told the
         // card was shown so its start does not pop the same one up again; a
         // card that stands in for the result opens nothing.
@@ -521,13 +490,7 @@ function NotetakerScreen() {
 
 
   if (!userReady || loading) {
-    return (
-      <div
-        className="flex items-center justify-center h-full text-text-muted text-md"
-      >
-        Loading notes…
-      </div>
-    );
+    return <NotetakerSkeleton />;
   }
 
   if (!active) {
@@ -543,7 +506,11 @@ function NotetakerScreen() {
   return (
     <div className="flex flex-col h-full">
       <div style={layoutRowStyle(fullscreen)}>
-        <div style={notesListRailStyle(fullscreen)} aria-hidden={fullscreen}>
+        {/* A collapsed pane is `inert`, not just aria-hidden: its controls stay
+            in the DOM for the width transition, and inert also takes them out
+            of the tab order (aria-hidden alone left them focusable; spec §13
+            A135). */}
+        <div style={notesListRailStyle(fullscreen)} inert={fullscreen}>
           <NotesList
             notes={filtered}
             totalCount={notes.length}
@@ -574,15 +541,15 @@ function NotetakerScreen() {
           </div>
         </div>
 
-        <div style={noteDetailRailStyle(fullscreen)} aria-hidden={fullscreen}>
+        <div style={noteDetailRailStyle(fullscreen)} inert={fullscreen}>
           <NoteDetail
             note={active}
             course={courseFor(active.courseId)}
             busy={busy}
             onSummarize={onSummarize}
             onExtract={onExtract}
-            onGenerateQuiz={onGenerateQuiz}
-            onSendToTutor={onSendToTutor}
+            onGenerateQuiz={isNavHidden("/quiz") ? null : onGenerateQuiz}
+            onSendToTutor={isNavHidden("/learn") ? null : onSendToTutor}
             onOpenConceptPicker={() => setConceptPickerOpen(true)}
             onUnlinkConcept={onUnlinkConcept}
             onAddTag={onAddTag}
@@ -591,7 +558,7 @@ function NotetakerScreen() {
           />
         </div>
 
-        <div style={chatRailStyle(fullscreen)} aria-hidden={!fullscreen}>
+        <div style={chatRailStyle(fullscreen)} inert={!fullscreen}>
           {/* Keyed per note: switching notes starts a fresh thread + composer. */}
           <AIChatPanel key={active.id} noteId={active.id} userId={userId} />
         </div>
@@ -677,475 +644,6 @@ function renderEmptyState({
         />
       )}
     </>
-  );
-}
-
-function NotesList({
-  notes,
-  totalCount,
-  courses,
-  activeId,
-  courseFor,
-  query,
-  onQueryChange,
-  courseFilter,
-  onCourseFilterChange,
-  onSelect,
-  onCreate,
-}: {
-  notes: Note[];
-  totalCount: number;
-  courses: Course[];
-  activeId: string;
-  courseFor: (id: string) => Course;
-  query: string;
-  onQueryChange: (v: string) => void;
-  courseFilter: string | null;
-  onCourseFilterChange: (v: string | null) => void;
-  onSelect: (id: string) => void;
-  onCreate: () => void;
-}) {
-  return (
-    <aside
-      className="card p-0 flex flex-col min-h-0 overflow-hidden"
-    >
-      <div className="pt-3.5 px-4 pb-2.5 border-b border-b-border">
-        <div
-          className="flex items-center justify-between mb-2.5"
-        >
-          <div className="label-micro">All notes</div>
-          <span className="mono text-xs text-text-muted">
-            {notes.length}
-            {courseFilter ? ` / ${totalCount}` : ""}
-          </span>
-        </div>
-        <SearchField
-          value={query}
-          onChange={onQueryChange}
-          label="Search notes"
-          placeholder="Search notes…"
-          size="sm"
-          testid="notes-search"
-          className="mb-2.5"
-        />
-        {courses.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            <CourseFilterChip
-              active={courseFilter === null}
-              label="All"
-              onClick={() => onCourseFilterChange(null)}
-            />
-            {courses.map((c) => (
-              <CourseFilterChip
-                key={c.id}
-                active={courseFilter === c.id}
-                label={c.code}
-                color={c.color}
-                onClick={() =>
-                  onCourseFilterChange(courseFilter === c.id ? null : c.id)
-                }
-              />
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-1.5">
-        {notes.length === 0 ? (
-          <div
-            className="py-5 px-3 text-sm text-text-muted text-center"
-          >
-            No notes match the current filters.
-          </div>
-        ) : (
-          notes.map((n) => {
-            const isActive = n.id === activeId;
-            const c = courseFor(n.courseId);
-            return (
-              <button
-                key={n.id}
-                type="button"
-                onClick={() => onSelect(n.id)}
-                className={cn("block w-full text-left py-2.5 px-3 mb-0.5 rounded-sm border-0 cursor-pointer [transition:background_var(--dur-fast)_var(--ease)]", isActive ? "bg-bg-soft" : "bg-transparent", isActive ? "text-text" : "text-text-dim", isActive ? "font-semibold" : "font-normal")}
-              >
-                <div
-                  className="text-md overflow-hidden text-ellipsis whitespace-nowrap mb-1"
-                >
-                  {n.title || "Untitled note"}
-                </div>
-                <div
-                  className="flex items-center gap-1.5 text-xs text-text-muted font-normal"
-                >
-                  <span
-                    className="w-[7px] h-[7px] rounded-[50%] shrink-0" style={{ background: c.color }}
-                  />
-                  <span>{c.code}</span>
-                  <span aria-hidden>·</span>
-                  <span>{relTime(n.updatedAt)}</span>
-                </div>
-              </button>
-            );
-          })
-        )}
-      </div>
-
-      <div className="p-2.5 border-t border-t-border">
-        <button
-          type="button"
-          onClick={onCreate}
-          className="btn btn--primary w-full justify-center inline-flex"
-        >
-          <Icon name="plus" size={13} /> New note
-        </button>
-      </div>
-    </aside>
-  );
-}
-
-function CourseFilterChip({
-  active,
-  label,
-  color,
-  onClick,
-}: {
-  active: boolean;
-  label: string;
-  color?: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn("chip", "cursor-pointer border border-transparent inline-flex items-center gap-[5px]", active ? "bg-accent-soft" : "bg-bg-soft", active ? "text-accent" : "text-text-dim", active ? "border-accent-border" : "border-transparent")}
-    >
-      {color && (
-        <span
-          className="w-[7px] h-[7px] rounded-[50%] inline-block" style={{ background: color }}
-        />
-      )}
-      {label}
-    </button>
-  );
-}
-
-function NoteEditor({
-  note,
-  onChange,
-  saveStatus,
-  onRetrySave,
-  fullscreen,
-  onToggleFullscreen,
-}: {
-  note: Note;
-  onChange: (patch: Partial<Note>) => void;
-  saveStatus: AutosaveStatus;
-  onRetrySave: () => void;
-  fullscreen: boolean;
-  onToggleFullscreen: () => void;
-}) {
-
-  return (
-    <section
-      className={cn("p-0 flex flex-col min-h-0 overflow-hidden w-full border border-current [transition:background_var(--dur-slow)_var(--ease),_border-color_var(--dur-slow)_var(--ease),_box-shadow_var(--dur-slow)_var(--ease),_border-radius_var(--dur-slow)_var(--ease)]", fullscreen ? "bg-transparent" : "bg-bg-panel", fullscreen ? "border-transparent" : "border-border", fullscreen ? "rounded-none" : "rounded-lg", fullscreen ? "shadow-none" : "shadow-sm")}
-    >
-      <div
-        className={cn("border-b border-b-current flex items-start gap-3 [transition:padding_var(--dur-slow)_var(--ease),_border-color_var(--dur-slow)_var(--ease)]", fullscreen ? "pt-12 px-14 pb-5" : "pt-5 px-7 pb-4", fullscreen ? "border-transparent" : "border-border")}
-      >
-        <input
-          value={note.title}
-          maxLength={NOTE_TITLE_MAX}
-          onChange={(e) => onChange({ title: e.target.value })}
-          placeholder="Untitled note"
-          className={cn("h-serif", "flex-1 min-w-0 font-medium tracking-[-0.015em] leading-[1.2] text-text bg-transparent border-0 p-0 [transition:font-size_var(--dur-slow)_var(--ease)]", fullscreen ? "text-[42px]" : "text-4xl")}
-        />
-        <button
-          type="button"
-          className="btn btn--ghost btn--sm shrink-0"
-          onClick={onToggleFullscreen}
-          title={fullscreen ? "Exit fullscreen (Esc)" : "Fullscreen editor"}
-        >
-          <Icon name={fullscreen ? "x" : "max"} size={12} />
-        </button>
-      </div>
-
-      <div
-        className={cn("flex-1 min-h-0 overflow-y-auto [transition:padding_var(--dur-slow)_var(--ease)]", fullscreen ? "py-6 px-14" : "py-5 px-7")}
-      >
-        <textarea
-          value={note.body}
-          maxLength={NOTE_BODY_MAX}
-          onChange={(e) => onChange({ body: e.target.value })}
-          placeholder="Start writing — Sapling will pick up concepts as you go."
-          className={cn("body-serif", "w-full border-0 resize-none [background:transparent] leading-[1.7] text-text font-serif [transition:font-size_var(--dur-slow)_var(--ease)]", fullscreen ? "min-h-[calc(100vh_-_280px)]" : "min-h-80", fullscreen ? "text-base" : "text-[15px]")}
-        />
-      </div>
-
-      <div
-        className={cn("border-t border-t-current flex items-center justify-between gap-3 text-xs text-text-muted font-sans tracking-[0.04em] [transition:padding_var(--dur-slow)_var(--ease),_background_var(--dur-slow)_var(--ease),_border-color_var(--dur-slow)_var(--ease)]", fullscreen ? "py-3.5 px-14" : "py-2.5 px-5.5", fullscreen ? "border-transparent" : "border-border", fullscreen ? "bg-transparent" : "bg-bg-inset")}
-      >
-        {saveStatus === "error" ? (
-          <span
-            role="status"
-            className="inline-flex items-center gap-1.5 text-state-struggle"
-          >
-            <Icon name="x" size={11} />
-            Couldn&apos;t save ·
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm py-0 px-1.5 text-xs text-inherit"
-              onClick={onRetrySave}
-            >
-              Retry
-            </button>
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1.5">
-            <Icon name={saveStatus === "saved" ? "check" : "pencil"} size={11} />
-            {saveStatus === "saving"
-              ? "Saving…"
-              : saveStatus === "unsaved"
-                ? "Unsaved changes"
-                : `Saved · ${relTime(note.updatedAt)}`}
-          </span>
-        )}
-        <span className="inline-flex items-center gap-3">
-          <span>{note.body.split(/\s+/).filter(Boolean).length} words</span>
-          <span>{note.body.length} chars</span>
-          {fullscreen && <span>Esc to exit</span>}
-        </span>
-      </div>
-    </section>
-  );
-}
-
-function NoteDetail({
-  note,
-  course,
-  busy,
-  onSummarize,
-  onExtract,
-  onGenerateQuiz,
-  onSendToTutor,
-  onOpenConceptPicker,
-  onUnlinkConcept,
-  onAddTag,
-  onRemoveTag,
-  onDelete,
-}: {
-  note: Note;
-  course: Course;
-  busy: string | null;
-  onSummarize: () => void;
-  onExtract: () => void;
-  onGenerateQuiz: () => void;
-  onSendToTutor: () => void;
-  onOpenConceptPicker: () => void;
-  onUnlinkConcept: (id: string) => void;
-  onAddTag: (tag: string) => void;
-  onRemoveTag: (tag: string) => void;
-  onDelete: () => void;
-}) {
-  const [adding, setAdding] = React.useState(false);
-  const [draftTag, setDraftTag] = React.useState("");
-  const inputRef = React.useRef<HTMLInputElement>(null);
-
-  React.useEffect(() => {
-    if (adding) inputRef.current?.focus();
-  }, [adding]);
-
-  const commitTag = () => {
-    if (draftTag.trim()) onAddTag(draftTag);
-    setDraftTag("");
-    setAdding(false);
-  };
-
-  return (
-    <aside
-      className="flex flex-col gap-4 min-h-0 overflow-y-auto"
-    >
-      <div className="card p-(--pad-lg)">
-        <div className="label-micro mb-2.5">
-          Linked concepts
-        </div>
-        {note.linkedConcepts.length === 0 ? (
-          <div className="text-sm text-text-muted">
-            No concepts linked yet. Sapling will surface them as you write.
-          </div>
-        ) : (
-          <div className="flex flex-col gap-1">
-            {note.linkedConcepts.map((c) => (
-              <div
-                key={c.id}
-                className="flex items-center gap-2.5 py-2 px-2.5 rounded-sm bg-bg-subtle w-full"
-              >
-                <span
-                  className="w-2 h-2 rounded-[50%] shrink-0" style={{ background: MASTERY_COLOR[c.mastery] }}
-                />
-                <span className="flex-1 text-md text-text">
-                  {c.name}
-                </span>
-                <span
-                  className="mono text-sm text-text-muted"
-                >
-                  {sentenceCase(c.mastery)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onUnlinkConcept(c.id)}
-                  title="Unlink concept"
-                  aria-label={`Unlink ${c.name}`}
-                  className="bg-transparent border-0 cursor-pointer text-text-muted p-0.5 inline-flex"
-                >
-                  <Icon name="x" size={11} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        <button
-          type="button"
-          className="btn btn--ghost btn--sm mt-2.5 w-full justify-center inline-flex"
-          onClick={onOpenConceptPicker}
-        >
-          <Icon name="plus" size={11} /> Link concept
-        </button>
-      </div>
-
-      <div className="card p-(--pad-lg)">
-        <div className="label-micro mb-2.5">
-          Tags
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {note.tags.length === 0 && !adding && (
-            <span className="text-sm text-text-muted">No tags.</span>
-          )}
-          {note.tags.map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => onRemoveTag(t)}
-              title={`Remove ${t}`}
-              className="chip cursor-pointer inline-flex items-center gap-[5px] border border-transparent"
-            >
-              {t}
-              <Icon name="x" size={9} />
-            </button>
-          ))}
-          {adding ? (
-            <input
-              ref={inputRef}
-              value={draftTag}
-              onChange={(e) => setDraftTag(e.target.value)}
-              onBlur={commitTag}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  commitTag();
-                } else if (e.key === "Escape") {
-                  e.preventDefault();
-                  setDraftTag("");
-                  setAdding(false);
-                }
-              }}
-              placeholder="tag"
-              className="chip bg-bg-input border border-dashed border-border-strong text-text w-20"
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setAdding(true)}
-              className="chip bg-transparent border border-dashed border-border-strong cursor-pointer"
-            >
-              + Add
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="card p-(--pad-lg)">
-        <div className="label-micro mb-2.5">
-          Sapling actions
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <button
-            type="button"
-            className="btn btn--ghost justify-start text-left"
-            onClick={onSummarize}
-            disabled={busy !== null}
-          >
-            <Icon name="sparkle" size={13} />{" "}
-            {busy === "summarize" ? "Summarizing…" : "Summarize note"}
-          </button>
-          <button
-            type="button"
-            className="btn btn--ghost justify-start text-left"
-            onClick={onExtract}
-            disabled={busy !== null}
-          >
-            <Icon name="brain" size={13} />{" "}
-            {busy === "extract" ? "Extracting…" : "Extract concepts"}
-          </button>
-          <button
-            type="button"
-            className="btn btn--ghost justify-start text-left"
-            onClick={onGenerateQuiz}
-            disabled={busy !== null || note.linkedConcepts.length === 0}
-          >
-            <Icon name="flask" size={13} />{" "}
-            {busy === "quiz" ? "Building quiz…" : "Generate quiz"}
-          </button>
-          <button
-            type="button"
-            className="btn btn--ghost justify-start text-left"
-            onClick={onSendToTutor}
-            disabled={busy !== null}
-          >
-            <Icon name="bolt" size={13} />{" "}
-            {busy === "tutor" ? "Opening tutor…" : "Send to tutor"}
-          </button>
-        </div>
-        {note.lastSummary && (
-          <div
-            className="mt-3 p-2.5 rounded-sm bg-bg-subtle text-sm leading-[1.6] text-text-dim"
-          >
-            <div
-              className="label-micro mb-1 text-2xs"
-            >
-              Last summary
-            </div>
-            {note.lastSummary}
-          </div>
-        )}
-      </div>
-
-      <div className="card p-(--pad-lg)">
-        <div className="label-micro mb-2.5">
-          Note info
-        </div>
-        <dl
-          className="m-0 grid grid-cols-[auto_1fr] gap-y-1.5 gap-x-3 text-sm"
-        >
-          <dt className="text-text-muted">Course</dt>
-          <dd className="m-0 text-text">{course.name}</dd>
-          <dt className="text-text-muted">Updated</dt>
-          <dd className="m-0 text-text">{relTime(note.updatedAt)}</dd>
-          <dt className="text-text-muted">Concepts</dt>
-          <dd className="mono m-0 text-text">
-            {note.linkedConcepts.length}
-          </dd>
-        </dl>
-        <button
-          type="button"
-          onClick={onDelete}
-          disabled={busy !== null}
-          className="btn btn--danger btn--sm mt-3 w-full justify-center inline-flex"
-        >
-          <Icon name="x" size={11} />{" "}
-          {busy === "delete" ? "Deleting…" : "Delete note"}
-        </button>
-      </div>
-    </aside>
   );
 }
 

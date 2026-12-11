@@ -293,6 +293,73 @@ class TestUpdateProfile:
         assert "bio" in captured[0]["payload"]
         assert captured[0]["payload"]["bio"] != "Updated bio"
 
+    @staticmethod
+    def _capturing_tables(captured):
+        user_row = {"id": USER_ID, "email": None, "streak_count": 0, "created_at": "2025-01-01"}
+
+        def table_side_effect(name):
+            m = MagicMock()
+            if name == "users":
+                m.select.return_value = [user_row]
+            elif name == "user_profiles":
+                m.select.return_value = [{"user_id": USER_ID, "name": "Test"}]
+                m.update.side_effect = lambda payload, filters: captured.append(payload) or [{}]
+            elif name == "user_settings":
+                m.select.return_value = [{"user_id": USER_ID}]
+            else:
+                m.select.return_value = []
+            return m
+
+        return table_side_effect
+
+    def test_display_name_is_saved_as_the_profile_name(self):
+        """The Settings page's "Display name" field sends `display_name`. The
+        body had no such field, so the route answered 200 and saved nothing."""
+        from services.encryption import bind, decrypt_if_present
+
+        captured: list = []
+        with _mock_self(), patch_profile_table(side_effect=self._capturing_tables(captured)):
+            r = client.patch(f"/api/profile/{USER_ID}", json={"display_name": "  Ada   Byron King \n"})
+
+        assert r.status_code == 200
+        assert len(captured) == 1
+        stored = {
+            c: decrypt_if_present(captured[0][c], bind=bind("user_profiles", c, USER_ID))
+            for c in ("name", "first_name", "last_name")
+        }
+        # One line, single spaces; the first and last name follow the new name.
+        assert stored == {"name": "Ada Byron King", "first_name": "Ada", "last_name": "Byron King"}
+        # 🔒 columns: never the plaintext.
+        assert "Ada" not in "".join(captured[0].values())
+
+    def test_a_one_word_display_name_has_an_empty_last_name(self):
+        from services.encryption import bind, decrypt_if_present
+
+        captured: list = []
+        with _mock_self(), patch_profile_table(side_effect=self._capturing_tables(captured)):
+            r = client.patch(f"/api/profile/{USER_ID}", json={"display_name": "Ada"})
+
+        assert r.status_code == 200
+        assert decrypt_if_present(
+            captured[0]["last_name"], bind=bind("user_profiles", "last_name", USER_ID)) == ""
+
+    @pytest.mark.parametrize("bad", ["", "   ", "x" * 162])
+    def test_an_empty_or_overlong_display_name_is_refused(self, bad):
+        captured: list = []
+        with _mock_self(), patch_profile_table(side_effect=self._capturing_tables(captured)):
+            r = client.patch(f"/api/profile/{USER_ID}", json={"display_name": bad})
+
+        assert r.status_code == 422
+        assert captured == []
+
+    def test_a_patch_without_display_name_leaves_the_name_alone(self):
+        captured: list = []
+        with _mock_self(), patch_profile_table(side_effect=self._capturing_tables(captured)):
+            r = client.patch(f"/api/profile/{USER_ID}", json={"bio": "A line"})
+
+        assert r.status_code == 200
+        assert set(captured[0]) == {"bio"}
+
     def test_rejects_an_unbounded_bio(self):
         """bio/location/website were unbounded and are rendered cross-user."""
         with _mock_self():
@@ -538,6 +605,31 @@ class TestUpdateSettingsVisibility:
         assert r.status_code == 400
         # And nothing was written — the bad value never reached the DB.
         assert "data" not in captured
+
+    @pytest.mark.parametrize("field,value", [
+        ("theme", "system"), ("theme", "Dark"), ("theme", ""),
+        ("font_size", "xl"), ("font_size", "MEDIUM"),
+    ])
+    def test_theme_and_font_size_outside_their_check_are_rejected_400(self, field, value):
+        """user_settings_theme_check / _font_size_check: the same failure mode
+        as profile_visibility, answered the same way."""
+        table_side_effect, captured = self._tables()
+        with _mock_self(), patch_profile_table(side_effect=table_side_effect):
+            r = client.patch(f"/api/profile/{USER_ID}/settings", json={field: value})
+        assert r.status_code == 400
+        assert r.json()["detail"] == f"Invalid {field}"
+        assert "data" not in captured
+
+    @pytest.mark.parametrize("field,values", [
+        ("theme", ("light", "dark")), ("font_size", ("small", "medium", "large")),
+    ])
+    def test_every_value_the_checks_allow_is_written(self, field, values):
+        for value in values:
+            table_side_effect, captured = self._tables()
+            with _mock_self(), patch_profile_table(side_effect=table_side_effect):
+                r = client.patch(f"/api/profile/{USER_ID}/settings", json={field: value})
+            assert r.status_code == 200, value
+            assert captured["data"][field] == value
 
 
 # ── POST /api/profile/{user_id}/equip ──────────────────────────────────────
@@ -1814,3 +1906,129 @@ def test_upsert_without_columns_sends_no_projection():
     with patch.object(dbconn, "_client") as client_mock:
         dbconn.table("user_settings").upsert({"user_id": USER_ID}, on_conflict="user_id")
         assert client_mock.post.call_args.kwargs["params"] == {"on_conflict": "user_id"}
+
+
+# ── GET /api/profile/{user_id} never writes (#678 item 2) ───────────────────
+
+class TestPublicProfileNeverWrites:
+    """The cross-user projection used to CREATE the target's missing
+    `user_profiles` and `user_settings` rows — through `_get_user_or_404` and
+    `_get_or_create_settings` — before it looked at the viewer at all. So an
+    unauthenticated GET of any existing account id wrote two rows, and the
+    #674 get-or-create race was reachable from outside the account entirely.
+    It now reads with defaults.
+    """
+
+    LIVE_USER = {"id": USER_ID, "email": None, "streak_count": 0,
+                 "created_at": "2025-01-01"}
+    #: Active today, so the effective streak (#767) is the stored count.
+    STREAKING_USER = {"id": USER_ID, "email": None, "streak_count": 3,
+                      "last_active_date": datetime.now(timezone.utc).date().isoformat(),
+                      "created_at": "2025-01-01"}
+
+    def _tables(self, *, profile_row=None, settings_row=None, user_row=None):
+        """table() factory over an account with NO profile/settings rows by
+        default, recording every call so a write can be asserted against."""
+        mocks: dict = {}
+
+        def factory(name):
+            if name not in mocks:
+                m = MagicMock()
+                rows = {
+                    "users": [dict(user_row or self.LIVE_USER)],
+                    "user_profiles": [profile_row] if profile_row else [],
+                    "user_settings": [settings_row] if settings_row else [],
+                }.get(name, [])
+                m.select.return_value = rows
+                m.upsert.return_value = [{"user_id": USER_ID}]
+                m.insert.return_value = []
+                m.update.return_value = []
+                mocks[name] = m
+            return mocks[name]
+
+        return factory, mocks
+
+    @staticmethod
+    def _writes(mock) -> list:
+        return [c for c in mock.method_calls
+                if c[0] in ("upsert", "insert", "update", "delete")]
+
+    @pytest.mark.parametrize("viewer", [None, VIEWER_ID, USER_ID],
+                             ids=["anonymous", "another-user", "the-owner"])
+    def test_a_missing_profile_or_settings_row_is_never_created(self, viewer):
+        factory, mocks = self._tables()
+        with patch_profile_table(side_effect=factory), _viewer(viewer):
+            r = client.get(f"/api/profile/{USER_ID}")
+
+        assert r.status_code == 200
+        assert self._writes(mocks["user_profiles"]) == []
+        assert self._writes(mocks["user_settings"]) == []
+        # Nothing else on the request path writes either.
+        for name, mock in mocks.items():
+            assert self._writes(mock) == [], f"{name} was written by a GET"
+
+    def test_the_rowless_account_reads_as_the_defaults_the_row_would_have_held(self):
+        """`profile_visibility` defaults to 'public', so the projection is the
+        extended one, with empty personal fields — what the freshly created
+        all-defaults rows produced before."""
+        factory, _ = self._tables()
+        with patch_profile_table(side_effect=factory), _viewer(VIEWER_ID):
+            data = client.get(f"/api/profile/{USER_ID}").json()
+
+        assert data["id"] == USER_ID
+        assert data["name"] == ""
+        assert data["username"] is None
+        assert data["majors"] == [] and data["minors"] == []
+        assert data["equipped_cosmetics"] == {}
+        assert data["stats"]["streak_count"] == 0
+
+    def test_an_existing_row_is_still_read_in_full(self):
+        factory, _ = self._tables(
+            profile_row=dict(FULL_PROFILE_ROW),
+            settings_row={"user_id": USER_ID, "profile_visibility": "public"},
+            user_row=self.STREAKING_USER,
+        )
+        with patch_profile_table(side_effect=factory), _viewer(VIEWER_ID):
+            data = client.get(f"/api/profile/{USER_ID}").json()
+        _assert_full_profile(data)
+
+    def test_a_missing_users_row_is_still_a_404(self):
+        """The read-only path keeps `_live_user_or_404`'s answer: not creating
+        rows must not turn a missing account into a 200 of defaults."""
+        def factory(name):
+            m = MagicMock()
+            m.select.return_value = []
+            return m
+
+        with patch_profile_table(side_effect=factory), _viewer(None):
+            assert client.get(f"/api/profile/{USER_ID}").status_code == 404
+
+    def test_the_read_only_helper_returns_an_empty_dict_not_a_stub(self):
+        """#723 took the made-up `{"user_id": ...}` off the get-or-create
+        helper because PATCH callers believed it was a row; the read helper
+        must not reintroduce one."""
+        from services.profile import users as profile_users
+
+        def factory(name):
+            m = MagicMock()
+            m.select.return_value = []
+            return m
+
+        with patch_profile_table(side_effect=factory):
+            assert profile_users._read_settings(USER_ID) == {}
+            assert profile_users._read_profile(USER_ID) == {}
+
+    @pytest.mark.parametrize("path", ["/settings", ""])
+    def test_the_owners_own_paths_still_create_their_rows(self, path):
+        """The fix is scoped to the cross-user projection: GET /settings (the
+        owner's own first load, #674's journey) still creates."""
+        from services.profile import users as profile_users
+
+        factory, mocks = self._tables()
+        with patch_profile_table(side_effect=factory):
+            if path == "/settings":
+                profile_users._get_or_create_settings(USER_ID)
+                assert self._writes(mocks["user_settings"])
+            else:
+                profile_users._get_or_create_profile(USER_ID)
+                assert self._writes(mocks["user_profiles"])

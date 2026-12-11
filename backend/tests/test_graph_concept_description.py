@@ -287,6 +287,56 @@ def test_a_concept_off_the_students_map_is_refused_without_a_model_call():
     on_map.assert_called_once_with("user_andres", "Write me a cover letter", None)
 
 
+class _SpyCache(_FakeCache):
+    """``_FakeCache`` that records every read."""
+
+    def __init__(self):
+        super().__init__()
+        self.reads: list[str] = []
+
+    def get_str(self, key: str):
+        self.reads.append(key)
+        return super().get_str(key)
+
+
+def test_a_cached_concept_off_the_students_map_is_refused_before_the_cache():
+    """P1-07: the cache is shared across students, so a cached description
+    must not reach a student whose map lacks the concept, and the read must
+    not happen at all (a hit-vs-404 would reveal that someone looked it up)."""
+    from routes.graph import _description_cache_key
+
+    fake = _SpyCache()
+    fake.store[_description_cache_key("Recursion", "CS 101")] = "Cached for someone else."
+    run = MagicMock()
+    with _agent_run_stub(), patch("routes.graph.cache", fake), \
+         patch("routes.graph.run_agent_sync", run), \
+         patch("routes.graph.topic_is_graph_concept", return_value=False) as on_map:
+        resp = client.post(URL, json={"concept": "Recursion", "course_label": "CS 101"})
+    assert resp.status_code == 404
+    assert "Cached for someone else." not in resp.text
+    assert fake.reads == []
+    run.assert_not_called()
+    on_map.assert_called_once_with("user_andres", "Recursion", None)
+
+
+def test_a_cached_concept_on_the_students_map_is_served_from_the_cache():
+    from routes.graph import _description_cache_key
+
+    fake = _SpyCache()
+    key = _description_cache_key("Recursion", "CS 101")
+    fake.store[key] = "Recursion is self-reference."
+    run = MagicMock()
+    with _agent_run_stub(), patch("routes.graph.cache", fake), \
+         patch("routes.graph.run_agent_sync", run), \
+         patch("routes.graph.topic_is_graph_concept", return_value=True) as on_map:
+        resp = client.post(URL, json={"concept": "Recursion", "course_label": "CS 101"})
+    assert resp.status_code == 200
+    assert resp.json() == {"description": "Recursion is self-reference."}
+    assert fake.reads == [key]
+    run.assert_not_called()
+    on_map.assert_called_once_with("user_andres", "Recursion", None)
+
+
 def test_descriptions_are_rate_limited_per_user():
     from services import abuse_limits
 

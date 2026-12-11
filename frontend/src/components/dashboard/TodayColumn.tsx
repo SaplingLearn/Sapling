@@ -5,7 +5,8 @@
  * so none carries a label.
  *
  * The plan is derived ENTIRELY from data the Dashboard already loads
- * (sessions, graph nodes, upcoming assignments). There is no stored
+ * (sessions, graph nodes, upcoming assignments, and the shared learner-next
+ * buckets that pick the quiz's concept, W8.6). There is no stored
  * "plan" or "done" record: an item ticks itself off when the app already
  * has evidence it happened today —
  *   - the session item: a session started or ended today;
@@ -18,9 +19,15 @@
 import React from "react";
 import { Icon } from "../Icon";
 import { buildQuizHref } from "@/lib/quiz/source";
+import { useIsNavHidden } from "@/lib/useNavHidden";
+import { planReasonShort } from "@/lib/quiz/proposals";
+import { firstNextIn } from "@/lib/learnerNext";
 import type { Assignment, Session } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
 import { cn } from "@/lib/cn";
+import { graphUsesSkill, tierWord } from "@/lib/levels";
+import type { StudyNext } from "@/lib/studyApi";
+import { GettingStartedCard, useGettingStarted } from "./GettingStarted";
 
 type DatedAssignment = Assignment & { due_date: string };
 
@@ -75,16 +82,55 @@ export function dueChip(dueIso: string, nowMs: number): PlanChip {
 /** A deadline earns a plan slot only when it is this close. */
 const DUE_SOON_DAYS = 3;
 
+/**
+ * The concept the plan's quiz item names, and the meta line that says why.
+ * A concept worked on today holds the slot (ticked), even if that work moved
+ * it out of the weak tiers or off the learner's plan — re-picking on every
+ * render would swap the finished item for a fresh one and the checklist could
+ * never complete. Otherwise:
+ *   - learner-next on (`learnerNext` non-null): the first concept of its
+ *     due → misconception → ready order that is on the scoped map, the same
+ *     set Study Focus and the quiz home propose; none there = no quiz item;
+ *   - off (null): the concept you're struggling with most, falling back to
+ *     the shakiest one you're still learning.
+ */
+export function pickQuizConcept(
+  concepts: GraphNode[],
+  todayKey: string | null,
+  learnerNext: StudyNext | null,
+): { node: GraphNode; why: string } | null {
+  const byScore = (a: GraphNode, b: GraphNode) => a.mastery_score - b.mastery_score;
+  const doneToday = concepts
+    .filter((n) => localDayKey(n.last_studied_at) === todayKey && n.mastery_tier !== "unexplored")
+    .sort(byScore)[0];
+  if (doneToday) return { node: doneToday, why: "reviewed today" };
+  if (learnerNext) {
+    const byId = new Map(concepts.map((n) => [n.id, n]));
+    const next = firstNextIn(learnerNext, (id) => byId.has(id));
+    const node = next ? byId.get(next.node_id) : undefined;
+    return next && node ? { node, why: planReasonShort(next.reason) } : null;
+  }
+  const struggling = concepts.filter((n) => n.mastery_tier === "struggling").sort(byScore);
+  const learning = concepts.filter((n) => n.mastery_tier === "learning").sort(byScore);
+  const weak = struggling[0] ?? learning[0];
+  if (!weak) return null;
+  return { node: weak, why: weak.mastery_tier === "struggling" ? "you're struggling here" : "still learning" };
+}
+
 export function buildTodayPlan(input: {
   sessions: Session[];
   nodes: GraphNode[];
+  /** Learner-next buckets (W8.6); null/absent = the graph-tier pick. */
+  learnerNext?: StudyNext | null;
   assignments: DatedAssignment[];
   hasCourses: boolean;
   nowMs: number;
   courseLabel: (courseId: string | null | undefined) => string | null;
   relTime: (iso: string | null | undefined) => string;
+  /** Quiz is shown (`hide_quiz` off): only then is there a quiz item. */
+  quizShown?: boolean;
 }): PlanItem[] {
-  const { sessions, nodes, assignments, hasCourses, nowMs, courseLabel, relTime } = input;
+  const { sessions, nodes, learnerNext = null, assignments, hasCourses, nowMs, courseLabel, relTime, quizShown = true } = input;
   const todayKey = localDayKey(new Date(nowMs));
   const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ");
   const items: PlanItem[] = [];
@@ -126,29 +172,14 @@ export function buildTodayPlan(input: {
     });
   }
 
-  // 2. The weak spot: a quiz on the concept you're struggling with most,
-  //    falling back to the shakiest one you're still learning.
-  const concepts = nodes.filter((n) => !n.is_subject_root);
-  const byScore = (a: GraphNode, b: GraphNode) => a.mastery_score - b.mastery_score;
-  const struggling = concepts.filter((n) => n.mastery_tier === "struggling").sort(byScore);
-  const learning = concepts.filter((n) => n.mastery_tier === "learning").sort(byScore);
-  // A concept worked on today holds the slot (ticked), even if that work
-  // moved it out of the weak tiers or another concept is now weaker —
-  // re-picking the weakest on every render would swap the finished item for
-  // a fresh one and the checklist could never complete.
-  const doneToday = concepts
-    .filter((n) => localDayKey(n.last_studied_at) === todayKey && n.mastery_tier !== "unexplored")
-    .sort(byScore)[0];
-  const weak = doneToday ?? struggling[0] ?? learning[0];
-  if (weak) {
+  // 2. The quiz: the learner's next concept (pickQuizConcept).
+  const pick = quizShown ? pickQuizConcept(nodes.filter((n) => !n.is_subject_root), todayKey, learnerNext) : null;
+  if (pick) {
+    const weak = pick.node;
     items.push({
       key: `quiz-${weak.id}`,
       title: `Quiz: ${weak.name}`,
-      meta: join(
-        courseLabel(weak.course_id),
-        doneToday ? "reviewed today"
-          : weak.mastery_tier === "struggling" ? "you're struggling here" : "still learning",
-      ),
+      meta: join(courseLabel(weak.course_id), pick.why),
       checkable: true,
       done: localDayKey(weak.last_studied_at) === todayKey,
       chip: { label: "QUIZ", tone: "struggle" },
@@ -189,7 +220,7 @@ function CheckBox({ done, onDark }: { done: boolean; onDark: boolean }) {
   return (
     <span
       aria-hidden
-      className={cn("w-4.5 h-4.5 rounded-sm shrink-0 grid place-items-center text-accent-fg", done ? "bg-state-mastery" : "bg-transparent")} style={{ border: `1.5px solid ${done ? "var(--state-mastery)" : onDark ? "rgba(255,255,255,0.6)" : "var(--border-strong)"}` }}
+      className={cn("w-4.5 h-4.5 rounded-sm shrink-0 grid place-items-center text-accent-fg border-[1.5px] border-solid", done ? "bg-state-mastery" : "bg-transparent")} style={{ borderColor: done ? "var(--state-mastery)" : onDark ? "color-mix(in srgb, var(--accent-fg) 60%, transparent)" : "var(--border-strong)" }}
     >
       {done && <Icon name="check" size={11} />}
     </span>
@@ -220,7 +251,7 @@ function PlanRow({ item, primary, onSelect }: { item: PlanItem; primary: boolean
           {item.title}
         </span>
         <span
-          className={cn("block text-xs overflow-hidden text-ellipsis whitespace-nowrap", primary ? "text-[rgba(255,255,255,0.85)]" : "text-text-muted")}
+          className={cn("block text-xs overflow-hidden text-ellipsis whitespace-nowrap", primary ? "text-accent-fg/85" : "text-text-muted")}
         >
           {item.meta}
         </span>
@@ -264,18 +295,60 @@ export function DashboardActions({ navigate }: { navigate: (href: string) => voi
         data-testid="dashboard-action-start"
         onClick={() => navigate("/learn")}
       >
-        <Icon name="sparkle" size={14} /> Start learning
+        <Icon name="clover" size={14} /> Start learning
       </button>
     </div>
   );
 }
 
+/** The column's cards in order. A new student's Getting started card comes
+ *  first and takes the plan's place; otherwise the stage shows streak, plan,
+ *  courses and the column streak, courses, plan. */
+function columnCards(
+  stage: boolean,
+  gettingStarted: React.ReactNode,
+  streak: React.ReactNode,
+  plan: React.ReactNode,
+  courses: React.ReactNode,
+): React.ReactNode {
+  if (gettingStarted) return <>{gettingStarted}{streak}{courses}</>;
+  return stage ? <>{streak}{plan}{courses}</> : <>{streak}{courses}{plan}</>;
+}
+
+/** Whether Quiz is shown to this student (hide_quiz off): the plan's quiz item and the dashboard's suggest card need it. */
+export function useQuizShown(): boolean {
+  return !useIsNavHidden()("/quiz");
+}
+
+type TodayStats = { streak: number; mastered: number; total: number; learning: number; struggling: number; unexplored: number };
+
+type LegendTier = "mastered" | "learning" | "struggling" | "unexplored";
+
+/** A count's word. On a skill graph the counts are the one ladder's levels
+ *  (lib/levels.ts): the top one is Proficient, never "mastered" (that is the
+ *  earned badge, spec §13 A158). */
+function legendWord(tier: LegendTier, onLadder: boolean): string {
+  if (tier === "unexplored" && !onLadder) return "new";
+  return tierWord(tier, onLadder).toLowerCase();
+}
+
+function masteryLegend(stats: TodayStats, onLadder: boolean) {
+  return ([
+    [legendWord("mastered", onLadder), stats.mastered, "var(--state-mastery)"],
+    [legendWord("learning", onLadder), stats.learning, "var(--state-progress)"],
+    [legendWord("struggling", onLadder), stats.struggling, "var(--state-struggle)"],
+    [legendWord("unexplored", onLadder), stats.unexplored, "var(--state-neutral)"],
+  ] as const).filter(([, n]) => n > 0);
+}
+
 export function TodayColumn(props: {
   sessions: Session[];
   nodes: GraphNode[];
+  /** Learner-next buckets for the plan's quiz item (W8.6); null = tier pick. */
+  learnerNext?: StudyNext | null;
   assignments: DatedAssignment[];
   hasCourses: boolean;
-  stats: { streak: number; mastered: number; total: number; learning: number; struggling: number; unexplored: number };
+  stats: TodayStats;
   /** users.longest_streak, when /api/gamification/me loaded. */
   bestStreak?: number | null;
   /** YYYY-MM-DD days with XP this week (/api/gamification/activity). */
@@ -296,12 +369,15 @@ export function TodayColumn(props: {
    *  courses. */
   variant?: "column" | "stage";
 }) {
-  const { sessions, nodes, assignments, hasCourses, stats, bestStreak, xpDays, today, weekDays, nowMs, courseLabel, relTime, navigate, openCourses, courseRows } = props;
+  const { sessions, nodes, learnerNext, assignments, hasCourses, stats, bestStreak, xpDays, today, weekDays, nowMs, courseLabel, relTime, navigate, openCourses, courseRows } = props;
   const stage = props.variant === "stage";
 
+  const quizShown = useQuizShown();
+  // A new student's "Getting started" card takes the plan's place until it is closed.
+  const gettingStarted = useGettingStarted({ courses: Number(hasCourses), sessions: sessions.length });
   const plan = React.useMemo(
-    () => buildTodayPlan({ sessions, nodes, assignments, hasCourses, nowMs, courseLabel, relTime }),
-    [sessions, nodes, assignments, hasCourses, nowMs, courseLabel, relTime],
+    () => buildTodayPlan({ sessions, nodes, learnerNext, assignments, hasCourses, nowMs, courseLabel, relTime, quizShown }),
+    [sessions, nodes, learnerNext, assignments, hasCourses, nowMs, courseLabel, relTime, quizShown],
   );
   const checkable = plan.filter((i) => i.checkable);
   const doneCount = checkable.filter((i) => i.done).length;
@@ -332,12 +408,9 @@ export function TodayColumn(props: {
     else if (item.href) navigate(item.href);
   };
 
-  const legend = ([
-    ["mastered", stats.mastered, "var(--state-mastery)"],
-    ["learning", stats.learning, "var(--state-progress)"],
-    ["struggling", stats.struggling, "var(--state-struggle)"],
-    ["new", stats.unexplored, "var(--state-neutral)"],
-  ] as const).filter(([, n]) => n > 0);
+  const onLadder = graphUsesSkill(nodes);
+  const word = (tier: LegendTier) => legendWord(tier, onLadder);
+  const legend = masteryLegend(stats, onLadder);
 
   const streakCard = (
     <>
@@ -395,7 +468,7 @@ export function TodayColumn(props: {
                 </div>
                 <div
                   aria-label={`${d.toLocaleDateString("en-US", { weekday: "long" })}${done ? ", studied" : ""}`}
-                  className={cn("mt-[3px] mx-auto mb-0 w-6 h-6 rounded-[7px] grid place-items-center text-xs font-semibold", isToday && !done ? "border-[1.5px] border-dashed border-alert-warn" : "border-0", isToday && done ? "[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--alert-warn)_30%,_transparent)]" : "", future ? "opacity-70" : "opacity-100")} style={{ background: done ? "var(--alert-warn)" : isToday ? "transparent" : "var(--bg-subtle)", color: done ? "#fff" : isToday ? "var(--warn)" : "var(--text-muted)" }}
+                  className={cn("mt-[3px] mx-auto mb-0 w-6 h-6 rounded-[7px] grid place-items-center text-xs font-semibold", isToday && !done ? "border-[1.5px] border-dashed border-alert-warn" : "border-0", isToday && done ? "[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--alert-warn)_30%,_transparent)]" : "", future ? "opacity-70" : "opacity-100")} style={{ background: done ? "var(--alert-warn)" : isToday ? "transparent" : "var(--bg-subtle)", color: done ? "var(--text-on-fill)" : isToday ? "var(--warn)" : "var(--text-muted)" }}
                 >
                   {d.getDate()}
                 </div>
@@ -456,7 +529,7 @@ export function TodayColumn(props: {
           {stats.total > 0 ? (
             <div className="flex items-baseline gap-1.5">
               <span className="h-serif text-3xl font-semibold leading-none">{stats.mastered}</span>
-              <span className="text-md text-text-muted">of {stats.total} concepts mastered</span>
+              <span className="text-md text-text-muted">of {stats.total} concepts {word("mastered")}</span>
             </div>
           ) : (
             <div className="text-sm text-text-muted pt-[3px]">
@@ -487,9 +560,8 @@ export function TodayColumn(props: {
   const planCard = (
     <>
       {/* Today's plan */}
-      {/* Last card in the column: 28px at the bottom keeps its last item above
-          the floating report button, which is pinned over the column's
-          bottom-right corner. On the stage it sits mid-column. */}
+      {/* Last card in the column: 28px at the bottom. On the stage it sits
+          mid-column. */}
       <div className={cn("card pt-4 px-4.5", stage ? "pb-4.5 shadow-md" : "pb-7")} data-testid="dashboard-plan">
         <div className="flex justify-between text-sm text-text-muted">
           <span data-testid="dashboard-plan-progress">{doneCount} of {checkable.length} done today</span>
@@ -518,11 +590,12 @@ export function TodayColumn(props: {
     </>
   );
 
+  const welcome = gettingStarted && (
+    <GettingStartedCard state={gettingStarted} stage={stage} navigate={navigate} openCourses={openCourses} />
+  );
   return (
     <div data-testid="dashboard-today-column" data-variant={stage ? "stage" : "column"} className="flex flex-col gap-4 min-w-0 min-h-0">
-      {streakCard}
-      {stage ? planCard : coursesCard}
-      {stage ? coursesCard : planCard}
+      {columnCards(stage, welcome || null, streakCard, planCard, coursesCard)}
     </div>
   );
 }

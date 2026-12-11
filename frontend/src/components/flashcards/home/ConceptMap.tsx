@@ -9,11 +9,17 @@
  * topic is something else, and the concepts the student adds by name with the
  * field under the map. An added one has no cards until Start generates them,
  * and until then it can be taken off again.
+ *
+ * A course over the cap (lib/conceptCap.ts) shows CONCEPTS_SHOWN tiles: every
+ * ticked one and every one the student added, then the least ready, each in
+ * its column; a column with none shown is left out until Show all. A
+ * column's box and count still cover all of it. The line under the map says
+ * there is a limit and opens the rest (components/concepts/ConceptCapNote.tsx).
  */
 import React from "react";
 import Link from "next/link";
 import hub from "../../study/StudyHub.module.css";
-import { ST_LABEL, TC } from "../../study/studyModel";
+import { TC, stLabel } from "../../study/studyModel";
 import {
   cardsLabel,
   columnCheck,
@@ -23,7 +29,25 @@ import {
 } from "./flashcardsModel";
 import { columnPalette } from "./decksModel";
 import h from "./home.module.css";
+import { ConceptCapNote } from "@/components/concepts/ConceptCapNote";
 import { cn } from "@/lib/cn";
+import { leastReadyFirst, useConceptCap } from "@/lib/conceptCap";
+
+/** Every tile, in column order, least ready first (a Mastered status is ready). */
+export function rankedItems(columns: readonly MapColumn[]): MapItem[] {
+  return leastReadyFirst(columns.flatMap((c) => c.items), (item) => item.status === "mastered");
+}
+
+/** The tiles the cap never hides: the ticked ones and the student's own. */
+export function keptItems(columns: readonly MapColumn[], selected: readonly string[]): string[] {
+  return columns.flatMap((c) => c.items).filter((item) => item.custom || hasName([...selected], item.name)).map((item) => item.id);
+}
+
+/** The columns with only their shown tiles; a column left with none drops out. */
+export function shownColumns(columns: readonly MapColumn[], shown: readonly MapItem[]): { col: MapColumn; items: MapItem[] }[] {
+  const ids = new Set(shown.map((item) => item.id));
+  return columns.map((col) => ({ col, items: col.items.filter((item) => ids.has(item.id)) })).filter((c) => c.items.length > 0);
+}
 
 export function ConceptMap({
   columns, hasConcepts, hasCourse, selected, onToggle, onColumn, onRemoveOwn,
@@ -37,6 +61,10 @@ export function ConceptMap({
   onColumn: (names: string[], on: boolean) => void;
   onRemoveOwn: (name: string) => void;
 }) {
+  const ranked = React.useMemo(() => rankedItems(columns), [columns]);
+  const keep = React.useMemo(() => keptItems(columns, selected), [columns, selected]);
+  const cap = useConceptCap(ranked, (item) => item.id, { keep });
+  const shown = React.useMemo(() => shownColumns(columns, cap.shown), [columns, cap.shown]);
   return (
     <section aria-label="Concepts" className={h.map}>
       <div className={h.mapHead}>
@@ -51,19 +79,22 @@ export function ConceptMap({
       )}
       {/* A course with one or two columns is capped, as on the hub, so its
           tiles do not stretch into banners. */}
-      <div className={h.columns} style={{ maxWidth: columns.length > 0 && columns.length < 3 ? columns.length * 336 - 16 : undefined }}>
-        {columns.map((col, i) => (
-          <Column key={col.label} col={col} order={i} selected={selected} onToggle={onToggle} onColumn={onColumn} onRemoveOwn={onRemoveOwn} />
+      <div className={h.columns} style={{ maxWidth: shown.length > 0 && shown.length < 3 ? shown.length * 336 - 16 : undefined }}>
+        {shown.map(({ col, items }) => (
+          <Column key={col.label} col={col} items={items} order={columns.indexOf(col)} selected={selected} onToggle={onToggle} onColumn={onColumn} onRemoveOwn={onRemoveOwn} />
         ))}
       </div>
+      <ConceptCapNote {...cap.note} className="mt-3" testId="flashcards-concept-cap" />
     </section>
   );
 }
 
 function Column({
-  col, order, selected, onToggle, onColumn, onRemoveOwn,
+  col, items, order, selected, onToggle, onColumn, onRemoveOwn,
 }: {
   col: MapColumn;
+  /** The column's tiles on screen (all of them unless the cap hides some). */
+  items: MapItem[];
   order: number;
   selected: string[];
   onToggle: (name: string) => void;
@@ -91,7 +122,7 @@ function Column({
         <span className={h.colLabel}>{col.label}</span>
         <span className={`mono ${h.colCount}`}>{ticked}/{col.items.length}</span>
       </label>
-      {col.items.map(item => (
+      {items.map(item => (
         <Tile key={item.id} item={item} on={hasName(selected, item.name)} onToggle={onToggle} onRemove={onRemoveOwn} />
       ))}
     </div>
@@ -116,7 +147,7 @@ function Tile({
           <span className={h.tileName}>{item.name}</span>
           <span className={h.tileMeta}>{cardsLabel(item.cards, item.due)}</span>
         </span>
-        {item.status && <span aria-hidden="true" className={h.dot} style={{ background: TC[item.status] }} title={ST_LABEL[item.status]} />}
+        {item.status && <span aria-hidden="true" className={h.dot} style={{ background: TC[item.status] }} title={stLabel(item.status, item.ladder)} />}
       </label>
       {item.custom && (
         <button type="button" className={h.tileRemove} aria-label={`Remove ${item.name}`} title="Remove this concept" onClick={() => onRemove(item.name)}>

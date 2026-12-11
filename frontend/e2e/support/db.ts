@@ -27,9 +27,9 @@ const execFileAsync = promisify(execFile);
 
 /**
  * The stack's Postgres and PostgREST: the env (E2E_DB_URL, exported by
- * scripts/e2e-cycle.sh), else .e2e/stack.json (the last `make e2e-up`), else —
- * in CI only — the classic :54322. Locally :54322 is the DEV database, so with
- * no slot booted DB_URL stays empty and every connection is refused.
+ * scripts/e2e-cycle.sh), else .e2e/stack.json (the last `make e2e-up`). Never
+ * the classic :54322: that is the DEV database, so with no slot booted DB_URL
+ * stays empty and every connection is refused.
  *
  * Resolved here rather than imported from ./stack: e2e/figma/reset-db.ts loads
  * this module under plain Node ESM, which cannot resolve an extensionless
@@ -44,20 +44,17 @@ function readStackManifest(): { dbUrl?: string; supabaseUrl?: string } {
   }
 }
 const STACK = readStackManifest();
-const IN_CI = process.env.CI === "true";
 // Both URLs come from ONE source, so the reseed never pairs one slot's
 // Postgres with another's PostgREST: a cycle exports E2E_DB_URL together with
 // its SUPABASE_URL; without it, the manifest names both. An ambient
 // SUPABASE_URL (a dev shell's) is never mixed with the manifest's database.
 const FROM_ENV = Boolean(process.env.E2E_DB_URL?.trim());
-const DB_URL = FROM_ENV
-  ? process.env.E2E_DB_URL!.trim()
-  : STACK.dbUrl || (IN_CI ? "postgresql://postgres:postgres@127.0.0.1:54322/postgres" : "");
-const SUPABASE_URL = FROM_ENV
-  ? process.env.SUPABASE_URL?.trim() ||
-    (STACK.dbUrl === DB_URL ? STACK.supabaseUrl || "" : "") ||
-    (IN_CI ? "http://127.0.0.1:54321" : "")
-  : STACK.supabaseUrl || (IN_CI ? "http://127.0.0.1:54321" : "");
+const DB_URL = FROM_ENV ? process.env.E2E_DB_URL!.trim() : STACK.dbUrl || "";
+/** The stack's PostgREST URL (for a Python fixture: pass it explicitly, never
+ *  leave it to backend/.env, which names the dev database). */
+export const SUPABASE_URL = FROM_ENV
+  ? process.env.SUPABASE_URL?.trim() || (STACK.dbUrl === DB_URL ? STACK.supabaseUrl || "" : "")
+  : STACK.supabaseUrl || "";
 
 // Exact-match loopback hosts — deliberately stricter than a substring check,
 // so `postgresql://…@127.0.0.1.evil.com/…` is rejected (same rationale as
@@ -68,7 +65,7 @@ function requireLocalDbUrl(url: string): void {
   if (!url) {
     throw new Error(
       "REFUSING to open the E2E Postgres connection: no E2E stack (E2E_DB_URL unset, no " +
-        ".e2e/stack.json). Outside CI the classic 127.0.0.1:54322 is the DEV database, and " +
+        ".e2e/stack.json). The classic 127.0.0.1:54322 is the DEV database, and " +
         "the per-test reset truncates it. Boot a slot first (scripts/e2e-cycle.sh or make e2e-up).",
     );
   }
@@ -147,6 +144,29 @@ export async function truncateMutable(): Promise<void> {
 }
 
 /**
+ * The backend venv's interpreter. $E2E_SEED_PYTHON wins (scripts/e2e-cycle.sh
+ * exports it for its slot, and .e2e/env.sh carries it; CI can pin one);
+ * otherwise take whichever layout is actually on disk — a POSIX venv puts the
+ * interpreter in bin/, a Windows venv in Scripts/python.exe. The bin/ fallback
+ * alone failed every spec in reseedBaseline on Git Bash (#532 blocker 3). Same
+ * resolution as $VENV_PY in scripts/lib/local-common.sh; falling back to the
+ * POSIX path when neither exists keeps the "no venv" error familiar.
+ *
+ * Resolved here rather than shared from ./stack for the reason
+ * readStackManifest gives above: e2e/figma/reset-db.ts loads this module under
+ * plain Node ESM. support/decrypt.ts keeps the same copy.
+ */
+function venvPython(backendDir: string): string {
+  const pinned = process.env.E2E_SEED_PYTHON?.trim();
+  if (pinned) return pinned;
+  const posix = path.join(backendDir, "venv", "bin", "python");
+  const windows = path.join(backendDir, "venv", "Scripts", "python.exe");
+  if (fs.existsSync(posix)) return posix;
+  if (fs.existsSync(windows)) return windows;
+  return posix;
+}
+
+/**
  * Restore the rich seed baseline by running the canonical seeder — not a
  * reimplementation: `db/seed_local_rich.py` owns the dataset (encrypted
  * columns included, which plain SQL could not reproduce). Runs the backend
@@ -156,9 +176,7 @@ export async function truncateMutable(): Promise<void> {
 export async function reseedBaseline(): Promise<void> {
   const repoRoot = path.resolve(__dirname, "..", "..", "..");
   const backendDir = path.join(repoRoot, "backend");
-  const python =
-    process.env.E2E_SEED_PYTHON?.trim() ||
-    path.join(backendDir, "venv", "bin", "python");
+  const python = venvPython(backendDir);
   try {
     await execFileAsync(python, ["-m", "db.seed_local_rich"], {
       cwd: backendDir,
@@ -184,6 +202,111 @@ export async function reseedBaseline(): Promise<void> {
 export async function resetDb(): Promise<void> {
   await truncateMutable();
   await reseedBaseline();
+}
+
+/** Opt-in question assets for the goal-continuation/readiness journeys.
+ * Diagnostic/readiness/unavailable run before any learner session; practice
+ * runs only after the real probe plan. Unavailable retains protected items
+ * without writing priors or other learner records.
+ * Canonical Python helpers encrypt/hash the asset variants. This writes no
+ * attempts, evidence, releases or earned proficiency; the .99 initial prior is
+ * a test input expressly challenged by subsequent real route grading. */
+export async function seedGoalContinuationItems(stage: "diagnostic" | "practice" | "readiness" | "unavailable"): Promise<void> {
+  requireLocalDbUrl(DB_URL);
+  const backendDir = path.resolve(__dirname, "..", "..", "..", "backend");
+  const python = process.env.E2E_SEED_PYTHON?.trim() || path.join(backendDir, "venv", "bin", "python");
+  await execFileAsync(python, ["-m", "scripts.seed_learning_goal_journey", stage], {
+    cwd: backendDir,
+    timeout: 30_000,
+  });
+}
+
+/**
+ * Switch a feature flag for ONE student (#620's per-user rule) straight in
+ * `feature_flag_targets` — the rule the admin flags API writes, without an
+ * admin session. The flag row is created "off" by default when the per-test
+ * reset left none (it truncates both tables), so only this student is on.
+ * The stack's flag cache TTL is 0, so the next request reads the rule.
+ * Cleanup is the per-test reset.
+ */
+export async function setUserFlag(key: string, userId: string, variant: string): Promise<void> {
+  await withDb(async (client) => {
+    await client.query(
+      `INSERT INTO feature_flags (key, default_variant) VALUES ($1, 'off')
+       ON CONFLICT (key) DO NOTHING`,
+      [key],
+    );
+    await client.query(
+      `INSERT INTO feature_flag_targets (flag_key, target_type, target_id, variant)
+       VALUES ($1, 'user', $2, $3)
+       ON CONFLICT (flag_key, target_type, target_id) DO UPDATE SET variant = EXCLUDED.variant`,
+      [key, userId, variant],
+    );
+  });
+}
+
+/** Spec §13 A138's journey assets: for each seeded loop concept, three
+ *  `mc_reason` check items (`rich-check-<slug>-mc-pq1` d1, `-pq2` d1, `-pq3`
+ *  d2; options A–D, B correct) written by the canonical Python helper
+ *  (`scripts.seed_learning_teach_prompts`: encrypted columns, hashes). Run AFTER the
+ *  probe, like the goal journeys' practice stage, so the check-in still sees
+ *  only the seeded free-text items; the segment's guess then has a fresh,
+ *  multiple-choice pool to draw from. Writes no learner rows. */
+export async function seedTeachPromptItems(): Promise<void> {
+  requireLocalDbUrl(DB_URL);
+  const backendDir = path.resolve(__dirname, "..", "..", "..", "backend");
+  const python = process.env.E2E_SEED_PYTHON?.trim() || path.join(backendDir, "venv", "bin", "python");
+  await execFileAsync(python, ["-m", "scripts.seed_learning_teach_prompts"], {
+    cwd: backendDir,
+    timeout: 30_000,
+  });
+}
+
+/** W1.3 close-beat journey: one fresh free + teachback per loop concept after
+ *  the diagnostic (probe keeps a single practice reserve). Run AFTER the probe
+ *  so check-in still sees only the rich free-text bank; Check me then has a
+ *  generative pool for LOOP_CHECKS_PER_CONCEPT=2. Writes no learner rows. */
+export async function seedCloseBeatItems(): Promise<void> {
+  requireLocalDbUrl(DB_URL);
+  const backendDir = path.resolve(__dirname, "..", "..", "..", "backend");
+  const python = process.env.E2E_SEED_PYTHON?.trim() || path.join(backendDir, "venv", "bin", "python");
+  await execFileAsync(python, ["-m", "scripts.seed_learning_close_beat"], {
+    cwd: backendDir,
+    timeout: 30_000,
+  });
+}
+
+/** Opt-in synthetic assets for the W1.3 close-beat and W2.3 reason-before-submit
+ * journeys: `python -m scripts.seed_learning_check_beats <stage>` adds concepts
+ * whose check formats the journey controls (through the graph writer and the
+ * encrypted check-item write) and one teach-phase session planned on them,
+ * printing the ids the journey drives the real UI with. Local stack only. */
+export async function seedCheckBeats(stage: "close" | "reason"): Promise<Record<string, unknown>> {
+  requireLocalDbUrl(DB_URL);
+  const backendDir = path.resolve(__dirname, "..", "..", "..", "backend");
+  const python = process.env.E2E_SEED_PYTHON?.trim() || path.join(backendDir, "venv", "bin", "python");
+  const { stdout } = await execFileAsync(python, ["-m", "scripts.seed_learning_check_beats", stage], {
+    cwd: backendDir,
+    timeout: 30_000,
+  });
+  const lines = stdout.trim().split("\n");
+  return JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;
+}
+
+/** Opt-in synthetic assets for the varied-practice journeys (spec §13 A140,
+ * A141): `python -m scripts.seed_learning_varied_practice <stage>` through the
+ * canonical app writers (graph writer, encrypted check-item write), printing
+ * the ids the journey drives the real routes with. Local stack only. */
+export async function seedVariedPractice(stage: "varied" | "multi"): Promise<Record<string, unknown>> {
+  requireLocalDbUrl(DB_URL);
+  const backendDir = path.resolve(__dirname, "..", "..", "..", "backend");
+  const python = process.env.E2E_SEED_PYTHON?.trim() || path.join(backendDir, "venv", "bin", "python");
+  const { stdout } = await execFileAsync(python, ["-m", "scripts.seed_learning_varied_practice", stage], {
+    cwd: backendDir,
+    timeout: 30_000,
+  });
+  const lines = stdout.trim().split("\n");
+  return JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;
 }
 
 /**

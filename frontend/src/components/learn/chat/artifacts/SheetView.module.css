@@ -1,0 +1,160 @@
+@layer components {
+/* The cheat sheet: one page for the exam, dense but calm.
+
+   It sits straight on the pane's background like the study guide reader:
+   sections told apart by a heading and whitespace, not boxes. Only the code
+   template and the traps have a surface, because they are the two things a
+   student scans for. Everything is laid out by the SHEET's width (container
+   queries), so the pane at 360, 440, 600 or 800px and full screen each get
+   the layout that fits, and so does a printed page. */
+
+.sheet {
+  container: sheet / inline-size;
+  font-family: var(--font-sans);
+  color: var(--text);
+}
+
+/* One column; two once there is room for a takeaway and a trap side by side.
+   The table and the template always take the full width. */
+.grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-14); }
+@container sheet (min-width: 560px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--sp-16); row-gap: var(--sp-16); }
+  .full { grid-column: 1 / -1; }
+}
+
+.section { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; }
+.sectionHead {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5);
+  padding-bottom: var(--sp-5); border-bottom: 1px solid var(--border-strong);
+}
+.sectionNote { margin-left: auto; font-size: var(--fs-sm); color: var(--text-muted); }
+
+/* ── takeaways ───────────────────────────────────────────────────────────── */
+
+.takeaways { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.takeaways > li {
+  display: flex; align-items: baseline; gap: var(--sp-7);
+  padding: var(--sp-5) 0; border-bottom: 1px solid var(--border);
+  font-family: var(--font-serif); font-size: var(--fs-base); line-height: 1.55;
+  break-inside: avoid;
+}
+.takeaways > li:first-child { padding-top: var(--sp-2); }
+.takeaways > li:last-child { border-bottom: 0; }
+.takeNum {
+  flex: none; width: 1.1em; text-align: right;
+  font-family: var(--font-display); font-weight: 500; font-size: var(--fs-2xl); line-height: 1;
+  color: var(--c-plum); font-variant-numeric: tabular-nums;
+}
+
+/* ── traps ───────────────────────────────────────────────────────────────── */
+
+.traps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-4); }
+.trap {
+  display: flex; gap: var(--sp-6); padding: var(--sp-6) var(--sp-7);
+  border-radius: var(--r-md); border: 1px solid color-mix(in srgb, var(--warn) 22%, transparent);
+  background: color-mix(in srgb, var(--warn-soft) 60%, var(--bg-panel));
+  break-inside: avoid;
+}
+.trapMark {
+  flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-top: var(--sp-1);
+  border-radius: var(--r-sm); background: var(--warn); color: var(--bg-panel);
+  font-size: var(--fs-sm); font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.trapBody { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; font-size: var(--fs-base); line-height: 1.45; }
+.trapTitle { font-weight: 700; }
+.trapFix { margin: 0; color: var(--text-dim); }
+
+/* Inline code in a takeaway or a trap (the model writes it in backticks). */
+.inlineCode {
+  padding: 0 var(--sp-2); border-radius: var(--r-xs);
+  background: var(--bg-soft); font-family: var(--font-code); font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+/* ── the comparison ──────────────────────────────────────────────────────── */
+
+.tableWrap { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-panel); overflow: hidden; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); line-height: 1.45; }
+.table th, .table td { padding: var(--sp-5) var(--sp-6); text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+.table thead th {
+  background: var(--bg-subtle); font-size: var(--fs-sm); font-weight: 700; color: var(--text-dim);
+  border-bottom-color: var(--border-strong);
+}
+.table tbody tr:last-child > * { border-bottom: 0; }
+.table tbody th { font-weight: 700; color: var(--text); }
+.table tbody tr { transition: background-color var(--dur-fast) var(--ease); }
+.table tbody tr:hover { background: var(--bg-subtle); }
+.table tbody tr[data-emphasis="true"] { background: color-mix(in srgb, var(--c-plum) 6%, var(--bg-panel)); }
+/* The plum edge of the most-tested row: a 3px band painted at the cell's left. */
+.table tbody tr[data-emphasis="true"] > th { background: linear-gradient(var(--c-plum), var(--c-plum)) left / 3px 100% no-repeat; }
+.codeCell { font-family: var(--font-code); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.badge {
+  display: inline-flex; align-items: center; margin-top: var(--sp-2); padding: 0 var(--sp-3);
+  border-radius: var(--r-full); background: var(--c-plum); color: var(--bg-panel);
+  font-size: var(--fs-xs); font-weight: 700; line-height: 1.6; white-space: nowrap;
+}
+.rowLabel { display: flex; flex-direction: column; align-items: flex-start; }
+
+/* Too narrow for the columns: each row becomes a small card, every cell
+   under its column's name. The header row is still there for a screen reader. */
+@container sheet (max-width: 419px) {
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table, .table tbody, .table tr, .table th, .table td { display: block; }
+  .table tbody tr { padding: var(--sp-5) var(--sp-7); border-bottom: 1px solid var(--border); }
+  .table tbody tr:last-child { border-bottom: 0; }
+  .table tbody th, .table tbody td { padding: 0; border: 0; }
+  .table tbody tr[data-emphasis="true"] > th { background: none; }
+  .table tbody tr[data-emphasis="true"] {
+    background: linear-gradient(var(--c-plum), var(--c-plum)) left / 3px 100% no-repeat,
+      color-mix(in srgb, var(--c-plum) 6%, var(--bg-panel));
+  }
+  .rowLabel { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--sp-4); margin-bottom: var(--sp-3); }
+  .rowLabel .badge { margin-top: 0; }
+  .table tbody td { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--sp-5); padding: var(--sp-2) 0; }
+  .table tbody td::before {
+    content: attr(data-col); font-family: var(--font-sans); font-size: var(--fs-sm); color: var(--text-muted);
+  }
+}
+
+/* ── the template ────────────────────────────────────────────────────────── */
+
+.code {
+  overflow-x: auto; padding: var(--sp-5) 0;
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-subtle);
+  font-family: var(--font-code); font-size: var(--fs-md); line-height: 1.6;
+}
+.code:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.line {
+  display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-5);
+  min-width: max-content; padding: 0 var(--sp-7) 0 0;
+}
+.line[data-tagged="true"] {
+  background: color-mix(in srgb, var(--c-plum) 6%, transparent);
+}
+.ln { flex: none; width: 2.2em; text-align: right; color: var(--text-muted); user-select: none; font-variant-numeric: tabular-nums; }
+.src { white-space: pre; }
+.tag {
+  margin-left: auto; padding: 0 var(--sp-4); border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--c-plum) 13%, var(--bg-panel)); color: var(--c-plum);
+  font-family: var(--font-sans); font-size: var(--fs-xs); font-weight: 700; line-height: 1.7; white-space: nowrap;
+}
+/* In a narrow sheet a long line would push its tag out of view: the line may
+   wrap instead, so the tag drops under the code, still at the right edge. */
+@container sheet (max-width: 419px) {
+  .line { min-width: 0; }
+}
+
+/* ── print ───────────────────────────────────────────────────────────────── */
+
+/* Print draws the sheet alone: a copy is portalled to <body> while the print
+   dialog is open, and every other child of <body> is hidden on paper. */
+.printRoot { display: none; }
+@media print {
+  :global(body):has(> .printRoot) { height: auto !important; overflow: visible !important; background: var(--bg-panel); }
+  :global(body):has(> .printRoot) > :not(.printRoot) { display: none !important; }
+  .printRoot { display: block; padding: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .printTitle { margin: 0 0 var(--sp-8); font-family: var(--font-display); font-weight: 500; font-size: var(--fs-3xl); }
+  .printRoot .tableWrap, .printRoot .code { overflow: visible; }
+  .printRoot .table tbody tr:hover { background: none; }
+}
+}

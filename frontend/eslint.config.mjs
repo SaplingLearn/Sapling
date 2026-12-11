@@ -84,6 +84,8 @@ const eslintConfig = [
     ignores: [
       "node_modules/**",
       ".next/**",
+      // A sharded E2E run's per-slot copies of the build (scripts/e2e-shards.sh).
+      ".next-e2e-*/**",
       ".open-next/**",
       "out/**",
       "dist/**",
@@ -140,7 +142,12 @@ const eslintConfig = [
   {
     // The primitives themselves, and tests, are where those shapes belong.
     name: "design-system/exempt",
-    files: ["src/components/ui/**", "src/components/Dialog.tsx", "**/*.test.tsx", "**/__fixtures__/**"],
+    files: [
+      "src/components/ui/**",
+      "src/components/Dialog.tsx",
+      "**/*.test.tsx",
+      "**/__fixtures__/**",
+    ],
     rules: { "no-restricted-syntax": "off" },
   },
   {
@@ -217,22 +224,22 @@ const eslintConfig = [
       "src/components/chat/ChatPanel.tsx",
       // The crisis-support card (docs/safety/crisis-support.md). New file, no backlog.
       "src/components/safety/CrisisSupportCard.tsx",
-      // Quiz redesign (#537). The three screens carry every answer/submit/exit
-      // control the Playwright journeys drive; the three `ui/` primitives are
-      // listed because those controls render INSIDE them, so a testid-less
-      // <button> there would silently un-anchor the whole surface.
-      "src/components/quiz/QuizScreen.tsx",
-      "src/components/quiz/home/QuizHome.tsx",
-      "src/components/quiz/home/TopicsColumn.tsx",
-      "src/components/quiz/home/AdjustDialog.tsx",
-      "src/components/quiz/home/TopicList.tsx",
-      "src/components/quiz/home/QuizSettings.tsx",
+      // The quiz the Tutor embeds (#537). Its screens carry every
+      // answer/submit/exit control the Playwright journeys drive; the three
+      // `ui/` primitives are listed because those controls render INSIDE
+      // them, so a testid-less <button> there would silently un-anchor the
+      // whole surface.
       "src/components/quiz/question/QuizQuestion.tsx",
+      // QuizQuestion's chrome (session top, pager, action bar) and its answer
+      // field, moved out of it. No backlog.
+      "src/components/quiz/question/QuestionChrome.tsx",
+      "src/components/quiz/question/AnswerField.tsx",
       "src/components/quiz/question/WrittenAnswer.tsx",
       "src/components/quiz/question/AskPanel.tsx",
       "src/components/quiz/question/LeaveDialog.tsx",
       "src/components/quiz/results/QuizResults.tsx",
       "src/components/quiz/results/MissedList.tsx",
+      "src/components/quiz/results/LearningBlock.tsx",
       "src/components/ui/AnswerOption.tsx",
       "src/components/ui/SegmentedControl.tsx",
       // The shared search input: every screen's search box (and its ×) will
@@ -245,7 +252,74 @@ const eslintConfig = [
       "src/components/ShellFrame.tsx",
       "src/components/screens/Social.tsx",
       "src/components/screens/Dashboard.tsx",
+      // Dashboard's Learn next card (#866 K05). New file, no baselined backlog.
+      "src/components/dashboard/LearnNextCard.tsx",
       "src/components/screens/Learn.tsx",
+      // Learning loop (PKG-13): the loop-path Learn screen and its budget banner.
+      "src/components/learn/LoopLearn.tsx",
+      "src/components/learn/BudgetPausedBanner.tsx",
+      // LoopLearn's own render branches, split out of it: the log's tail per
+      // phase, the conversation, the open check, the two non-session pages and
+      // a plan session's sidebar. Enrolled with it, so a control that moves
+      // into one of them does not leave the gate.
+      "src/components/learn/LoopTail.tsx",
+      "src/components/learn/LoopConversation.tsx",
+      "src/components/learn/LoopCheckCard.tsx",
+      "src/components/learn/LoopPages.tsx",
+      "src/components/learn/LoopSidebars.tsx",
+      // LoopLearn's actions between checks, moved out of it. No backlog.
+      "src/components/learn/TeachActions.tsx",
+      // The plan card (approve / retry; W3.1's dependency block renders inside it)
+      // and the session rail that mirrors that block after approve. Every
+      // control already carries a testid: no backlog.
+      "src/components/learn/PlanPanel.tsx",
+      "src/components/learn/tutor/SessionPanel.tsx",
+      // The Tutor hierarchy (docs/design/tutor-plans-hierarchy.md): the Tutor
+      // sidebar (board 11), a plan session's sidebar (board 13) and the
+      // session's bar (boards 3, 11). Every control carries a testid: no backlog.
+      "src/components/learn/tutor/TutorSidebar.tsx",
+      "src/components/learn/tutor/PlanSidebar.tsx",
+      "src/components/learn/tutor/SessionTopBar.tsx",
+      // A chat's ⋯ menu, log end and answer box, and the cards that stand in
+      // for the session column. New files, no backlog.
+      "src/components/learn/tutor/ChatParts.tsx",
+      "src/components/learn/tutor/ShellCards.tsx",
+      // What is answered in the chat itself (a chat's quiz and cards, the
+      // plan's practice exam) and the turn's artifacts. New files, no backlog.
+      "src/components/learn/tutor/TurnArtifacts.tsx",
+      "src/components/learn/tutor/inChat/*.tsx",
+      "src/components/learn/chat/artifacts/ArtifactCard.tsx",
+      "src/components/chat/ComposerFrames.tsx",
+      // The chat-first Tutor (`tutor_chat`): its message box, New session, the
+      // course page, the artifacts pane and its viewers. New files, no backlog.
+      "src/components/learn/chat/MessageBox.tsx",
+      "src/components/learn/chat/ChatHome.tsx",
+      "src/components/learn/chat/ChatCourse.tsx",
+      // Tutor plans (docs/design/tutor-plans-ui.md): the course page's
+      // sections, Plans, New plan and their shared parts. New files, no backlog.
+      "src/components/learn/chat/course/*.tsx",
+      "src/components/learn/plans/*.tsx",
+      "src/components/learn/plans/plansPage/*.tsx",
+      "src/components/learn/plans/newPlan/*.tsx",
+      "src/components/learn/plans/parts/*.tsx",
+      "src/components/learn/chat/ConceptTile.tsx",
+      "src/components/learn/chat/artifacts/ArtifactPane.tsx",
+      "src/components/learn/chat/artifacts/MakeSomething.tsx",
+      "src/components/learn/chat/artifacts/SessionViews.tsx",
+      "src/components/learn/chat/artifacts/StudyViews.tsx",
+      "src/components/learn/chat/artifacts/LessonViews.tsx",
+      // "Report this question" (spec §13 A113), shared by the loop and review
+      // surfaces; its testids are passed in. New file, no baselined backlog.
+      "src/components/learn/ReportQuestion.tsx",
+      // The stated-confidence control (spec §13 A127), shared by the loop's check
+      // and probe cards and the review card; its testids are passed in. New file.
+      "src/components/learn/ConfidenceControl.tsx",
+      // The shared multiple-choice radio group (spec §13 A135; moved out of
+      // LoopLearn for A138), the segment prequestion card (A138) and the
+      // self-explanation card (A139). New files, no baselined backlog.
+      "src/components/learn/OptionList.tsx",
+      "src/components/learn/PrequestionCard.tsx",
+      "src/components/learn/SelfExplainCard.tsx",
       "src/components/screens/Library.tsx",
       "src/components/screens/Calendar.tsx",
       "src/components/screens/Gradebook/Landing.tsx",
@@ -255,7 +329,19 @@ const eslintConfig = [
       "src/components/Gradebook/AssignmentList.tsx",
       "src/components/Gradebook/AssignmentModal.tsx",
       "src/components/screens/AdminAnalytics.tsx",
+      // The learning-loop help-abuse section (spec §13 A133). New file, no backlog.
+      "src/components/screens/admin/HelpAbusePanel.tsx",
+      // The learning-loop self-explanation section (spec §13 A139). New file, no backlog.
+      "src/components/screens/admin/SelfExplanationPanel.tsx",
+      // The Learning loop panel's cost per learning gain (spec §13 A137). New file, no backlog.
+      "src/components/screens/AdminLoopCost.tsx",
+      // The /admin/check-items review queue (spec §13 A113). New file, no backlog.
+      "src/components/screens/AdminCheckItems.tsx",
       "src/components/screens/Tree.tsx",
+      // Learning loop review queue (PKG-12) — the launch Study surface.
+      "src/components/learn/DueQueue.tsx",
+      // The crisis-support card (docs/safety/crisis-support.md). New file, no backlog.
+      "src/components/safety/CrisisSupportCard.tsx",
       "src/components/marketing/graph/KnowledgeGraphDemo.tsx",
       "src/components/marketing/FeatureBand.tsx",
       "src/components/marketing/SurfaceBento.tsx",
@@ -288,6 +374,15 @@ const eslintConfig = [
       // Admin "Account tools" dialog (seed / wipe / copy an account). New file,
       // no baselined backlog.
       "src/components/screens/admin/AccountToolsDialog.tsx",
+      // AI plans (2026-12-07): Admin → Plans, the per-student AI usage dialog,
+      // the Remove access confirm moved out of Admin.tsx, and Settings → AI
+      // plan. New files, no backlog.
+      "src/components/screens/admin/AiPlansTab.tsx",
+      "src/components/screens/admin/AiUsageDialog.tsx",
+      "src/components/screens/admin/RemoveAccessDialog.tsx",
+      "src/components/settings/AiPlanSection.tsx",
+      // Their failed-read box; its "Try again" testid is passed in.
+      "src/components/RetryAlert.tsx",
       // Study guides (the reader, the home, the New study guide dialog): every
       // file under components/studyGuide/ that renders an intrinsic control.
       // New files, no baselined backlog.
@@ -308,6 +403,9 @@ const eslintConfig = [
       // controls are baselined in eslint-suppressions.json, so the rule
       // covers new elements only. Shrink that baseline as testids are added.
       "src/components/screens/Settings.tsx",
+      // Settings' analytics card, moved out of Settings.tsx.
+      // Every control already carries a testid: no backlog.
+      "src/components/screens/AnalyticsPreference.tsx",
     ],
     rules: {
       "no-restricted-syntax": [

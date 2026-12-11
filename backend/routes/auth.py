@@ -44,6 +44,7 @@ from services.auth import (
     welcome_and_achievements_after_sign_in,
 )
 from services.auth_guard import clear_account_state_cache, get_session_user_id, guard_off_loop
+from services.promo_cards import card_code_from, card_cookie_fields
 from services.auth.handoff import clean_binding, mint_handoff, mint_test_handoff, signin_cookie_name
 from services.session_tokens import mint_session, session_cookie_name
 # Re-exports (#118): moved names routes/calendar.py, routes/admin.py, scripts
@@ -97,10 +98,10 @@ def get_me(request: Request):
     user_id = get_session_user_id(request, allow_unapproved=True)
     try:
         return account_overview(user_id)
-    except AccountNotFound:
-        raise HTTPException(status_code=404, detail="User not found")
-    except AccountDeleted:
-        raise HTTPException(status_code=401, detail="Not authenticated")
+    except AccountNotFound as exc:
+        raise HTTPException(status_code=404, detail="User not found") from exc
+    except AccountDeleted as exc:
+        raise HTTPException(status_code=401, detail="Not authenticated") from exc
 
 
 @router.post("/logout", dependencies=_SVC)
@@ -121,7 +122,8 @@ def logout(request: Request):
 
 
 @router.get("/google", dependencies=_SVC)
-def google_login(popup_id: str = Query(None), return_to: str = Query(None), binding: str = Query(None)):
+def google_login(popup_id: str = Query(None), return_to: str = Query(None), binding: str = Query(None),
+                 card: str = Query(None)):
     """Redirect to Google's consent screen for the identity scopes.
 
     ``include_granted_scopes`` makes the grant (and its tokens) also cover the
@@ -155,6 +157,7 @@ def google_login(popup_id: str = Query(None), return_to: str = Query(None), bind
         "popup_id": clean_popup,
         **({"rt": clean_return_to} if clean_return_to else {}),
         **({"bh": clean_bind} if clean_bind else {}),
+        **card_cookie_fields(card),  # a /card promo code, claimed at the callback
     })
     response = RedirectResponse(auth_url)
     response.set_cookie(
@@ -288,7 +291,7 @@ def google_callback(
     signin = record_google_sign_in(
         email=email, google_id=google_id, name=name, first_name=first_name,
         last_name=last_name, avatar_url=avatar_url, creds=creds,
-        local_auto_approve=_LOCAL_AUTO_APPROVE,
+        local_auto_approve=_LOCAL_AUTO_APPROVE, card_code=card_code_from(cookie_payload),
     )
     if signin.outcome == "account_deleted":
         return _fail_redirect("account_deleted")
@@ -377,11 +380,11 @@ def pending_join(body: PendingTokenBody):
     entry = _waitlist_entry(email)
     try:
         join_waitlist(email, first_name, entry)
-    except Exception:
+    except Exception as exc:
         logger.exception("waitlist join from /pending failed")
         raise HTTPException(
             status_code=500, detail="Could not join the waitlist. Please try again.",
-        )
+        ) from exc
     return {**_pending_standing(email, entry), "on_waitlist": True}
 
 
@@ -452,7 +455,7 @@ async def mint_test_session(request: Request):
                 {"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]}
                 for e in exc.errors()
             ],
-        )
+        ) from exc
 
     user_id = body.user_id.strip()
     if not user_id:
@@ -589,7 +592,7 @@ def realtime_token(request: Request):
                 "code": REALTIME_UNCONFIGURED,
                 "message": "Realtime authorization is not configured",
             },
-        )
+        ) from exc
     return JSONResponse(
         {"token": token, "expires_at": expires_at},
         headers={"Cache-Control": "private, no-store"},

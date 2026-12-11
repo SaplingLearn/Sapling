@@ -1,4 +1,9 @@
-# Sapling
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/sapling-word-icon-white.png">
+    <img src="frontend/public/sapling-word-icon.png" alt="Sapling" width="300">
+  </picture>
+</h1>
 
 An AI study companion that builds a live knowledge graph of what you know as you learn.
 
@@ -268,8 +273,8 @@ python tests/evals/run_all.py
 
 | Workflow | Runs | What it checks |
 | --- | --- | --- |
-| `CI` | Every PR and push to `main` | Backend pytest + ruff + lint/type/import ratchets (from the hash-pinned `requirements.lock`, including a code-size ratchet test) |
-| `Frontend` | PRs touching `frontend/` or `backend/tests/fixtures/`; pushes to `main` | eslint + typecheck + vitest |
+| `CI` | Every PR; pushes to `main` and `production` | Backend pytest + ruff + lint/type/import ratchets (from the hash-pinned `requirements.lock`, including a code-size ratchet test) |
+| `Frontend` | PRs touching `frontend/` or `backend/tests/fixtures/`; pushes to `main` and `production` | eslint + typecheck + vitest |
 | `PR hygiene` | Every PR | A type (Conventional Commits title or `type/` branch) and filled-in acceptance criteria; warns on a `feat`/`fix` PR with no user story; adds a type label |
 | `integration (local supabase)` | PRs touching `backend/`, `supabase/` or `scripts/`; pushes to `main` | Backend against a real local Supabase stack (plus a `db_user_scope=enforce` pass on `main`) |
 | `e2e (browser lane)` | Pushes to `main`, manual | Playwright end-to-end tests against the full stack |
@@ -277,7 +282,7 @@ python tests/evals/run_all.py
 | `Migrate (staging)` | Pushes to `main` that add migrations | Applies new migrations to staging |
 | CodeQL Code Quality (GitHub-managed, a repo setting) | PRs and pushes to `main` | GitHub's maintainability and reliability findings; not a gate. (CodeQL *security* scanning is not configured.) |
 | `loadtest` | Manual, and nightly when `LOADTEST_TARGET_URL` is set | Locust load test against a deployed backend, gated on p95 latency |
-| `Security` | PRs, pushes to `main`, weekly | One job: gitleaks over the full git history (allowlist in `.gitleaks.toml`); `pip-audit` over `backend/requirements.lock`; `npm audit --omit=dev --audit-level=high` in `frontend/` |
+| `Security` | PRs, pushes to `main` and `production`, weekly | One job: gitleaks over the full git history (allowlist in `.gitleaks.toml`); `pip-audit` over `backend/requirements.lock`; `npm audit --omit=dev --audit-level=high` in `frontend/` |
 
 Every action is pinned to a commit SHA (`# vX.Y.Z` comment alongside) and every workflow's token defaults to `contents: read`. Dependabot (`.github/dependabot.yml`) proposes monthly pip, npm, Actions and Docker updates (minor+patch grouped, majors grouped); a pip PR must be re-locked with uv before merge (the command is in that file).
 
@@ -350,7 +355,7 @@ Built in Boston University's XC 475 Spark! Innovation Program (Fall 2026).
 | Name | Role | GitHub |
 | --- | --- | --- |
 | Andres Lopez | CEO, engineering | [@AndresL230](https://github.com/AndresL230) |
-| Jack He | Engineering | [@Darkest-Teddy](https://github.com/Darkest-Teddy) |
+| Jack He | Engineering | [@Darkest-Teddy](https://github.com/jack-lhe) |
 | Luke Cooper | Engineering | [@lpcooper-arch](https://github.com/lpcooper-arch) |
 | Jose Gael Cruz-Lopez | Engineering | [@Jose-Gael-Cruz-Lopez](https://github.com/Jose-Gael-Cruz-Lopez) |
 | Azaria Gonzales | Design | [@azariagonzales89](https://github.com/azariagonzales89) |

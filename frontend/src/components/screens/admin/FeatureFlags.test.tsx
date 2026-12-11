@@ -140,6 +140,19 @@ describe("FeatureFlagsTab", () => {
     expect(api.adminExplainFlag).toHaveBeenCalledWith("hide_quiz", "u1");
   });
 
+  it("a SAPLING_FLAG_ env override: the row reads what the server forces and says so", async () => {
+    const PULSE = { ...FLAG, key: "feedback_pulse", description: "The feedback pulse.", default_variant: "off", env_override: "on" };
+    api.adminListFlags.mockResolvedValue({ flags: [PULSE] });
+    render(<FeatureFlagsTab />);
+    expect((await screen.findByTestId("flag-state-feedback_pulse")).textContent).toBe("On");
+    expect(screen.getByTestId("flag-forced-feedback_pulse").textContent).toBe("Set on the server");
+    fireEvent.click(screen.getByTestId("flag-row-feedback_pulse"));
+    expect((await screen.findByTestId("flag-forced-note-feedback_pulse")).textContent).toBe(
+      "On for every student: the server's SAPLING_FLAG_FEEDBACK_PULSE environment variable forces it, "
+      + "whatever is set here; a change here applies once that is lifted.",
+    );
+  });
+
   it("adds and removes an override", async () => {
     const withTarget = {
       ...FLAG,

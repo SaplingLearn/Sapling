@@ -979,7 +979,9 @@ def _process(row: dict, run: _Run) -> None:
         logger.warning("document.process: upload %s saved as %s but the row moved on",
                        upload_id, doc_id)
     if fresh:
-        _post_roll(docs, user_id=user_id, offering_id=offering_id, doc_id=doc_id)
+        _post_roll(docs, user_id=user_id, offering_id=offering_id, doc_id=doc_id,
+                   course_id=course_id,
+                   concept_names=[c.name for c in result.concepts.concepts])
 
 
 def _done(run: _Run, doc_id: str, stored: dict, **progress: Any) -> None:
@@ -1016,15 +1018,18 @@ async def _run_agents(row: dict, text: str, run: _Run):
     return result, merged
 
 
-def _post_roll(docs, *, user_id: str, offering_id: str, doc_id: str) -> None:
+def _post_roll(docs, *, user_id: str, offering_id: str, doc_id: str,
+               course_id: str, concept_names: list[str]) -> None:
     """The streaming route's post-roll, run in the worker after the row is
-    saved. Each step best-effort, as there."""
-    from services.document_indexing import schedule_document_index
-
+    saved. Each step best-effort, as there. The indexing is the loop's
+    ordered index-then-draft chain (PKG-04, `_index_then_check_items`: its own
+    `check_items.document` job), as in the route."""
+    index_step = ("index_then_check_items", docs._index_then_check_items,
+                  (doc_id, user_id, course_id, concept_names))
     steps = (
         ("update_course_context", docs._refresh_course_context, (offering_id, user_id)),
         ("check_upload_achievements", docs._check_upload_achievements, (user_id,)),
-        ("index_document", schedule_document_index, (doc_id, user_id)),
+        index_step,
     )
     for label, fn, args in steps:
         try:

@@ -2,7 +2,7 @@
 /**
  * The Claude Design onboarding, signed in only (sign in first, 2026-11-12):
  * the per-account draft (#757) and its expiry, screen gating, the birthday
- * rules, the school and course dead ends, the shared legal text, the profile
+ * rules, the school and course dead ends, the studies screen, the shared legal text, the profile
  * save (versions, under_18, the name) and every way it can fail, the Connect
  * step's hand-offs, and the accessibility of each screen change. Reduced
  * motion is on unless a test turns it off, so the intro/outro choreography is
@@ -48,29 +48,40 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   onboardingCoursesSearch: (q: string) => onboardingCoursesSearch(q),
 }));
 
+// The term the courses screen names: the server's answer (GET
+// /api/onboarding/term), so each test can say what it is or make it fail.
+type TermReply = { label: string | null };
+const fallTerm = async (): Promise<TermReply> => ({ label: "Fall 2026" });
+const onboardingCourseTerm = vi.fn<() => Promise<TermReply>>(fallTerm);
+vi.mock("@/components/onboarding/term", () => ({ onboardingCourseTerm: () => onboardingCourseTerm() }));
+
 // The student's feature flags (#620), read by the Connect step itself.
 const fetchFlags = vi.fn<() => Promise<Record<string, string>>>(async () => ({}));
 vi.mock("@/lib/flags", () => ({ fetchFlags: () => fetchFlags() }));
 
 import { Onboarding } from "./Onboarding";
 import { onboardingDraftKey, GUEST_DRAFT_KEY, DRAFT_TTL_MS } from "@/lib/onboardingDraft";
+import { DRAFT_FLOW } from "@/components/onboarding/draft";
 import { SAPLING_WORDMARK_SRC } from "@/components/SaplingWordmark";
 import { PRIVACY, TERMS } from "@/lib/legal/documents";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal/versions";
 import { AGE_GATE_MS, ageGateKey, rememberUnder13 } from "@/components/onboarding/age";
 import { ApiError } from "@/lib/api";
 
-const CONNECT = 8; // index of the last screen
+const CONNECT = 9; // index of the last screen (of ten)
+const COURSES_SCREEN = 4;
 const AT_CONNECT = {
   name: "Ada", lastName: "Lovelace", dobM: "4", dobD: "12", dobY: "2000", school: "bu", year: "junior",
+  majors: ["Computer Science"], minors: ["Statistics"],
   courses: [COURSES[0]], coursesLater: false,
   termsEnd: true, termsOk: true, privEnd: true, privOk: true,
-  conn: {}, screen: CONNECT, done: [0, 1, 2, 3, 4],
+  conn: {}, screen: CONNECT, done: [0, 1, 2, 3, 4, 5],
 };
 
-/** Stores a draft the way the flow does: stamped for its 7-day expiry. */
+/** Stores a draft the way the flow does: stamped for its 7-day expiry, and
+ * with the flow its screen and chapter numbers count in. */
 function seedDraft(userId: string, draft: object, savedAt = Date.now()) {
-  localStorage.setItem(onboardingDraftKey(userId), JSON.stringify({ ...draft, savedAt }));
+  localStorage.setItem(onboardingDraftKey(userId), JSON.stringify({ ...draft, flow: DRAFT_FLOW, savedAt }));
 }
 function storedDraft(userId = "user_a") {
   const raw = localStorage.getItem(onboardingDraftKey(userId));
@@ -105,16 +116,22 @@ async function agreeToLegal() {
   await screen.findByText("Finish");
 }
 
-/** The birthday fields are CustomSelects: open one, click its option. */
-function pickDob(field: string, value: string) {
-  fireEvent.click(screen.getByTestId(`onboarding-dob-${field}`));
-  fireEvent.click(screen.getByTestId(`onboarding-dob-${field}-${value}`));
+const dobField = () => screen.getByTestId("onboarding-dob");
+const dobCalendar = () => screen.queryByTestId("onboarding-dob-calendar");
+
+/** The calendar's Month or Year, chosen from its list. */
+function chooseDob(part: "month" | "year", value: number) {
+  fireEvent.click(screen.getByTestId(`onboarding-dob-${part}`));
+  fireEvent.click(screen.getByTestId(`onboarding-dob-${part}-${value}`));
 }
-function dayOptions(): string[] {
-  fireEvent.click(screen.getByTestId("onboarding-dob-day"));
-  const days = screen.getAllByTestId(/^onboarding-dob-day-\d+$/).map(el => el.getAttribute("data-testid")!.split("-").pop()!);
-  fireEvent.click(screen.getByTestId("onboarding-dob-day"));
-  return days;
+
+/** The birthday is picked in a calendar: open it from the field (unless it is
+ * open), choose the year and the month from their lists, then click the day. */
+function pickDob(year: number, month: number, day: number) {
+  if (!dobCalendar()) fireEvent.click(dobField());
+  chooseDob("year", year);
+  chooseDob("month", month);
+  fireEvent.click(screen.getByTestId(`onboarding-dob-day-${day}`));
 }
 
 function resetAll() {
@@ -125,6 +142,7 @@ function resetAll() {
   seedRoute = null;
   reducedMotion(true);
   onboardingCoursesSearch.mockImplementation(allCourses);
+  onboardingCourseTerm.mockImplementation(fallTerm);
   fetchFlags.mockImplementation(async () => ({}));
 }
 
@@ -194,7 +212,7 @@ describe("Onboarding: the draft", () => {
     expect(submitOnboardingProfile).not.toHaveBeenCalled();
     // Ticking it is never stored.
     fireEvent.click(screen.getByTestId("onboarding-agree"));
-    await waitFor(() => expect(storedDraft()).toMatchObject({ screen: 6, termsOk: false, name: "Ada" }));
+    await waitFor(() => expect(storedDraft()).toMatchObject({ screen: 7, termsOk: false, name: "Ada" }));
   });
 
   it("a switch of account never finishes with the previous account's answers", async () => {
@@ -243,7 +261,7 @@ describe("Onboarding: signed in only", () => {
   });
 
   it("has a visible Sign out on every screen that signs out and leaves", async () => {
-    seedDraft("user_a", { ...AT_CONNECT, screen: 3, done: [0, 1] });
+    seedDraft("user_a", { ...AT_CONNECT, screen: COURSES_SCREEN, done: [0, 1, 2] });
     render(<Onboarding />);
     await screen.findByText("What are you taking this term?");
     fireEvent.click(screen.getByTestId("onboarding-sign-out"));
@@ -269,7 +287,7 @@ describe("Onboarding: screens", () => {
     vi.useRealTimers();
   });
 
-  it("gates each screen: name, birthday (13+), school, year + course", async () => {
+  it("gates each screen: name, birthday (13+), school, year, course", async () => {
     render(<Onboarding />);
     const name = await screen.findByTestId("onboarding-name");
     fireEvent.change(name, { target: { value: "  " } });
@@ -278,9 +296,7 @@ describe("Onboarding: screens", () => {
     fireEvent.click(continueBtn());
 
     const thisYear = new Date().getFullYear();
-    pickDob("month", "1");
-    pickDob("day", "1");
-    pickDob("year", String(thisYear - 16));
+    pickDob(thisYear - 16, 1, 1);
     expect(screen.getByTestId("onboarding-minor-note").textContent).toMatch(
       /under 18, your profile starts private and sharing with your class starts\s+off/,
     );
@@ -291,10 +307,20 @@ describe("Onboarding: screens", () => {
     fireEvent.click(screen.getByTestId("onboarding-school-bu"));
     fireEvent.click(continueBtn());
 
+    // The studies screen: the year is asked for here, and is all it needs.
+    expect(heading().textContent).toBe("What are you studying?");
     expect(continueBtn().disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("onboarding-year"));
     fireEvent.click(screen.getByTestId("onboarding-year-junior"));
+    expect(continueBtn().disabled).toBe(false);
+    fireEvent.click(continueBtn());
+
+    // The courses screen no longer asks for the year.
+    expect(heading().textContent).toBe("What are you taking this term?");
+    expect(screen.queryByTestId("onboarding-year")).toBeNull();
+    expect(continueBtn().disabled).toBe(true);
     fireEvent.click(await screen.findByTestId("onboarding-course-result-c1"));
-    expect(screen.getByTestId("onboarding-course-remove-c1").textContent).toContain("CAS CS 111");
+    expect(screen.getByTestId("onboarding-course-remove-c1").getAttribute("aria-label")).toBe("Remove CAS CS 111");
     expect(continueBtn().disabled).toBe(false);
     fireEvent.click(continueBtn());
     expect(screen.getByText("Your notes become a map.")).toBeTruthy();
@@ -304,9 +330,11 @@ describe("Onboarding: screens", () => {
     render(<Onboarding />);
     const first = (await screen.findByTestId("onboarding-name")) as HTMLInputElement;
     const last = screen.getByTestId("onboarding-last-name") as HTMLInputElement;
-    expect([first.getAttribute("aria-label"), first.getAttribute("placeholder"), first.value]).toEqual(["First name", "First name", "Ada"]);
-    expect([last.getAttribute("aria-label"), last.getAttribute("placeholder"), last.value])
-      .toEqual(["Last name (optional)", "Last name (optional)", "Lovelace"]);
+    // Each field is named by its visible label, and shows what goes in it when empty.
+    expect(screen.getByLabelText("First name")).toBe(first);
+    expect(screen.getByLabelText("Last name (optional)")).toBe(last);
+    expect([first.getAttribute("placeholder"), first.value]).toEqual(["First name", "Ada"]);
+    expect([last.getAttribute("placeholder"), last.value]).toEqual(["Last name", "Lovelace"]);
     // The last name can be left empty; the first can't.
     fireEvent.change(last, { target: { value: "" } });
     expect(continueBtn().disabled).toBe(false);
@@ -314,40 +342,106 @@ describe("Onboarding: screens", () => {
     expect(continueBtn().disabled).toBe(true);
   });
 
-  it("offers only the days the chosen month and year have", async () => {
+  it("the birthday is picked from a calendar, and the draft keeps it", async () => {
     seedDraft("user_a", { ...AT_CONNECT, dobM: "", dobD: "", dobY: "", screen: 1, done: [] });
     render(<Onboarding />);
     await screen.findByText("When's your birthday?");
-    expect(dayOptions()).toHaveLength(31);
-    pickDob("month", "2");
-    expect(dayOptions()).toHaveLength(29); // no year yet: a leap year
-    pickDob("year", "2001");
-    expect(dayOptions()).toHaveLength(28);
-    pickDob("month", "1");
-    pickDob("day", "31");
-    pickDob("month", "4");
-    // April has no 31st: the day is cleared rather than kept invalid.
-    expect(screen.getByTestId("onboarding-dob-day").textContent).toContain("Day");
-    expect(dayOptions()).toHaveLength(30);
+    // One field, a button named by its label and what it holds.
+    expect(dobField().textContent).toBe("Select your birthday");
+    expect(screen.getByRole("button", { name: "Birthday Select your birthday" })).toBe(dobField());
+    expect(continueBtn().disabled).toBe(true);
+    // Opening the calendar, and choosing a year and a month in it, picks nothing.
+    fireEvent.click(dobField());
+    expect(screen.getByRole("dialog", { name: "Choose your birthday" })).toBeTruthy();
+    chooseDob("year", 2004);
+    chooseDob("month", 4);
+    expect(dobField().textContent).toBe("Select your birthday");
+    expect(continueBtn().disabled).toBe(true);
+    // A day does: the calendar closes and the date is written out.
+    fireEvent.click(screen.getByTestId("onboarding-dob-day-12"));
+    expect(dobCalendar()).toBeNull();
+    expect(dobField().textContent).toBe("April 12, 2004");
+    expect(continueBtn().disabled).toBe(false);
+    await waitFor(() => expect(storedDraft()).toMatchObject({ dobM: "4", dobD: "12", dobY: "2004" }));
+    // Reopened, it is on that month with the day marked; another pick replaces it.
+    fireEvent.click(dobField());
+    expect(screen.getByRole("grid", { name: "April 2004" })).toBeTruthy();
+    expect(screen.getByTestId("onboarding-dob-day-12").parentElement?.getAttribute("aria-selected")).toBe("true");
+    pickDob(1999, 11, 3);
+    expect(dobField().textContent).toBe("November 3, 1999");
+    await waitFor(() => expect(storedDraft()).toMatchObject({ dobM: "11", dobD: "3", dobY: "1999" }));
   });
 
-  it("the year list goes back 100 years", async () => {
+  it("the calendar offers a hundred years and no day after today", async () => {
     seedDraft("user_a", { ...AT_CONNECT, dobM: "", dobD: "", dobY: "", screen: 1, done: [] });
     render(<Onboarding />);
     await screen.findByText("When's your birthday?");
-    const thisYear = new Date().getFullYear();
+    const today = new Date();
+    const thisYear = today.getFullYear();
+    fireEvent.click(dobField());
+    // It opens where most students were born, not on this month.
+    expect(screen.getByTestId("onboarding-dob-year").textContent).toContain(String(thisYear - 18));
     fireEvent.click(screen.getByTestId("onboarding-dob-year"));
-    expect(screen.getByTestId(`onboarding-dob-year-${thisYear - 100}`)).toBeTruthy();
-    expect(screen.queryByTestId(`onboarding-dob-year-${thisYear - 101}`)).toBeNull();
+    const years = within(screen.getByRole("listbox")).getAllByRole("option").map(o => o.textContent?.replace("✓", ""));
+    expect(years).toHaveLength(101);
+    expect([years[0], years.at(-1)]).toEqual([String(thisYear), String(thisYear - 100)]);
+    fireEvent.click(screen.getByTestId(`onboarding-dob-year-${thisYear}`));
+    // This year, this month: today can be picked, and nothing after it.
+    const days = within(screen.getByRole("grid")).getAllByRole("button") as HTMLButtonElement[];
+    expect(days.find(b => b.getAttribute("aria-current") === "date")?.textContent).toBe(String(today.getDate()));
+    expect(days.filter(b => !b.disabled).map(b => Number(b.textContent))).toEqual(Array.from({ length: today.getDate() }, (_, i) => i + 1));
+    expect((screen.getByRole("button", { name: "Next month" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(continueBtn().disabled).toBe(true);
+  });
+
+  it("the calendar's Esc and Enter are its own: they are not Back and Next", async () => {
+    seedDraft("user_a", { ...AT_CONNECT, screen: 1, done: [] });
+    render(<Onboarding />);
+    await screen.findByText("When's your birthday?");
+    expect(continueBtn().disabled).toBe(false);
+    fireEvent.click(dobField());
+    // Focus opens on the chosen day; the arrow keys move it.
+    expect(document.activeElement).toBe(screen.getByTestId("onboarding-dob-day-12"));
+    fireEvent.keyDown(document.activeElement as Element, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(screen.getByTestId("onboarding-dob-day-13"));
+    // Enter on a day is that day's button, not Next.
+    fireEvent.keyDown(document.activeElement as Element, { key: "Enter" });
+    expect(heading().textContent).toBe("When's your birthday?");
+    // Esc closes the Month list, then the calendar, and never goes Back.
+    fireEvent.click(screen.getByTestId("onboarding-dob-month"));
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(dobCalendar()).not.toBeNull();
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+    expect(dobCalendar()).toBeNull();
+    expect(heading().textContent).toBe("When's your birthday?");
+    await waitFor(() => expect(document.activeElement).toBe(dobField()));
+    // With the calendar shut, Esc is Back again.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(heading().textContent).toBe("First, what should I call you?");
+  });
+
+  it("says why the birthday is asked for and where it goes, with the Privacy Policy a new tab away", async () => {
+    seedDraft("user_a", { ...AT_CONNECT, dobM: "", dobD: "", dobY: "", screen: 1, done: [] });
+    render(<Onboarding />);
+    await screen.findByText("When's your birthday?");
+    const why = screen.getByTestId("onboarding-dob-why");
+    expect(why.textContent).toContain("Sapling is for students 13 and up, and under-18s start with a private profile");
+    expect(why.textContent).toContain("Your birthday stays in this browser: all we receive is whether you're under 18.");
+    // The field is described by it.
+    expect(dobField().getAttribute("aria-describedby")).toBe(why.id);
+    const link = screen.getByTestId("onboarding-dob-privacy");
+    expect(link.textContent).toContain("Privacy Policy");
+    expect([link.getAttribute("href"), link.getAttribute("target"), link.getAttribute("rel")])
+      .toEqual(["/privacy", "_blank", "noopener noreferrer"]);
   });
 
   it("an under-13 birthday is asked about first, and only a yes blocks", async () => {
     seedDraft("user_a", { ...AT_CONNECT, dobM: "", dobD: "", dobY: "", screen: 1, done: [0] });
     render(<Onboarding />);
     await screen.findByText("When's your birthday?");
-    pickDob("month", "1");
-    pickDob("day", "1");
-    pickDob("year", String(new Date().getFullYear() - 10));
+    const slipped = new Date().getFullYear() - 10;
+    pickDob(slipped, 1, 1);
 
     const ask = screen.getByTestId("onboarding-under13-confirm");
     expect(ask.textContent).toContain("under 13. Is it right?");
@@ -355,14 +449,22 @@ describe("Onboarding: screens", () => {
     expect(continueBtn().disabled).toBe(true);
     fireEvent.keyDown(window, { key: "Enter" });
     expect(heading().textContent).toBe("When's your birthday?");
-    // A slipped year: back to the fields, month and day kept, nothing remembered.
+    // A slipped year: back to the field, month and day kept, nothing remembered.
     fireEvent.click(screen.getByTestId("onboarding-under13-change"));
     expect(screen.queryByTestId("onboarding-under13-confirm")).toBeNull();
-    // The button removed itself: focus goes to the year it cleared.
-    expect(document.activeElement).toBe(screen.getByTestId("onboarding-dob-year"));
+    // The button removed itself: focus goes to the field, which holds no date.
+    expect(document.activeElement).toBe(dobField());
+    expect(dobField().textContent).toBe("Select your birthday");
+    expect(continueBtn().disabled).toBe(true);
     expect(localStorage.getItem(ageGateKey("user_a"))).toBeNull();
     await waitFor(() => expect(storedDraft()).toMatchObject({ dobM: "1", dobD: "1", dobY: "" }));
-    pickDob("year", "2000");
+    // The calendar reopens where it was, with nothing chosen: only the year is left to put right.
+    fireEvent.click(dobField());
+    expect(screen.getByRole("grid", { name: `January ${slipped}` })).toBeTruthy();
+    expect(screen.getByRole("grid").querySelector('[aria-selected="true"]')).toBeNull();
+    chooseDob("year", 2000);
+    fireEvent.click(screen.getByTestId("onboarding-dob-day-1"));
+    expect(dobField().textContent).toBe("January 1, 2000");
     expect(continueBtn().disabled).toBe(false);
   });
 
@@ -370,9 +472,7 @@ describe("Onboarding: screens", () => {
     seedDraft("user_a", { ...AT_CONNECT, dobM: "", dobD: "", dobY: "", screen: 1, done: [0] });
     const view = render(<Onboarding />);
     await screen.findByText("When's your birthday?");
-    pickDob("month", "1");
-    pickDob("day", "1");
-    pickDob("year", String(new Date().getFullYear() - 10));
+    pickDob(new Date().getFullYear() - 10, 1, 1);
     fireEvent.click(screen.getByTestId("onboarding-under13-yes"));
 
     const panel = screen.getByTestId("onboarding-blocked");
@@ -380,8 +480,8 @@ describe("Onboarding: screens", () => {
     expect(panel.textContent).toContain("Signing in with Google created a Sapling account");
     expect(panel.textContent).toContain("haven't kept your birthday");
     expect(document.activeElement).toBe(screen.getByTestId("onboarding-blocked-title"));
-    // No straight retry: the date fields and the old "I made a mistake" are gone.
-    expect(screen.queryByTestId("onboarding-dob-year")).toBeNull();
+    // No straight retry: the date field and the old "I made a mistake" are gone.
+    expect(screen.queryByTestId("onboarding-dob")).toBeNull();
     expect(screen.queryByTestId("onboarding-dob-fix")).toBeNull();
     expect(continueBtn().disabled).toBe(true);
     // Nothing they entered is kept: not the birthday, not the name.
@@ -407,7 +507,7 @@ describe("Onboarding: screens", () => {
     render(<Onboarding />);
     await screen.findByText("When's your birthday?");
     expect(screen.queryByTestId("onboarding-blocked")).toBeNull();
-    expect(screen.getByTestId("onboarding-dob-year")).toBeTruthy();
+    expect(dobField()).toBeTruthy();
   });
 
   it("the under-13 panel signs out", async () => {
@@ -437,16 +537,19 @@ describe("Onboarding: screens", () => {
     seedDraft("user_a", { ...AT_CONNECT, screen: 2, done: [0] });
     render(<Onboarding />);
     await screen.findByText("Where do you study?");
-    // The rule lives in onboarding.css; the tiles carry no inline opacity either.
-    for (const tile of document.querySelectorAll<HTMLElement>(".ob-school--soon")) {
+    // Only the logo is faded; the tile, and so its name, carries no opacity.
+    const tiles = [...document.querySelectorAll<HTMLElement>("[data-soon]")];
+    expect(tiles).toHaveLength(5);
+    for (const tile of tiles) {
       expect(tile.style.opacity).toBe("");
+      expect(tile.className).not.toMatch(/(^|\s)opacity-/);
       expect(tile.getAttribute("aria-disabled")).toBeNull();
     }
   });
 
   it("a failed course search says so and retries, never 'no matches'", async () => {
     onboardingCoursesSearch.mockRejectedValueOnce(new Error("Failed to fetch"));
-    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: 3, done: [0, 1] });
+    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: COURSES_SCREEN, done: [0, 1, 2] });
     render(<Onboarding />);
     const error = await screen.findByTestId("onboarding-course-search-error");
     expect(error.textContent).toContain("couldn't search the course list");
@@ -459,13 +562,140 @@ describe("Onboarding: screens", () => {
 
   it("an empty search says no courses match", async () => {
     onboardingCoursesSearch.mockResolvedValue({ courses: [] });
-    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: 3, done: [0, 1] });
+    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: COURSES_SCREEN, done: [0, 1, 2] });
     render(<Onboarding />);
     expect((await screen.findByTestId("onboarding-course-search-empty")).textContent).toContain("No courses match");
   });
 
+  it("labels the picked courses with the term the server enrolls them into, and counts them", async () => {
+    seedDraft("user_a", { ...AT_CONNECT, courses: COURSES, screen: COURSES_SCREEN, done: [0, 1, 2] });
+    render(<Onboarding />);
+    const label = await screen.findByTestId("onboarding-courses-label");
+    await waitFor(() => expect(label.textContent).toBe("Your Fall 2026 courses · 2"));
+    expect(onboardingCourseTerm).toHaveBeenCalledTimes(1);
+    // The list is named by that label, and the search above it has its own.
+    expect(screen.getByRole("list", { name: /Your Fall 2026 courses/ })).toBe(
+      screen.getByTestId("onboarding-courses-picked"),
+    );
+    expect(screen.getByText("Add your courses")).toBeTruthy();
+  });
+
+  it("names no semester while the term is loading, and the screen works meanwhile", async () => {
+    let answer: (r: TermReply) => void = () => {};
+    onboardingCourseTerm.mockImplementation(() => new Promise<TermReply>(res => { answer = res; }));
+    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: COURSES_SCREEN, done: [0, 1, 2] });
+    render(<Onboarding />);
+    const label = await screen.findByTestId("onboarding-courses-label");
+    expect(label.textContent).toBe("Your courses this term");
+    fireEvent.click(await screen.findByTestId("onboarding-course-result-c1"));
+    expect(label.textContent).toBe("Your courses this term · 1");
+    expect(continueBtn().disabled).toBe(false);
+    await act(async () => { answer({ label: "Spring 2027" }); });
+    expect(label.textContent).toBe("Your Spring 2027 courses · 1");
+  });
+
+  it.each<[string, () => Promise<TermReply>]>([
+    ["the call fails", async () => { throw new Error("Failed to fetch"); }],
+    ["no term is seeded", async () => ({ label: null })],
+    ["the label is blank", async () => ({ label: "  " })],
+  ])("falls back to 'Your courses this term' when %s, with no error shown", async (_case, reply) => {
+    onboardingCourseTerm.mockImplementation(reply);
+    seedDraft("user_a", { ...AT_CONNECT, screen: COURSES_SCREEN, done: [0, 1, 2] });
+    render(<Onboarding />);
+    await screen.findByTestId("onboarding-course-result-c1");
+    await waitFor(() => expect(onboardingCourseTerm).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.getByTestId("onboarding-courses-label").textContent).toBe("Your courses this term · 1");
+    expect(screen.getByTestId("onboarding-course-remove-c1")).toBeTruthy();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(continueBtn().disabled).toBe(false);
+  });
+
+  it("lists each picked course as a row with its code, name and a remove button", async () => {
+    seedDraft("user_a", { ...AT_CONNECT, courses: COURSES, screen: COURSES_SCREEN, done: [0, 1, 2] });
+    render(<Onboarding />);
+    const list = await screen.findByTestId("onboarding-courses-picked");
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText("Introduction to Computer Science 1")).toBeTruthy();
+    expect(within(rows[1]).getByText("CAS MA 123")).toBeTruthy();
+    expect(within(rows[1]).getByText("Calculus I")).toBeTruthy();
+    expect(within(rows[0]).getByText("CAS CS 111")).toHaveTwStyle({ color: "var(--brand-forest)" });
+    expect(within(rows[0]).getByRole("button", { name: "Remove CAS CS 111" })).toBe(
+      screen.getByTestId("onboarding-course-remove-c1"),
+    );
+    expect(within(rows[1]).getByRole("button", { name: "Remove CAS MA 123" })).toBe(
+      screen.getByTestId("onboarding-course-remove-c2"),
+    );
+    expect(screen.queryByTestId("onboarding-courses-empty")).toBeNull();
+
+    // Removing one takes its row, and its result is no longer marked as added.
+    const result = await screen.findByTestId("onboarding-course-result-c1");
+    expect(result.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByTestId("onboarding-course-remove-c1"));
+    expect(screen.queryByTestId("onboarding-course-remove-c1")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(result.getAttribute("aria-pressed")).toBe("false");
+    await waitFor(() => expect(screen.getByTestId("onboarding-courses-label").textContent).toBe("Your Fall 2026 courses · 1"));
+    expect(storedDraft().courses).toEqual([COURSES[1]]);
+  });
+
+  it("marks a picked result in the brand green: its row tinted, its code and 'Added' forest", async () => {
+    seedDraft("user_a", { ...AT_CONNECT, screen: COURSES_SCREEN, done: [0, 1, 2] });
+    render(<Onboarding />);
+    const added = await screen.findByTestId("onboarding-course-result-c1");
+    const open = screen.getByTestId("onboarding-course-result-c2");
+    expect(added.getAttribute("aria-pressed")).toBe("true");
+    expect(open.getAttribute("aria-pressed")).toBe("false");
+    // jsdom resolves no variants, so the tint is read off the class itself.
+    for (const row of [added, open]) {
+      expect(row.className).toContain("aria-pressed:bg-sap-100");
+      expect(row.className).toContain("hover:bg-bg-subtle");
+      expect(row.className).not.toMatch(/accent/);
+    }
+    expect(within(added).getByText("CAS CS 111")).toHaveTwStyle({ color: "var(--brand-forest)" });
+    expect(within(added).getByText("Added").closest("span")).toHaveTwStyle({ color: "var(--brand-forest)" });
+    expect(within(open).getByText("Add").closest("span")).toHaveTwStyle({ color: "var(--brand-forest)" });
+  });
+
+  it("with nothing picked it says where the courses will show, and 'add later' says that instead", async () => {
+    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: COURSES_SCREEN, done: [0, 1, 2] });
+    render(<Onboarding />);
+    const empty = await screen.findByTestId("onboarding-courses-empty");
+    expect(empty.textContent).toBe("Courses you add will show up here.");
+    const region = empty.closest("[aria-live]");
+    expect(screen.queryByTestId("onboarding-courses-picked")).toBeNull();
+    expect(screen.queryByTestId("onboarding-courses-later-note")).toBeNull();
+    await waitFor(() => expect(screen.getByTestId("onboarding-courses-label").textContent).toBe("Your Fall 2026 courses"));
+    expect(continueBtn().disabled).toBe(true);
+
+    const later = screen.getByTestId("onboarding-courses-later");
+    expect(later.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(later);
+    expect(later.getAttribute("aria-pressed")).toBe("true");
+    const note = screen.getByTestId("onboarding-courses-later-note");
+    expect(note.textContent).toBe("You'll add your courses later, from the dashboard.");
+    // Read out when it appears: it sits in a live region that was already there.
+    expect(region?.getAttribute("aria-live")).toBe("polite");
+    expect(note.closest("[aria-live]")).toBe(region);
+    expect(screen.queryByTestId("onboarding-courses-empty")).toBeNull();
+    expect(screen.queryByTestId("onboarding-courses-picked")).toBeNull();
+    expect(continueBtn().disabled).toBe(false);
+
+    // Changing their mind brings the empty line back; a pick replaces both.
+    fireEvent.click(later);
+    expect(screen.getByTestId("onboarding-courses-empty")).toBeTruthy();
+    expect(screen.queryByTestId("onboarding-courses-later-note")).toBeNull();
+    fireEvent.click(later);
+    fireEvent.click(await screen.findByTestId("onboarding-course-result-c2"));
+    expect(screen.getByTestId("onboarding-course-remove-c2")).toBeTruthy();
+    expect(screen.queryByTestId("onboarding-courses-later-note")).toBeNull();
+    expect(screen.queryByTestId("onboarding-courses-empty")).toBeNull();
+  });
+
   it("Enter in the course search adds the top result instead of moving on", async () => {
-    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: 3, done: [0, 1] });
+    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: COURSES_SCREEN, done: [0, 1, 2] });
     render(<Onboarding />);
     const input = await screen.findByTestId("onboarding-course-search");
     await screen.findByTestId("onboarding-course-result-c1");
@@ -479,7 +709,7 @@ describe("Onboarding: screens", () => {
   });
 
   it("Esc in the course search clears the text first, and only then goes back", async () => {
-    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: 3, done: [0, 1] });
+    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: COURSES_SCREEN, done: [0, 1, 2] });
     render(<Onboarding />);
     const input = (await screen.findByTestId("onboarding-course-search")) as HTMLInputElement;
     fireEvent.change(input, { target: { value: "cs" } });
@@ -487,7 +717,7 @@ describe("Onboarding: screens", () => {
     expect(input.value).toBe("");
     expect(screen.getByText("What are you taking this term?")).toBeTruthy();
     fireEvent.keyDown(input, { key: "Escape" });
-    expect(await screen.findByText("Where do you study?")).toBeTruthy();
+    expect(await screen.findByText("What are you studying?")).toBeTruthy();
   });
 
   it("Enter adds nothing while the results on show are still the previous query's", async () => {
@@ -495,7 +725,7 @@ describe("Onboarding: screens", () => {
     onboardingCoursesSearch.mockImplementation((q: string) =>
       q === "ma" ? new Promise<SearchReply>(res => { answerMa = res; }) : allCourses(),
     );
-    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: 3, done: [0, 1] });
+    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: COURSES_SCREEN, done: [0, 1, 2] });
     render(<Onboarding />);
     const input = await screen.findByTestId("onboarding-course-search");
     await screen.findByTestId("onboarding-course-result-c1");
@@ -515,7 +745,7 @@ describe("Onboarding: screens", () => {
   });
 
   it("'My courses aren't listed' moves on with no courses, and saves none", async () => {
-    seedDraft("user_a", { ...AT_CONNECT, courses: [COURSES[1]], screen: 3, done: [0, 1] });
+    seedDraft("user_a", { ...AT_CONNECT, courses: [COURSES[1]], screen: COURSES_SCREEN, done: [0, 1, 2] });
     submitOnboardingProfile.mockResolvedValue({ ok: true, courses_linked: 0 });
     render(<Onboarding />);
     await screen.findByText("What are you taking this term?");
@@ -540,10 +770,10 @@ describe("Onboarding: screens", () => {
   it("legal screens show the published document, and need the end reached and the box ticked", async () => {
     const scrollHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
     const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
-    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get() { return this.classList.contains("ob-doc-body") ? 1000 : 0; } });
-    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get() { return this.classList.contains("ob-doc-body") ? 200 : 0; } });
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get() { return this.dataset.testid === "onboarding-legal-body" ? 1000 : 0; } });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get() { return this.dataset.testid === "onboarding-legal-body" ? 200 : 0; } });
     try {
-      seedDraft("user_a", { ...AT_CONNECT, screen: 6, termsEnd: false, termsOk: false, privEnd: false, privOk: false, done: [0, 1, 2, 3] });
+      seedDraft("user_a", { ...AT_CONNECT, screen: 7, termsEnd: false, termsOk: false, privEnd: false, privOk: false, done: [0, 1, 2, 3, 4] });
       render(<Onboarding />);
       await screen.findByRole("heading", { level: 1, name: "Terms of Service" });
       const body = screen.getByTestId("onboarding-legal-body");
@@ -581,17 +811,17 @@ describe("Onboarding: screens", () => {
   });
 
   it("Escape goes back a screen, and so does the visible Back button", async () => {
-    seedDraft("user_a", { ...AT_CONNECT, screen: 3, done: [0, 1] });
+    seedDraft("user_a", { ...AT_CONNECT, screen: COURSES_SCREEN, done: [0, 1, 2] });
     render(<Onboarding />);
     await screen.findByText("What are you taking this term?");
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(await screen.findByText("Where do you study?")).toBeTruthy();
+    expect(await screen.findByText("What are you studying?")).toBeTruthy();
     const back = screen.getByTestId("onboarding-back");
     expect(back.tagName).toBe("BUTTON");
     // Reachable from the keyboard (the old one was tabIndex -1 and hidden on phones).
     expect(back.getAttribute("tabindex")).toBeNull();
     fireEvent.click(back);
-    expect(await screen.findByText("When's your birthday?")).toBeTruthy();
+    expect(await screen.findByText("Where do you study?")).toBeTruthy();
   });
 
   it("has no Back on the first screen", async () => {
@@ -618,11 +848,11 @@ describe("Onboarding: accessibility", () => {
     expect(document.activeElement?.tagName).toBe("H1");
   });
 
-  it("exposes 'Step n of 6' on the progress strip", async () => {
-    seedDraft("user_a", { ...AT_CONNECT, screen: 3, done: [0, 1] });
+  it("exposes 'Step n of 7' on the progress strip", async () => {
+    seedDraft("user_a", { ...AT_CONNECT, screen: COURSES_SCREEN, done: [0, 1, 2] });
     render(<Onboarding />);
     await screen.findByText("What are you taking this term?");
-    expect(screen.getByTestId("onboarding-step").textContent).toBe("Step 3 of 6: Your courses");
+    expect(screen.getByTestId("onboarding-step").textContent).toBe("Step 4 of 7: Your courses");
   });
 
   it("keeps the screens inert while they are hidden for the intro", async () => {
@@ -642,22 +872,23 @@ describe("Onboarding: accessibility", () => {
     expect(continueBtn().disabled).toBe(false);
   });
 
-  it("the consent sheet holds focus, closes on Esc without going back, and returns focus", async () => {
+  it("the consent dialog holds focus, closes on Esc without going back, and returns focus", async () => {
     seedDraft("user_a", AT_CONNECT);
     render(<Onboarding />);
     await agreeToLegal();
     const connect = await screen.findByTestId("onboarding-connect-gradescope");
     connect.focus();
     fireEvent.click(connect);
-    const sheet = screen.getByTestId("onboarding-consent");
-    expect(sheet.getAttribute("role")).toBe("dialog");
+    const dialog = screen.getByTestId("onboarding-consent").closest('[role="dialog"]')!;
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(screen.getByRole("dialog", { name: "Connect Gradescope" })).toBe(dialog);
     const go = screen.getByTestId("onboarding-consent-continue");
     const cancel = screen.getByTestId("onboarding-consent-cancel");
     await waitFor(() => expect(document.activeElement).toBe(go));
     // Tab from the last control wraps to the first.
-    cancel.focus();
-    fireEvent.keyDown(cancel, { key: "Tab" });
-    expect(document.activeElement).toBe(go);
+    fireEvent.keyDown(go, { key: "Tab" });
+    expect(document.activeElement).toBe(cancel);
+    go.focus();
     // The screens behind it are inert while it is open.
     expect(document.querySelector(".ob-content")!.hasAttribute("inert")).toBe(true);
     fireEvent.keyDown(go, { key: "Escape" });
@@ -698,7 +929,8 @@ describe("Onboarding: Finish", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
     expect(submitOnboardingProfile).toHaveBeenCalledWith(
       {
-        user_id: "user_a", first_name: "Ada", last_name: "Lovelace", year: "junior", course_ids: ["c1"],
+        user_id: "user_a", first_name: "Ada", last_name: "Lovelace", year: "junior",
+        majors: ["Computer Science"], minors: ["Statistics"], course_ids: ["c1"],
         under_18: false, accepted_terms_version: TERMS_VERSION, accepted_privacy_version: PRIVACY_VERSION,
       },
       { signal: expect.any(AbortSignal) },
@@ -886,10 +1118,10 @@ describe("Onboarding: Connect", () => {
     expect(sheet.textContent).toContain("Scores are encrypted");
     fireEvent.click(screen.getByTestId("onboarding-consent-continue"));
     const chosen = screen.getByTestId("onboarding-connect-gradescope");
-    expect(chosen.textContent).toBe("Will connect after setup");
+    expect(chosen.textContent?.trim()).toBe("Will connect after setup");
     expect(screen.queryByText(/Connected ✓/)).toBeNull();
     fireEvent.click(continueBtn());
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/gradebook"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/settings/connections"));
   });
 
   it("a chosen account can be un-chosen", async () => {
@@ -897,12 +1129,12 @@ describe("Onboarding: Connect", () => {
     render(<Onboarding />);
     await agreeToLegal();
     const chosen = await screen.findByTestId("onboarding-connect-gradescope");
-    expect(chosen.textContent).toBe("Will connect after setup");
+    expect(chosen.textContent?.trim()).toBe("Will connect after setup");
     fireEvent.click(chosen);
     expect(screen.getByTestId("onboarding-connect-gradescope").textContent).toBe("Connect");
   });
 
-  it("Google Calendar is a full page load to its consent flow, back to the gradebook when Gradescope was chosen too", async () => {
+  it("Google Calendar is a full page load to its consent flow, back to Connected accounts when Gradescope was chosen too", async () => {
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, assign, reload: vi.fn() });
     seedDraft("user_a", { ...AT_CONNECT, conn: { gradescope: true } });
@@ -913,7 +1145,7 @@ describe("Onboarding: Connect", () => {
     expect(screen.getByTestId("onboarding-consent").textContent).toContain("Google will ask for your permission");
     fireEvent.click(screen.getByTestId("onboarding-consent-continue"));
     fireEvent.click(continueBtn());
-    await waitFor(() => expect(assign).toHaveBeenCalledWith("/api/calendar/auth-url?user_id=user_a&next=%2Fgradebook"));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/api/calendar/auth-url?user_id=user_a&next=%2Fsettings%2Fconnections"));
     expect(replace).not.toHaveBeenCalled();
   });
 
@@ -1009,7 +1241,7 @@ describe("onboarding course search: latest query wins (#802/#769)", () => {
           ? new Promise<SearchReply>(res => { pending.fe = res; })
           : Promise.resolve({ courses: [] }),
     );
-    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: 3, done: [0, 1] });
+    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: COURSES_SCREEN, done: [0, 1, 2] });
     render(<Onboarding />);
     const input = await screen.findByTestId("onboarding-course-search");
 
@@ -1023,5 +1255,260 @@ describe("onboarding course search: latest query wins (#802/#769)", () => {
     });
     expect(screen.queryByText("QST FE 101")).toBeNull();
     expect(screen.getByText("QST FE 223")).toBeTruthy();
+  });
+});
+
+describe("Onboarding: the studies screen (year, major, minor)", () => {
+  beforeEach(resetAll);
+  afterEach(cleanup);
+
+  const STUDIES_SCREEN = 3;
+  const atStudies = (draft: object = {}) =>
+    seedDraft("user_a", { ...AT_CONNECT, year: "", majors: [], minors: [], screen: STUDIES_SCREEN, done: [0, 1], ...draft });
+  const field = (id: string) => screen.getByTestId(`onboarding-${id}`) as HTMLButtonElement;
+
+  it("is its own step, between the school and the courses, and needs only the year", async () => {
+    atStudies();
+    render(<Onboarding />);
+    await screen.findByRole("heading", { level: 1, name: "What are you studying?" });
+    expect(screen.getByTestId("onboarding-step").textContent).toBe("Step 3 of 7: Your studies");
+    expect(continueBtn().disabled).toBe(true);
+    // A major alone is not enough: the year is the one thing asked for.
+    fireEvent.click(field("major"));
+    fireEvent.click(screen.getByTestId("onboarding-major-option-economics"));
+    expect(continueBtn().disabled).toBe(true);
+    fireEvent.click(field("year"));
+    fireEvent.click(screen.getByTestId("onboarding-year-freshman"));
+    expect(continueBtn().disabled).toBe(false);
+    await waitFor(() => expect(storedDraft()).toMatchObject({ year: "freshman", majors: ["Economics"], minors: [] }));
+    fireEvent.click(continueBtn());
+    expect(heading().textContent).toBe("What are you taking this term?");
+    // The chapter is finished: its cluster grows on the graph.
+    await waitFor(() => expect(storedDraft()).toMatchObject({ screen: COURSES_SCREEN, done: [0, 1, 2] }));
+    fireEvent.click(screen.getByTestId("onboarding-back"));
+    expect(heading().textContent).toBe("What are you studying?");
+    fireEvent.click(screen.getByTestId("onboarding-back"));
+    expect(heading().textContent).toBe("Where do you study?");
+  });
+
+  it("with only a year, Next moves on: a major and a minor are optional", async () => {
+    atStudies({ year: "freshman" });
+    render(<Onboarding />);
+    await screen.findByText("What are you studying?");
+    expect(field("major").textContent).toContain("Select your major");
+    expect(field("minor").textContent).toContain("Select your minor");
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(heading().textContent).toBe("What are you taking this term?");
+  });
+
+  it("Enter in an open list picks the program and stays on the screen; Esc shuts the list and stays too", async () => {
+    atStudies({ year: "junior" });
+    render(<Onboarding />);
+    await screen.findByText("What are you studying?");
+    fireEvent.click(field("major"));
+    const search = screen.getByTestId("onboarding-major-search");
+    fireEvent.change(search, { target: { value: "computer sc" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(heading().textContent).toBe("What are you studying?");
+    expect(field("major").textContent).toContain("Computer Science");
+    fireEvent.click(field("minor"));
+    fireEvent.keyDown(screen.getByTestId("onboarding-minor-search"), { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(heading().textContent).toBe("What are you studying?");
+    await waitFor(() => expect(storedDraft()).toMatchObject({ majors: ["Computer Science"], minors: [], screen: STUDIES_SCREEN }));
+  });
+
+  it("saves a second major, a typed-in minor, and leaves out a field left empty", async () => {
+    seedDraft("user_a", { ...AT_CONNECT, majors: ["Economics", "Mathematics"], minors: ["", "Data Science & Policy"] });
+    submitOnboardingProfile.mockResolvedValueOnce({ ok: true, courses_linked: 1 });
+    render(<Onboarding />);
+    await agreeToLegal();
+    fireEvent.click(await screen.findByText("Finish"));
+    await waitFor(() => expect(submitOnboardingProfile).toHaveBeenCalled());
+    expect(submitOnboardingProfile.mock.calls[0][0]).toMatchObject({
+      year: "junior", majors: ["Economics", "Mathematics"], minors: ["Data Science & Policy"],
+    });
+  });
+
+  // A draft the nine-screen flow stored (before this screen existed): no
+  // `flow` stamp, no majors or minors, the year asked for with the courses,
+  // and `screen` / `done` counted over nine screens and six chapters.
+  const NINE_SCREEN_DRAFT = {
+    name: "Ada", lastName: "Lovelace", dobM: "4", dobD: "12", dobY: "2000", school: "bu", year: "junior",
+    courses: [COURSES[0]], coursesLater: false, termsEnd: false, termsOk: false, privEnd: false, privOk: false,
+    conn: { gradescope: true },
+  };
+  const seedOld = (screen: number, done: number[]) =>
+    localStorage.setItem(onboardingDraftKey("user_a"), JSON.stringify({ ...NINE_SCREEN_DRAFT, screen, done, savedAt: Date.now() }));
+
+  it.each([
+    ["the courses (old screen 3)", 3, [0, 1]],
+    ["the tour (old screen 4, which is the courses now)", 4, [0, 1, 2]],
+    ["the Terms (old screen 6, which is the features now)", 6, [0, 1, 2, 3]],
+    ["Connect (old screen 8, which is the Privacy Policy now)", 8, [0, 1, 2, 3, 4]],
+  ])("a draft the nine-screen flow left on %s resumes on the studies screen with its answers", async (_, oldScreen, oldDone) => {
+    seedOld(oldScreen, oldDone);
+    render(<Onboarding />);
+    await screen.findByRole("heading", { level: 1, name: "What are you studying?" });
+    // The year it gave on the old courses screen is here; nothing else is lost.
+    expect(field("year").textContent).toContain("Junior");
+    await waitFor(() => expect(storedDraft()).toMatchObject({
+      flow: DRAFT_FLOW, screen: STUDIES_SCREEN, done: [0, 1], year: "junior", majors: [], minors: [],
+      courses: [COURSES[0]], conn: { gradescope: true },
+    }));
+    fireEvent.click(continueBtn());
+    expect(heading().textContent).toBe("What are you taking this term?");
+    expect(screen.getByTestId("onboarding-course-remove-c1")).toBeTruthy();
+  });
+
+  it("a nine-screen draft short of the courses resumes where it was", async () => {
+    seedOld(2, [0]);
+    render(<Onboarding />);
+    await screen.findByRole("heading", { level: 1, name: "Where do you study?" });
+    await waitFor(() => expect(storedDraft()).toMatchObject({ flow: DRAFT_FLOW, screen: 2, done: [0] }));
+  });
+});
+
+describe("Onboarding: guided (flag guided_onboarding)", () => {
+  beforeEach(() => {
+    resetAll();
+    fetchFlags.mockImplementation(async () => ({ guided_onboarding: "on" }));
+  });
+  afterEach(cleanup);
+
+  const AT_COURSES = { ...AT_CONNECT, screen: COURSES_SCREEN, done: [0, 1, 2], termsEnd: false, termsOk: false, privEnd: false, privOk: false };
+  const step = () => screen.getByTestId("onboarding-step").textContent;
+  /** The stepper's pills: one a chapter. */
+  const pills = () => screen.getByTestId("onboarding-step").nextElementSibling!.children.length;
+  /** Flags that arrive when the test says so. */
+  function lateFlags() {
+    let arrive: (flags: Record<string, string>) => void = () => {};
+    fetchFlags.mockImplementation(() => new Promise(resolve => { arrive = resolve; }));
+    return (flags: Record<string, string>) => act(async () => { arrive(flags); });
+  }
+
+  /** From the courses to the Terms, as the guided flow goes. */
+  async function reachTerms() {
+    seedDraft("user_a", AT_COURSES);
+    render(<Onboarding />);
+    await screen.findByTestId("onboarding-course-search");
+    await waitFor(() => expect(step()).toBe("Step 4 of 6: Your courses"));
+    fireEvent.click(continueBtn());
+    await screen.findByRole("heading", { level: 1, name: "Terms of Service" });
+  }
+
+  it("counts six chapters from the first screen", async () => {
+    render(<Onboarding />);
+    await screen.findByTestId("onboarding-name");
+    await waitFor(() => expect(step()).toBe("Step 1 of 6: About you"));
+    expect(pills()).toBe(6);
+  });
+
+  it("goes from the courses straight to the terms: no explainer, goal or plan screen", async () => {
+    await reachTerms();
+    expect(step()).toBe("Step 5 of 6: Terms");
+    expect(storedDraft()).toMatchObject({ screen: 7, done: [0, 1, 2, 3] });
+    // Back passes over the same screens.
+    fireEvent.click(screen.getByTestId("onboarding-back"));
+    await screen.findByTestId("onboarding-course-search");
+    expect(step()).toBe("Step 4 of 6: Your courses");
+  });
+
+  it("Finish is the classic one: the save, then the dashboard, with no step in between", async () => {
+    submitOnboardingProfile.mockResolvedValueOnce({ ok: true, courses_linked: 1 });
+    await reachTerms();
+    await agreeToLegal();
+    // The Connect screen is the last one: nothing about a goal, a plan or a first map.
+    expect(step()).toBe("Step 6 of 6: Connect your accounts");
+    expect(heading().textContent).toBe("Connect your accounts");
+    fireEvent.click(await screen.findByText("Finish"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
+    // The save is the classic flow's, key for key.
+    expect(Object.keys(submitOnboardingProfile.mock.calls[0][0]).sort()).toEqual([
+      "accepted_privacy_version", "accepted_terms_version", "course_ids", "first_name", "last_name",
+      "majors", "minors", "under_18", "user_id", "year",
+    ]);
+    expect(markOnboarded.mock.invocationCallOrder[0]).toBeLessThan(replace.mock.invocationCallOrder[0]);
+    expect(storedDraft()).toBeNull();
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("a failed save comes back to the Connect screen, as the classic one does", async () => {
+    submitOnboardingProfile.mockRejectedValueOnce(new Error("boom"));
+    await reachTerms();
+    await agreeToLegal();
+    fireEvent.click(await screen.findByText("Finish"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await waitFor(() => expect(continueBtn().disabled).toBe(false));
+    expect(continueBtn().textContent).toBe("Finish");
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("flags that arrive on a shared screen only change the count", async () => {
+    const arrive = lateFlags();
+    seedDraft("user_a", AT_COURSES);
+    render(<Onboarding />);
+    await screen.findByTestId("onboarding-course-search");
+    expect(step()).toBe("Step 4 of 7: Your courses");
+    await arrive({ guided_onboarding: "on" });
+    expect(step()).toBe("Step 4 of 6: Your courses");
+    fireEvent.click(continueBtn());
+    await screen.findByRole("heading", { level: 1, name: "Terms of Service" });
+  });
+
+  it("flags that arrive after the courses leave the visit classic: nothing changes under the student", async () => {
+    const arrive = lateFlags();
+    seedDraft("user_a", AT_COURSES);
+    render(<Onboarding />);
+    await screen.findByTestId("onboarding-course-search");
+    fireEvent.click(continueBtn());
+    await screen.findByRole("heading", { level: 1, name: "Your notes become a map." });
+    await arrive({ guided_onboarding: "on" });
+    expect(heading().textContent).toBe("Your notes become a map.");
+    expect(step()).toBe("Step 5 of 7: Get to know Sapling");
+    fireEvent.click(continueBtn());
+    await screen.findByRole("heading", { level: 1, name: "More than a map." });
+    fireEvent.click(continueBtn());
+    await screen.findByRole("heading", { level: 1, name: "Terms of Service" });
+    expect(step()).toBe("Step 6 of 7: Terms");
+    // Back is the classic one too.
+    fireEvent.click(screen.getByTestId("onboarding-back"));
+    await screen.findByRole("heading", { level: 1, name: "More than a map." });
+  });
+
+  it("a draft resumed past the courses before the flags are in stays classic", async () => {
+    const arrive = lateFlags();
+    seedDraft("user_a", { ...AT_COURSES, screen: 7, done: [0, 1, 2, 3, 4] });
+    render(<Onboarding />);
+    await screen.findByRole("heading", { level: 1, name: "Terms of Service" });
+    expect(step()).toBe("Step 6 of 7: Terms");
+    await arrive({ guided_onboarding: "on" });
+    expect(step()).toBe("Step 6 of 7: Terms");
+    expect(pills()).toBe(7);
+  });
+
+  it("a draft resumed on an explainer screen keeps it, and the classic count", async () => {
+    seedDraft("user_a", { ...AT_COURSES, screen: 5, done: [0, 1, 2, 3] });
+    render(<Onboarding />);
+    await screen.findByRole("heading", { level: 1, name: "Your notes become a map." });
+    await act(async () => {});
+    expect(heading().textContent).toBe("Your notes become a map.");
+    expect(step()).toBe("Step 5 of 7: Get to know Sapling");
+  });
+
+  it("off, the flow is the classic one", async () => {
+    fetchFlags.mockImplementation(async () => ({}));
+    seedDraft("user_a", AT_COURSES);
+    render(<Onboarding />);
+    await screen.findByTestId("onboarding-course-search");
+    await act(async () => {});
+    expect(step()).toBe("Step 4 of 7: Your courses");
+    expect(pills()).toBe(7);
+    fireEvent.click(continueBtn());
+    await screen.findByRole("heading", { level: 1, name: "Your notes become a map." });
+    expect(step()).toBe("Step 5 of 7: Get to know Sapling");
+    fireEvent.click(continueBtn());
+    await screen.findByRole("heading", { level: 1, name: "More than a map." });
+    expect(continueBtn().textContent).toBe("Read the terms");
   });
 });
