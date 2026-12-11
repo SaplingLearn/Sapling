@@ -16,6 +16,7 @@ import {
   courseLabel,
   dueThisWeek,
   examTabs,
+  capRoadmap,
   prerequisitesOf,
   recentActivity,
   roadmapColumns,
@@ -23,6 +24,7 @@ import {
   type FlashcardRow,
 } from "./hubModel";
 import type { StudyNext } from "@/lib/studyApi";
+import { CONCEPTS_SHOWN } from "@/lib/conceptCap";
 import {
   categoriesFromChecklist,
   conceptsForCourse,
@@ -117,6 +119,9 @@ export function useHubView(input: {
     [attempts, quizSessions, cards, guides, topics, course, today],
   );
   const cardCount = React.useMemo(() => cardCounts(cardsOfCourse(cards, cid)), [cards, cid]);
+  const roadmapMarks = { ...marks, lvl: st.lvl, covered: scope?.ids };
+  // The roadmap shows up to CONCEPTS_SHOWN concepts and says so (lib/conceptCap.ts).
+  const cap = capRoadmap(topics, roadmapMarks, st.allConcepts);
 
   return {
     label, list, upcoming, soon: dueThisWeek(upcoming, today), exams, exam,
@@ -126,7 +131,8 @@ export function useHubView(input: {
     focusPrereqs: prerequisitesOf(marks.focus, byId),
     band, ready: readiness(band.concepts),
     cardCount,
-    columns: roadmapColumns(topics, { ...marks, lvl: st.lvl, covered: scope?.ids }, cid, st.openCols),
+    columns: roadmapColumns(topics, roadmapMarks, cid, st.openCols, cap.visible),
+    roadmapCap: { total: cap.total, shown: cap.shown, expanded: st.allConcepts, capable: cap.hidden > 0 || (st.allConcepts && cap.total > CONCEPTS_SHOWN) },
     reviews,
     /** True when Quick Reviews is the FSRS-due set from learner-next. */
     reviewsFsrsDue: learnerNext != null,
