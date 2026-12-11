@@ -1,7 +1,8 @@
 "use client";
 /**
  * The hub's study tools: Quiz and Flashcards side by side, the Study guide
- * under them at full width. This is the one place the hub lays the three out.
+ * under them at full width (owner, 2026-12-10: no Review box). This is the
+ * one place the hub lays the three out.
  *
  * Each box is worded by ./tiles/tilesModel.ts from what the hub has already
  * loaded (no new reads), and leaves through the hub's fade (`nav.leaveTo`).
@@ -52,13 +53,10 @@ export interface StudyToolsProps {
   cardCount: Map<string, number>;
   learnerNext: StudyNext | null;
   today: Date;
-  /** The Review box (learn/review/RailReviews.tsx), beside Quiz and
-   *  Flashcards: one row of three once the tools are wide enough. */
-  review?: React.ReactNode;
 }
 
 export function StudyTools(props: StudyToolsProps) {
-  const { nav, quizShown, courseId, courseLabel, topics, scope, exam, records, cardCount, learnerNext, today, review } = props;
+  const { nav, quizShown, courseId, courseLabel, topics, scope, exam, records, cardCount, learnerNext, today } = props;
   const links = React.useMemo(() => tileLinks(nav, courseId), [nav, courseId]);
   const adjust = useQuizAdjust(courseId);
   const quiz = quizShown
@@ -67,17 +65,16 @@ export function StudyTools(props: StudyToolsProps) {
   const cards = cardsTile({ topics, scope, courseLabel, cardCount, learnerNext, links });
   const guide = guideTile({ guides: records.guides, courseId, exam, now: today, links });
   return (
-    // Its own container: the boxes sit side by side once IT is wide enough.
-    // On a computer it fills the column to the foot of the screen (owner,
-    // 2026-12-10), the row of boxes and the guide box sharing the height, so
-    // its foot lines up with the concepts' beside it; it grows past that and
-    // scrolls when its content needs more.
+    // Its own container: Quiz and Flashcards sit side by side once IT is wide
+    // enough. On a computer it fills the column to the foot of the screen
+    // (owner, 2026-12-10), the row of boxes and the guide box sharing the
+    // height, so its foot lines up with the concepts' beside it; it grows
+    // past that and scrolls when its content needs more.
     // data-testid: the Study tour points at it (components/tour/tours.ts).
     <section aria-label="Study tools" data-testid="study-tools" className="@container/tools flex min-w-0 flex-col gap-3 @3xl/main:min-h-full">
-      <div className={cn("grid gap-3 @3xl/main:flex-1", (quiz || review) && "@lg/tools:grid-cols-2", quiz && review && "@3xl/tools:grid-cols-3")}>
+      <div className={cn("grid gap-3 @3xl/main:flex-1", quiz && "@lg/tools:grid-cols-2")}>
         {quiz && <ModeTile {...quiz} onNavigate={nav.leaveTo} />}
         <ModeTile {...cards} onNavigate={nav.leaveTo} />
-        {review}
       </div>
       <div className="flex min-w-0 flex-col @3xl/main:flex-1 [&>section]:flex-1">
         <GuideTile {...guide} onNavigate={nav.leaveTo} />

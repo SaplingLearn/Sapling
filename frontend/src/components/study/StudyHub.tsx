@@ -37,7 +37,6 @@ import { ConceptList } from "./ConceptList";
 import { DatesEditorModal } from "./DatesEditorModal";
 import { FocusCard, FocusEmpty } from "./FocusCard";
 import { assessmentsForCourse, cardsFor, readinessMeta, upcomingOf, type FlashcardRow } from "./hubModel";
-import { QuickReviews } from "./QuickReviews";
 import { ReadinessHero } from "./ReadinessHero";
 import s from "./StudyHub.module.css";
 import { StudyHubSkeleton } from "./StudyHubSkeleton";
@@ -63,12 +62,14 @@ export interface StudyHubProps {
   isMobile: boolean;
   /** Test seam: a fixed "now". */
   today?: Date;
-  /** The learning loop's reviews as compact rows under the concept list, in
-   *  Quick Reviews' place (each opens in a modal), so the hub keeps its layout. */
+  /** The learning loop's Review box, shown only with no course this term. */
   railReviews?: React.ReactNode;
+  /** The reviews' modals with no box: the hub with a course has no Review box
+   *  (owner, 2026-12-10), but `?retention-course=` still opens the check. */
+  reviewModals?: React.ReactNode;
 }
 
-export function StudyHub({ courses, coursesReady = true, semester, semesterReady, initialCourseId, initialExamId, isMobile, today: todayProp, railReviews }: StudyHubProps) {
+export function StudyHub({ courses, coursesReady = true, semester, semesterReady, initialCourseId, initialExamId, isMobile, today: todayProp, railReviews, reviewModals }: StudyHubProps) {
   // hide_quiz (#620) hides Quiz everywhere it is offered:
   // shown only once the flags are in and it is not hidden.
   const { flags, ready: flagsReady } = useFlagMap();
@@ -101,7 +102,7 @@ export function StudyHub({ courses, coursesReady = true, semester, semesterReady
     <HubPage courses={courses} course={course} onPickCourse={pickCourse} userId={userId} today={today} isMobile={isMobile} quizShown={quizShown}
       tutorShown={tutorShown}
       graph={graph} cards={cards} records={records} outline={outline} links={links} outlineReady={outlineReady} reloadOutline={reloadOutline}
-      learnerNext={learnerNext} st={st} set={set} closeTileMenu={closeTileMenu} railReviews={railReviews} />
+      learnerNext={learnerNext} st={st} set={set} closeTileMenu={closeTileMenu} reviewModals={reviewModals} />
   );
 }
 
@@ -146,7 +147,7 @@ function HubPage(props: {
   st: HubState;
   set: SetHub;
   closeTileMenu: (conceptId: string) => void;
-  railReviews?: React.ReactNode;
+  reviewModals?: React.ReactNode;
 }) {
   const { course, userId, today, isMobile, records, st, set } = props;
   const cid = course.course_id;
@@ -189,10 +190,6 @@ function MainColumn(props: React.ComponentProps<typeof HubPage> & { view: Return
   const { course, today, quizShown, tutorShown, st, set, view, nav } = props;
   const cid = course.course_id;
   const { focus } = view;
-  const reviewsHref = nav.cardsHref(view.reviews.map(x => x.t.name));
-  // W8.3b: Due Reviews offer Quiz beside Flashcards when learner-next has a due
-  // bucket and quiz is shown; else the single Flashcards CTA.
-  const dueQuizHref = view.reviewsQuizHref && quizShown ? view.reviewsQuizHref : null;
   // The count is the exam's own only once the outline says what it covers.
   const meta = readinessMeta(view.exam, view.band.concepts.length, !!view.scope && !view.scopePending, today);
   return (
@@ -215,15 +212,10 @@ function MainColumn(props: React.ComponentProps<typeof HubPage> & { view: Return
       {/* The tools on the left, the concepts on the right (owner, 2026-12-10). */}
       <div className="grid gap-6 pt-3 @3xl/main:min-h-0 @3xl/main:flex-1 @3xl/main:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] @3xl/main:grid-rows-[minmax(0,1fr)]">
         <div className={cn(s.noScrollbar, "min-w-0 @3xl/main:-mr-2 @3xl/main:min-h-0 @3xl/main:overflow-y-auto @3xl/main:pr-2")}>
-          {/* Review is a box among the tools (owner, 2026-12-10): the
-              learning loop's Review box when the page passes it, else Quick
-              Reviews (owner, 2026-12-01: one review entry). */}
+          {/* No Review box (owner, 2026-12-10): Quiz, Flashcards, Study guide. */}
           <StudyTools nav={nav} quizShown={quizShown} courseId={cid} courseLabel={view.label} topics={view.topics} scope={view.scope}
-            exam={view.exam} records={props.records} cardCount={view.cardCount} learnerNext={props.learnerNext} today={today}
-            review={props.railReviews ?? (
-              <QuickReviews reviews={view.reviews} courseLabel={view.label} fsrsDue={view.reviewsFsrsDue}
-                reviewHref={reviewsHref} quizHref={dueQuizHref} onNavigate={nav.leaveTo} />
-            )} />
+            exam={view.exam} records={props.records} cardCount={view.cardCount} learnerNext={props.learnerNext} today={today} />
+          {props.reviewModals}
         </div>
         <div className={cn(s.scaled, "flex min-w-0 flex-col gap-4 @3xl/main:min-h-0")}>
           {/* No groups until the outline is the SELECTED course's. The graph is

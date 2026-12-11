@@ -14,9 +14,10 @@
  * only as redirects so an open tab, a bookmark or a stale link still lands
  * somewhere real instead of on a hub that silently ignores the parameter.
  *
- * The learning loop's reviews (PKG-12; spec §11.3) sit in the hub's rail (its
- * `railReviews` slot): the review queue and the retention check, each opening
- * in the hub's modal.
+ * The learning loop's reviews (PKG-12; spec §11.3): the review queue and the
+ * retention check, each opening in the hub's modal. Their box (`railReviews`)
+ * shows only on the no-course hub; with a course, `reviewModals` hosts the
+ * retention check the deep link opens.
  * `?retention-course=<id>` (lib/RetentionDueContext's deep link, and the Study
  * nav item's retention-due dot) opens the retention check on that course, so a
  * retired `?mode=cards` link that carries one lands here, not on Flashcards.
@@ -110,8 +111,11 @@ export function Study() {
       // A Study list page's sidebar opens the hub on an exam (`studyHref`'s `exam`).
       initialExamId={searchParams.get("exam")}
       isMobile={isMobile}
-      // The reviews sit in the rail under Quick Reviews and open in a modal.
+      // The Review box shows only with no course this term (reviews due in an
+      // earlier term's courses); with a course the hub has no Review box
+      // (owner, 2026-12-10), only the modal the retention deep link opens.
       railReviews={<RailReviews courses={retentionCourses} retentionCourse={retentionCourse ?? ""} />}
+      reviewModals={<RailReviews courses={retentionCourses} retentionCourse={retentionCourse ?? ""} box={false} />}
     />
   );
 }

@@ -53,8 +53,11 @@ function useDueCount(userId: string) {
   return { count, refresh: useCallback(() => setTick((t) => t + 1), []) };
 }
 
-export function RailReviews({ courses, retentionCourse }: {
+export function RailReviews({ courses, retentionCourse, box = true }: {
   courses: EnrolledCourse[];
+  /** false: no box, only the two modals, so `?retention-course=` still opens
+   *  the check (the hub with a course, owner 2026-12-10: no Review box). */
+  box?: boolean;
   /** `?retention-course=` (the Study deep link): opens the check on that course. */
   retentionCourse: string;
 }) {
@@ -74,7 +77,7 @@ export function RailReviews({ courses, retentionCourse }: {
   const headingId = React.useId();
   return (
     <>
-      <TileBox labelledBy={headingId} testId="study-reviews">
+      {box && <TileBox labelledBy={headingId} testId="study-reviews">
         <TileHeader look={REVIEW_LOOK} title={LEARNING_COPY.review} headingId={headingId} />
         <p className="h-sans m-0 mt-1 text-xl text-text">{reviewTitle(count)}</p>
         <p className="m-0 text-sm text-text-muted">
@@ -94,7 +97,7 @@ export function RailReviews({ courses, retentionCourse }: {
           <TileAction primary link={{ label: LEARNING_COPY.review, onClick: () => setOpen("review"), testId: "study-rail-review" }} onNavigate={noNavigate} />
           <TileAction link={{ label: RAIL_COPY.retention, onClick: () => setOpen("retention"), testId: "study-rail-retention" }} onNavigate={noNavigate} />
         </div>
-      </TileBox>
+      </TileBox>}
       <StudyModal open={open === "review"} onClose={close} label={LEARNING_COPY.review} width={640} maxHeight={760} top={72} gap={0}>
         <div className={SHEET}><ReviewSlot userId={userId} courses={courses} /></div>
       </StudyModal>

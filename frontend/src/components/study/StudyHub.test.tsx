@@ -1178,26 +1178,6 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
     });
   });
 
-  it("Quick Reviews are the same list on every tab", async () => {
-    linkExam2("loop");
-    renderHub();
-    await hubLoaded();
-    const names = () => {
-      const row = screen.getByRole("button", { name: /2 quick reviews/ });
-      fireEvent.click(row);
-      const list = screen.getByRole("region", { name: "Quick reviews" });
-      const found = ["Variables", "Loops", "Recursion", "Arrays"].filter(n => within(list).queryByText(n));
-      expect(within(list).getByText("~ 4 min · CS101")).toBeTruthy();
-      fireEvent.click(row); // the row closes what it opened
-      return found;
-    };
-    expect(names()).toEqual(["Loops", "Recursion"]); // All concepts
-    // Recursion is not on Exam 2, and is still in the list there.
-    await pickExam2();
-    expect(names()).toEqual(["Loops", "Recursion"]);
-    fireEvent.click(scope(/Quiz 3/));
-    expect(names()).toEqual(["Loops", "Recursion"]);
-  });
 });
 
 describe("StudyHub with motion on (a fake animation clock)", () => {
@@ -1345,33 +1325,13 @@ describe("StudyHub with motion on (a fake animation clock)", () => {
 });
 
 describe("StudyHub shows only what its data backs", () => {
-  it("Quick Reviews are named for the course they are picked over, and their time is an estimate", async () => {
-    // The outline puts Loops on Exam 2, and Exam 2's tab is selected. The list
-    // is still the whole course's (Loops and Recursion), so it says "CS101",
-    // not "2 on Exam 2".
-    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({ topics: [topic("t-loop", "Loops", null, "loop", ["e2"])], needs_refresh: false }) as never);
-    renderHub();
-    await hubLoaded();
-    await pickExam2();
-    const row = screen.getByRole("button", { name: /2 quick reviews/ });
-    expect(within(row).getByText("~ 4 min")).toBeTruthy();
-    expect(row.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(row); // a disclosure: a click (or Enter) opens it, never a hover
-    expect(row.getAttribute("aria-expanded")).toBe("true");
-    const list = screen.getByRole("region", { name: "Quick reviews" });
-    expect(within(list).getByText("~ 4 min · CS101")).toBeTruthy();
-    expect(within(list).queryByText(/on Exam 2/)).toBeNull();
-    expect(within(list).getByText("Loops")).toBeTruthy();
-    expect(within(list).getByText("Recursion")).toBeTruthy();
-  });
-
-  it("Focus and Due Reviews follow learner-next due[]", async () => {
+  it("Focus follows learner-next due[]", async () => {
     const planned = (node_id: string, concept_name: string, reason: "due" | "ready") => ({
       node_id, concept_name, course_id: "c1", reason, p_known: 0.5, band: "develop" as const,
       due_at: reason === "due" ? "2026-11-07T12:00:00Z" : null, open_misconceptions: 0,
     });
     // Due: Arrays (unexplored in the graph fixture); ready: Loops — Focus
-    // should prefer Arrays as Up Next, and the rail should say "Due Reviews".
+    // should prefer Arrays as Up Next.
     vi.mocked(getStudyNext).mockResolvedValue({
       due: [planned("arr", "Arrays", "due")],
       misconceptions: [],
@@ -1380,49 +1340,8 @@ describe("StudyHub shows only what its data backs", () => {
     renderHub();
     await hubLoaded();
     await waitFor(() => expect(getStudyNext).toHaveBeenCalledWith("u1", "c1"));
-    await waitFor(() => expect(screen.getByRole("button", { name: /1 review due/ })).toBeTruthy());
-    const focus = screen.getByTestId("focus-card");
-    expect(within(focus).getByText("Arrays")).toBeTruthy();
-    expect(within(focus).getByText("Up Next")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /1 review due/ }));
-    const dueDlg = screen.getByRole("region", { name: "Due reviews" });
-    expect(within(dueDlg).getByText("Due for review")).toBeTruthy();
-    // W8.3b / W3.3b: Due Reviews offer Practice what's due beside Flashcards.
-    expect(within(dueDlg).getByTestId("due-reviews-flashcards").textContent).toBe("Review");
-    expect(within(dueDlg).getByTestId("due-reviews-quiz").textContent).toBe("Practice what's due");
-    fireEvent.click(within(dueDlg).getByTestId("due-reviews-quiz"));
-    expect(push).toHaveBeenLastCalledWith(
-      "/quiz?course=c1&from=link&return=%2Fstudy%3Fcourse%3Dc1&reviews=1",
-    );
-  });
-
-  it("Due Reviews keep Flashcards-only while hide_quiz is on", async () => {
-    flagState.hideQuiz = true;
-    vi.mocked(getStudyNext).mockResolvedValue({
-      due: [{
-        node_id: "arr", concept_name: "Arrays", course_id: "c1", reason: "due",
-        p_known: 0.5, band: "develop", due_at: "2026-11-07T12:00:00Z", open_misconceptions: 0,
-      }],
-      misconceptions: [],
-      ready: [],
-    });
-    renderHub();
-    await hubLoaded();
-    await waitFor(() => expect(screen.getByRole("button", { name: /1 review due/ })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: /1 review due/ }));
-    const dueDlg = screen.getByRole("region", { name: "Due reviews" });
-    expect(within(dueDlg).getByRole("link", { name: "Review" })).toBeTruthy();
-    expect(within(dueDlg).queryByTestId("due-reviews-quiz")).toBeNull();
-  });
-
-  it("without learner-next, Quick Reviews stay Flashcards-only (no Quiz secondary)", async () => {
-    renderHub();
-    await hubLoaded();
-    const row = screen.getByRole("button", { name: /quick reviews?/ });
-    fireEvent.click(row);
-    const list = screen.getByRole("region", { name: "Quick reviews" });
-    expect(within(list).getByRole("link", { name: "Review" })).toBeTruthy();
-    expect(within(list).queryByTestId("due-reviews-quiz")).toBeNull();
+    await waitFor(() => expect(within(screen.getByTestId("focus-card")).getByText("Arrays")).toBeTruthy());
+    expect(within(screen.getByTestId("focus-card")).getByText("Up Next")).toBeTruthy();
   });
 
   it("a tile's ... tooltip names what its menu offers", async () => {
