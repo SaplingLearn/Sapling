@@ -16,6 +16,8 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+import { twStyle } from "@/test-utils/twStyle";
+
 vi.mock("@/context/UserContext", () => ({
   useUser: () => ({ userId: "u1", userReady: true }),
 }));
@@ -86,34 +88,33 @@ describe("the Study Guide button", () => {
     await renderLibrary();
     const guides = screen.getByTestId("library-guides");
     const upload = screen.getByTestId("library-upload");
-    const search = screen.getByTestId("library-search").closest("label")!;
+    // ui/SearchField draws the frame on a wrapper div around the input, not
+    // on a <label> — a label may not contain the trailing Sort/Type buttons.
+    const search = screen.getByTestId("library-search").parentElement!;
     for (const el of [guides, upload, search]) {
-      expect(el.style.height, `${el.getAttribute("data-testid") ?? "search"} height`)
+      expect(twStyle(el).height, `${el.getAttribute("data-testid") ?? "search"} height`)
         .toBe(`${CONTROL_H}px`);
     }
     // The owner's note was that Upload should match the Study button's scale,
     // not merely its box.
-    expect(guides.style.fontSize).toBe(upload.style.fontSize);
+    expect(twStyle(guides).fontSize).toBe(twStyle(upload).fontSize);
   });
 });
 
 describe("the header menus close on Escape", () => {
   /**
-   * All three of the header's menus, not just Upload. They share `menu` and
-   * `onMenu`, so one listener serves them — but "shares the state" is the
-   * assumption under the fix, and it is the assumption worth pinning. Sort
-   * and Type carry no testid, so they are reached the way a screen reader
-   * would: the buttons that own a menu.
+   * The menus the HEADER itself owns. When this was written that meant three
+   * — Sort, Type and Upload — sharing `menu`/`onMenu`, which is why one
+   * listener serves them. Sort and Type have since become
+   * ui/SearchFieldMenu, and Radix binds Escape itself, so Upload is the only
+   * one the header's own listener is still responsible for. That is what
+   * this pins; the count is not pinned, because it has already moved once.
    */
-  const openers = () =>
-    screen.getAllByRole("button", { expanded: false }).filter(
-      b => b.getAttribute("aria-haspopup") === "menu");
-
-  it.each([0, 1, 2])("menu %i closes", async (i) => {
+  it("the header's own menu closes on Escape", async () => {
     await renderLibrary();
-    const all = openers();
-    expect(all.length, "three menu buttons in the header").toBe(3);
-    fireEvent.click(all[i]);
+    const upload = screen.getByTestId("library-upload");
+    expect(upload.getAttribute("aria-haspopup")).toBe("menu");
+    fireEvent.click(upload);
     await screen.findByRole("menu");
 
     fireEvent.keyDown(document, { key: "Escape" });
