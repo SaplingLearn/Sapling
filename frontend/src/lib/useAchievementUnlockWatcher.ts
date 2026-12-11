@@ -8,12 +8,24 @@ import { AchievementUnlockToast } from "@/components/AchievementUnlockToast";
 
 const POLL_MS = 60_000;
 
+/**
+ * Polls the student's earned achievements and shows a popup for each new one.
+ * An empty `userId` turns it off. The first read after it turns on (or after
+ * the student changes) only records what is already earned, so turning
+ * Achievements back on, or switching account, never pops a backlog.
+ */
 export function useAchievementUnlockWatcher(userId: string) {
   const toast = useToast();
   const seenIds = useRef<Set<string> | null>(null);
   const primed = useRef(false);
+  const primedFor = useRef<string | null>(null);
 
   useEffect(() => {
+    if (primedFor.current !== userId) {
+      primedFor.current = userId;
+      primed.current = false;
+      seenIds.current = null;
+    }
     if (!userId) return;
     let cancelled = false;
 

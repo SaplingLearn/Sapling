@@ -649,7 +649,7 @@ app.include_router(feedback.router,    prefix="/api")
 app.include_router(careers.router,     prefix="/api/careers", dependencies=_SVC)  # public; job_applications is service-only
 app.include_router(promo_card.router,  prefix="/api/card", dependencies=_SVC)  # /card launch QR; promo_* are service-only
 app.include_router(onboarding.router,  prefix="/api/onboarding")
-app.include_router(profile_router,     prefix="/api/profile")
+app.include_router(profile_router,     prefix="/api/profile", dependencies=nav_feature_path_gate("/api/profile"))
 # Mounted BEFORE admin_router so its specific /flags paths win over any
 # generic admin_router route that could otherwise shadow them.
 app.include_router(admin_flags_router, prefix="/api/admin/flags", dependencies=_ADMIN_SVC)
