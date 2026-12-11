@@ -200,6 +200,11 @@ KEPT_PER_USER: dict[str, str] = {
         "configuration like user_roles, not study data; never bundled (an "
         "environment's admin decision)"
     ),
+    "promo_card_claims": (
+        "which launch promo card (/card) the account claimed and whether it gave "
+        "premium: account configuration like user_ai_plans, not study data; "
+        "never bundled (an environment's own grant)"
+    ),
     "oauth_tokens": "sign-in credentials",
     "legal_acceptances": (
         "the Terms / Privacy versions the account accepted at onboarding: a "

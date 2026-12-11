@@ -240,3 +240,19 @@ JOURNAL_READ_SHARED = abuse_limit(
     "journal-read-shared", limit=3000, window_sec=_MINUTE,
     detail="We're getting a lot of requests right now.",
 )
+
+# ── Promo cards (/card, routes/promo_card.py) ───────────────────────────────
+# A launch QR scan opens the page and previews the card once; a claim is one
+# per account and card. Codes are 96-bit random, so these only stop floods.
+CARD_PREVIEW = abuse_limit(
+    "card-preview", limit=60, window_sec=_MINUTE,
+    detail="That's a lot of card checks from this connection.",
+)
+CARD_PREVIEW_SHARED = abuse_limit(
+    "card-preview-shared", limit=1200, window_sec=_MINUTE,
+    detail="We're getting a lot of card scans right now.",
+)
+CARD_CLAIM = abuse_limit(
+    "card-claim", limit=20, window_sec=_MINUTE,
+    detail="You're claiming cards faster than we can check them.",
+)

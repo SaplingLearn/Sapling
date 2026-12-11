@@ -493,6 +493,8 @@ BACKEND_RPCS = frozenset({
     "llm_cost_per_active_user_weekly",  # routes/admin_analytics.py (#119, 20261108213311)
     "match_course_chunks",           # services/rag_service.py
     "materialize_tutor_session",     # services/tutor_sessions.py (#117, stateless_tutor_sessions)
+    "promo_card_claim",              # services/promo_cards/claims.py (/card launch cards, 20261210224323)
+    "promo_card_preview",            # services/promo_cards/cards.py (20261210224323)
     "prune_jobs",                    # services/jobs.py (#116, 20261108213623)
     "prune_document_uploads",        # services/jobs.py jobs.prune (#116, 20261108212226)
     "prune_gradescope_syncs",        # services/jobs.py jobs.prune (#116, 20261108214227)

@@ -39,10 +39,14 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "#116 queue depth + dead letters (jobs is service-only)",
     ("main.py", "/api/admin/llm admin_llm_router", "admin_service_route"):
         "#119 ai_tiers / user_ai_plans / llm_usage are service-only",
+    ("main.py", "/api/admin/promos admin_promos_router", "admin_service_route"):
+        "Admin → Promos: promo_cards / promo_card_claims are service-only",
     ("main.py", "/api/admin/flags admin_flags_router", "admin_service_route"): "feature_flags is service-only",
     ("main.py", "/api/auth auth_handoff_router", "service_route"):
         "sec2 M2 handoff exchange: before a session exists; auth_handoff_consumptions is service-only",
     ("main.py", "/api/careers careers.router", "service_route"): "public; job_applications is service-only",
+    ("main.py", "/api/card promo_card.router", "service_route"):
+        "/card launch QR: public preview + claim; promo_cards / promo_card_claims are service-only",
     ("main.py", "/api/email email_router", "service_route"): "public unsubscribe; email_suppressions is service-only",
     ("main.py", "/api/internal internal_metrics_router", "service_route"):
         "server-to-server bearer; canopy_metrics() is service_role-only",
