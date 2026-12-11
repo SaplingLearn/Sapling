@@ -427,6 +427,9 @@ class SectionBar(BaseModel):
     title: str
     tier: Tier
     weight: int
+    #: The student marked this section read (the guide's ``read_sections``),
+    #: so a card can say how far they got and what to read next.
+    read: bool = False
 
 
 class GuideCounts(BaseModel):
@@ -448,6 +451,9 @@ class GuideCard(BaseModel):
     semester: str | None = None
     scope_kind: ScopeKind
     scope_label: str
+    #: The exam or assignment the guide is for (the ``assignments`` row id the
+    #: New study guide modal's ``scope_id`` named); None for the whole course.
+    scope_id: str | None = None
     goal: Goal
     depth: Depth
     status: GuideStatus
@@ -470,7 +476,6 @@ class GuideDetail(GuideCard):
     """One guide, as the reader renders it."""
 
     content: GuideContent
-    scope_id: str | None
     due_date: str | None
     use_history: bool
     read_sections: list[str]

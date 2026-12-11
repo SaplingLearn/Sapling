@@ -60,9 +60,10 @@ export function madeFromLabel(sources: Source[]): string {
 /** "2 new lectures since this guide was made". */
 export const staleLabel = (count: number) => `${newLecturesText(count)} since this guide was made`;
 
-/** The space bar, read off the sections so it fills in with the outline. */
-export function sectionBars(content: GuideContent): SectionBar[] {
-  return content.sections.map(({ title, tier, weight }) => ({ title, tier, weight }));
+/** The space bar, read off the sections so it fills in with the outline;
+ *  each says whether it is read, as the guide's card says (`read_sections`). */
+export function sectionBars(content: GuideContent, readSections: readonly string[] = []): SectionBar[] {
+  return content.sections.map(({ id, title, tier, weight }) => ({ title, tier, weight, read: readSections.includes(id) }));
 }
 
 /** How many of the guide's sections are marked read. */

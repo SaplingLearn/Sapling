@@ -20,6 +20,9 @@ const DIM_TEXT = "var(--text-muted)";
 const DIM_MARK = "var(--ink-400)";
 /** The mastery ring's geometry, in its 28px box's units. */
 const RING = { box: 28, r: 11.5, stroke: 3, core: 7.5 } as const;
+/** The small ring's drawn size (the Study hub's 34px concept rows): the same
+ *  geometry, scaled by its viewBox. */
+const SMALL_BOX = 18;
 
 /** A tile's "Next" tag, riding its top edge. */
 export const NEXT_TAG = `${rm.tag} ${rm.tagNext}`;
@@ -31,12 +34,14 @@ export const roadmapStatusLine = (t: Pick<Concept, "st" | "m" | "ladder">) =>
 /** The mastery ring, filled in the concept's status colour once it is started.
  *  `dim` on a dimmed tile: the same shape in DIM_MARK, never faded. `check`
  *  false leaves out the tick over a mastered one (the plan sidebar, whose
- *  rows say "Done" in words: owner, 2026-12-06); the hub keeps it. */
-export function RoadmapRing({ concept, dim = false, check = true }: { concept: Pick<Concept, "st" | "m">; dim?: boolean; check?: boolean }) {
+ *  rows say "Done" in words: owner, 2026-12-06); the hub keeps it. `small`
+ *  draws it at 18px for a one-line row (the hub's concept list). */
+export function RoadmapRing({ concept, dim = false, check = true, small = false }: { concept: Pick<Concept, "st" | "m">; dim?: boolean; check?: boolean; small?: boolean }) {
   const color = dim ? DIM_MARK : TC[concept.st];
+  const box = small ? SMALL_BOX : RING.box;
   return (
-    <span className={rm.ring}>
-      <svg width={RING.box} height={RING.box} viewBox={`0 0 ${RING.box} ${RING.box}`} aria-hidden="true" className={rm.ringSvg}>
+    <span className={cn(rm.ring, small && "size-4.5")}>
+      <svg width={box} height={box} viewBox={`0 0 ${RING.box} ${RING.box}`} aria-hidden="true" className={rm.ringSvg}>
         {/* a concept not started yet has no arc, so its track is the whole
             mark, in its status colour (--state-neutral, 3:1 on every surface
             since 2026-12-06); a started one keeps the soft track under its arc. */}
@@ -45,7 +50,7 @@ export function RoadmapRing({ concept, dim = false, check = true }: { concept: P
         <circle cx={RING.box / 2} cy={RING.box / 2} r={RING.core} fill={concept.st === "new" ? "transparent" : color} />
       </svg>
       <span className={rm.ringCheck}>
-        {check && concept.st === "mastered" && <Icon name="check" size={10} />}
+        {check && concept.st === "mastered" && <Icon name="check" size={small ? 7 : 10} />}
       </span>
     </span>
   );
@@ -82,9 +87,15 @@ export function RoadmapColumnHead({ column }: { column: ColumnShape }) {
   );
 }
 
-/** The fold under a column: a dot per folded concept, "N more mastered" (or
- *  the caller's words), and "Show Less" while it is open. */
-export function RoadmapFold({ column, hidden, open, onToggle, more = (n) => `${n} more mastered` }: {
+/** "N more mastered" when every folded concept is mastered, else "N more". */
+function foldLabel(hidden: readonly Pick<Concept, "st">[]): string {
+  const n = hidden.length;
+  return hidden.every(t => t.st === "mastered") ? `${n} more mastered` : `${n} more`;
+}
+
+/** The fold under a column: a dot per folded concept, `foldLabel` (or the
+ *  caller's words), and "Show Less" while it is open. */
+export function RoadmapFold({ column, hidden, open, onToggle, more }: {
   column: Pick<ColumnShape, "key">;
   hidden: readonly Pick<Concept, "id" | "st">[];
   open: boolean;
@@ -94,7 +105,7 @@ export function RoadmapFold({ column, hidden, open, onToggle, more = (n) => `${n
   return (
     <button className={`${rm.fold} ${s.hoverMore}`} onClick={onToggle} data-flip={`fold:${column.key}`}>
       <span className={rm.foldDots}>{hidden.map(t => <span key={t.id} className={rm.foldDot} style={{ background: TC[t.st] }} />)}</span>
-      <span className={rm.foldLabel}>{open ? "Show Less" : more(hidden.length)}</span>
+      <span className={rm.foldLabel}>{open ? "Show Less" : more ? more(hidden.length) : foldLabel(hidden)}</span>
       <span className={open ? `${rm.foldChevron} ${rm.foldChevronOpen}` : rm.foldChevron}><Icon name="chevron-down" size={10} /></span>
     </button>
   );

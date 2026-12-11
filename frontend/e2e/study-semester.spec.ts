@@ -34,7 +34,8 @@
  *      scoped read from the page's own per-course filter.
  *
  * Selectors: the `flashcards` testid surface (docs/frontend-testids.md) for
- * the figures, the deck and the review card; the deck's play button and the
+ * the deck row and the review card, `study-list-meta` for the card count; the
+ * row's Practice button and the
  * course options by role/name (their names are seeded course codes — data,
  * not copy); the hub is reached exactly as in semester-scope.spec.ts. The
  * "Card 1 of N" counter pins the reviewed deck's SIZE (N is data; the phrasing
@@ -66,13 +67,15 @@ async function openFlashcards(page: Page, courseId: string): Promise<string | nu
   return semester;
 }
 
-/** The hero's "cards" figure: how many cards the course has under this term. */
-const cardCount = (page: Page) => page.getByTestId("flashcards-figure-cards").locator("dd");
+/** The list header's meta, "<course> · N cards": how many cards the course
+ *  has under this term. */
+const expectCardCount = (page: Page, size: number) =>
+  expect(page.getByTestId("study-list-meta")).toHaveText(new RegExp(` · ${size} cards?$`));
 
 /** Play the course's whole deck and assert what the review serves. */
 async function expectDeck(page: Page, topic: string, size: number): Promise<void> {
-  await expect(cardCount(page)).toHaveText(String(size));
-  await page.getByTestId(ALL_DECK).getByRole("button", { name: /^Review All of / }).click();
+  await expectCardCount(page, size);
+  await page.getByTestId(ALL_DECK).getByRole("button", { name: /^Practice All of / }).click();
   await expect(page.getByText(`Card 1 of ${size}`)).toBeVisible();
   // The deck is shuffled, but every card in it carries the seeded topic.
   await expect(page.getByTestId("flashcards-topic")).toHaveText(topic);
@@ -95,11 +98,11 @@ async function offeredCourses(page: Page) {
 test("flashcards follow the semester selection; All semesters shows every term", async ({
   page,
 }) => {
-  // The loop's reviews sit in the Study hub's rail, as
-  // two rows that each open a modal.
+  // The Study hub paints its tools (with a course it has no Review box,
+  // owner 2026-12-11).
   await page.goto("/study");
   await expect(page.getByRole("heading", { name: "Study" }).first()).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("study-rail-review")).toBeVisible();
+  await expect(page.getByTestId("study-tools")).toBeVisible();
 
   // 1. Default = All semesters: the read is unscoped, and the fall deck (on
   //    CS101) and the spring deck (on MATH210) are both served.
@@ -114,7 +117,7 @@ test("flashcards follow the semester selection; All semesters shows every term",
   expect(await openFlashcards(page, COURSE_CS)).toBe("Fall 2025");
   await expectDeck(page, "CS Basics", 3);
   // The spring-only course is not on offer under Fall 2025, so its deck is
-  // unreachable: the picker lists this term's courses only.
+  // unreachable: the Study sidebar's picker lists this term's courses only.
   await page.getByTestId("back-link").click();
   const fallCourses = await offeredCourses(page);
   await expect(fallCourses.filter({ hasText: "CS101" })).toHaveCount(1);
@@ -124,7 +127,7 @@ test("flashcards follow the semester selection; All semesters shows every term",
   //    cards sit on the FALL offering, so the scoped read serves none of them…
   await pickSemester(page, "Spring 2026");
   expect(await openFlashcards(page, COURSE_CS)).toBe("Spring 2026");
-  await expect(cardCount(page)).toHaveText("0");
+  await expectCardCount(page, 0);
   //    …while the spring deck is served on its own course.
   expect(await openFlashcards(page, COURSE_MATH)).toBe("Spring 2026");
   await expectDeck(page, "Linear Algebra", 3);

@@ -12,16 +12,19 @@
  *   study guides ....... listGuides                          useStudyRecords
  *   daily minutes/goal . getStudyDaily / setStudyDailyGoal   useStudyRecords
  *   learner-next ....... getStudyNext (W8.3)                 useStudyNext
+ *   exam forecast ...... getStudyReadiness (A159)            useExamReadiness
+ *   unfinished quiz .... fetchQuizV2Resume                   useQuizResume
+ *   (Clov chats and plans: ./setup/clovActivity.ts useClovActivity)
  *   course outline ..... getTopicChecklist (+ refresh)       useCourseOutline
  */
 import React from "react";
 import type { Assignment } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
 import type { AttemptSummary } from "@/lib/quiz/types";
-import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
+import type { QuizV2HistoryRow, QuizV2Resumable } from "@/lib/quizV2/types";
 import { setCached, useRead } from "@/lib/readCache";
 import { reads, STUDY_ATTEMPTS } from "@/lib/screenReads";
-import { setStudyDailyGoal, type StudyDaily, type StudyNext } from "@/lib/studyApi";
+import { setStudyDailyGoal, type StudyDaily, type StudyNext, type StudyReadiness } from "@/lib/studyApi";
 import type { GuideCard } from "@/lib/studyGuide/types";
 import { getTopicChecklist, refreshTopicChecklist, type AssessmentConcepts, type ChecklistTopic, type TopicChecklist } from "@/lib/topicChecklistApi";
 import { useToast } from "../ToastProvider";
@@ -76,26 +79,20 @@ export interface StudyRecords {
   saveGoal: (minutes: number) => Promise<boolean>;
 }
 
-/** What the student has on record across terms: dated work, quizzes (both
- *  kinds), study guides and daily minutes. None of it is semester-scoped.
- *  Each read fails on its own: one that does leaves its list empty and the
- *  others as they are. */
-export function useStudyRecords(userId: string): StudyRecords {
+/** The student's dated work (exams, quizzes, homework) across terms, and a
+ *  re-read for after the dates editor writes. Used by the hub and by the
+ *  Study list pages' sidebar (./shell). */
+export function useStudyDates(userId: string): Pick<StudyRecords, "assignments" | "reloadAssignments"> {
+  const read = useRead(userId ? reads.allAssignments(userId) : null);
+  const assignments = React.useMemo(() => read.data?.assignments ?? [], [read.data]);
+  return { assignments, reloadAssignments: read.reload };
+}
+
+/** The daily minutes and goal, and the save for a new goal. */
+export function useDailyGoal(userId: string): Pick<StudyRecords, "daily" | "saveGoal"> {
   const toast = useToast();
-  const u = userId || null;
-  const assignmentsRead = useRead(u ? reads.allAssignments(u) : null);
-  const attemptsRead = useRead(u ? reads.quizAttempts(u, STUDY_ATTEMPTS) : null);
-  const quizSessionsRead = useRead(u ? reads.quizV2History(u) : null);
-  const guidesRead = useRead(u ? reads.guides(u) : null);
-  const dailySpec = u ? reads.studyDaily(u) : null;
+  const dailySpec = userId ? reads.studyDaily(userId) : null;
   const dailyRead = useRead(dailySpec);
-  const assignments = React.useMemo(() => assignmentsRead.data?.assignments ?? [], [assignmentsRead.data]);
-  const attempts = React.useMemo(() => attemptsRead.data?.attempts ?? [], [attemptsRead.data]);
-  const quizSessions = React.useMemo<QuizV2HistoryRow[]>(
-    () => quizSessionsRead.data?.sessions ?? [],
-    [quizSessionsRead.data],
-  );
-  const guides = React.useMemo(() => guidesRead.data?.guides ?? [], [guidesRead.data]);
   const dailyKey = dailySpec?.key ?? null;
 
   const saveGoal = React.useCallback(async (minutes: number): Promise<boolean> => {
@@ -119,10 +116,27 @@ export function useStudyRecords(userId: string): StudyRecords {
     }
   }, [userId, dailyKey, toast]);
 
-  return {
-    assignments, reloadAssignments: assignmentsRead.reload, attempts, quizSessions, guides,
-    daily: dailyRead.data ?? null, saveGoal,
-  };
+  return { daily: dailyRead.data ?? null, saveGoal };
+}
+
+/** What the student has on record across terms: dated work, quizzes (both
+ *  kinds), study guides and daily minutes. None of it is semester-scoped.
+ *  Each read fails on its own: one that does leaves its list empty and the
+ *  others as they are. */
+export function useStudyRecords(userId: string): StudyRecords {
+  const u = userId || null;
+  const dates = useStudyDates(userId);
+  const goal = useDailyGoal(userId);
+  const attemptsRead = useRead(u ? reads.quizAttempts(u, STUDY_ATTEMPTS) : null);
+  const quizSessionsRead = useRead(u ? reads.quizV2History(u) : null);
+  const guidesRead = useRead(u ? reads.guides(u) : null);
+  const attempts = React.useMemo(() => attemptsRead.data?.attempts ?? [], [attemptsRead.data]);
+  const quizSessions = React.useMemo<QuizV2HistoryRow[]>(
+    () => quizSessionsRead.data?.sessions ?? [],
+    [quizSessionsRead.data],
+  );
+  const guides = React.useMemo(() => guidesRead.data?.guides ?? [], [guidesRead.data]);
+  return { ...dates, attempts, quizSessions, guides, ...goal };
 }
 
 /**
@@ -237,9 +251,30 @@ export function useCourseOutline(
 }
 
 /**
- * W8.3: learner-next for Hub Focus / Quick Reviews. `null` while still
+ * W8.3: learner-next for "Do this next" and the cards waiting to review. `null` while still
  * loading or when the read failed — the hub keeps its graph-tier ranking.
  */
 export function useStudyNext(userId: string, courseId: string): StudyNext | null {
   return useRead(userId && courseId ? reads.studyNext(userId, courseId) : null).data ?? null;
+}
+
+/**
+ * An exam's readiness today and on its day (`GET /api/study/{u}/readiness`,
+ * spec §13 A159): the hero's exam-day forecast. Read only for an exam still
+ * ahead; null while it loads, when it fails, or with no exam selected (the
+ * hero then leaves the forecast out rather than guessing it).
+ */
+export function useExamReadiness(userId: string, courseId: string, examId: string | null): StudyReadiness | null {
+  const spec = userId && courseId && examId ? reads.studyReadiness(userId, courseId, examId) : null;
+  return useRead(spec).data ?? null;
+}
+
+/**
+ * The course's unfinished quiz v2 session (`GET /api/quiz/v2/resume`), for
+ * the Pick up row. Not read while Quiz is hidden (`enabled` false). null while
+ * it loads or fails: the row then simply has no quiz card.
+ */
+export function useQuizResume(userId: string, courseId: string, enabled: boolean): QuizV2Resumable | null {
+  const spec = enabled && userId && courseId ? reads.quizV2Resume(userId, courseId) : null;
+  return useRead(spec).data ?? null;
 }

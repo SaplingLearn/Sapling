@@ -3,16 +3,8 @@
  *
  * Flashcards are retrieval practice (self-rated; card FSRS only). Concept
  * mastery / learner_state / Study-next live on the learner model — never
- * implied from cards alone. Tier words on the
- * deck bar (`mastered` / `learning` / `struggling`) stay Study's language;
- * the label says they are map status, not a score from this deck.
+ * implied from cards alone.
  */
-
-/** Aria for the deck bar that mirrors concept tiers on the map. */
-export const mapStatusAria = (said: string) => `On your map: ${said}`;
-
-/** Quiet legend caption under the bar. */
-export const MAP_STATUS_HINT = "On your map — not from cards alone";
 
 /** End-of-review summary: ratings ≠ concept mastery. */
 export const REVIEW_DONE_NOTE =

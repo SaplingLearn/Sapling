@@ -1,8 +1,5 @@
 import { describe, it, expect } from "vitest";
 import type { Assignment } from "@/lib/api";
-import type { AttemptSummary } from "@/lib/quiz/types";
-import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
-import type { GuideCard } from "@/lib/studyGuide/types";
 import {
   assessmentsForCourse,
   cardCounts,
@@ -13,7 +10,6 @@ import {
   conceptMarks,
   courseLabel,
   draftsOf,
-  dueThisWeek,
   ALL_TAB, examTabs,
   focusCardsLabel,
   newDraft,
@@ -22,12 +18,11 @@ import {
   planIsEmpty,
   quickReviewEstimate,
   saveOutcome,
-  recentActivity,
   roadmapColumns,
   tileActionsHint,
   tileCardsLabel,
+  readinessMeta,
   upcomingOf,
-  RECENT_MAX,
   type Draft,
   type RoadmapMarks,
 } from "./hubModel";
@@ -73,11 +68,9 @@ describe("a course's dated work", () => {
     expect(list[2].rawType).toBe("final"); // the stored type rides along
   });
 
-  it("upcoming counts today, and the bell's badge is what is due within the week", () => {
+  it("upcoming counts today", () => {
     const list = [assessment("past", "Exam", 7), assessment("today", "Quiz", 8), assessment("week", "Homework", 15), assessment("far", "Exam", 16)];
-    const upcoming = upcomingOf(list, TODAY);
-    expect(upcoming.map(e => e.id)).toEqual(["today", "week", "far"]);
-    expect(dueThisWeek(upcoming, TODAY)).toBe(2);
+    expect(upcomingOf(list, TODAY).map(e => e.id)).toEqual(["today", "week", "far"]);
   });
 });
 
@@ -316,11 +309,35 @@ describe("roadmapColumns", () => {
       expect(col.hidden).toEqual([]);
     });
 
-    it("folds mastered tiles away past four, keeping every unmastered one", () => {
+    it("keeps unmastered tiles first, topping up to four with mastered ones", () => {
       const col = column([...mastered, concept("u1", "review"), concept("u2", "new")]);
       // Both unmastered stay; mastered ones top the column up to four.
       expect(col.shown.map(x => x.t.id)).toEqual(["m1", "m2", "u1", "u2"]);
       expect(col.hidden.map(x => x.t.id)).toEqual(["m3", "m4", "m5"]);
+    });
+
+    it("shows four of a column of more than four unmastered, folding the rest", () => {
+      const unmastered = ["u1", "u2", "u3", "u4", "u5", "u6"].map(id => concept(id, "new"));
+      const col = column([mastered[0], ...unmastered]);
+      expect(col.shown.map(x => x.t.id)).toEqual(["u1", "u2", "u3", "u4"]);
+      expect(col.hidden.map(x => x.t.id)).toEqual(["m1", "u5", "u6"]);
+    });
+
+    it("keeps every pinned tile even past four", () => {
+      const sel = concept("u6", "new", { pre: ["u1", "u2", "u3"], post: ["u4"] });
+      const list = [...["u1", "u2", "u3", "u4", "u5"].map(id => concept(id, "new")), sel, concept("u7", "new")];
+      const col = column(list, { ...none, sel, rec: list[4] });
+      // The selection, its four links and Up Next: six pinned, all kept; u7 folds.
+      expect(col.shown.map(x => x.t.id)).toEqual(["u1", "u2", "u3", "u4", "u5", "u6"]);
+      expect(col.hidden.map(x => x.t.id)).toEqual(["u7"]);
+    });
+
+    it("keeps the column's order among the kept tiles", () => {
+      const list = [concept("u1", "new"), mastered[0], concept("u2", "review"), mastered[1], concept("u3", "progress"), mastered[2]];
+      const col = column(list, { ...none, rec: mastered[1] });
+      // Up Next (m2) is pinned, then u1..u3; they stay where the column had them.
+      expect(col.shown.map(x => x.t.id)).toEqual(["u1", "u2", "m2", "u3"]);
+      expect(col.hidden.map(x => x.t.id)).toEqual(["m1", "m3"]);
     });
 
     it("never folds away the selected concept, Up Next, or the selection's links", () => {
@@ -345,158 +362,6 @@ describe("quickReviewEstimate", () => {
   it("is two minutes a concept, and always worded as a guess", () => {
     expect(quickReviewEstimate(1)).toBe("~ 2 min");
     expect(quickReviewEstimate(5)).toBe("~ 10 min");
-  });
-});
-
-describe("recentActivity", () => {
-  const at = (day: number, hour: number) => new Date(2026, 10, day, hour).toISOString();
-  const attempt = (id: string, over: Partial<AttemptSummary> = {}): AttemptSummary => ({
-    quiz_id: id, status: "completed", concept_node_id: "rec", concept_name: "Recursion", course_id: "c1",
-    score: 6, total: 10, difficulty: "medium", mastery_before: 0.25, mastery_after: 0.3, p_delta: 0.05,
-    created_at: at(7, 10), completed_at: at(7, 11), ...over,
-  });
-  const guide = (id: string, over: Partial<GuideCard> = {}): GuideCard => ({
-    id, title: "Exam 2 guide", course_id: "c1", course_name: "Intro to CS", course_code: "CS101", semester: null,
-    scope_kind: "exam", scope_label: "Exam 2", goal: "exam_prep", depth: "standard", status: "ready",
-    generated_at: at(6, 9), created_at: at(5, 9), saved_at: null, new_materials: 0, bars: [],
-    counts: { sections: 0, blocks: 0, practice: 0, minutes: 0 }, ...over,
-  });
-  const course = { course_id: "c1", course_code: "CS101", course_name: "Intro to CS" };
-  const topics = [concept("rec", "review", { name: "Recursion" }), concept("loop", "progress", { name: "Loops" })];
-  const rows = (input: Partial<Parameters<typeof recentActivity>[0]>) =>
-    recentActivity({ attempts: [], sessions: [], cards: [], guides: [], topics, course, today: TODAY, ...input });
-  const session = (id: string, over: Partial<QuizV2HistoryRow> = {}): QuizV2HistoryRow => ({
-    id, course_id: "c1", completed_at: at(8, 9), questions: 5, answered: 4, correct: 3,
-    concepts: [
-      { concept_id: "rec", name: "Recursion", before: 0.25, after: 0.39, answered: 3, correct: 2 },
-      { concept_id: "loop", name: "Loops", before: 0.6, after: 0.6, answered: 1, correct: 1 },
-    ],
-    ...over,
-  });
-
-  it("a finished quiz is a row with its score and the concept's mastery change", () => {
-    expect(rows({ attempts: [attempt("a1")] })).toEqual([{
-      key: "qa1", at: Date.parse(at(7, 11)), kind: "quiz", title: "Recursion Quiz", meta: "Quiz · Yesterday",
-      result: "60%", resultColor: "var(--warn)", chips: [{ id: "rec", name: "Recursion", delta: 5 }],
-    }]);
-  });
-
-  it("leaves out unfinished or unscored attempts, and other courses' quizzes", () => {
-    const out = rows({ attempts: [
-      attempt("open", { status: "in_progress" as AttemptSummary["status"] }),
-      attempt("unscored", { score: null }),
-      attempt("empty", { total: 0 }),
-      attempt("elsewhere", { course_id: "c2", concept_node_id: "other" }),
-      attempt("by-concept", { course_id: null, p_delta: null }), // no course on the row, but one of its concepts
-    ] });
-    expect(out.map(r => r.key)).toEqual(["qby-concept"]);
-    expect(out[0].chips).toEqual([]);
-  });
-
-  it("groups flashcard reviews by deck and day, for this course's decks only", () => {
-    const out = rows({ cards: [
-      { id: "1", topic: "Loops", last_reviewed_at: at(8, 9) },
-      { id: "2", topic: "loops ", last_reviewed_at: at(8, 10) }, // a deck of its own spelling, same course
-      { id: "3", topic: "Loops", last_reviewed_at: at(8, 11) },
-      { id: "4", topic: "Loops", last_reviewed_at: at(5, 9) },
-      { id: "5", topic: "CS101", last_reviewed_at: at(4, 9) }, // a deck named for the course
-      { id: "6", topic: "Chemistry", last_reviewed_at: at(8, 9) },
-      { id: "7", topic: "Loops", last_reviewed_at: null },
-    ] });
-    expect(out.map(r => [r.title, r.result, r.meta])).toEqual([
-      ["Loops", "2 cards", "Flashcards · Today"],
-      ["loops ", "1 card", "Flashcards · Today"],
-      ["Loops", "1 card", "Flashcards · Nov 5"],
-      ["CS101", "1 card", "Flashcards · Nov 4"],
-    ]);
-    expect(out[0].at).toBe(Date.parse(at(8, 11))); // the deck's latest review
-  });
-
-  it("a review of a card made for another course is not this course's activity", () => {
-    const out = rows({ cards: [
-      { id: "1", topic: "Loops", course_id: "c2", last_reviewed_at: at(8, 9) },
-      { id: "2", topic: "Loops", course_id: "c1", last_reviewed_at: at(8, 10) },
-      { id: "3", topic: "Loops", last_reviewed_at: at(8, 11) },
-    ] });
-    expect(out.map(r => [r.title, r.result])).toEqual([["Loops", "2 cards"]]);
-  });
-
-  it("an unreadable review date drops the row instead of breaking the list", () => {
-    const out = rows({ cards: [
-      { id: "1", topic: "Loops", last_reviewed_at: "not a date" },
-      { id: "2", topic: "Recursion", last_reviewed_at: at(8, 9) },
-    ] });
-    expect(out.map(r => r.title)).toEqual(["Recursion"]);
-  });
-
-  it("lists this course's study guides, each linked to its reader", () => {
-    const out = rows({ guides: [guide("g1"), guide("g2", { course_id: "c2" }), guide("g3", { title: "Loops review" })] });
-    expect(out.map(r => [r.key, r.title, r.meta, r.result, r.href])).toEqual([
-      ["gg1", "Exam 2 guide", "Study Guide · Nov 6", "", "/study/guide/g1"],
-      ["gg3", "Loops review", "Study Guide · Nov 6", "", "/study/guide/g3"],
-    ]);
-  });
-
-  it("a guide still being written is dated by when it was made", () => {
-    const out = rows({ guides: [guide("g1", { status: "generating", generated_at: null })] });
-    expect(out.map(r => [r.at, r.meta])).toEqual([[Date.parse(at(5, 9)), "Study Guide · Nov 5"]]);
-  });
-
-  it("is newest first across kinds, capped at RECENT_MAX", () => {
-    const mixed = rows({
-      attempts: [attempt("a1")],
-      cards: [{ id: "1", topic: "Loops", last_reviewed_at: at(8, 9) }],
-      guides: [guide("g1")],
-    });
-    expect(mixed.map(r => r.kind)).toEqual(["cards", "quiz", "guide"]);
-    const many = Array.from({ length: RECENT_MAX + 5 }, (_, i) => attempt(`a${i}`, { completed_at: at(1, 1 + (i % 20)) }));
-    expect(rows({ attempts: many })).toHaveLength(RECENT_MAX);
-  });
-
-  it("a finished quiz v2 session is a row that opens its summary, with its score and what it moved", () => {
-    expect(rows({ sessions: [session("qs_1")] })).toEqual([{
-      key: "vqs_1", at: Date.parse(at(8, 9)), kind: "quiz", title: "Recursion · Loops", meta: "Quiz · Today",
-      result: "75%", resultColor: "var(--warn)",
-      // Loops did not move: no chip, never "+0".
-      chips: [{ id: "rec", name: "Recursion", delta: 14 }],
-      href: "/quiz/session/qs_1",
-    }]);
-  });
-
-  it("a session that kept no score or change shows its date and nothing made up", () => {
-    const flat = (id: string) => ({ concept_id: id, name: "Recursion", before: 0, after: 0, answered: null, correct: null });
-    const [old, bare] = rows({ sessions: [
-      // Ended before counts were kept, with nothing measuring mastery.
-      session("old", { questions: null, answered: null, correct: null, concepts: [flat("rec")] }),
-      // Ended with no snapshot at all.
-      session("bare", { completed_at: at(7, 9), questions: null, answered: null, correct: null, concepts: [] }),
-    ] });
-    expect([old.title, old.meta, old.result, old.chips, old.href]).toEqual(["Recursion", "Quiz · Today", "", [], "/quiz/session/old"]);
-    expect([bare.title, bare.meta, bare.result, bare.chips]).toEqual(["Your quiz", "Quiz · Yesterday", "", []]);
-  });
-
-  it("leaves out other courses' sessions and one with no finish time", () => {
-    const out = rows({ sessions: [
-      session("elsewhere", { course_id: "c2", concepts: [] }),
-      session("undated", { completed_at: null }),
-      // No course on the row, but on one of this course's concepts.
-      session("by-concept", { course_id: null }),
-    ] });
-    expect(out.map(r => r.key)).toEqual(["vby-concept"]);
-  });
-
-  it("both quizzes' rows are one list, newest first", () => {
-    const out = rows({
-      attempts: [attempt("a1", { completed_at: at(7, 11) }), attempt("a2", { completed_at: at(8, 11) })],
-      sessions: [session("s1", { completed_at: at(8, 9) }), session("s2", { completed_at: at(6, 9) })],
-    });
-    expect(out.map(r => r.key)).toEqual(["qa2", "vs1", "qa1", "vs2"]);
-    // An old attempt has nowhere to open; a session opens its summary.
-    expect(out.map(r => r.href)).toEqual([undefined, "/quiz/session/s1", undefined, "/quiz/session/s2"]);
-  });
-
-  it("with no course there is nothing to show", () => {
-    expect(recentActivity({ attempts: [attempt("a1")], sessions: [session("s1", { course_id: null })], cards: [], guides: [guide("g1")], topics: [], course: null, today: TODAY })).toEqual([]);
   });
 });
 
@@ -616,5 +481,21 @@ describe("saveOutcome", () => {
     expect(planIsEmpty(plan(0))).toBe(true);
     expect(planIsEmpty(plan(1))).toBe(false);
     expect(planIsEmpty(plan(0, 1))).toBe(false);
+  });
+});
+
+describe("the line under the readiness label", () => {
+  const exam = { iso: "2026-11-18" };
+  it("is the concept count for the whole course", () => {
+    expect(readinessMeta(null, 4, false, TODAY)).toBe("4 concepts");
+    expect(readinessMeta(null, 1, false, TODAY)).toBe("1 concept");
+    expect(readinessMeta(null, 0, false, TODAY)).toBeNull();
+  });
+
+  it("is the exam's date, with the count only when the figure is the exam's own", () => {
+    expect(readinessMeta(exam, 2, true, TODAY)).toBe("Wed, Nov 18 · 2 concepts");
+    // Nothing linked (or not read yet): the figure is wider than the exam.
+    expect(readinessMeta(exam, 4, false, TODAY)).toBe("Wed, Nov 18");
+    expect(readinessMeta(exam, 0, true, TODAY)).toBe("Wed, Nov 18");
   });
 });

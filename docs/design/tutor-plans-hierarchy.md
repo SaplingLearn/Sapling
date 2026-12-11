@@ -77,6 +77,11 @@ tutor session list rows, `/status`, and the resume entry.
 - New plan, "Prepare for <exam>", "Learn <concept>", the course page's concept
   tiles, the map's Learn, the Dashboard's Learn next: **New plan**, with that
   exam/concept picked ("My own pick" target for a concept).
+- The Study hub's Ask Clov (`components/study/setup/clov.ts`; no Clov modal,
+  owner 2026-12-11): Start plan opens **New plan** with the hub's exam picked
+  (`?milestone=`), or with nothing picked when no exam is selected
+  (`?course=…&view=new-plan`, `deepLink.ts::useNewPlanLink`); Start chat opens
+  the course page (`?view=course`), whose Ask box starts the chat.
 - A plan's Start / Continue session N: the plan session (`start_plan_session`).
 - `sessionToLeave` only ever returns a `session`-kind session; never a plan
   session or a chat.

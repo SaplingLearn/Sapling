@@ -48,7 +48,9 @@ describe("Study's rail rows", () => {
   it("Review with the Tutor's count (due cards and checks, new cards aside) and the retention check, nothing open yet", async () => {
     render(<RailReviews courses={COURSES} retentionCourse="" />);
     expect((await screen.findByTestId("study-rail-review-count")).textContent?.trim()).toBe(quickReviewEstimate(7));
-    expect(screen.getByTestId("study-rail-review").textContent).toContain("7 reviews due"); // one row, titled with what is due
+    // One box, titled with what is due, with a button for each.
+    expect(screen.getByTestId("study-reviews").textContent).toContain("7 reviews due");
+    expect(screen.getByTestId("study-rail-review").textContent?.trim()).toBe("Review");
     expect(screen.getByTestId("study-rail-retention").textContent?.trim()).toBe(RAIL_COPY.retention);
     expect(screen.queryByRole("dialog")).toBeNull(); // the hub keeps its layout: nothing inline
     expect(screen.queryByTestId("review-due-panel")).toBeNull();

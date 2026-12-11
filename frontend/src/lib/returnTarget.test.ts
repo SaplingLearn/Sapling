@@ -4,7 +4,7 @@
  * is ever honoured.
  */
 import { describe, expect, it } from "vitest";
-import { readReturn, returnBack, tutorCourseHref, tutorHomeHref, tutorSessionHref, withReturn } from "./returnTarget";
+import { readReturn, returnBack, tutorCourseHref, tutorHomeHref, tutorNewPlanHref, tutorSessionHref, withReturn } from "./returnTarget";
 
 const params = (q: string) => new URLSearchParams(q);
 
@@ -13,6 +13,13 @@ describe("the Tutor's places", () => {
     expect(tutorSessionHref("s 1")).toBe("/learn?resume=s+1");
     expect(tutorCourseHref("cs")).toBe("/learn?course=cs&view=course");
     expect([tutorHomeHref("cs"), tutorHomeHref(null)]).toEqual(["/learn?course=cs", "/learn"]);
+  });
+
+  it("names New plan for a course, with an exam picked or nothing picked", () => {
+    expect(tutorNewPlanHref("cs", "mid 1")).toBe("/learn?course=cs&milestone=mid+1");
+    expect([tutorNewPlanHref("cs"), tutorNewPlanHref("cs", " ")]).toEqual([
+      "/learn?course=cs&view=new-plan", "/learn?course=cs&view=new-plan",
+    ]);
   });
 });
 

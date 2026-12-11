@@ -16,6 +16,12 @@ describe("studyHref", () => {
     expect(studyHref()).toBe("/study");
     expect(studyHref(null)).toBe("/study");
   });
+
+  it("opens the hub on one of the course's exams", () => {
+    expect(studyHref("c1", { exam: "a 1" })).toBe("/study?course=c1&exam=a%201");
+    // An exam belongs to a course: without one there is nothing to select it in.
+    expect(studyHref(null, { exam: "a1" })).toBe("/study");
+  });
 });
 
 describe("studyGuideHref", () => {

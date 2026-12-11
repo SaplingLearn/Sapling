@@ -33,16 +33,19 @@ import type { GuideOptions, GuidePlan, GuideRequest } from "@/lib/studyGuide/typ
 
 import { NewGuideModal, type NewGuideModalProps } from "./NewGuideModal";
 import { MAX_MATERIALS } from "./newGuideModel";
-import { CS, MATH, OPTIONS, PLAN, deferred, material, mocks, resetMocks } from "./testKit";
+import { CS, MATH, OPTIONS, PLAN, deferred, guide, material, mocks, resetMocks } from "./testKit";
+import { clearReadCache } from "@/lib/readCache";
 import { PLAN_DEBOUNCE_MS } from "./usePlan";
 
 const onClose = vi.fn();
 const onCreated = vi.fn();
 const onCreatedLater = vi.fn();
+const onContinue = vi.fn();
+const onGenerate = vi.fn();
 
 function renderModal(props: Partial<NewGuideModalProps> = {}) {
   return render(
-    <NewGuideModal userId="u1" courses={[CS, MATH]} coursesReady coursesFailed={false} onRetryCourses={() => {}} semester="" onClose={onClose} onCreated={onCreated} onCreatedLater={onCreatedLater} {...props} />,
+    <NewGuideModal userId="u1" courses={[CS, MATH]} coursesReady coursesFailed={false} onRetryCourses={() => {}} semester="" onClose={onClose} onCreated={onCreated} onCreatedLater={onCreatedLater} onContinue={onContinue} onGenerate={onGenerate} {...props} />,
   );
 }
 
@@ -57,7 +60,7 @@ const tile = (id: string) => screen.getByTestId(`guide-new-material-${id}`);
 /** The ids of the tiles that are on, in the list's order. */
 const selected = () =>
   screen.getAllByTestId(/^guide-new-material-/)
-    .filter(el => el.getAttribute("aria-pressed") === "true")
+    .filter(el => el.getAttribute("aria-checked") === "true")
     .map(el => el.getAttribute("data-testid")?.replace("guide-new-material-", ""));
 const planCalls = () => mocks.plan.mock.calls.length;
 const lastPlanRequest = () => mocks.plan.mock.calls[planCalls() - 1][1];
@@ -65,9 +68,10 @@ const lastPlanRequest = () => mocks.plan.mock.calls[planCalls() - 1][1];
 const settle = () => new Promise(resolve => setTimeout(resolve, PLAN_DEBOUNCE_MS + 80));
 
 async function pickScope(user: ReturnType<typeof userEvent.setup>, key: string) {
-  await user.click(screen.getByTestId("guide-new-scope"));
   await user.click(screen.getByTestId(`guide-new-scope-option-${key}`));
 }
+/** The chosen scope tile's text. */
+const chosenScope = () => within(screen.getByTestId("guide-new-scope")).getByRole("radio", { checked: true }).textContent;
 
 /** The request the defaults make for CS101: whole course, all three lectures. */
 const DEFAULT_REQUEST: GuideRequest = {
@@ -86,13 +90,16 @@ beforeEach(() => {
   onClose.mockReset();
   onCreated.mockReset();
   onCreatedLater.mockReset();
+  onContinue.mockReset();
+  onGenerate.mockReset();
+  clearReadCache();
 });
 afterEach(cleanup);
 
 describe("class and scope", () => {
   it("prefills the assignment and its materials from Learn", async () => {
     await modal({ semester: "Fall 2026", initialTarget: { courseId: "c1", assignmentId: "a1" } });
-    expect(screen.getByTestId("guide-new-scope")).toHaveTextContent("Lab 5");
+    expect(chosenScope()).toContain("Lab 5");
     expect(selected()).toEqual(["d1"]);
     await waitFor(() => expect(lastPlanRequest()).toMatchObject({
       course_id: "c1", semester: "Fall 2026", scope_kind: "assignment", scope_id: "a1",
@@ -103,12 +110,32 @@ describe("class and scope", () => {
     const user = await modal();
     expect(mocks.options).toHaveBeenCalledWith("u1", "c1", null);
     expect(screen.getByTestId("guide-new-class")).toHaveTextContent("CS101");
-    expect(screen.getByTestId("guide-new-scope")).toHaveTextContent("Whole course");
+    expect(chosenScope()).toContain("Whole course");
 
-    await user.click(screen.getByTestId("guide-new-scope"));
-    const options = within(screen.getByRole("listbox")).getAllByRole("option").map(option => option.textContent);
-    // The whole course, the exam with its due date, the assignment.
-    expect(options).toEqual(["Whole courseWhole course✓", "Midterm 2Exam · due Sat, Nov 21", "Lab 5Assignment"]);
+    const group = screen.getByRole("radiogroup", { name: "Studying for" });
+    const tiles = within(group).getAllByRole("radio").map(tile => tile.textContent);
+    // The whole course, the exam with its date (never "due"), the assignment.
+    expect(tiles).toEqual(["Whole courseEverything so far", "Midterm 2Exam · Sat, Nov 21", "Lab 5Assignment"]);
+    expect(user).toBeTruthy();
+  });
+
+  it("moves the scope with the arrow keys, one tab stop for the group", async () => {
+    const user = await modal();
+    const radios = within(screen.getByTestId("guide-new-scope")).getAllByRole("radio");
+    expect(radios.map(r => r.tabIndex)).toEqual([0, -1, -1]);
+    radios[0].focus();
+    await user.keyboard("{ArrowRight}");
+    expect(chosenScope()).toContain("Midterm 2");
+    expect(document.activeElement).toBe(radios[1]);
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(chosenScope()).toContain("Lab 5");
+    expect(selected()).toEqual(["d1"]);
+  });
+
+  it("opens on the whole course when the asked-for exam is not one of the class's", async () => {
+    await modal({ initialTarget: { courseId: "c1", assignmentId: "gone" } });
+    expect(chosenScope()).toContain("Whole course");
+    expect(selected()).toEqual(["d1", "d2", "d3"]);
   });
 
   it("reads the options of the active term", async () => {
@@ -244,14 +271,14 @@ describe("materials", () => {
     expect(screen.getByTestId("guide-new-materials-cap")).toHaveTextContent("A guide uses up to 30 materials.");
     expect(tile("d1")).toHaveAttribute("aria-disabled", "true");
     await user.click(tile("d1"));
-    expect(tile("d1")).toHaveAttribute("aria-pressed", "false");
+    expect(tile("d1")).toHaveAttribute("aria-checked", "false");
     expect(selected()).toHaveLength(30);
 
     // One off makes room for one on.
     await user.click(tile("d32"));
     expect(screen.queryByTestId("guide-new-materials-cap")).toBeNull();
     await user.click(tile("d1"));
-    expect(tile("d1")).toHaveAttribute("aria-pressed", "true");
+    expect(tile("d1")).toHaveAttribute("aria-checked", "true");
     expect(selected()).toHaveLength(30);
     await waitFor(() => expect(lastPlanRequest().material_ids).toHaveLength(30));
   });
@@ -280,7 +307,7 @@ describe("materials", () => {
     expect(mocks.options).toHaveBeenCalledTimes(2);
     // The scope's own picks are kept, the new document is added to them.
     expect(selected()).toEqual(["d2", "d3", "d4"]);
-    expect(screen.getByTestId("guide-new-scope")).toHaveTextContent("Midterm 2");
+    expect(chosenScope()).toContain("Midterm 2");
     expect(screen.queryByTestId("upload-stub")).toBeNull();
   });
 });
@@ -463,7 +490,7 @@ describe("Generate guide", () => {
     expect(error).toHaveTextContent("Couldn't start the guide. Try again.");
     expect(onCreated).not.toHaveBeenCalled();
     expect(screen.getByTestId("guide-new-dialog")).toBeTruthy();
-    expect(screen.getByTestId("guide-new-scope")).toHaveTextContent("Midterm 2");
+    expect(chosenScope()).toContain("Midterm 2");
     expect(screen.getByTestId("guide-new-goal-practice")).toHaveAttribute("aria-pressed", "true");
     expect(selected()).toEqual(["d2", "d3"]);
 
@@ -479,5 +506,94 @@ describe("Generate guide", () => {
     await user.click(screen.getByTestId("guide-new-cancel"));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(mocks.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("the setup board's additions", () => {
+  it("sums the choices up in the footer, read out as they change", async () => {
+    const user = await modal();
+    const line = screen.getByText("A guide for the whole course from 3 materials");
+    expect(line).toHaveAttribute("aria-live", "polite");
+    await pickScope(user, "exam:e1");
+    expect(line).toHaveTextContent("A guide for Midterm 2 from 2 materials");
+  });
+
+  it("notes each goal and depth, with the planned reading time once it is known", async () => {
+    const user = await modal();
+    expect(screen.getByText("What the exam asks, weakest first")).toBeTruthy();
+    expect(await screen.findByText("A full guide, about 12 min")).toBeTruthy();
+    await user.click(screen.getByTestId("guide-new-goal-practice"));
+    expect(screen.getByText("More questions, less reading")).toBeTruthy();
+    await user.click(screen.getByTestId("guide-new-depth-cram"));
+    expect(screen.getByText("One page, the essentials")).toBeTruthy();
+  });
+
+  it("tags the chosen scope's suggested materials", async () => {
+    const user = await modal();
+    await pickScope(user, "exam:e1");
+    expect(tile("d1")).not.toHaveTextContent("Suggested");
+    expect(tile("d2")).toHaveTextContent("Suggested");
+    expect(tile("d3")).toHaveTextContent("Suggested");
+  });
+
+  it("opens on the choices it is given, the saved materials pick included", async () => {
+    await modal({
+      initialTarget: { courseId: "c1", assignmentId: "e1" },
+      initialChoices: { goal: "review", depth: "deep", useHistory: false, materials: { mode: "custom", scope: "exam:e1", ids: ["d1"] } },
+    });
+    expect(screen.getByTestId("guide-new-goal-review")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("guide-new-depth-deep")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("guide-new-history")).toHaveAttribute("aria-checked", "false");
+    expect(selected()).toEqual(["d1"]);
+  });
+
+  it("hands Generate's choices on, the materials as the pick they are", async () => {
+    const user = await modal();
+    await pickScope(user, "exam:e1");
+    await user.click(screen.getByTestId("guide-new-materials-all"));
+    await user.click(screen.getByTestId("guide-new-generate"));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith("g-new"));
+    expect(onGenerate).toHaveBeenCalledWith({ goal: "exam_prep", depth: "standard", useHistory: true, materials: { mode: "all" } });
+  });
+
+  it("offers the guide the chosen scope already has, and Continue it opens it", async () => {
+    mocks.list.mockResolvedValue({ guides: [guide({ id: "g-mid", scope_id: "e1", scope_label: "Midterm 2", bars: [
+      { title: "Loops", tier: "learning", weight: 50, read: true },
+      { title: "Recursion", tier: "struggling", weight: 50, read: false },
+    ] })] });
+    const user = await modal();
+    expect(screen.queryByTestId("guide-new-existing")).toBeNull();
+    await pickScope(user, "exam:e1");
+    const banner = await screen.findByTestId("guide-new-existing");
+    expect(banner).toHaveTextContent("You have a Midterm 2 guide, at section 2 of 2.");
+    await user.click(screen.getByTestId("guide-new-existing-continue"));
+    expect(onContinue).toHaveBeenCalledWith("g-mid");
+    await pickScope(user, "assignment:a1");
+    expect(screen.queryByTestId("guide-new-existing")).toBeNull();
+  });
+
+  it("with a fixed class names it in the header and has no Class field", async () => {
+    await modal({ fixedClass: true, initialTarget: { courseId: "c1", assignmentId: null }, testId: "study-setup-guide" });
+    expect(screen.getByTestId("study-setup-guide")).toContainElement(screen.getByTestId("guide-new-dialog"));
+    expect(screen.getByRole("heading", { name: "New study guide" })).toBeTruthy();
+    expect(screen.getByText("CS101 · Intro to CS")).toBeTruthy();
+    expect(screen.queryByTestId("guide-new-class")).toBeNull();
+  });
+
+  it("with a fixed class whose course list failed, brings the Class field back with Try again", async () => {
+    renderModal({ fixedClass: true, courses: [], coursesReady: false, coursesFailed: true, initialTarget: { courseId: "c1" } });
+    expect(await screen.findByTestId("guide-new-class-retry")).toBeTruthy();
+    expect(screen.getByTestId("guide-new-generate")).toBeDisabled();
+  });
+
+  it("the quick picks are a finger-sized target", async () => {
+    await modal();
+    expect(screen.getByTestId("guide-new-materials-all")).toHaveTwStyle({ minHeight: "32px" });
+  });
+
+  it("closes from the header's Close", async () => {
+    const user = await modal();
+    await user.click(screen.getByTestId("guide-new-close"));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

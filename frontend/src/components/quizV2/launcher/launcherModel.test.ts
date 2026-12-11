@@ -9,15 +9,11 @@ import {
   filesOf,
   homeHref,
   kindOf,
-  lengthChips,
-  masterySummary,
   conceptsTitle,
-  historyLine,
   minutesFor,
   newSessionHref,
   offeredPresets,
   pastSessionHref,
-  resumeLine,
   searched,
   shelves,
   subjectConcepts,
@@ -109,44 +105,6 @@ it("dates a quiz as Today or by its day", () => {
   expect(whenLabel("not a date", now)).toBe("");
 });
 
-it("has no resume line without an unfinished quiz", () => {
-  expect(resumeLine(null)).toBeNull();
-  expect(resumeLine({ session: null })).toBeNull();
-});
-
-it("titles an unfinished quiz as a finished one, and says how far in it is once", () => {
-  const concepts = [
-    { concept_id: "n1", name: "Recursion", mastery: 0.2 },
-    { concept_id: "n2", name: "Loops", mastery: 0.5 },
-    { concept_id: "n3", name: "Graphs", mastery: 0.8 },
-  ];
-  const session = { id: "qs_9" } as NonNullable<Parameters<typeof resumeLine>[0]>["session"];
-  expect(resumeLine({ session, progress: { answered: 3, total: 12 }, concepts })).toEqual({
-    id: "qs_9",
-    title: "Recursion · Loops +1 more",
-    conceptIds: ["n1", "n2", "n3"],
-    meta: "3 of 12 answered",
-  });
-  const finished = historyLine(
-    {
-      id: "qs_7",
-      course_id: "c1",
-      completed_at: new Date(2026, 10, 24, 9).toISOString(),
-      questions: 1,
-      answered: 1,
-      correct: 1,
-      concepts: concepts.map((c) => ({ ...c, before: null, after: null })) as never,
-    },
-    new Date(2026, 11, 8, 15),
-  );
-  expect(finished).toMatchObject({
-    title: "Recursion · Loops +1 more",
-    when: "Nov 24",
-    meta: "Nov 24 · 1 question",
-    score: "100%",
-  });
-});
-
 it("builds the home's address and the session's from it", () => {
   const from = new URLSearchParams("concept=n1&start=1&from=hub&return=%2Fstudy&course=c9");
   expect(homeHref(from, "c1")).toBe("/quiz?course=c1&from=hub&return=%2Fstudy");
@@ -168,22 +126,4 @@ it("estimates a quiz's minutes from its mix's recommended times", () => {
   // Best for next exam: 45 s and 90 s, so 67.5 s a question; 12 of them.
   expect(minutesFor(CONFIG, "ai_next_exam", "standard")).toBe(14);
   expect(minutesFor(CONFIG, "exam_style", "quick")).toBe(4);
-  expect(lengthChips(CONFIG).map((l) => l.label)).toEqual(["5", "12", "20"]);
-});
-
-it("sums up mastery: the average, then what needs attention", () => {
-  const weak = TILES.map((t) => (t.concept_id === "n1" ? { ...t, misconception: true } : t));
-  const all = new Set(TILES.map((t) => t.concept_id));
-  expect(masterySummary(weak, all, new Set(["n2"]))).toEqual({
-    percent: 38,
-    levels: { profic: 1, develop: 1, novice: 1, not_started: 1 },
-    line: "1 weak point · 1 due",
-  });
-  // Nothing flagged: name the concept furthest behind.
-  expect(masterySummary(TILES, new Set(["n2", "n3"]), new Set())).toEqual({
-    percent: 65,
-    levels: { profic: 1, develop: 1, novice: 0, not_started: 0 },
-    line: "Loops is furthest behind",
-  });
-  expect(masterySummary(TILES, new Set(), new Set())).toBeNull();
 });

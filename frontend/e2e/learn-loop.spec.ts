@@ -37,7 +37,7 @@ import { LOOP_STREAM_CAPTURE_SCRIPT, loopStreamCompleted, markLoopStream, readLo
 import { mintStorageState } from "./support/session";
 import { USER_CAPPED, USER_LOOP } from "./support/stack";
 import {
-  answeredChecks, idkThroughCheckIn, liveCheck, liveCheckCard, liveProbe, sendInComposer, startTopicSession, startTyped, typeInComposer,
+  answeredChecks, idkThroughCheckIn, liveCheck, liveCheckCard, liveProbe, LOOP_COURSE, sendInComposer, startTopicSession, startTyped, typeInComposer,
 } from "./support/tutor";
 import { saveTutorRow } from "./support/tutorRows";
 
@@ -1169,9 +1169,9 @@ test("budget cap: tutor chat pauses on /learn; review still serves and grades on
   expect(await page.getByText("[e2e-function-model]").count()).toBe(0); // no model turn ran
 
   // ── /study: review keeps working at the hard level ───────────────────────
-  // The queue is the Study hub's Review row, opened in its modal.
+  // The queue opens from the Study hub's Flashcards card ("Review now"), in its modal.
   await page.goto("/study");
-  await page.getByTestId("study-rail-review").click();
+  await page.getByTestId("study-tool-review").click();
   await expect(page.getByTestId("review-due-panel")).toBeVisible();
   await expect(page.getByTestId("review-item")).toContainText(CAPPED_CARD_FRONT);
   await page.getByTestId("review-flip").click();
@@ -1208,9 +1208,9 @@ test("Study: a never-rated card is a new card, and the queue keeps the student's
   );
   const { context, page } = await signIn(browser, USER_CAPPED, "Casey Cap");
   await page.goto("/study");
-  // The queue is the Study hub's Review row, opened in its modal.
+  // The queue opens from the Study hub's Flashcards card ("Review now"), in its modal.
   const served = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/review/next");
-  await page.getByTestId("study-rail-review").click();
+  await page.getByTestId("study-tool-review").click();
   const response = await served;
   // K17: the review is keyed on the student's local day (JS getTimezoneOffset)
   const offset = await page.evaluate(() => new Date().getTimezoneOffset());
@@ -1250,7 +1250,7 @@ test("Study: a check the grader could not grade moves on and comes back with wha
   const { context, page } = await signIn(browser, USER_CAPPED, "Casey Cap");
   try {
     await page.goto("/study");
-    await page.getByTestId("study-rail-review").click();
+    await page.getByTestId("study-tool-review").click();
     await expect(page.getByTestId("review-item")).toContainText("Binary Numbers");
     // The function-mode grader is unsure on this token on both slots: unavailable
     const typed = `a binary digit ${GRADER_UNSURE_TOKEN}`;
@@ -1505,9 +1505,10 @@ test("phone retention entry creates no pose until requested and respects real de
   await page.setViewportSize({ width: 320, height: 844 });
   let opens = 0;
   page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/learn/loop/posttest/start") opens += 1; });
-  await page.goto("/study");
-  // The retention check is the Study hub's rail row, opened in its modal.
-  await page.getByTestId("study-rail-retention").click();
+  // The hub with a course has no Review box (owner, 2026-12-11): the check's
+  // entry is the retention deep link (the nav dot's and the Dashboard's),
+  // which opens it in the hub's modal.
+  await page.goto(`/study?retention-course=${LOOP_COURSE}`);
   await expect(page.getByTestId("retention-open")).toBeEnabled();
   expect(opens).toBe(0);
   const response = page.waitForResponse((result) => new URL(result.url()).pathname === "/api/learn/loop/posttest/start");

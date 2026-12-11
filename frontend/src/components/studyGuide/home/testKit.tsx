@@ -1,18 +1,15 @@
 /**
- * Shared by the Study Guides home suites: fixtures, the mocks' defaults and
- * the page render. Test-only: nothing in the app imports it.
+ * Shared by the Study guides page suites: fixtures and the mocks' defaults.
+ * Test-only: nothing in the app imports it.
  *
  * Each suite declares its own `vi.mock(...)` blocks (they are hoisted per
  * file); this module then sees the same mocked modules the page does.
  */
 import { vi } from "vitest";
-import { render } from "@testing-library/react";
 
 import { getCourses, type EnrolledCourse } from "@/lib/api";
 import { createGuide, getGuideOptions, listGuides, planGuide } from "@/lib/studyGuide/api";
 import type { GuideCard, GuideOptions, GuidePlan, MaterialOption } from "@/lib/studyGuide/types";
-
-import { GuidesHome } from "./GuidesHome";
 
 export const mocks = {
   courses: vi.mocked(getCourses),
@@ -52,9 +49,9 @@ export const guide = (over: Partial<GuideCard> = {}): GuideCard => ({
   saved_at: null,
   new_materials: 0,
   bars: [
-    { title: "Loops", tier: "learning", weight: 30 },
-    { title: "Recursion", tier: "struggling", weight: 50 },
-    { title: "Variables", tier: "mastered", weight: 20 },
+    { title: "Loops", tier: "learning", weight: 30, read: false },
+    { title: "Recursion", tier: "struggling", weight: 50, read: false },
+    { title: "Variables", tier: "mastered", weight: 20, read: false },
   ],
   counts: { sections: 3, blocks: 7, practice: 2, minutes: 14 },
   ...over,
@@ -101,5 +98,3 @@ export function resetMocks() {
   mocks.plan.mockResolvedValue(PLAN);
   mocks.create.mockResolvedValue({ id: "g-new" });
 }
-
-export const renderHome = () => render(<GuidesHome now={NOW} />);

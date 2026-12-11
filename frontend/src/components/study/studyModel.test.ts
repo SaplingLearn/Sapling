@@ -9,14 +9,11 @@ import {
   classifyAssessment,
   readiness,
   conceptIdsForExam,
-  dueReviewsFromNext,
-  dueReviewsQuizHref,
   examQueue,
   examQueueFromNext,
   examScope,
   readinessBand,
   studyQueue,
-  quickReviews,
   daysTo,
   fmtDow,
 } from "./studyModel";
@@ -201,28 +198,6 @@ describe("readiness and queue", () => {
   });
   it("struggling comes before learning", () => {
     expect(studyQueue(cs).map(c => c.id)).toEqual(["b", "c"]);
-  });
-  it("quick reviews pick stale or weak studied concepts", () => {
-    const stale = conceptsForCourse(
-      [node("a", "mastered", 0.95, { last_studied_at: new Date(2026, 9, 20).toISOString() }),
-       node("b", "mastered", 0.95, { last_studied_at: new Date(2026, 10, 7).toISOString() })],
-      [], "c1", NOW,
-    );
-    const qr = quickReviews(stale, NOW);
-    expect(qr.map(x => x.t.id)).toEqual(["a"]);
-    expect(qr[0].ago).toBe(19);
-  });
-
-  it("dueReviewsFromNext keeps learner-next due order and skips unknown ids", () => {
-    const due = dueReviewsFromNext(cs, ["c", "missing", "b"], NOW);
-    expect(due.map(x => x.t.id)).toEqual(["c", "b"]);
-  });
-
-  it("dueReviewsQuizHref opens the course's Quick Reviews when something is due (W8.3b / W3.3c)", () => {
-    expect(dueReviewsQuizHref("c1", [])).toBeNull();
-    expect(dueReviewsQuizHref("c1", ["arr", "loop"])).toBe(
-      "/quiz?course=c1&from=link&return=%2Fstudy%3Fcourse%3Dc1&reviews=1",
-    );
   });
 });
 

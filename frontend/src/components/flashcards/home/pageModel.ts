@@ -6,10 +6,10 @@
  * flashcardsModel.ts and decksModel.ts.
  */
 import type { EnrolledCourse } from "@/lib/api";
-import { CONCEPTS_PARAM, START_PARAM, decodeConcepts } from "@/lib/toolHrefs";
+import { CARDS_OPTION_PARAMS, CONCEPTS_PARAM, START_PARAM, decodeConcepts } from "@/lib/toolHrefs";
 import { REVIEW_PARAM } from "../review/reviewSession";
 import { BUILD_PARAM } from "./buildSession";
-import type { Card, Draft } from "./flashcardsModel";
+import { PER_CONCEPT, emptyDraft, type Card, type Draft, type PerConcept } from "./flashcardsModel";
 
 // ── arrival ──────────────────────────────────────────────────────────────────
 
@@ -24,6 +24,37 @@ export interface Arrival {
   review: boolean;
   /** A reload inside the set builder (buildSession.ts). */
   build: boolean;
+  /** What a starting link asked of the review (toolHrefs
+   *  `CARDS_OPTION_PARAMS`: the Study hub's Flashcards setup). Only what the
+   *  link names; the rest keeps the draft's defaults. */
+  options: ArrivalOptions;
+}
+
+export interface ArrivalOptions {
+  onlyDue?: boolean;
+  shuffle?: boolean;
+  perConcept?: PerConcept;
+  title?: string;
+}
+
+/** The options a link names, each only when it is one the page knows. */
+export function parseOptions(params: Pick<URLSearchParams, "get">): ArrivalOptions {
+  const out: ArrivalOptions = {};
+  if (params.get(CARDS_OPTION_PARAMS.onlyDue) === "1") out.onlyDue = true;
+  if (params.get(CARDS_OPTION_PARAMS.shuffle) === "0") out.shuffle = false;
+  const per = Number(params.get(CARDS_OPTION_PARAMS.perConcept));
+  if (PER_CONCEPT.includes(per as PerConcept)) out.perConcept = per as PerConcept;
+  const title = (params.get(CARDS_OPTION_PARAMS.title) ?? "").trim();
+  if (title) out.title = title;
+  return out;
+}
+
+/** The draft a page opens on: the URL's concepts, with the options it named.
+ *  A link's title names the review (`deckTitle`) as a set's name does. */
+export function arrivalDraft(arrival: Pick<Arrival, "concepts" | "options">): Draft {
+  const { title, ...options } = arrival.options;
+  const draft = { ...emptyDraft(arrival.concepts), ...options };
+  return title ? { ...draft, name: title, givenName: title } : draft;
 }
 
 /**
@@ -44,6 +75,7 @@ export function parseArrival(params: Pick<URLSearchParams, "get">): Arrival {
     start: params.get(START_PARAM) === "1",
     review: params.get(REVIEW_PARAM) === "1",
     build: params.get(BUILD_PARAM) === "1",
+    options: parseOptions(params),
   };
 }
 

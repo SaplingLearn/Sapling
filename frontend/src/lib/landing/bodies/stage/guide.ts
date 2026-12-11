@@ -37,7 +37,7 @@ export function stageGuide(store: number): GuideDetail {
   );
   return {
     ...STRIP_GUIDE,
-    bars: sections.map(({ title, tier, weight }) => ({ title, tier, weight })),
+    bars: sections.map(({ title, tier, weight }) => ({ title, tier, weight, read: false })),
     content: {
       ...STRIP_GUIDE.content,
       takeaways: STRIP_GUIDE.content.takeaways.map(keepWhole),

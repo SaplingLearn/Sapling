@@ -11,6 +11,7 @@ import { courseColor, dotColor } from "./sessions";
 import { SidebarSessionRow } from "./SidebarSessionRow";
 import { SectionAction } from "./SectionAction";
 import { SECTION_LABEL } from "./sectionLabel";
+import { SIDEBAR_HEAD, SIDEBAR_LISTS, SIDEBAR_PANEL, SIDEBAR_ROW, SIDEBAR_SECTION, SIDEBAR_TITLE_ROW } from "./sidebarStyle";
 import { Button } from "@/components/ui";
 import {
   chatSideWhen, planMarkOf, planProgressWords, rowCourseOf, sidebarChats, sidebarPlans, type RowCourse, type SidebarChat,
@@ -18,17 +19,16 @@ import {
 
 export type { SidebarChat } from "./sidebarModel";
 
-/** A sidebar row (board 11 `.tz-row`): 34px, the current one raised. A course
+/** A sidebar row (./sidebarStyle.ts, shared with the Study sidebar). A course
  *  row centres its one line; a plan or chat row (`ROW_STACK`) sets its glyph
  *  and course dot on the title's first line (owner, 2026-12-05). */
-const ROW_BASE = "flex min-h-8.5 w-full cursor-pointer gap-2.25 rounded-sm border border-transparent bg-transparent px-2 py-1.25 text-left font-sans text-md text-text-dim transition-colors hover:bg-bg-soft hover:text-text aria-[current=true]:border-border aria-[current=true]:bg-bg-panel aria-[current=true]:font-semibold aria-[current=true]:text-text aria-[current=true]:shadow-sm";
-const ROW = `${ROW_BASE} items-center`;
-const ROW_STACK = `${ROW_BASE} items-start`;
+const ROW = `${SIDEBAR_ROW} items-center`;
+const ROW_STACK = `${SIDEBAR_ROW} items-start`;
 /** A glyph or dot box one title line high, so it sits on that line. */
 const ON_TITLE_LINE = "grid h-lh shrink-0 place-items-center";
 const ROW_TEXT = "flex min-w-0 flex-1 flex-col gap-px";
 const ROW_META = "min-w-0 flex-1 truncate text-sm font-normal text-text-muted";
-const SECTION = "flex flex-col gap-0.5";
+const SECTION = SIDEBAR_SECTION;
 const QUIET = "px-2 py-1 text-sm text-text-muted";
 function SectionHead({ label, onAll, allTestId }: { label: string; onAll?: () => void; allTestId?: string }) {
   return (
@@ -124,11 +124,10 @@ export function TutorSidebar<C extends SidebarChat>(props: TutorSidebarProps<C>)
   const { courses, query, setQuery, newDisabled, showNew, onNewPlan, onNewChat, onHide } = props;
   const courseOf = (id: string | null) => rowCourseOf(courses, id);
   return (
-    <nav aria-label="Tutor" data-testid="tutor-sidebar"
-      className="flex w-63 min-w-0 shrink-0 flex-col overflow-hidden border-r border-r-border bg-bg-subtle">
+    <nav aria-label="Tutor" data-testid="tutor-sidebar" className={SIDEBAR_PANEL}>
       {/* The head (title, New, search) stays put; only the lists scroll (PR #866 review). */}
-      <div className="flex shrink-0 flex-col gap-4.5 px-3 pt-4 pb-4.5">
-        <div className="flex items-center justify-between px-1.5">
+      <div className={SIDEBAR_HEAD}>
+        <div className={SIDEBAR_TITLE_ROW}>
           <h2 className="h-serif m-0 text-2xl font-medium tracking-[-0.01em]">Tutor</h2>
           <button type="button" onClick={onHide} aria-label="Hide tutor sidebar" data-testid="tutor-sidebar-hide"
             className={cn(GLYPH_BUTTON, "size-7.5")}>
@@ -151,9 +150,8 @@ export function TutorSidebar<C extends SidebarChat>(props: TutorSidebarProps<C>)
             testid="tutor-session-search" className="flex-none" />
         </div>
       </div>
-      {/* Only the lists scroll; their last rows fade out at the bottom edge, so a
-          long list reads as one that goes on rather than one cut off mid-row. */}
-      <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-y-auto px-3 pb-6 [mask-image:linear-gradient(to_bottom,black_calc(100%-var(--spacing)*8),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
+      {/* Only the lists scroll, fading out at the bottom edge (SIDEBAR_LISTS). */}
+      <div className={SIDEBAR_LISTS}>
         <CourseList courses={courses} courseId={props.courseId} onCourse={props.onCourse} />
         <PlanList plans={props.plans} query={query} onPlan={props.onPlan} onPlans={props.onPlans} courseOf={courseOf} />
         <ChatList {...props} courseOf={courseOf} />

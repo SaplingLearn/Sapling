@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FLASHCARDS_RATINGS } from '@/lib/landing/features/flashcards';
-import { CARD_HOLD, REEL, REVIEW, SETS, SHOTS, TOP, stepOf } from './script';
+import { CARD_HOLD, REEL, REVIEW, SHOTS, TOP, stepOf } from './script';
 
 const calls = (i: number) => (SHOTS[i].acts ?? []).map((a) => a.call);
 
@@ -31,9 +31,9 @@ describe('the Flashcards recording’s script', () => {
     }
   });
 
-  it('opens on the home, scrolls to the decks and plays Due today', () => {
+  it('opens on the list and reviews the cards due from its top', () => {
     expect(SHOTS[0].to).toBeNull();
-    expect(SHOTS[1].to).toBe(SETS);
+    expect(SHOTS[1].to).toBeNull();
     expect(calls(1)).toEqual(['aim:play', 'press:play', 'play']);
   });
 

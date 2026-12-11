@@ -7,7 +7,7 @@
  *   started. That is where you browse decks, pick what to quiz or find a
  *   guide. Quiz and Flashcards open on this course; Study Guide opens the
  *   Study Guides home, which lists every class's guides.
- *   A concept's "..." menu, the Up Next block and Quick Reviews go straight
+ *   A concept's "..." menu, and the Up Next block go straight
  *   INTO it: the quiz starts on that concept, flashcards open on its deck
  *   (`start=1`).
  * The hub owns "which course"; Quiz and Flashcards open on it and come back
@@ -16,10 +16,11 @@
  */
 import React from "react";
 import { useRouter } from "next/navigation";
-import { handoffLearnHref } from "@/lib/learningHandoffs";
 import { buildQuizHref } from "@/lib/quiz/source";
 import { MOTION } from "@/lib/designTokens";
+import { markToolHandoff } from "@/lib/toolArrival";
 import { flashcardsHref, studyGuideHref, studyHref } from "@/lib/toolHrefs";
+import { clovPlanHref } from "./setup/clov";
 
 export type ToolKey = "quiz" | "cards" | "guide";
 
@@ -45,16 +46,19 @@ export interface ToolNav {
   quizHref: (conceptId: string) => string;
   /** Flashcards started on these concepts' decks. */
   cardsHref: (conceptNames: string[]) => string;
-  /** Tutor session on one concept (W3.4 Continue learning). */
+  /** Learn one concept with Clov: the Tutor's New plan on it (./setup/clov.ts). */
   learnHref: (conceptId: string, conceptName: string) => string;
 }
 
 export function useToolNav(courseId: string): ToolNav {
   const router = useRouter();
   // Leaving for a tool fades the hub out first, so the tool's arrival
-  // (`tool-enter`) reads as one hand-off rather than a cut.
+  // (`tool-enter`) reads as one hand-off rather than a cut. The mark tells
+  // whatever the tool paints first (its skeleton, then its page) to be that
+  // one arrival (lib/toolArrival.ts).
   const [leaving, setLeaving] = React.useState(false);
   const leaveTo = React.useCallback((href: string) => {
+    markToolHandoff(href);
     const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduce) { router.push(href); return; }
     setLeaving(true);
@@ -69,7 +73,7 @@ export function useToolNav(courseId: string): ToolNav {
       buildQuizHref({ concept: conceptId }, { kind: "link", returnTo: studyHref(courseId) }, { start: true }),
     cardsHref: names => flashcardsHref(courseId, names, { start: true }),
     learnHref: (conceptId, conceptName) =>
-      handoffLearnHref({ conceptId, conceptName, courseId }),
+      clovPlanHref({ courseId, conceptId, conceptName }),
   }), [leaving, leaveTo, courseId]);
 }
 
