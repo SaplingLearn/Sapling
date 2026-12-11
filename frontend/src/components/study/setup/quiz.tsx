@@ -2,11 +2,11 @@
  * The Study hub's Quiz tool (./types.ts): its card, its bar's rows and Start,
  * and its More options dialog.
  *
- * Settings: what the quiz is on (the hub's exam, another exam, the whole
- * course, or a hand pick), its length and its style, and the custom mix's
- * question types. The bar offers the style and the length, as the quiz home's
- * Start card does (its tiles and pictures); what it is on follows the hub, and
- * a hand pick, another exam or a custom mix are More options'. Lengths, counts,
+ * Settings: what the quiz is on (the hub's pick, or a hand pick), its length
+ * and its style, and the custom mix's question types. The bar offers the
+ * style and the length, as the quiz home's Start card does (its tiles and
+ * pictures); what it is on follows the hub, and a hand pick, a custom mix or
+ * copying an exam's format are More options'. Lengths, counts,
  * style names and minutes are always the quiz config's (./quizModel.ts).
  * Start makes one `POST /sessions` with the saved settings and goes to the
  * session through the hub's fade (./useQuizTool.ts); the dialog is

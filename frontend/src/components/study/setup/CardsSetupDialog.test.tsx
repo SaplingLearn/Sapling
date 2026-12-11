@@ -32,6 +32,7 @@ import { createFlashcardSet, listFlashcardSets, suggestFlashcardSet, type Flashc
 import { prefetchReads } from "@/lib/readCache";
 import { reads } from "@/lib/screenReads";
 import { getTopicChecklist, type TopicChecklist } from "@/lib/topicChecklistApi";
+import crisisFixture from "@/test-utils/crisisSupport.json";
 import { ToastProvider } from "../../ToastProvider";
 import { cardsSetup } from "./cards";
 import { CardsSetupDialog } from "./CardsSetupDialog";
@@ -79,56 +80,69 @@ function open(settings: CardsSettings = CARDS_DEFAULTS, c: ToolContext = ctx()) 
 
 const row = (name: string) => screen.findByRole("checkbox", { name: new RegExp(`^${name}`) });
 const foot = () => screen.getByTestId("study-setup-cards-foot").textContent;
-const total = () => screen.getByTestId("study-setup-cards-total").textContent;
+const picked = () => screen.getByTestId("study-setup-cards-picked").textContent;
 
-describe("the Flashcards setup dialog", () => {
-  it("opens on the hub's scope, grouped by unit, and its total follows the ticks", async () => {
+describe("the Flashcard options dialog", () => {
+  it("opens on the hub's pick, says where it starts from, and its footer follows the ticks", async () => {
     const { user } = open();
     expect(screen.getByTestId("study-setup-cards")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Practice flashcards" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Flashcard options" })).toBeInTheDocument();
+    expect(screen.getByTestId("study-setup-cards-from")).toHaveTextContent("Starts from Midterm 1, as picked on the Study page");
     expect(await row("Variables")).toHaveAttribute("aria-checked", "true");
     expect(await row("Recursion")).toHaveAttribute("aria-checked", "true");
     expect(await row("Sorting")).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByText("Intro to CS", { exact: false })).toBeInTheDocument();
-    expect(total()).toBe("3 cards");
+    expect(await row("Variables")).toHaveTextContent("2 cards · 1 to review");
+    expect(await row("Sorting")).toHaveTextContent("No cards yet");
+    expect(picked()).toBe("2 of 5 picked");
     expect(foot()).toBe("3 cards · ready now");
-    // A concept with no cards: 5 new ones (the default) get written first.
+    // A concept with no cards: the bar's new cards per concept get written first.
     await user.click(await row("Sorting"));
-    expect(total()).toBe("8 cards");
+    expect(picked()).toBe("3 of 5 picked");
     expect(foot()).toBe("8 cards · 5 new ones get written first");
-    await user.click(screen.getByRole("radio", { name: "3" }));
-    expect(total()).toBe("6 cards");
-    // A whole unit at once, with its mixed state.
+    // A whole unit at once.
     const unit = screen.getByRole("checkbox", { name: "Select all of Your own" });
     expect(unit).toHaveAttribute("aria-checked", "false");
     await user.click(unit);
     expect(await row("CS Basics")).toHaveAttribute("aria-checked", "true");
   });
 
-  it("Only what's due never writes cards, and is not offered when due dates are untracked", async () => {
+  it("sets only what the cards cover: no order, no new cards per concept, no 'only what's due'", async () => {
+    const { user } = open({ ...CARDS_DEFAULTS, perConcept: 3 });
+    await user.click(await row("Sorting"));
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByText(/only what's due/i)).toBeNull();
+    expect(screen.queryByText(/shuffle/i)).toBeNull();
+    // The bar's 3 per concept is what the footer counts.
+    expect(foot()).toBe("6 cards · 3 new ones get written first");
+  });
+
+  it("says it starts from the whole course when the hub picked no exam", async () => {
+    open(CARDS_DEFAULTS, ctx({ exam: null, scopeConceptIds: ["n1", "n2", "n3", "n4"] }));
+    expect(screen.getByTestId("study-setup-cards-from")).toHaveTextContent("Starts from all of CS101, as picked on the Study page");
+    expect(await row("Sorting")).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("Select all ticks every concept; Clear empties the pick, and the footer says why nothing can start", async () => {
     const { user } = open();
     await row("Variables");
-    await user.click(screen.getByRole("switch", { name: "Only what's due" }));
-    expect(total()).toBe("2 cards");
-    expect(screen.getByText("2 to review across your pick")).toBeInTheDocument();
-    await user.click(await row("Sorting"));
-    expect(foot()).toBe("2 cards · ready now");
+    await user.click(screen.getByRole("button", { name: "Select all" }));
+    expect(picked()).toBe("5 of 5 picked");
+    for (const name of ["Variables", "Recursion", "Sorting", "Pointers", "CS Basics"]) expect(await row(name)).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: "Select all" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(picked()).toBe("0 of 5 picked");
+    expect(foot()).toBe("Pick at least one concept to practice.");
+    expect(screen.getByTestId("study-setup-cards-foot")).toHaveClass("text-warn");
+    expect(screen.getByTestId("study-setup-cards-start")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
   });
 
-  it("hides Only what's due without due dates", async () => {
-    vi.mocked(getFlashcards).mockResolvedValue({ flashcards: CARDS.map(c => ({ ...c, due_at: null })) } as never);
-    open();
-    await row("Variables");
-    expect(screen.queryByRole("switch", { name: "Only what's due" })).toBeNull();
-    expect(screen.getByRole("switch", { name: "Shuffle" })).toHaveAttribute("aria-checked", "true");
-  });
-
-  it("Start keeps the settings and leaves for the page's starting link", async () => {
-    const { user, onSave, onClose, ctx: c } = open();
+  it("Start keeps the pick with the bar's order and leaves for the page's starting link", async () => {
+    const { user, onSave, onClose, ctx: c } = open({ ...CARDS_DEFAULTS, shuffle: false });
     await user.click(await row("Sorting"));
-    await user.click(screen.getByRole("switch", { name: "Shuffle" }));
     await user.click(screen.getByTestId("study-setup-cards-start"));
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ concepts: ["Sorting", "Variables", "Recursion"], shuffle: false }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ concepts: ["Sorting", "Variables", "Recursion"], shuffle: false, perConcept: 5 }));
     expect(onClose).toHaveBeenCalled();
     expect(c.onNavigate).toHaveBeenCalledWith("/flashcards?course=c1&concepts=Sorting%7CVariables%7CRecursion&start=1&shuffle=0");
   });
@@ -142,39 +156,57 @@ describe("the Flashcards setup dialog", () => {
     expect(c.onNavigate).not.toHaveBeenCalled();
   });
 
-  it("cannot start with nothing ticked", async () => {
-    const { user } = open();
-    await row("Variables");
-    await user.click(screen.getByRole("button", { name: "Clear" }));
-    expect(foot()).toBe("Pick at least one concept to practice.");
-    expect(screen.getByTestId("study-setup-cards-start")).toBeDisabled();
-  });
-
-  it("a set chip loads the set; naming the pick saves it as one", async () => {
+  it("a set chip loads the set: ticks its concepts and fills the name; a changed set updates or saves as new", async () => {
     vi.mocked(createFlashcardSet).mockImplementation(async (_u, set) => ({ set: { ...SET, id: "s9", ...set, exam_id: set.exam_id ?? null } as FlashcardSet }));
     const { user } = open();
+    expect(await screen.findByText("Load one to review it or change it")).toBeInTheDocument();
     const chip = await screen.findByTestId("study-setup-cards-set-s2");
-    expect(chip).toHaveTextContent("Pointers only · 1");
+    expect(chip).toHaveTextContent("Pointers only · 1 card");
+    expect(screen.queryByTestId("study-setup-cards-set-auto:all")).toBeNull();
     await user.click(chip);
     expect(chip).toHaveAttribute("aria-pressed", "true");
     expect(await row("Pointers")).toHaveAttribute("aria-checked", "true");
     expect(await row("Variables")).toHaveAttribute("aria-checked", "false");
-    // A loaded set that changed: update it, or save a copy.
+    expect(screen.getByLabelText("Set name")).toHaveValue("Pointers only");
+    expect(foot()).toBe("1 card · ready now");
     await user.click(await row("Variables"));
     expect(screen.getByRole("button", { name: "Update set" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Save as new" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Save as new" }));
     await waitFor(() => expect(createFlashcardSet).toHaveBeenCalledWith("u1", expect.objectContaining({ name: "Pointers only", concepts: ["Pointers", "Variables"], course_id: "c1" })));
   });
 
-  it("'All of' ticks the concepts that have cards, so it writes none", async () => {
+  it("naming the pick saves it as a set", async () => {
+    vi.mocked(createFlashcardSet).mockImplementation(async (_u, set) => ({ set: { ...SET, id: "s9", ...set, exam_id: set.exam_id ?? null } as FlashcardSet }));
     const { user } = open();
-    await user.click(await screen.findByTestId("study-setup-cards-set-auto:all"));
-    expect(await row("Sorting")).toHaveAttribute("aria-checked", "false");
-    expect(foot()).toMatch(/ready now$/);
+    await row("Variables");
+    const note = screen.getByTestId("study-setup-cards-name-note");
+    expect(note).toHaveTextContent("Name it to save it as a set.");
+    const saveSet = screen.getByRole("button", { name: "Save as a set" });
+    expect(saveSet).toBeDisabled();
+    await user.type(screen.getByLabelText("Set name"), "Midterm mix");
+    expect(note).toHaveTextContent("Saved sets show on the Flashcards page and here.");
+    await user.click(saveSet);
+    await waitFor(() => expect(createFlashcardSet).toHaveBeenCalledWith("u1", expect.objectContaining({
+      name: "Midterm mix", concepts: ["Variables", "Recursion"], course_id: "c1", options: { only_due: false, shuffle: true },
+    })));
+    expect(await screen.findByText('Saved "Midterm mix".')).toBeInTheDocument();
   });
 
-  it("describing a set ticks what the server matched, and says when nothing did", async () => {
+  it("'only what's due' is never applied: not from older settings, not from a loaded set", async () => {
+    vi.mocked(listFlashcardSets).mockResolvedValue({ sets: [{ ...SET, id: "s3", name: "Due set", concepts: ["Variables", "Recursion"], options: { only_due: true, shuffle: true } }] });
+    const { user, onSave, ctx: c } = open({ ...CARDS_DEFAULTS, onlyDue: true } as CardsSettings);
+    await row("Variables");
+    // Every card of the pick, not the 2 waiting for review.
+    expect(foot()).toBe("3 cards · ready now");
+    await user.click(await screen.findByTestId("study-setup-cards-set-s3"));
+    expect(foot()).toBe("3 cards · ready now");
+    await user.click(screen.getByTestId("study-setup-cards-start"));
+    const kept = onSave.mock.calls[0][0] as Record<string, unknown>;
+    expect(kept).not.toHaveProperty("onlyDue");
+    expect(c.onNavigate).toHaveBeenCalledWith(expect.not.stringContaining("due=1"));
+  });
+
+  it("Sort it ticks what the server matched and says so, and says when nothing did", async () => {
     vi.mocked(suggestFlashcardSet)
       .mockResolvedValueOnce({ name: "Sorting drill", concepts: [{ name: "sorting", course_id: "c1", source: "named", confidence: 1 }], considered: 4, backend: "function" })
       .mockResolvedValueOnce({ name: "", concepts: [], considered: 4, backend: "function" });
@@ -183,7 +215,7 @@ describe("the Flashcards setup dialog", () => {
     const field = screen.getByRole("textbox", { name: "Describe a set" });
     await user.type(field, "sorting please");
     await user.click(screen.getByRole("button", { name: "Sort it" }));
-    await waitFor(() => expect(screen.getByTestId("study-setup-cards-note")).toHaveTextContent("Sorted 1 of 4 concepts"));
+    await waitFor(() => expect(screen.getByTestId("study-setup-cards-note")).toHaveTextContent("Ticked 1 concept for “Sorting drill”."));
     expect(await row("Sorting")).toHaveAttribute("aria-checked", "true");
     expect(await row("Variables")).toHaveAttribute("aria-checked", "false");
     expect(screen.getByLabelText("Set name")).toHaveValue("Sorting drill");
@@ -194,10 +226,22 @@ describe("the Flashcards setup dialog", () => {
     expect(await row("Sorting")).toHaveAttribute("aria-checked", "true");
   });
 
+  it("a description the crisis screen answered shows the support card and ticks nothing", async () => {
+    vi.mocked(suggestFlashcardSet).mockResolvedValueOnce({ name: "", concepts: [], considered: 0, backend: "function", crisis_support: crisisFixture } as never);
+    const { user } = open();
+    await row("Variables");
+    await user.type(screen.getByRole("textbox", { name: "Describe a set" }), "something hard");
+    await user.click(screen.getByRole("button", { name: "Sort it" }));
+    expect(await screen.findByTestId("crisis-support-card")).toBeInTheDocument();
+    expect(await row("Variables")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("study-setup-cards-note")).toHaveTextContent("");
+  });
+
   it("offers nothing over a card list it could not read", async () => {
     vi.mocked(getFlashcards).mockRejectedValue(new Error("down"));
     open();
     expect(await screen.findByText("Couldn't load your flashcards")).toBeInTheDocument();
+    expect(foot()).toBe("Your cards could not be read, so nothing can start yet.");
     expect(screen.getByTestId("study-setup-cards-start")).toBeDisabled();
     expect(screen.getByTestId("study-setup-cards-save")).toBeDisabled();
   });
@@ -228,14 +272,15 @@ describe("cardsSetup on the hub's bar", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it("Start says why instead of opening on nothing", async () => {
+  it("a kept 'only what's due' no longer limits Start: a concept with no cards gets some written", async () => {
     await hubReads();
     const c = ctx({ scopeConceptIds: ["n3"] });
-    const settings = { ...CARDS_DEFAULTS, onlyDue: true };
+    const settings = cardsSetup.normalize({ onlyDue: true }, c)!;
+    expect(cardsSetup.summary(settings, c)).toBe("Midterm 1 · 0 cards");
     const { result } = renderHook(() => cardsSetup.useStart(settings, c));
     act(() => result.current.start());
-    expect(c.onNavigate).not.toHaveBeenCalled();
-    expect(result.current.error).toBe("Nothing in this selection is due right now.");
+    expect(c.onNavigate).toHaveBeenCalledWith("/flashcards?course=c1&concepts=Sorting&start=1");
+    expect(result.current.error).toBeNull();
     expect(within(document.body).queryByRole("dialog")).toBeNull();
   });
 

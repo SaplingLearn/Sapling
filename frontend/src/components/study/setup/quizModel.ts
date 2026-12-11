@@ -1,6 +1,6 @@
 /**
  * The Study hub's Quiz tool, worked out before anything is drawn or sent
- * (setup/quiz.tsx is the tool; ./QuizSetupDialog.tsx its Change dialog).
+ * (setup/quiz.tsx is the tool; ./QuizSetupDialog.tsx its More options dialog).
  *
  * Pure. What a student last chose is kept as `QuizSettings` (browser storage,
  * ./toolSettings.ts) and holds no number the quiz config gives: a length and a
@@ -24,7 +24,6 @@ import type {
 import {
   defaultLength,
   defaultPreset,
-  examsIn,
   minutesFor,
   offeredPresets,
   questionsIn,
@@ -68,8 +67,9 @@ export interface QuizSettings {
 const titleKey = (title: string) => title.trim().replace(/\s+/g, " ").toLowerCase();
 export const sameTitle = (a: string, b: string) => titleKey(a) === titleKey(b);
 
-/** The hub's exam as a subject, or the whole course when none is selected. */
-function hubSubject(ctx: Pick<ToolContext, "exam">): QuizSubject {
+/** The hub's exam as a subject, or the whole course when none is selected:
+ *  what "Follow the Study page" is on. */
+export function hubSubject(ctx: Pick<ToolContext, "exam">): QuizSubject {
   return ctx.exam ? { kind: "exam", id: ctx.exam.id, title: ctx.exam.title } : { kind: "course" };
 }
 
@@ -282,79 +282,55 @@ export function quizSummary(
   return parts.join(" · ");
 }
 
-/** "Multiple choice, short answer, explain": a mix's types by the config's
- *  names, the first one capitalised. */
-export function mixText(config: QuizV2Config, types: readonly string[]): string {
-  const names = config.types.filter((t) => types.includes(t.key)).map((t) => t.name);
-  return names.map((n, i) => (i === 0 ? n : n.charAt(0).toLowerCase() + n.slice(1))).join(", ");
-}
-
-/** What the quiz is on, after "on": "Midterm Exam 1 · 7 concepts". "Whole
- *  course" sends only its neediest concepts, and says so. */
-export function subjectPhrase(subject: QuizSubject, concepts: number): string {
-  if (subject.kind === "exam") return `${subject.title} · ${plural(concepts, "concept")}`;
-  if (subject.kind === "own") return `your pick · ${plural(concepts, "concept")}`;
-  return `the whole course · the ${plural(concepts, "concept")} that need the most work`;
-}
-
-/** "Most questions go to": the neediest of what is sent. */
-export function topConcepts(concepts: QuizV2ConceptTile[], n = 4): QuizV2ConceptTile[] {
-  return byNeed(concepts).slice(0, n);
-}
-
 /** A concept's mastery as the list shows it: "55%", or "New" before any. */
 export function masteryLabel(tile: QuizV2ConceptTile): string {
   return tile.mastery > 0 ? `${Math.round(tile.mastery * 100)}%` : "New";
 }
 
-// ── the dialog's "Studying for" ─────────────────────────────────────────────
 
-export interface SubjectOption {
-  key: string;
-  subject: QuizSubject;
-  label: string;
-  sub: string;
+// ── the More options dialog ─────────────────────────────────────────────────
+
+/** The hub's pick, as a sentence reads it: "Midterm 1", "the whole course". */
+export function hubPickName(ctx: Pick<ToolContext, "exam">): string {
+  return ctx.exam ? ctx.exam.title : "the whole course";
 }
 
-export const OWN_KEY = "own";
-const COURSE_KEY = "course";
-
-export function subjectKey(subject: QuizSubject): string {
-  if (subject.kind === "exam") return `exam:${titleKey(subject.title)}`;
-  return subject.kind === "own" ? OWN_KEY : COURSE_KEY;
+/** The dialog's subtitle: what the quiz starts from. */
+export function startsFrom(ctx: Pick<ToolContext, "exam">): string {
+  return `Starts from ${hubPickName(ctx)}, as picked on the Study page`;
 }
 
-/**
- * The exams first (the hub's selected one leading, then each other exam
- * `/setup` names), the whole course, then a hand pick. `/setup` carries exam
- * titles and no dates, so an exam's line counts its concepts.
- */
-export function subjectOptions(
+/** "Follow the Study page"'s line: the hub's pick and how many concepts it
+ *  sends at this length ("Midterm 1 · 2 concepts"). */
+export function followSub(
   ctx: Pick<ToolContext, "exam" | "scopeConceptIds">,
   tiles: QuizV2ConceptTile[],
-  picked: number,
-): SubjectOption[] {
-  const exams: QuizSubject[] = ctx.exam ? [hubSubject(ctx)] : [];
-  for (const title of examsIn(tiles)) {
-    if (!exams.some((e) => e.kind === "exam" && sameTitle(e.title, title))) exams.push({ kind: "exam", id: null, title });
-  }
-  return [
-    ...exams.map((subject) => ({
-      key: subjectKey(subject),
-      subject,
-      label: subjectChip(subject),
-      sub: plural(subjectTiles(subject, ctx, tiles, 0).length, "concept"),
-    })),
-    { key: COURSE_KEY, subject: { kind: "course" }, label: "Whole course", sub: "Weakest concepts first" },
-    { key: OWN_KEY, subject: { kind: "own", concepts: [] }, label: "My own pick", sub: picked > 0 ? `${picked} picked` : "Choose concepts" },
-  ];
+  questions: number,
+): string {
+  const name = ctx.exam ? ctx.exam.title : "Whole course";
+  return `${name} · ${plural(subjectTiles(hubSubject(ctx), ctx, tiles, questions).length, "concept")}`;
 }
 
-/** Each style's line: the config's, or which exam "Best for next exam" is
- *  matched to, or what the custom mix asks. */
-export function styleSub(preset: QuizV2Preset, examTitle: string | null): string | undefined {
-  if (preset.blurb) return preset.blurb;
-  if (preset.key === "ai_next_exam" && examTitle) return `Matched to ${examTitle}`;
-  if (preset.key === CUSTOM_PRESET) return "Pick the types";
-  return undefined;
+/** "My own pick"'s line. */
+export function ownSub(picked: number): string {
+  return picked > 0 ? `${picked} picked` : "Choose concepts";
+}
+
+/** A preset's name by its key ("Best for next exam"); "" when unknown. */
+export function presetName(config: QuizV2Config, key: string): string {
+  return config.presets.find((p) => p.key === key)?.name ?? "";
+}
+
+/** The footer's line: "12 questions on Midterm 1 · about 16 min". */
+export function footerSummary(subject: QuizSubject, resolved: ResolvedQuiz): string {
+  const on =
+    subject.kind === "exam" ? subject.title
+      : subject.kind === "own" ? `your ${plural(resolved.concepts.length, "concept")}`
+        : "the whole course";
+  return `${resolved.questions} questions on ${on} · about ${resolved.minutes} min`;
+}
+
+/** The footer's line while an exam's format is copied. */
+export function copySummary(resolved: ResolvedQuiz, fileName: string): string {
+  return `Up to ${resolved.questions} questions in the format of ${fileName}`;
 }

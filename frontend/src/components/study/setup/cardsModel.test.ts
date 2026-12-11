@@ -7,7 +7,6 @@ import {
   cardsStartFor,
   draftFromSettings,
   footLine,
-  newCardsNote,
   normalizeCards,
   pickNames,
   pickTitle,
@@ -42,9 +41,15 @@ describe("normalizeCards", () => {
   });
 
   it("keeps what is valid and falls back for the rest", () => {
-    expect(normalizeCards({ concepts: [" Recursion ", "recursion", "", 4], onlyDue: true, shuffle: false, perConcept: 10, setId: "s1", name: " Mix ", examId: "" }))
-      .toEqual({ concepts: ["Recursion"], custom: [], onlyDue: true, shuffle: false, perConcept: 10, setId: "s1", name: "Mix", examId: null });
+    expect(normalizeCards({ concepts: [" Recursion ", "recursion", "", 4], shuffle: false, perConcept: 10, setId: "s1", name: " Mix ", examId: "" }))
+      .toEqual({ concepts: ["Recursion"], custom: [], shuffle: false, perConcept: 10, setId: "s1", name: "Mix", examId: null });
     expect(normalizeCards({ concepts: [], perConcept: 7 })).toEqual(CARDS_DEFAULTS);
+  });
+
+  it("drops an 'only what's due' kept by an older version: the hub no longer offers it", () => {
+    const kept = normalizeCards({ concepts: ["Recursion"], onlyDue: true });
+    expect(kept).not.toHaveProperty("onlyDue");
+    expect(normalizeCards({ onlyDue: true })).toEqual(CARDS_DEFAULTS);
   });
 });
 
@@ -61,27 +66,18 @@ describe("what a pick holds", () => {
     expect(picked).toEqual(["Recursion", "CS Basics", "Graphs"]);
   });
 
-  it("counts cards, the ones waiting, and what Start would write", () => {
+  it("counts every card (waiting or not) and what Start would write", () => {
     const d = data();
-    const all = summarizePick(["Variables", "Sorting"], { onlyDue: false, perConcept: 3 }, d.model);
-    expect(all).toMatchObject({ cards: 2, waiting: 1, missing: ["Sorting"], fresh: 3, onlyDue: false });
+    const all = summarizePick(["Variables", "Sorting"], { perConcept: 3 }, d.model);
+    expect(all).toEqual({ names: ["Variables", "Sorting"], cards: 2, missing: ["Sorting"], fresh: 3 });
     expect(footLine(all)).toBe("5 cards · 3 new ones get written first");
-    expect(newCardsNote(all)).toBe("Made for the 1 with no cards");
-    // Only what's due never generates.
-    const due = summarizePick(["Variables", "Sorting"], { onlyDue: true, perConcept: 3 }, d.model);
-    expect(due).toMatchObject({ cards: 1, fresh: 0, onlyDue: true });
-    expect(footLine(due)).toBe("1 card · ready now");
+    expect(footLine(summarizePick(["Variables"], { perConcept: 3 }, d.model))).toBe("2 cards · ready now");
   });
 
-  it("with due dates untracked, Only what's due is not applied", () => {
-    const d = data(CARDS.map(c => ({ ...c, due_at: null })));
-    expect(summarizePick(["Variables"], { onlyDue: true, perConcept: 5 }, d.model)).toMatchObject({ onlyDue: false, cards: 2 });
-  });
-
-  it("refuses what would open on nothing", () => {
+  it("refuses only an empty pick: a concept with no cards gets some written", () => {
     const d = data();
     expect(startProblem(summarizePick([], CARDS_DEFAULTS, d.model))).toBe("Pick at least one concept to practice.");
-    expect(startProblem(summarizePick(["Sorting"], { onlyDue: true, perConcept: 5 }, d.model))).toBe("Nothing in this selection is due right now.");
+    expect(footLine(summarizePick([], CARDS_DEFAULTS, d.model))).toBe("Pick at least one concept to practice.");
     expect(startProblem(summarizePick(["Sorting"], CARDS_DEFAULTS, d.model))).toBeNull();
   });
 
@@ -104,27 +100,37 @@ describe("Start", () => {
     expect(out).toEqual({ href: "/flashcards?course=c1&concepts=Recursion&start=1" });
   });
 
-  it("says why instead of leaving for nothing", () => {
-    expect(cardsStartFor(settings({ concepts: ["Sorting"], onlyDue: true }), ctx(), data())).toEqual({ error: "Nothing in this selection is due right now." });
+  it("says why instead of leaving for nothing (a course with no concepts)", () => {
+    const empty = cardsData({ nodes: [], edges: [], cards: [], courseId: "c1", now: NOW });
+    expect(cardsStartFor(settings(), ctx(), empty)).toEqual({ error: "Pick at least one concept to practice." });
+  });
+
+  it("a kept 'only what's due' no longer limits Start: it reviews everything and writes what is missing", () => {
+    const kept = normalizeCards({ concepts: ["Sorting"], onlyDue: true })!;
+    expect(cardsStartFor(kept, ctx(), data())).toEqual({ href: "/flashcards?course=c1&concepts=Sorting&start=1" });
+    expect(cardsStartFor({ ...kept, onlyDue: true } as CardsSettings, ctx(), null)).toEqual({ href: "/flashcards?course=c1&concepts=Sorting&start=1" });
   });
 
   it("before the hub's reads are in: a named pick still starts, the scope opens the list", () => {
-    expect(cardsStartFor(settings({ concepts: ["Recursion"], onlyDue: true }), ctx(), null))
-      .toEqual({ href: "/flashcards?course=c1&concepts=Recursion&start=1&due=1" });
+    expect(cardsStartFor(settings({ concepts: ["Recursion"] }), ctx(), null))
+      .toEqual({ href: "/flashcards?course=c1&concepts=Recursion&start=1" });
     expect(cardsStartFor(settings(), ctx(), null)).toEqual({ href: "/flashcards?course=c1" });
   });
 });
 
 describe("the bar's line", () => {
-  it("says what the cards are on and how many (never 'due')", () => {
-    expect(cardsSummary(settings({ onlyDue: true }), ctx(["n1", "n2"], { id: "e1", title: "Midterm 1" }), data())).toBe("Midterm 1 · 2 to review");
+  it("says what the cards are on and how many (never 'due' or 'to review')", () => {
+    const exam = ctx(["n1", "n2"], { id: "e1", title: "Midterm 1" });
+    expect(cardsSummary(settings(), exam, data())).toBe("Midterm 1 · 3 cards");
+    // An older kept "only what's due" counts every card all the same.
+    expect(cardsSummary(normalizeCards({ onlyDue: true })!, exam, data())).toBe("Midterm 1 · 3 cards");
     const made = cardsSummary(settings({ concepts: ["Sorting", "Variables"], perConcept: 3, shuffle: false }), ctx(), data());
     expect(made).toBe("2 concepts · 2 cards");
     expect(made).not.toMatch(/due/i);
   });
 
   it("without the hub's reads, says what they are on alone", () => {
-    expect(cardsSummary(settings({ name: "Mix", onlyDue: true }), ctx(), null)).toBe("Mix · Reviews only");
+    expect(cardsSummary(settings({ name: "Mix" }), ctx(), null)).toBe("Mix");
     expect(cardsSummary(settings(), ctx(), null)).toBe("All of CS101");
   });
 });
@@ -140,10 +146,20 @@ describe("the dialog's draft", () => {
   it("keeps the scope as the scope, and anything else as names in the map's order", () => {
     const d = data(CARDS, ["Graphs"]);
     const scope = ["Recursion", "Variables"];
-    expect(settingsFromDraft({ ...emptyDraft(), selected: ["Variables", "Recursion"] }, scope, d.model.columns).concepts).toBeNull();
-    const kept = settingsFromDraft({ ...emptyDraft(), selected: ["Graphs", "Recursion", "Variables"], custom: ["Graphs"], perConcept: 10 }, scope, d.model.columns);
+    const bar = { shuffle: true, perConcept: 10 as const };
+    expect(settingsFromDraft({ ...emptyDraft(), selected: ["Variables", "Recursion"] }, scope, d.model.columns, bar).concepts).toBeNull();
+    const kept = settingsFromDraft({ ...emptyDraft(), selected: ["Graphs", "Recursion", "Variables"], custom: ["Graphs"] }, scope, d.model.columns, bar);
     expect(kept).toMatchObject({ concepts: ["Variables", "Recursion", "Graphs"], custom: ["Graphs"], perConcept: 10 });
     // A named selection is a set, even when it is the scope's concepts.
-    expect(settingsFromDraft({ ...emptyDraft(), selected: scope, name: "Mine" }, scope, d.model.columns).concepts).toEqual(["Variables", "Recursion"]);
+    expect(settingsFromDraft({ ...emptyDraft(), selected: scope, name: "Mine" }, scope, d.model.columns, bar).concepts).toEqual(["Variables", "Recursion"]);
+  });
+
+  it("keeps the bar's order and new cards, never a loaded set's options or 'only what's due'", () => {
+    const d = data();
+    const loaded = { ...emptyDraft(), selected: ["Recursion"], onlyDue: true, shuffle: false, perConcept: 3 as const, setId: "s1", name: "Set" };
+    const kept = settingsFromDraft(loaded, [], d.model.columns, { shuffle: true, perConcept: 10 });
+    expect(kept).toMatchObject({ shuffle: true, perConcept: 10, setId: "s1" });
+    expect(kept).not.toHaveProperty("onlyDue");
+    expect(draftFromSettings({ ...settings(), onlyDue: true } as CardsSettings, ["A"], null).onlyDue).toBe(false);
   });
 });

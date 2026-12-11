@@ -8,22 +8,36 @@
    (capped for short viewports) and scrolls inside itself once it is taller
    than the space left.
 
-   The entrance is `Dialog`'s (components/Dialog.tsx): the backdrop fades and
-   the card fades up from scale(0.96) translateY(8px) over var(--dur) on
-   var(--ease). It is a keyframe animation rather than Dialog's transition on
-   `useOverlayBehaviour`'s `visible` flag: these modals mount with their open
-   state, and the mount and the flag can commit in the same frame, so a
-   transition had no "before" style to start from and the card just popped in.
-   A keyframe plays on insertion. The app-wide prefers-reduced-motion reset in
-   globals.css collapses it; the explicit rule below says so locally too. */
+   It animates both ways. In: the scrim fades, the card rises 14px into
+   place from a hair smaller on the app's settle curve (--ease-out), and its
+   parts (the dialog's own children, or the children of the one wrapper a
+   dialog puts round them) follow a beat apart, so the header lands first and
+   the footer last. Keyframes, not transitions: these modals mount with their
+   open state, and a transition would have no "before" style to start from.
+   Out (`.closing`, StudyModal.tsx EXIT_MS): the card sinks and fades on
+   --ease-in while the scrim fades, then the modal unmounts. The app-wide
+   prefers-reduced-motion reset in globals.css collapses all of it; the rule
+   below says so locally too. */
 
 @keyframes studyModalScrim {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
 @keyframes studyModalCard {
-  from { opacity: 0; transform: scale(0.96) translateY(8px); }
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
   to   { opacity: 1; transform: none; }
+}
+@keyframes studyModalPart {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes studyModalScrimOut {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+@keyframes studyModalCardOut {
+  from { opacity: 1; transform: none; }
+  to   { opacity: 0; transform: translateY(8px) scale(0.985); }
 }
 
 .overlay {
@@ -40,7 +54,7 @@
   position: absolute;
   inset: 0;
   background: rgba(25, 37, 11, 0.32);
-  animation: studyModalScrim var(--dur) var(--ease) both;
+  animation: studyModalScrim var(--dur) var(--ease-out) both;
 }
 
 .dialog {
@@ -66,11 +80,28 @@
   -webkit-font-smoothing: antialiased;
   outline: none;
   transform-origin: 50% 0;
-  animation: studyModalCard var(--dur) var(--ease) both;
+  animation: studyModalCard calc(var(--dur) * 1.5) var(--ease-out) both;
 }
 
+/* The parts, a beat apart: the dialog's children, or the children of the one
+   wrapper a dialog puts round them (the tools' setup dialogs). */
+.dialog > :not(:only-child),
+.dialog > :only-child > * {
+  animation: studyModalPart calc(var(--dur) * 1.4) var(--ease-out) both;
+  animation-delay: var(--dur-instant);
+}
+.dialog > :not(:only-child):nth-child(2),
+.dialog > :only-child > :nth-child(2) { animation-delay: calc(var(--dur-instant) * 2); }
+.dialog > :not(:only-child):nth-child(n+3),
+.dialog > :only-child > :nth-child(n+3) { animation-delay: calc(var(--dur-instant) * 3); }
+
+.closing { pointer-events: none; }
+.closing .backdrop { animation: studyModalScrimOut var(--dur-fast) var(--ease-in) both; }
+.closing .dialog { animation: studyModalCardOut var(--dur-fast) var(--ease-in) both; }
+
 @media (prefers-reduced-motion: reduce) {
-  .backdrop, .dialog { animation: none; }
+  .backdrop, .dialog, .dialog > :not(:only-child), .dialog > :only-child > *,
+  .closing .backdrop, .closing .dialog { animation: none; }
 }
 
 }

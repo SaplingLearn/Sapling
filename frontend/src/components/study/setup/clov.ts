@@ -123,5 +123,6 @@ export const clovSetup: StudyToolSetup<ClovSettings> = {
   startLabel: (settings) => (settings.mode === "plan" ? LEARNING_COPY.startNewPlan : LEARNING_COPY.startChat),
   useStart,
   Dialog: null,
-  changeHref: (ctx) => clovPlanHref({ courseId: ctx.courseId, examId: ctx.exam?.id }),
+  // A plan's options are the Tutor's New plan page; a chat has none.
+  changeHref: (ctx, settings) => (settings.mode === "plan" ? clovPlanHref({ courseId: ctx.courseId, examId: ctx.exam?.id }) : null),
 };

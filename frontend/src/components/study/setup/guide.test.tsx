@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The Study guide tool on the hub: Start (carry on reading, or make a new
- * guide from the settings) and the Change dialog over the hub.
+ * guide from the settings) and Study guide options (More options) over the hub.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
@@ -126,55 +126,141 @@ describe("Start", () => {
   });
 });
 
-describe("the Change dialog", () => {
+describe("Study guide options (More options)", () => {
   const onClose = vi.fn();
   const onSave = vi.fn();
-  const open = (settings: GuideSettings = guideDefaults(), isOpen = true) =>
-    render(<GuideSetupDialog open={isOpen} onClose={onClose} ctx={ctx()} settings={settings} onSave={onSave} />);
+  const open = (settings: GuideSettings = guideDefaults(), isOpen = true, c: ToolContext = ctx()) =>
+    render(<GuideSetupDialog open={isOpen} onClose={onClose} ctx={c} settings={settings} onSave={onSave} />);
+  const ticked = (id: string) => screen.getByTestId(`guide-new-material-${id}`).getAttribute("aria-checked");
 
   beforeEach(() => { onClose.mockReset(); onSave.mockReset(); });
 
-  it("is nothing while closed", () => {
+  it("is nothing while closed, and reads nothing", () => {
     open(guideDefaults(), false);
     expect(screen.queryByTestId("study-setup-guide")).toBeNull();
+    expect(mocks.options).not.toHaveBeenCalled();
   });
 
-  it("opens on the hub's class and exam, with no Class field, on the saved settings", async () => {
-    open({ goal: "practice", depth: "cram", useHistory: true, materials: { mode: "suggested" } });
-    expect(screen.getByTestId("study-setup-guide")).toBeTruthy();
-    await screen.findByTestId("guide-new-material-d1");
-    expect(screen.getByText("CS101 · Intro to CS")).toBeTruthy();
-    expect(screen.queryByTestId("guide-new-class")).toBeNull();
-    expect(screen.getByTestId("guide-new-scope-option-exam:e1")).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByTestId("guide-new-goal-practice")).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByTestId("guide-new-depth-cram")).toHaveAttribute("aria-pressed", "true");
-  });
-
-  it("Generate saves the choices, creates the guide and opens it in the reader", async () => {
+  it("opens on the hub's exam, with no class, scope, goal or depth", async () => {
     open();
+    expect(screen.getByTestId("study-setup-guide")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Study guide options" })).toBeTruthy();
+    await screen.findByTestId("guide-new-material-d1");
+    expect(screen.getByTestId("guide-new-for")).toHaveTextContent("For Midterm 2, as picked on the Study page");
+    expect(screen.queryByTestId("guide-new-class")).toBeNull();
+    expect(screen.queryByTestId("guide-new-scope-option-exam:e1")).toBeNull();
+    expect(screen.queryByTestId("guide-new-goal-practice")).toBeNull();
+    expect(screen.queryByTestId("guide-new-depth-cram")).toBeNull();
+    expect(mocks.options).toHaveBeenCalledWith("u1", "c1", null);
+  });
+
+  it("with no exam picked, is for the whole course", async () => {
+    open(guideDefaults(), true, ctx(null));
+    await screen.findByTestId("guide-new-material-d1");
+    expect(screen.getByTestId("guide-new-for")).toHaveTextContent("For the whole course, as picked on the Study page");
+    expect(screen.getByTestId("guide-new-summary")).toHaveTextContent("A guide for the whole course from 3 materials");
+  });
+
+  it("the materials: the saved pick, Suggested, All and None, and a row ticked by hand", async () => {
+    open({ ...guideDefaults(), materials: { mode: "all" } });
     await screen.findByTestId("guide-new-material-d1");
     const user = userEvent.setup();
-    await user.click(screen.getByTestId("guide-new-goal-review"));
+    expect(screen.getByTestId("guide-new-materials-count")).toHaveTextContent("3 of 3 selected");
+    await user.click(screen.getByTestId("guide-new-materials-suggested"));
+    expect([ticked("d1"), ticked("d2"), ticked("d3")]).toEqual(["false", "true", "true"]);
+    expect(screen.getByTestId("guide-new-summary")).toHaveTextContent("A guide for Midterm 2 from 2 materials");
+    await user.click(screen.getByTestId("guide-new-materials-none"));
+    expect(screen.getByTestId("guide-new-materials-count")).toHaveTextContent("0 of 3 selected");
+    expect(screen.getByTestId("guide-new-summary")).toHaveTextContent("Pick at least one material to make a guide.");
+    expect(screen.getByTestId("guide-new-generate")).toBeDisabled();
+    await user.click(screen.getByTestId("guide-new-materials-all"));
+    await user.click(screen.getByTestId("guide-new-material-d1"));
+    expect(ticked("d1")).toBe("false");
+    expect(screen.getByTestId("guide-new-materials-count")).toHaveTextContent("2 of 3 selected");
+  });
+
+  it("Save for next time keeps the choices and closes, without generating", async () => {
+    open({ goal: "practice", depth: "cram", useHistory: true, materials: { mode: "suggested" } });
+    await screen.findByTestId("guide-new-material-d1");
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("guide-new-history"));
+    await user.click(screen.getByTestId("guide-new-material-d1"));
+    await user.click(screen.getByTestId("guide-new-save"));
+    expect(onSave).toHaveBeenCalledWith({
+      goal: "practice", depth: "cram", useHistory: false,
+      materials: { mode: "all" },
+    });
+    expect(onClose).toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it("Generate sends the bar's goal and depth, saves the choices, creates the guide and opens it", async () => {
+    open({ goal: "review", depth: "deep", useHistory: true, materials: { mode: "suggested" } });
+    await screen.findByTestId("guide-new-material-d1");
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("guide-new-history"));
     await user.click(screen.getByTestId("guide-new-generate"));
     await waitFor(() => expect(onNavigate).toHaveBeenCalledWith("/study/guide/g-new"));
-    expect(onSave).toHaveBeenCalledWith({ goal: "review", depth: "standard", useHistory: true, materials: { mode: "suggested" } });
-    expect(mocks.create.mock.calls[0][1]).toMatchObject({ scope_kind: "exam", scope_id: "e1", goal: "review" });
+    expect(onSave).toHaveBeenCalledWith({ goal: "review", depth: "deep", useHistory: false, materials: { mode: "suggested" } });
+    expect(mocks.create).toHaveBeenCalledWith("u1", {
+      course_id: "c1", semester: null, scope_kind: "exam", scope_id: "e1",
+      goal: "review", depth: "deep", material_ids: ["d2", "d3"], use_history: false,
+    });
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("offers the exam's guide, and Continue it opens it where the student left off", async () => {
-    mocks.list.mockResolvedValue({ guides: [guide({ id: "g-mid", scope_id: "e1", bars: bars(true, false) })] });
+  it("a refused create says why, and nothing opens", async () => {
+    mocks.create.mockRejectedValueOnce(new ApiError(JSON.stringify({ detail: "Too many guides this hour. Try again in 30 minutes." }), 429));
     open();
-    const go = await screen.findByTestId("guide-new-existing-continue");
-    await userEvent.setup().click(go);
+    await screen.findByTestId("guide-new-material-d1");
+    await userEvent.setup().click(screen.getByTestId("guide-new-generate"));
+    expect(await screen.findByTestId("guide-new-error")).toHaveTextContent("Too many guides this hour. Try again in 30 minutes.");
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(screen.getByTestId("guide-new-generate")).toBeEnabled();
+  });
+
+  it("plans the outline for the choices", async () => {
+    open();
+    expect(await screen.findByTestId("guide-new-outline-section-0", {}, { timeout: 2000 })).toHaveTextContent("Recursion");
+  });
+
+  it("offers the exam's guide, and Continue reading opens it where the student left off", async () => {
+    mocks.list.mockResolvedValue({ guides: [guide({ id: "g-mid", scope_id: "e1", new_materials: 2, bars: bars(true, false) })] });
+    open();
+    const banner = await screen.findByTestId("guide-new-existing");
+    expect(banner).toHaveTextContent("Midterm 2 already has a guide");
+    expect(banner).toHaveTextContent("Section 2 of 2 · 2 new lectures since it was made");
+    await userEvent.setup().click(screen.getByTestId("guide-new-existing-continue"));
     expect(onNavigate).toHaveBeenCalledWith("/study/guide/g-mid?at=next");
     expect(onClose).toHaveBeenCalled();
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
+  it("a class whose materials could not be read offers Try again", async () => {
+    mocks.options.mockRejectedValueOnce(new Error("down"));
+    open();
+    const retry = await screen.findByTestId("guide-new-options-retry");
+    expect(screen.getByTestId("guide-new-save")).toBeDisabled();
+    expect(screen.getByTestId("guide-new-generate")).toBeDisabled();
+    await userEvent.setup().click(retry);
+    expect(await screen.findByTestId("guide-new-material-d1")).toBeTruthy();
+  });
+
+  it("reopens on the settings, not on what the last opening ticked", async () => {
+    const view = open();
+    await screen.findByTestId("guide-new-material-d1");
+    await userEvent.setup().click(screen.getByTestId("guide-new-materials-none"));
+    view.rerender(<GuideSetupDialog open={false} onClose={onClose} ctx={ctx()} settings={guideDefaults()} onSave={onSave} />);
+    view.rerender(<GuideSetupDialog open onClose={onClose} ctx={ctx()} settings={guideDefaults()} onSave={onSave} />);
+    await waitFor(() => expect(screen.getByTestId("guide-new-materials-count")).toHaveTextContent("2 of 3 selected"));
+  });
+
   it("Escape closes it", async () => {
     open();
     await screen.findByTestId("guide-new-material-d1");
+    // The modal takes the focus a beat after it opens; Escape is its key.
+    await waitFor(() => expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement));
     await userEvent.setup().keyboard("{Escape}");
     expect(onClose).toHaveBeenCalled();
   });

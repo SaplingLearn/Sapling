@@ -9,8 +9,9 @@
  * Flashcards page's starting link, which generates what is missing and opens
  * the review (flashcards/home/useStart.ts: progress, the crisis screen, the
  * integrity notice, a 429 that stops). The bar offers the order and how many
- * new cards a concept with none gets; a hand pick, a saved set and reviewing
- * only the cards waiting are More options' (CardsSetupDialog).
+ * new cards a concept with none gets; a described or hand pick of concepts
+ * and the saved sets are More options' (CardsSetupDialog). Neither offers
+ * reviewing only the cards waiting for review (owner 2026-12-11).
  */
 import React from "react";
 import { ListOrdered, Shuffle } from "lucide-react";

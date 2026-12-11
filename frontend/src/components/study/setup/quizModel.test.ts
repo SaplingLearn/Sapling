@@ -3,13 +3,17 @@ import { describe, expect, it } from "vitest";
 import { CONFIG, TILES } from "../../quizV2/launcher/fixtures";
 import { NO_CONCEPTS } from "../../quizV2/list/useQuizPlan";
 import {
+  copySummary,
+  followSub,
+  footerSummary,
   normalizeQuiz,
+  ownSub,
   quizBody,
   quizSummary,
   quizDefaults,
   resolveQuiz,
+  startsFrom,
   stylePresets,
-  subjectOptions,
   type QuizSettings,
 } from "./quizModel";
 
@@ -104,11 +108,17 @@ describe("the bar's line and options", () => {
     expect(quizSummary(base({ subject: { kind: "course" } }), ctx, null)).toBe("Whole course");
   });
 
-  it("Studying for: the hub's exam first, the other exams, the course, a hand pick", () => {
-    const options = subjectOptions(ctx, TILES, 0);
-    expect(options.map((o) => o.label)).toEqual(["Midterm 1", "Final", "Whole course", "My own pick"]);
-    expect(options[0].sub).toBe("2 concepts");
-    expect(options[3].sub).toBe("Choose concepts");
-    expect(subjectOptions(ctx, TILES, 2)[3].sub).toBe("2 picked");
+  it("More options: what it starts from, the Concepts tiles' lines, the footer's line", () => {
+    expect(startsFrom(ctx)).toBe("Starts from Midterm 1, as picked on the Study page");
+    expect(startsFrom(noExam)).toBe("Starts from the whole course, as picked on the Study page");
+    expect(followSub(ctx, TILES, 12)).toBe("Midterm 1 · 2 concepts");
+    expect(followSub(noExam, TILES, 12)).toBe("Whole course · 4 concepts");
+    expect(ownSub(0)).toBe("Choose concepts");
+    expect(ownSub(3)).toBe("3 picked");
+    expect(footerSummary(base().subject, resolveQuiz(base(), ctx, CONFIG, TILES))).toBe("12 questions on Midterm 1 · about 14 min");
+    const own = base({ subject: { kind: "own", concepts: ["n3"] }, length: "quick" });
+    expect(footerSummary(own.subject, resolveQuiz(own, ctx, CONFIG, TILES))).toBe("5 questions on your 1 concept · about 6 min");
+    expect(footerSummary({ kind: "course" }, resolveQuiz(base({ subject: { kind: "course" } }), noExam, CONFIG, TILES))).toMatch(/^12 questions on the whole course · about \d+ min$/);
+    expect(copySummary(resolveQuiz(base(), ctx, CONFIG, TILES), "Homework 2.pdf")).toBe("Up to 12 questions in the format of Homework 2.pdf");
   });
 });

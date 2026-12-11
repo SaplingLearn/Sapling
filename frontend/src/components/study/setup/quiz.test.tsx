@@ -131,20 +131,42 @@ function Harness({ settings, onSave = vi.fn(), onClose = vi.fn() }: { settings?:
   return <Dialog open onClose={onClose} ctx={ctx} settings={settings ?? quizSetup.defaults(ctx)} onSave={onSave} />;
 }
 
-describe("the Change dialog", () => {
-  it("draws the read in outline, then the form on the saved settings", async () => {
+describe("the More options dialog", () => {
+  it("draws the read in outline, then one column: Concepts, Question mix, Copy an exam's format", async () => {
     render(<Harness settings={{ ...quizSetup.defaults(ctx), length: "deep" }} />);
     expect(screen.getByTestId("study-setup-quiz")).toBeTruthy();
     expect(screen.getByTestId("quiz-v2-setup-loading")).toBeTruthy();
     await screen.findByTestId("quiz-v2-setup");
-    expect(screen.getByRole("heading", { name: "Start a quiz" })).toBeTruthy();
-    expect(screen.getByText("CS 111")).toBeTruthy();
-    expect(screen.getByTestId("quiz-v2-length-deep").getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByTestId("quiz-v2-subject-option-exam:midterm 1").getAttribute("aria-checked")).toBe("true");
-    // One exam mix, never both, and the custom mix.
-    const styles = within(screen.getByTestId("quiz-v2-style")).getAllByRole("radio").map((r) => r.textContent);
-    expect(styles.join("|")).toMatch(/^Best for next exam.*\|Learn\|Custom mix/);
-    expect(screen.getByTestId("quiz-v2-setup-summary").textContent).toBe("20 questions on Midterm 1 · 2 concepts");
+    expect(screen.getByRole("dialog", { name: "Quiz options" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Quiz options" })).toBeTruthy();
+    expect(screen.getByTestId("study-setup-quiz-from").textContent).toBe("Starts from Midterm 1, as picked on the Study page");
+    // Follows the hub, with its concept count at the bar's length.
+    const follow = screen.getByTestId("study-setup-quiz-concepts-option-follow");
+    expect(follow.getAttribute("aria-checked")).toBe("true");
+    expect(follow.textContent).toBe("Follow the Study pageMidterm 1 · 2 concepts");
+    expect(screen.getByTestId("study-setup-quiz-concepts-option-own").textContent).toBe("My own pickChoose concepts");
+    // The style's mix names the bar's style.
+    expect(screen.getByTestId("study-setup-quiz-mix-option-style").textContent).toBe("The style's mixBest for next exam");
+    expect(screen.getByTestId("study-setup-quiz-mix-option-style").getAttribute("aria-checked")).toBe("true");
+    // The bar's settings are not repeated here; nor is "Your quiz".
+    expect(screen.queryByTestId("quiz-v2-style")).toBeNull();
+    expect(screen.queryByTestId("quiz-v2-length")).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Your quiz" })).toBeNull();
+    expect(screen.queryByTestId("quiz-v2-twin")).toBeNull();
+    expect(screen.getByTestId("quiz-v2-setup-summary").textContent).toBe("20 questions on Midterm 1 · about 23 min");
+  });
+
+  it("the Concepts tiles are a radio group with arrow keys", async () => {
+    render(<Harness />);
+    const follow = await screen.findByTestId("study-setup-quiz-concepts-option-follow");
+    fireEvent.keyDown(follow, { key: "ArrowRight" });
+    const own = screen.getByTestId("study-setup-quiz-concepts-option-own");
+    expect(own.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(own);
+    expect(screen.getByTestId("study-setup-quiz-own")).toBeTruthy();
+    fireEvent.keyDown(own, { key: "ArrowLeft" });
+    expect(screen.getByTestId("study-setup-quiz-concepts-option-follow").getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByTestId("study-setup-quiz-own")).toBeNull();
   });
 
   it("a read that failed says so, with Try again", async () => {
@@ -156,65 +178,148 @@ describe("the Change dialog", () => {
     await screen.findByTestId("quiz-v2-setup");
   });
 
-  it("the custom mix needs two types, and sends them", async () => {
+  it("the custom mix needs two types, and sends them with the bar's length", async () => {
     const onSave = vi.fn();
-    render(<Harness onSave={onSave} />);
-    fireEvent.click(await screen.findByTestId("quiz-v2-style-option-custom"));
-    // Seeded with the mix the quiz had.
+    render(<Harness settings={{ ...quizSetup.defaults(ctx), length: "quick" }} onSave={onSave} />);
+    fireEvent.click(await screen.findByTestId("study-setup-quiz-mix-option-custom"));
+    // Seeded with the style's mix.
     expect(screen.getByTestId("quiz-v2-type-mc").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("quiz-v2-type-short").getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByTestId("quiz-v2-type-short"));
     expect(screen.getByTestId("quiz-v2-setup-why").textContent).toBe("Pick at least two question types.");
     expect((screen.getByTestId("quiz-v2-setup-start") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("study-setup-quiz-save") as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByTestId("quiz-v2-type-short"));
     fireEvent.click(screen.getByTestId("quiz-v2-setup-start"));
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
-    expect(sent()).toMatchObject({ preset: "custom", types: ["mc", "short"], entry: "hub_up_next", concepts: ["n1", "n2"] });
+    expect(sent()).toMatchObject({ preset: "custom", length: "quick", types: ["mc", "short"], entry: "hub_up_next", concepts: ["n1", "n2"] });
     // What it started with is kept for the hub's chips.
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ preset: "custom", types: ["mc", "short"] })));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ preset: "custom", types: ["mc", "short"], length: "quick" })));
     expect(onNavigate).toHaveBeenCalledTimes(1);
   });
 
-  it("My own pick: the concept picker, its count, and Pick at least one concept", async () => {
+  it("The style's mix goes back to the style the bar set", async () => {
+    const onSave = vi.fn();
+    render(<Harness settings={{ ...quizSetup.defaults(ctx), preset: "learn" }} onSave={onSave} />);
+    expect((await screen.findByTestId("study-setup-quiz-mix-option-style")).textContent).toBe("The style's mixLearn");
+    fireEvent.click(screen.getByTestId("study-setup-quiz-mix-option-custom"));
+    expect(screen.getByTestId("quiz-v2-type-short").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("quiz-v2-type-mc").getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByTestId("study-setup-quiz-mix-option-style"));
+    expect(screen.queryByTestId("quiz-v2-types")).toBeNull();
+    fireEvent.click(screen.getByTestId("study-setup-quiz-save"));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ preset: "learn" }));
+  });
+
+  it("My own pick: concepts by unit with their mastery, N of M, Select all and Clear, then Save for next time", async () => {
     const onSave = vi.fn();
     const onClose = vi.fn();
     render(<Harness onSave={onSave} onClose={onClose} />);
-    fireEvent.click(await screen.findByTestId("quiz-v2-subject-option-own"));
+    fireEvent.click(await screen.findByTestId("study-setup-quiz-concepts-option-own"));
     expect(screen.getByTestId("quiz-v2-setup-why").textContent).toBe("Pick at least one concept.");
-    expect(screen.getByTestId("quiz-v2-advanced-count").textContent).toBe("0 selected");
+    expect(screen.getByTestId("quiz-v2-advanced-count").textContent).toBe("0 of 4 picked");
+    expect(screen.getByRole("group", { name: "Unit 1" })).toBeTruthy();
+    expect(screen.getByTestId("quiz-v2-advanced-concept-n2").textContent).toBe("Loops50%");
+    expect(screen.getByTestId("quiz-v2-advanced-concept-n4").textContent).toBe("HashingNew");
+    fireEvent.click(screen.getByTestId("study-setup-quiz-select-all"));
+    expect(screen.getByTestId("quiz-v2-advanced-count").textContent).toBe("4 of 4 picked");
+    expect(screen.getByTestId("study-setup-quiz-concepts-option-own").textContent).toBe("My own pick4 picked");
+    fireEvent.click(screen.getByTestId("quiz-v2-advanced-clear"));
+    expect(screen.getByTestId("quiz-v2-advanced-count").textContent).toBe("0 of 4 picked");
     fireEvent.click(screen.getByTestId("quiz-v2-advanced-concept-n3"));
-    expect(screen.getByTestId("quiz-v2-advanced-count").textContent).toBe("1 selected");
+    expect(screen.getByTestId("quiz-v2-advanced-concept-n3").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("quiz-v2-setup-summary").textContent).toBe("12 questions on your 1 concept · about 14 min");
     fireEvent.click(screen.getByTestId("study-setup-quiz-save"));
     expect(onSave).toHaveBeenCalledWith({ subject: { kind: "own", concepts: ["n3"] }, length: null, preset: null, types: [] });
     expect(onClose).toHaveBeenCalled();
     expect(api.create).not.toHaveBeenCalled();
   });
 
+  it("My own pick: a Library file ticks the concepts it covers", async () => {
+    docs.list = DOCUMENTS;
+    render(<Harness />);
+    fireEvent.click(await screen.findByTestId("study-setup-quiz-concepts-option-own"));
+    fireEvent.click(await screen.findByTestId("quiz-v2-advanced-file-d2"));
+    expect(screen.getByTestId("quiz-v2-advanced-concept-n2").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("quiz-v2-advanced-concept-n3").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("quiz-v2-advanced-count").textContent).toBe("2 of 4 picked");
+    // A file with no concepts cannot be ticked.
+    expect(screen.getByTestId("quiz-v2-advanced-file-d3").getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("Follow the Study page drops a hand pick, and Start sends the hub's concepts", async () => {
+    const onSave = vi.fn();
+    render(<Harness settings={{ ...quizSetup.defaults(ctx), subject: { kind: "own", concepts: ["n4"] } }} onSave={onSave} />);
+    expect((await screen.findByTestId("study-setup-quiz-concepts-option-own")).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("quiz-v2-advanced-concept-n4").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByTestId("study-setup-quiz-concepts-option-follow"));
+    fireEvent.click(screen.getByTestId("quiz-v2-setup-start"));
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+    expect(sent()).toMatchObject({ concepts: ["n1", "n2"], purpose: "Midterm 1" });
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ subject: { kind: "exam", id: "a1", title: "Midterm 1" } })));
+  });
+
   it("a failed start: Try again sends the same body, Change the mix returns to the form", async () => {
     api.create.mockRejectedValueOnce(new ApiError("x", 500, { code: "QUIZ_V2_GENERATION_FAILED" }));
     render(<Harness />);
-    fireEvent.click(await screen.findByTestId("quiz-v2-length-quick"));
+    fireEvent.click(await screen.findByTestId("study-setup-quiz-mix-option-custom"));
     fireEvent.click(screen.getByTestId("quiz-v2-setup-start"));
     expect((await screen.findByTestId("quiz-v2-error")).getAttribute("data-code")).toBe("QUIZ_V2_GENERATION_FAILED");
     fireEvent.click(screen.getByTestId("quiz-v2-error-setup"));
-    expect(screen.getByTestId("quiz-v2-length-quick").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("study-setup-quiz-mix-option-custom").getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByTestId("quiz-v2-setup-start"));
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
     expect(api.create.mock.calls[1][1]).toEqual(api.create.mock.calls[0][1]);
   });
 
-  it("Copy an exam's format: a Library file, read before the quiz, with the chosen length", async () => {
+  it("the day's limit has no Try again", async () => {
+    api.create.mockRejectedValue(new ApiError("limit", 429, { code: "QUIZ_V2_RATE_LIMITED" }));
+    render(<Harness />);
+    fireEvent.click(await screen.findByTestId("quiz-v2-setup-start"));
+    expect((await screen.findByTestId("quiz-v2-error")).getAttribute("data-code")).toBe("QUIZ_V2_RATE_LIMITED");
+    expect(screen.queryByTestId("quiz-v2-error-retry")).toBeNull();
+  });
+
+  it("Cancel closes without saving", async () => {
+    const onSave = vi.fn();
+    const onClose = vi.fn();
+    render(<Harness onSave={onSave} onClose={onClose} />);
+    fireEvent.click(await screen.findByTestId("study-setup-quiz-cancel"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("Copy an exam's format: a disclosure, a Library file and what it is, read before the quiz, nothing closes meanwhile", async () => {
     docs.list = DOCUMENTS;
     api.createSet.mockResolvedValue({ id: "set1", questions: [{ id: "q1" }] });
     api.updateSet.mockResolvedValue({});
-    render(<Harness />);
-    fireEvent.click(await screen.findByTestId("quiz-v2-length-deep"));
-    fireEvent.click(screen.getByTestId("quiz-v2-twin-open"));
+    let finishRead: () => void = () => {};
+    api.updateSet.mockReturnValue(new Promise<void>((resolve) => { finishRead = resolve; }));
+    const onClose = vi.fn();
+    render(<Harness settings={{ ...quizSetup.defaults(ctx), length: "deep" }} onClose={onClose} />);
+    const open = await screen.findByTestId("quiz-v2-twin-open");
+    expect(open.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(open);
+    expect(open.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByTestId("quiz-v2-setup-why").textContent).toBe("Choose a file to copy.");
+    expect(screen.queryByTestId("quiz-v2-twin-kind")).toBeNull();
     fireEvent.click(await screen.findByTestId("quiz-v2-twin-file-d2"));
+    expect(screen.getByTestId("quiz-v2-twin-file-d2").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("quiz-v2-setup-summary").textContent).toBe("Up to 20 questions in the format of Homework 2.pdf");
+    // "It is a": the file's own category until the student says otherwise.
+    const kind = screen.getByTestId("quiz-v2-twin-kind");
+    expect(within(kind).getByRole("radio", { name: "Homework" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(within(kind).getByRole("radio", { name: "Past exam" }));
     fireEvent.click(screen.getByTestId("quiz-v2-setup-start"));
     expect(await screen.findByTestId("quiz-v2-twin-reading")).toBeTruthy();
+    // The hold: close, Cancel and Escape all wait for the read.
+    expect((screen.getByTestId("study-setup-quiz-close") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("study-setup-quiz-cancel") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => finishRead());
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
-    expect(api.createSet.mock.calls[0][1]).toEqual({ kind: "homework", document_ids: ["d2"], course_id: "c1" });
+    expect(api.createSet.mock.calls[0][1]).toEqual({ kind: "exam", document_ids: ["d2"], course_id: "c1" });
     expect(sent()).toMatchObject({ source_set_id: "set1", entry: "files", length: "deep", concepts: [], types: [] });
   });
 });

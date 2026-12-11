@@ -132,16 +132,18 @@ function ToolCard({ tool, status, page, checked, onPick, onKeyDown, onNavigate, 
 }
 
 /** More options: the tool's dialog, or its link. */
-function ChangeControl({ tool, label, ctx, onOpen, onPrepare }: {
+function ChangeControl({ tool, label, ctx, settings, onOpen, onPrepare }: {
   tool: AnyToolSetup;
   label: string;
   ctx: ToolContext;
+  settings: unknown;
   onOpen: () => void;
   onPrepare: () => void;
 }) {
   const cls = "shrink-0 text-md font-semibold text-accent";
   if (!tool.Dialog && tool.changeHref) {
-    return <HandoffLink variant="plain" href={tool.changeHref(ctx)} testId="study-tool-change" className={cls} onNavigate={ctx.onNavigate}>{label}</HandoffLink>;
+    const href = tool.changeHref(ctx, settings);
+    return href ? <HandoffLink variant="plain" href={href} testId="study-tool-change" className={cls} onNavigate={ctx.onNavigate}>{label}</HandoffLink> : null;
   }
   if (!tool.Dialog) return null;
   return (
@@ -177,7 +179,7 @@ function ToolBar({ tool, ctx }: { tool: AnyToolSetup; ctx: ToolContext }) {
           <span className="truncate text-base leading-tight font-semibold">{tool.title}</span>
           <span aria-live="polite" className="truncate text-sm leading-snug text-text-muted" data-testid="study-tool-summary">{tool.summary(settings, ctx)}</span>
         </div>
-        <ChangeControl tool={tool} label={tool.changeLabel?.(settings, ctx) ?? "More options"} ctx={ctx}
+        <ChangeControl tool={tool} label={tool.changeLabel?.(settings, ctx) ?? "More options"} ctx={ctx} settings={settings}
           onOpen={() => { setMounted(true); setOpen(true); }} onPrepare={() => setMounted(true)} />
       </div>
       <ToolBarRows first={rows.first} second={rows.second} settings={settings} onChange={save} />

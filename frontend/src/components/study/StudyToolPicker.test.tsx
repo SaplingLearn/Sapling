@@ -58,7 +58,7 @@ const TOOLS = [
   fake("quiz", { Dialog: FakeDialog }),
   fake("cards"),
   fake("guide", { changeHref: () => "/study/guide?course=c1", changeLabel: () => "New guide", useStart: () => ({ start, busy: false, error: "That guide could not open." }) }),
-  fake("clov", { changeHref: () => "/learn?view=new-plan", changeLabel: () => "Past chats" }),
+  fake("clov", { changeHref: (_c, settings) => (settings.n === 0 ? null : "/learn?view=new-plan"), changeLabel: () => "Past chats" }),
 ];
 const STATUS = { quiz: "Last score 50%", cards: "5 to review · 24 cards", guide: "Section 2 of 3", clov: "No chats yet" };
 const PAGES = { quiz: { label: "All quizzes", href: "/quiz?course=c1" }, cards: { label: "All sets", href: "/flashcards?course=c1" } };
@@ -212,5 +212,12 @@ describe("StudyToolPicker", () => {
     expect(change.textContent).toBe("Past chats");
     fireEvent.click(change);
     expect(navigate).toHaveBeenCalledWith("/learn?view=new-plan");
+  });
+
+  it("a link that has nothing for these settings hides More options", () => {
+    window.localStorage.setItem("sapling.study.tool.v1:u1:c1:clov", JSON.stringify({ n: 0 }));
+    renderPicker();
+    fireEvent.click(screen.getByTestId("study-tool-clov"));
+    expect(screen.queryByTestId("study-tool-change")).toBeNull();
   });
 });

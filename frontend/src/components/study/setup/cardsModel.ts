@@ -16,8 +16,13 @@
  * review: the hub runs none of that itself. Before it goes, Start refuses
  * what would only land on "nothing to review" (`startProblem`).
  *
+ * Reviewing only the cards waiting for review is not offered on the hub (owner
+ * 2026-12-11): the settings hold no such option, so one kept by an older
+ * version is dropped when it is read, and no Start of the hub's is limited to
+ * them. The Flashcards page keeps its own option.
+ *
  * Copy (owner's Tutor-plans rule): nothing new here says "due" or counts
- * days. Cards waiting for review are "to review".
+ * days.
  */
 import { SET_NAME_MAX } from "@/lib/flashcardSetsApi";
 import { flashcardsHref } from "@/lib/toolHrefs";
@@ -26,7 +31,6 @@ import {
   PER_CONCEPT,
   countsFor,
   emptyDraft,
-  emptyDeckReason,
   hasName,
   homeModel,
   normName,
@@ -50,8 +54,6 @@ export interface CardsSettings {
   /** Names among `concepts` that are not on the course map (the student's
    *  own, or a set's): kept on purpose, so they may be generated for. */
   custom: string[];
-  /** Only the cards waiting for review; never generates. */
-  onlyDue: boolean;
   shuffle: boolean;
   /** New cards per concept that has none. */
   perConcept: PerConcept;
@@ -66,7 +68,6 @@ export interface CardsSettings {
 export const CARDS_DEFAULTS: CardsSettings = {
   concepts: null,
   custom: [],
-  onlyDue: false,
   shuffle: true,
   perConcept: 5,
   setId: null,
@@ -81,7 +82,8 @@ const idOrNull = (raw: unknown): string | null => (typeof raw === "string" && ra
 
 /** What was kept, as settings; null when it is not settings at all. A concept
  *  that is gone from the course is dropped when the pick is read
- *  (`pickNames`), since only then is the map known. */
+ *  (`pickNames`), since only then is the map known. An `onlyDue` kept by an
+ *  older version is dropped: the hub no longer reviews only those. */
 export function normalizeCards(saved: unknown): CardsSettings | null {
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) return null;
   const v = saved as Record<string, unknown>;
@@ -89,7 +91,6 @@ export function normalizeCards(saved: unknown): CardsSettings | null {
   return {
     concepts: concepts?.length ? concepts : null,
     custom: names(v.custom),
-    onlyDue: v.onlyDue === true,
     shuffle: v.shuffle !== false,
     perConcept: PER_CONCEPT.includes(v.perConcept as PerConcept) ? (v.perConcept as PerConcept) : CARDS_DEFAULTS.perConcept,
     setId: idOrNull(v.setId),
@@ -152,44 +153,33 @@ export function pickNames(settings: CardsSettings, ctx: Pick<ToolContext, "scope
 /** What one Start of a pick would hold. */
 export interface PickSummary {
   names: string[];
-  /** "Only what's due", when due dates are tracked at all. */
-  onlyDue: boolean;
   /** Cards it reviews now. */
   cards: number;
-  /** Of those, the cards waiting for review (0 when not tracked). */
-  waiting: number;
-  /** Names with no cards; Start generates for them unless `onlyDue`. */
+  /** Names with no cards; Start generates for them. */
   missing: string[];
   /** About how many new cards Start writes first. */
   fresh: number;
 }
 
-export function summarizePick(picked: string[], options: Pick<CardsSettings, "onlyDue" | "perConcept">, model: HomeModel): PickSummary {
-  const onlyDue = model.index.showDue && options.onlyDue;
-  let all = 0;
-  let waiting = 0;
+export function summarizePick(picked: string[], options: Pick<CardsSettings, "perConcept">, model: HomeModel): PickSummary {
+  let cards = 0;
   const missing: string[] = [];
   for (const name of picked) {
-    const n = countsFor(model.index, name);
-    all += n.cards;
-    waiting += n.due;
-    if (!n.cards) missing.push(name);
+    const n = countsFor(model.index, name).cards;
+    cards += n;
+    if (!n) missing.push(name);
   }
-  return {
-    names: picked,
-    onlyDue,
-    cards: onlyDue ? waiting : all,
-    waiting,
-    missing,
-    fresh: onlyDue ? 0 : missing.length * options.perConcept,
-  };
+  return { names: picked, cards, missing, fresh: missing.length * options.perConcept };
 }
 
-/** Why Start would only end on "nothing to review", or null when it would not. */
+/** The cards the saved concepts hold now (what a set's chip says). */
+export const cardsOn = (names: string[], model: HomeModel): number =>
+  names.reduce((n, name) => n + countsFor(model.index, name).cards, 0);
+
+/** Why Start would only end on "nothing to review", or null when it would
+ *  not. A concept with no cards is not a problem: Start writes some. */
 export function startProblem(summary: PickSummary): string | null {
-  if (!summary.names.length) return "Pick at least one concept to practice.";
-  if (summary.onlyDue && !summary.cards) return emptyDeckReason(true, false);
-  return null;
+  return summary.names.length ? null : "Pick at least one concept to practice.";
 }
 
 /** What the review is called: a set's name, the one concept, or how many. */
@@ -203,7 +193,6 @@ export function pickTitle(settings: Pick<CardsSettings, "name">, picked: string[
 export function cardsStartHref(courseId: string, settings: CardsSettings, summary: PickSummary): string {
   return flashcardsHref(courseId, summary.names, {
     start: true,
-    onlyDue: summary.onlyDue,
     shuffle: settings.shuffle,
     perConcept: settings.perConcept,
     title: settings.name,
@@ -219,9 +208,7 @@ export function cardsSummary(settings: CardsSettings, ctx: Pick<ToolContext, "ex
   const scope = ctx.exam?.title || (ctx.courseLabel ? `All of ${ctx.courseLabel}` : "All concepts");
   const picked = data ? pickNames(settings, ctx, data) : settings.concepts;
   const what = settings.name.trim() || (settings.concepts === null ? scope : plural(picked?.length ?? 0, "concept"));
-  const summary = data && picked ? summarizePick(picked, settings, data.model) : null;
-  if (summary) return `${what} · ${summary.onlyDue ? `${summary.cards} to review` : plural(summary.cards, "card")}`;
-  return settings.onlyDue ? `${what} · Reviews only` : what;
+  return data && picked ? `${what} · ${plural(summarizePick(picked, settings, data.model).cards, "card")}` : what;
 }
 
 /** The design's one label, whatever the options. */
@@ -230,13 +217,14 @@ export const cardsStartLabel = (): string => "Start flashcards";
 // ── the dialog's draft ───────────────────────────────────────────────────────
 
 /** The draft the dialog opens on. A pick that follows the hub's scope ticks
- *  that scope, and a set saved from it is for the hub's exam. */
+ *  that scope, and a set saved from it is for the hub's exam. A set saved
+ *  from it reviews every card (the dialog has no "only what's due"). */
 export function draftFromSettings(settings: CardsSettings, picked: string[], exam: ToolContext["exam"]): Draft {
   return {
     ...emptyDraft(),
     selected: picked,
     custom: withNames([], settings.custom),
-    onlyDue: settings.onlyDue,
+    onlyDue: false,
     shuffle: settings.shuffle,
     perConcept: settings.perConcept,
     name: settings.name,
@@ -247,16 +235,18 @@ export function draftFromSettings(settings: CardsSettings, picked: string[], exa
 }
 
 /** The settings a draft keeps. A selection that is exactly the hub's scope,
- *  and not a saved set, stays "the scope" so it follows the hub's exam. */
-export function settingsFromDraft(draft: Draft, scope: string[], columns: MapColumn[]): CardsSettings {
+ *  and not a saved set, stays "the scope" so it follows the hub's exam. The
+ *  order and the new cards per concept are the hub bar's (`bar`): the dialog
+ *  does not set them, and a loaded set's own order does not replace them. A
+ *  loaded set's "only what's due" is never kept. */
+export function settingsFromDraft(draft: Draft, scope: string[], columns: MapColumn[], bar: Pick<CardsSettings, "shuffle" | "perConcept">): CardsSettings {
   const followsScope = !draft.setId && !draft.name.trim() && sameNames(draft.selected, scope);
   const shown = new Set(columns.flatMap(col => col.items.filter(item => !item.custom).map(item => normName(item.name))));
   return {
     concepts: followsScope || !draft.selected.length ? null : orderNames(draft.selected, columns),
     custom: draft.selected.filter(name => !shown.has(normName(name))),
-    onlyDue: draft.onlyDue,
-    shuffle: draft.shuffle,
-    perConcept: draft.perConcept,
+    shuffle: bar.shuffle,
+    perConcept: bar.perConcept,
     setId: draft.setId,
     name: draft.name.trim().slice(0, SET_NAME_MAX),
     examId: draft.examId,
@@ -271,13 +261,6 @@ export function footLine(summary: PickSummary): string {
   return `${plural(total, "card")} · ${summary.fresh ? `${summary.fresh} new ones get written first` : "ready now"}`;
 }
 
-/** Under "New cards per concept": who they are made for. */
-export function newCardsNote(summary: PickSummary): string {
-  if (summary.onlyDue) return "None are written while you review only";
-  const bare = summary.missing.length;
-  return bare ? `Made for the ${bare} with no cards` : "Every pick has cards";
-}
-
 /** Where Start goes for these settings, or why it goes nowhere. With no data
  *  yet, a pick of named concepts still starts (the page checks it), and the
  *  hub's scope opens the course's Flashcards list. */
@@ -288,7 +271,7 @@ export function cardsStartFor(
 ): { href: string } | { error: string } {
   if (!data) {
     if (!settings.concepts) return { href: flashcardsHref(ctx.courseId) };
-    const blind: PickSummary = { names: settings.concepts, onlyDue: settings.onlyDue, cards: 0, waiting: 0, missing: [], fresh: 0 };
+    const blind: PickSummary = { names: settings.concepts, cards: 0, missing: [], fresh: 0 };
     return { href: cardsStartHref(ctx.courseId, settings, blind) };
   }
   const summary = summarizePick(pickNames(settings, ctx, data), settings, data.model);

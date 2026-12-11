@@ -119,7 +119,9 @@ export interface StudyToolSetup<S> {
   useStart: (settings: S, ctx: ToolContext) => ToolStart;
   /** The More options dialog; null: More options is a link instead (`changeHref`). */
   Dialog: React.ComponentType<ToolSetupDialogProps<S>> | null;
-  changeHref?: (ctx: ToolContext) => string;
+  /** More options as a link; null: none for these settings (Ask Clov's chat,
+   *  which has nothing to set). */
+  changeHref?: (ctx: ToolContext, settings: S) => string | null;
   /** The link's words when they are not "More options" ("New guide").
    *  Optional: the hub says "More options" without it. */
   changeLabel?: (settings: S, ctx: ToolContext) => string;

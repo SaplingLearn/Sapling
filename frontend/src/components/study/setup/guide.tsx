@@ -5,11 +5,13 @@
  *
  * With a guide for the selected exam (or, with none selected, a guide for the
  * whole course), Start carries on reading it. Otherwise Start makes a new one
- * from the settings: the New study guide dialog's last choices (goal, depth,
- * quiz history, which materials); the bar offers the goal, the depth and
- * what it is written from. More options opens that dialog over the hub, on
- * the hub's course and exam ("New guide" when one exists: its banner offers
- * the existing guide).
+ * from the settings: the goal, the depth and what it is written from (the
+ * bar's rows), the quiz-history switch and any hand pick of materials (More
+ * options). More options opens Study guide options over the hub
+ * (studyGuide/home/HubGuideModal.tsx, design "More options" 4c), on the hub's
+ * course and exam: the materials, the history switch and the planned outline,
+ * with Save for next time and Generate ("New guide" when one exists: its
+ * banner offers the existing guide).
  */
 import React from "react";
 
@@ -17,7 +19,7 @@ import { invalidateReads } from "@/lib/readCache";
 import { reads } from "@/lib/screenReads";
 import { studyGuideReaderHref } from "@/lib/toolHrefs";
 
-import { NewGuideModal } from "../../studyGuide/home/NewGuideModal";
+import { HubGuideModal } from "../../studyGuide/home/HubGuideModal";
 import { useEnrolled } from "../../studyGuide/home/useGuides";
 import {
   cachedGuides, examGuide, guideDefaults, guideRows, guideStartLabel, guideSummary, normalizeGuide, type GuideSettings,
@@ -27,31 +29,43 @@ import { useGuideStart } from "./useGuideStart";
 
 export type { GuideSettings } from "./guideModel";
 
-/** The New study guide dialog over the hub. Mounted per opening, so it opens on the settings. */
-export function GuideSetupDialog({ open, ...props }: ToolSetupDialogProps<GuideSettings>) {
-  return open ? <OpenGuideSetup {...props} /> : null;
+/** How many times the dialog has opened: each opening is a new mount, so it
+ *  opens on the settings, while a close keeps the same one (the modal plays
+ *  its way out on `open`). */
+function useOpenings(open: boolean): number {
+  const [openings, setOpenings] = React.useState(open ? 1 : 0);
+  const [wasOpen, setWasOpen] = React.useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setOpenings(n => n + 1);
+  }
+  return openings;
 }
 
-function OpenGuideSetup({ onClose, ctx, settings, onSave }: Omit<ToolSetupDialogProps<GuideSettings>, "open">) {
+/** Study guide options over the hub. */
+export function GuideSetupDialog(props: ToolSetupDialogProps<GuideSettings>) {
+  const openings = useOpenings(props.open);
+  return <GuideSetup key={openings} {...props} />;
+}
+
+function GuideSetup({ open, onClose, ctx, settings, onSave }: ToolSetupDialogProps<GuideSettings>) {
   const { userId, courseId, exam, onNavigate } = ctx;
-  // Every course, so a hub course the term list misses still opens; the
-  // class is the hub's, and the Class field only comes back as a fallback.
-  const term = useEnrolled(userId);
+  // Every course, so a hub course the term list misses still opens.
+  const term = useEnrolled(open ? userId : "");
   const refreshGuides = () => invalidateReads([reads.guides(userId).key]);
   return (
-    <NewGuideModal
+    <HubGuideModal
+      open={open}
       userId={userId}
       courses={term.enrolled}
       coursesReady={term.ready}
       coursesFailed={term.failed}
       onRetryCourses={term.reload}
-      semester=""
-      initialTarget={{ courseId, assignmentId: exam?.id ?? null }}
-      initialChoices={settings}
-      fixedClass
-      testId="study-setup-guide"
+      courseId={courseId}
+      exam={exam}
+      choices={settings}
       onClose={onClose}
-      onGenerate={onSave}
+      onSave={onSave}
       onCreated={guideId => {
         refreshGuides();
         onNavigate(studyGuideReaderHref(guideId));

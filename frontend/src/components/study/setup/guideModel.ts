@@ -21,7 +21,8 @@ import { GOAL_LABEL, newLecturesText } from "../../studyGuide/shared/labels";
 import { statusText } from "../../studyGuide/home/guidesModel";
 import type { ToolContext, ToolRows } from "./types";
 
-/** What a new guide is made with: the New study guide dialog's last choices. */
+/** What a new guide is made with: the bar's goal, depth and materials, and
+ *  Study guide options' history switch and hand pick of materials. */
 export type GuideSettings = GuideChoices;
 
 export const guideDefaults = (): GuideSettings => ({

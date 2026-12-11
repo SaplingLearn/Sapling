@@ -38,10 +38,11 @@ describe("clovPlanHref: New plan, prefilled", () => {
 });
 
 describe("clovSetup", () => {
-  it("has no dialog: Change opens New plan for the exam", () => {
+  it("has no dialog: a plan's More options opens New plan for the exam; a chat has none", () => {
     expect(clovSetup.Dialog).toBeNull();
-    expect(clovSetup.changeHref?.(ctx())).toBe(clovPlanHref({ courseId: "cs101", examId: "mid1" }));
-    expect(clovSetup.changeHref?.(ctx({ exam: null }))).toBe(clovPlanHref({ courseId: "cs101" }));
+    expect(clovSetup.changeHref?.(ctx(), { mode: "plan" })).toBe(clovPlanHref({ courseId: "cs101", examId: "mid1" }));
+    expect(clovSetup.changeHref?.(ctx({ exam: null }), { mode: "plan" })).toBe(clovPlanHref({ courseId: "cs101" }));
+    expect(clovSetup.changeHref?.(ctx(), { mode: "chat" })).toBeNull();
   });
 
   it("defaults to a plan for the selected exam, a chat for the whole course", () => {
