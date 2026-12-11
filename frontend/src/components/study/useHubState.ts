@@ -24,13 +24,15 @@ export interface HubState {
   openCols: Record<string, boolean>;
   /** The "all recent activity" modal. */
   recentOpen: boolean;
+  /** The roadmap past its concept cap ("Show all", lib/conceptCap.ts). */
+  allConcepts: boolean;
 }
 
 export type SetHub = (patch: Partial<HubState>) => void;
 
 const INITIAL: HubState = {
   exam: null, topic: null, hover: null, lvl: null,
-  menu: null, tileMenu: null, openCols: {}, recentOpen: false,
+  menu: null, tileMenu: null, openCols: {}, recentOpen: false, allConcepts: false,
 };
 
 /** Selecting an exam (a tab, or one just added) starts its readiness band clean. */
@@ -38,7 +40,7 @@ export const examPicked = (id: string): Partial<HubState> => ({ exam: id, topic:
 
 /** A course change keeps only which roadmap columns were opened. */
 export const COURSE_PICKED: Partial<HubState> = {
-  exam: null, topic: null, hover: null, lvl: null, menu: null, tileMenu: null, recentOpen: false,
+  exam: null, topic: null, hover: null, lvl: null, menu: null, tileMenu: null, recentOpen: false, allConcepts: false,
 };
 
 export function useHubState(): { st: HubState; set: SetHub; closeTileMenu: (id: string) => void } {

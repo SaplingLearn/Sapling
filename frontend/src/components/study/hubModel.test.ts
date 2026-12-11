@@ -7,6 +7,7 @@ import {
   assessmentsForCourse,
   cardCounts,
   cardsFor,
+  capRoadmap,
   cardsOfCourse,
   chipsThatFit,
   conceptMarks,
@@ -181,6 +182,41 @@ describe("conceptMarks", () => {
   it("prerequisites resolve in order and drop unknown ids", () => {
     expect(prerequisitesOf(b, byId)).toEqual([a]);
     expect(prerequisitesOf(null, byId)).toEqual([]);
+  });
+});
+
+describe("capRoadmap", () => {
+  const none: RoadmapMarks = { sel: null, rec: null, hot: null, lvl: null };
+  // Two columns of 4: Foundations m0 m1 (mastered) n2 n3, then Core n4..n7.
+  const list = [
+    concept("m0", "mastered"), concept("m1", "mastered"), concept("n2", "new"), concept("n3", "progress"),
+    ...[4, 5, 6, 7].map(i => concept(`n${i}`, "new", { group: "Core", step: 1 })),
+  ];
+  const ids = (marks: RoadmapMarks, limit: number, expanded = false) =>
+    roadmapColumns(list, marks, "c1", {}, capRoadmap(list, marks, expanded, limit).visible).map(col => [col.label, col.shown.map(x => x.t.id)]);
+
+  it("shows everything under the cap, and every one once expanded", () => {
+    expect(capRoadmap(list, none, false, 20)).toMatchObject({ total: 8, shown: 8, hidden: 0 });
+    expect(capRoadmap(list, none, true, 3)).toMatchObject({ total: 8, shown: 8, hidden: 0 });
+  });
+
+  it("keeps the ones not yet mastered first, in column order, and says how many it hides", () => {
+    expect(capRoadmap(list, none, false, 3)).toMatchObject({ total: 8, shown: 3, hidden: 5 });
+    expect(ids(none, 3)).toEqual([["Foundations", ["n2", "n3"]], ["Core", ["n4"]]]);
+  });
+
+  it("never hides the clicked, Up Next or hovered concept", () => {
+    const marks = { ...none, sel: list[0], rec: list[7] };
+    expect(ids(marks, 2)).toEqual([["Foundations", ["m0", "n2", "n3"]], ["Core", ["n7"]]]);
+  });
+
+  it("counts over the selected exam's concepts only", () => {
+    expect(capRoadmap(list, { ...none, covered: new Set(["n4", "n5", "n6"]) }, false, 2)).toMatchObject({ total: 3, shown: 2, hidden: 1 });
+  });
+
+  it("a column the cap empties is left out; a kept column's head still counts all its concepts", () => {
+    const cols = roadmapColumns(list, none, "c1", {}, capRoadmap(list, none, false, 2).visible);
+    expect(cols.map(col => [col.label, col.frac, col.bars.length])).toEqual([["Foundations", "2/4", 4]]);
   });
 });
 

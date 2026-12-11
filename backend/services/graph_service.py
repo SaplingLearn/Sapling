@@ -893,6 +893,29 @@ def _erase_node_loop_rows(user_id: str, node_id: str) -> None:
     rpc(_NODE_ERASE, {"p_user_id": user_id, "p_node_id": node_id})
 
 
+def repoint_node_edges(user_id: str, dup: str, keep: str) -> None:
+    """Move ``dup``'s edges onto ``keep`` (owner-scoped), for the one-off
+    duplicate-concept merge (scripts/merge_duplicate_concepts.py) before
+    ``delete_node(dup)``. Topology only: no node, belief or evidence. An edge
+    that would become a self-loop, or that ``keep`` already has, is dropped."""
+    edges = table("graph_edges").select("*", filters={"user_id": f"eq.{user_id}"}) or []
+    ends = ("source_node_id", "target_node_id")
+    have = {(e["source_node_id"], e["target_node_id"], e.get("relationship_type")) for e in edges
+            if dup not in (e[k] for k in ends)}
+    for e in edges:
+        if dup not in (e[k] for k in ends):
+            continue
+        src = keep if e["source_node_id"] == dup else e["source_node_id"]
+        tgt = keep if e["target_node_id"] == dup else e["target_node_id"]
+        key = (src, tgt, e.get("relationship_type"))
+        if src == tgt or key in have:
+            table("graph_edges").delete(filters={"id": f"eq.{e['id']}", "user_id": f"eq.{user_id}"})
+            continue
+        have.add(key)
+        table("graph_edges").update({"source_node_id": src, "target_node_id": tgt},
+                                    filters={"id": f"eq.{e['id']}", "user_id": f"eq.{user_id}"})
+
+
 def delete_node(user_id: str, node_id: str) -> dict:
     """Delete a single graph node and its edges, then its loop rows that no
     FK cascades (`_erase_node_loop_rows`). Owner-scoped.

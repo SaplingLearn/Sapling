@@ -21,6 +21,8 @@ on:
       # the learn route and its graph tools sit on graph_service.
       - 'backend/routes/learn.py'
       - 'backend/services/graph_service.py'
+      # the upload merge step's near-duplicate test (agents/tools/graph.py)
+      - 'backend/services/concept_dedupe.py'
       - 'backend/services/graph_context.py'
       # The learning loop's datasets (loop_tutor, misconception_confront,
       # session_close, grader, decisions, check_items, the rung judge) score

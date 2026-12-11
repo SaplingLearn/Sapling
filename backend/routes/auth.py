@@ -44,6 +44,7 @@ from services.auth import (
     welcome_and_achievements_after_sign_in,
 )
 from services.auth_guard import clear_account_state_cache, get_session_user_id, guard_off_loop
+from services.promo_cards import card_code_from, card_cookie_fields
 from services.auth.handoff import clean_binding, mint_handoff, mint_test_handoff, signin_cookie_name
 from services.session_tokens import mint_session, session_cookie_name
 # Re-exports (#118): moved names routes/calendar.py, routes/admin.py, scripts
@@ -121,7 +122,8 @@ def logout(request: Request):
 
 
 @router.get("/google", dependencies=_SVC)
-def google_login(popup_id: str = Query(None), return_to: str = Query(None), binding: str = Query(None)):
+def google_login(popup_id: str = Query(None), return_to: str = Query(None), binding: str = Query(None),
+                 card: str = Query(None)):
     """Redirect to Google's consent screen for the identity scopes.
 
     ``include_granted_scopes`` makes the grant (and its tokens) also cover the
@@ -155,6 +157,7 @@ def google_login(popup_id: str = Query(None), return_to: str = Query(None), bind
         "popup_id": clean_popup,
         **({"rt": clean_return_to} if clean_return_to else {}),
         **({"bh": clean_bind} if clean_bind else {}),
+        **card_cookie_fields(card),  # a /card promo code, claimed at the callback
     })
     response = RedirectResponse(auth_url)
     response.set_cookie(
@@ -288,7 +291,7 @@ def google_callback(
     signin = record_google_sign_in(
         email=email, google_id=google_id, name=name, first_name=first_name,
         last_name=last_name, avatar_url=avatar_url, creds=creds,
-        local_auto_approve=_LOCAL_AUTO_APPROVE,
+        local_auto_approve=_LOCAL_AUTO_APPROVE, card_code=card_code_from(cookie_payload),
     )
     if signin.outcome == "account_deleted":
         return _fail_redirect("account_deleted")

@@ -111,6 +111,33 @@ describe("SessionMap", () => {
   });
 });
 
+describe("SessionMap over the concept cap", () => {
+  // 30 concepts in a chain; c0..c9 Proficient (mastery 0.9), the rest not started.
+  const many = Array.from({ length: 30 }, (_, i) => ({ ...node(`c${i}`), mastery_score: i < 10 ? 0.9 : 0 }) as GraphNode);
+  const chain = many.slice(1).map((n, i) => edge(many[i].id, n.id));
+
+  it("draws 20, least ready first, keeps the one on now, the answered ones and the session's own, and says so", () => {
+    render(<SessionMap nodes={many} edges={chain} highlightId="c0" practicedNodeIds={new Set(["c1"])} keepIds={["c2"]} />);
+    act(() => observed!(264));
+    const drawn = seen.props.at(-1) as { nodes: GraphNode[]; edges: GraphEdge[] };
+    const ids = drawn.nodes.map((n) => n.id);
+    // the 20 not-yet-Proficient (c10..c29) plus the three it must keep
+    expect(ids).toEqual(["c0", "c1", "c2", ...many.slice(10).map((n) => n.id)]);
+    // links only between two drawn concepts
+    for (const e of drawn.edges) expect(ids).toEqual(expect.arrayContaining([e.source, e.target]));
+    expect(screen.getByTestId("tutor-session-map-cap").textContent).toMatch(/^Showing 23 of 30 concepts/);
+    act(() => screen.getByTestId("tutor-session-map-cap-toggle").click());
+    expect((seen.props.at(-1) as { nodes: GraphNode[] }).nodes).toHaveLength(30);
+    expect(screen.getByTestId("tutor-session-map-cap").textContent).toMatch(/^Showing all 30 concepts/);
+  });
+
+  it("says nothing under the cap", () => {
+    render(<SessionMap nodes={CONCEPTS} edges={[]} />);
+    act(() => observed!(264));
+    expect(screen.queryByTestId("tutor-session-map-cap")).toBeNull();
+  });
+});
+
 describe("sessionMapGraph", () => {
   it("keeps the concepts and the links between them", () => {
     const g = sessionMapGraph(NODES, EDGES);
