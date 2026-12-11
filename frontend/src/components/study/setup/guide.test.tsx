@@ -67,6 +67,16 @@ describe("Start", () => {
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
+  it("when the guides list could not be read, makes no second guide: it says so and reads it again", async () => {
+    mocks.list.mockRejectedValueOnce(new Error("503"));
+    const hook = await started();
+    act(() => hook.result.current.start());
+    expect(hook.result.current.error).toBe("Couldn't check your guides. Try again.");
+    expect(mocks.options).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2));
+  });
+
   it("with no guide, makes one from the settings for the exam, and opens it", async () => {
     const hook = await started({ goal: "review", depth: "deep", useHistory: false, materials: { mode: "suggested" } });
     act(() => hook.result.current.start());

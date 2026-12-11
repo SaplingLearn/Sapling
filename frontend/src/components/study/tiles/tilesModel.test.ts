@@ -13,7 +13,7 @@ import {
   guideProgress,
   guideStatus,
   lastQuiz,
-  pickGuide,
+  nextSectionText,
   quizStatus,
   readAction,
   tileLinks,
@@ -162,33 +162,14 @@ const guide = (id: string, over: Partial<GuideCard> = {}): GuideCard => ({
 /** The fixture guide's three sections, the first `read` of them read. */
 const BARS = (read: number) => guide("x").bars.map((bar, i) => ({ ...bar, read: i < read }));
 
-describe("pickGuide", () => {
-  const guides = [
-    guide("old-exam", { scope_label: "Midterm 1", generated_at: "2026-10-01T12:00:00Z" }),
-    guide("new-exam", { scope_label: " midterm 1 ", generated_at: "2026-10-20T12:00:00Z" }),
-    guide("course", { scope_kind: "course", scope_label: "Whole course", generated_at: "2026-11-11T12:00:00Z" }),
-    guide("elsewhere", { course_id: "c2", scope_label: "Midterm 1", generated_at: "2026-11-12T08:00:00Z" }),
-  ];
-
-  it("is the newest guide made for the selected exam, by its label", () => {
-    expect(pickGuide(guides, "c1", { title: "Midterm 1" })?.id).toBe("new-exam");
-  });
-
-  it("else the course's newest guide", () => {
-    expect(pickGuide(guides, "c1", null)?.id).toBe("course");
-    expect(pickGuide(guides, "c1", { title: "Final" })?.id).toBe("course");
-  });
-
-  it("does not take a whole-course guide for an exam of the same name", () => {
-    const named = [guide("course", { scope_kind: "course", scope_label: "Final" }), guide("older", { scope_label: "Quiz 1", generated_at: "2026-09-01T12:00:00Z" })];
-    expect(pickGuide([...named, guide("exam", { scope_kind: "assignment", scope_label: "Final", generated_at: "2026-08-01T12:00:00Z" })], "c1", { title: "Final" })?.id).toBe("exam");
-  });
-
-  it("is null for a course with no guide", () => {
-    expect(pickGuide(guides, "c9", { title: "Midterm 1" })).toBeNull();
-    expect(pickGuide([], "c1", null)).toBeNull();
+describe("nextSectionText", () => {
+  it("is the first section not read, not one past how many are read", () => {
+    const bars = guide("x").bars.map((bar, i) => ({ ...bar, read: i !== 1 })); // 1 and 3 read
+    expect(nextSectionText({ bars })).toBe("Section 2 of 3");
+    expect(guideStatus(guide("g", { bars }), null)).toBe("Section 2 of 3");
   });
 });
+
 
 
 describe("the cards' status lines", () => {

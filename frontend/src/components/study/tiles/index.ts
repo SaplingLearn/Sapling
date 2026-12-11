@@ -8,7 +8,6 @@ export {
   guideProgress,
   guideStatus,
   lastQuiz,
-  pickGuide,
   quizStatus,
   readAction,
   tileLinks,

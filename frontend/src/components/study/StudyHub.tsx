@@ -50,6 +50,7 @@ import { SelectedConceptBar } from "./SelectedConceptBar";
 import { shownStudyTools } from "./setup";
 import { clovChatHref, clovSetup, clovShown } from "./setup/clov";
 import { clovStatusLine, useClovActivity } from "./setup/clovActivity";
+import { examGuide } from "./setup/guideModel";
 import { useToolSettings } from "./setup/toolSettings";
 import type { ToolContext } from "./setup/types";
 import s from "./StudyHub.module.css";
@@ -58,7 +59,7 @@ import { DoThisNext, DoThisNextEmpty, StudyHero } from "./StudyHero";
 import { StudyShell } from "./shell/StudyShell";
 import { StudyToolPicker, type ReviewEntry } from "./StudyToolPicker";
 import { daysTo, fmtDow } from "./studyModel";
-import { cardsStatus, conceptsInScope, guideStatus, lastQuiz, pickGuide, quizStatus, tileLinks, toolPages } from "./tiles";
+import { cardsStatus, conceptsInScope, guideStatus, lastQuiz, quizStatus, tileLinks, toolPages } from "./tiles";
 import { useDatesEditor, useSelectAddedExam } from "./useDatesEditor";
 import { COURSE_PICKED, examPicked, useHubState, type HubState, type SetHub } from "./useHubState";
 import { useHubView } from "./useHubView";
@@ -271,7 +272,9 @@ function useRecordsView(props: MainProps, ctx: ToolContext, links: ReturnType<ty
   const [clovSettings] = useToolSettings(clovSetup, ctx);
   return React.useMemo(() => {
     const last = lastQuiz({ topics: view.topics, scope: view.scope, courseId: cid, attempts: records.attempts, sessions: records.quizSessions, today });
-    const guide = pickGuide(records.guides, cid, view.exam);
+    // The guide made for the selected exam (else the course's own), by the
+    // Study guide tool's rule, so Pick up, the card and the bar name one guide.
+    const guide = examGuide(records.guides, ctx);
     const inScope = conceptsInScope(view.topics, view.scope);
     const status = {
       quiz: quizStatus(last, inScope.length),

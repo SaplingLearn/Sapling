@@ -58,6 +58,13 @@ export function useGuideStart(settings: GuideSettings, ctx: ToolContext): ToolSt
       ctx.onNavigate(studyGuideReaderHref(guide.id, { next: true }));
       return;
     }
+    // The list could not be read: a guide for this exam may well exist, and
+    // a new one would cost a generation run. Read it again; Start says why.
+    if (read.error) {
+      setError("Couldn't check your guides. Try again.");
+      invalidateReads([reads.guides(userId).key]);
+      return;
+    }
     running.current = true;
     setBusy(true);
     setError(null);

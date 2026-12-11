@@ -11,6 +11,7 @@
  * rule (owner): nothing is "due"; cards waiting are "to review".
  */
 import { buildQuizHref } from "@/lib/quiz/source";
+import { readingSpot } from "../../studyGuide/home/guideMatch";
 import type { AttemptSummary } from "@/lib/quiz/types";
 import { finishedAt, historyTitle, isOfCourse, movedConcepts, quizV2SessionHref, scorePercent } from "@/lib/quizV2/history";
 import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
@@ -18,7 +19,7 @@ import { plural } from "@/lib/plural";
 import type { StudyNext } from "@/lib/studyApi";
 import type { GuideCard } from "@/lib/studyGuide/types";
 import { flashcardsHref, studyGuideHref, studyGuideReaderHref, studyHref } from "@/lib/toolHrefs";
-import { sortGuides, statusText } from "../../studyGuide/home/guidesModel";
+import { statusText } from "../../studyGuide/home/guidesModel";
 import { cardsFor } from "../hubModel";
 import { fmtWhen, type Assessment, type Concept, type ExamScope } from "../studyModel";
 import type { ToolNav } from "../useToolNav";
@@ -157,28 +158,18 @@ export function lastQuiz(input: {
 
 // ── study guide ──────────────────────────────────────────────────────────────
 
-const nameKey = (name: string) => name.trim().toLowerCase();
-
-/**
- * The guide the box shows: the newest one made for the selected exam, else
- * the course's newest; null when the course has none.
- *
- * A guide on the list names what it is for by its label, not by an id, so
- * "made for the exam" is a guide for an exam or assignment whose label is the
- * exam's title (the label is that title when the guide is made).
- */
-export function pickGuide(guides: GuideCard[], courseId: string, exam: Pick<Assessment, "title"> | null): GuideCard | null {
-  const own = sortGuides(guides.filter(g => g.course_id === courseId), "recent");
-  const forExam = exam && own.find(g => g.scope_kind !== "course" && nameKey(g.scope_label) === nameKey(exam.title));
-  return forExam || own[0] || null;
-}
-
-
 /** How far a guide has been read: its sections read, of how many, and the next one. */
 export function guideProgress(guide: Pick<GuideCard, "bars">): { done: number; total: number; next: string | null } {
   const total = guide.bars.length;
   const done = guide.bars.filter(bar => bar.read).length;
   return { done, total, next: guide.bars.find(bar => !bar.read)?.title ?? null };
+}
+
+/** The section the reader opens at (the first one not read, 1-based), as
+ *  "Section 2 of 3": not done + 1, which assumes the sections were read in order. */
+export function nextSectionText(guide: Pick<GuideCard, "bars">): string {
+  const spot = readingSpot(guide);
+  return `Section ${(spot.next ?? spot.total - 1) + 1} of ${spot.total}`;
 }
 
 /** What the guide's button says: where the student is in it. */
@@ -231,7 +222,7 @@ export function guideStatus(guide: GuideCard | null, exam: Pick<Assessment, "tit
   const { done, total } = guideProgress(guide);
   if (total === 0) return "Ready to read";
   if (done >= total) return "Read through";
-  return done === 0 ? `${plural(total, "section")}, not started` : `Section ${done + 1} of ${total}`;
+  return done === 0 ? `${plural(total, "section")}, not started` : nextSectionText(guide);
 }
 
 /** Each tool's own page, for the "All ..." links (Clov's is its Change link). */

@@ -62,6 +62,8 @@ describe("the exam-day forecast", () => {
     expect(forecastLine({ ready: 3, total: 7 }, { ready: 2, total: 7 })).toBe("If you stopped now, reviews would fade to about 2 of 7 by exam day.");
     expect(forecastLine({ ready: 2, total: 7 }, { ready: 2, total: 7 })).toBeNull();
     expect(forecastLine({ ready: 2, total: 7 }, null)).toBeNull();
+    // A forecast over some of the concepts only is not compared with a count over all.
+    expect(forecastLine({ ready: 5, total: 7 }, { ready: 3, total: 3 })).toBeNull();
   });
 
   it("words this week's change for the whole course", () => {

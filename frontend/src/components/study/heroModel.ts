@@ -74,9 +74,11 @@ export function forecastCount(readiness: StudyReadiness | null, ids: ReadonlySet
 }
 
 /** "If you stopped now, reviews would fade to about 2 of 7 by exam day."
- *  Only when something would fade: a forecast that loses nothing says nothing. */
+ *  Only when something would fade: a forecast that loses nothing says nothing.
+ *  Only over the same concepts: a forecast the read gave for some of them only
+ *  is not compared with a count over all (3 of 3 is not fewer than 5 of 7). */
 export function forecastLine(now: ReadyCount, forecast: ReadyCount | null): string | null {
-  if (!forecast || forecast.ready >= now.ready) return null;
+  if (!forecast || forecast.total !== now.total || forecast.ready >= now.ready) return null;
   return `If you stopped now, reviews would fade to about ${forecast.ready} of ${forecast.total} by exam day.`;
 }
 

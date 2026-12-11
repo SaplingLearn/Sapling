@@ -24,7 +24,7 @@ import { studyGuideReaderHref } from "@/lib/toolHrefs";
 import { newSessionHref } from "../quizV2/launcher/launcherModel";
 import type { ClovChat } from "./setup/clovActivity";
 import { fmtWhen } from "./studyModel";
-import { guideProgress, readAction, type LastQuiz } from "./tiles/tilesModel";
+import { guideProgress, nextSectionText, readAction, type LastQuiz } from "./tiles/tilesModel";
 
 export type PickUpKind = "quiz" | "guide" | "chat" | "cards";
 
@@ -74,8 +74,9 @@ export function guideItem(guide: GuideCard | null): PickUpItem | null {
   if (done === 0 || done >= total) return null;
   return {
     kind: "guide", label: `Continue: ${guide.title}`, title: guide.title,
-    sub: `Section ${done + 1} of ${total}`, progress: { done, total },
-    href: studyGuideReaderHref(guide.id), testId: "pick-up-guide",
+    sub: nextSectionText(guide), progress: { done, total },
+    // At the first section not read, as every other Continue opens it.
+    href: studyGuideReaderHref(guide.id, { next: true }), testId: "pick-up-guide",
   };
 }
 
@@ -117,7 +118,7 @@ export function guideOpenItem(guide: GuideCard | null, status: string): PickUpIt
   return {
     kind: "guide", label: `${verb}: ${guide.title}`, title: guide.title, sub: status,
     progress: ready && total > 0 ? { done, total } : null,
-    href: studyGuideReaderHref(guide.id), testId: "pick-up-guide-open",
+    href: studyGuideReaderHref(guide.id, { next: done > 0 && done < total }), testId: "pick-up-guide-open",
   };
 }
 

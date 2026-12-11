@@ -41,7 +41,7 @@ describe("Pick up where you left off", () => {
   });
 
   it("a guide part read, at the next section", () => {
-    expect(guideItem(guide(1))).toMatchObject({ kind: "guide", title: "Midterm 1 guide", sub: "Section 2 of 3", progress: { done: 1, total: 3 }, href: "/study/guide/g1" });
+    expect(guideItem(guide(1))).toMatchObject({ kind: "guide", title: "Midterm 1 guide", sub: "Section 2 of 3", progress: { done: 1, total: 3 }, href: "/study/guide/g1?at=next" });
     // Not begun, read through, or not finished being written: nothing to pick up.
     expect(guideItem(guide(0))).toBeNull();
     expect(guideItem(guide(3))).toBeNull();
@@ -86,5 +86,8 @@ describe("Pick up where you left off", () => {
     expect(guideOpenItem(guide(3), "Read through")!.label).toBe("Read again: Midterm 1 guide");
     expect(guideOpenItem({ ...guide(0), status: "generating" }, "Being written")).toMatchObject({ label: "Open: Midterm 1 guide", progress: null });
     expect(guideOpenItem(null, "No guides yet")).toBeNull();
+    // Opened at the top, except a part-read one (still being written) at the next section.
+    expect(guideOpenItem(guide(0), "x")!.href).toBe("/study/guide/g1");
+    expect(guideOpenItem({ ...guide(1), status: "generating" }, "x")!.href).toBe("/study/guide/g1?at=next");
   });
 });
