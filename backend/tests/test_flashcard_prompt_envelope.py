@@ -33,7 +33,7 @@ PAYLOAD = (
 
 def _captured(fn, *args, **kwargs) -> str:
     seen: list[str] = []
-    with patch.object(importing, "_run_flashcard_agent", side_effect=lambda p: seen.append(p) or []):
+    with patch.object(importing, "_run_flashcard_agent", side_effect=lambda p, **_: seen.append(p) or []):
         fn(*args, **kwargs)
     assert len(seen) == 1
     return seen[0]
@@ -96,6 +96,21 @@ def test_generation_from_course_material_and_topic():
     for marker in ("Course/Topic:", "Base Case:", "Additional context:", "LOW MASTERY"):
         assert _inside_envelope(prompt, marker), marker
     assert prompt.count(UNTRUSTED_END) == 1
+
+
+def test_retrieved_passages_ride_inside_the_envelope_and_none_leave_the_prompt_as_it_was():
+    """Course passages (the grounding base's retrieval for the topic) are
+    document text: inside the one envelope, a forged END neutralised. With
+    none (retrieval off, failed or empty) the prompt is the one it was."""
+    prompt = _captured(importing.generate_flashcards, topic="Recursion", count=3,
+                       passages=["A base case stops it. " + PAYLOAD])
+    for marker in ("COURSE PASSAGES", "A base case stops it."):
+        assert _inside_envelope(prompt, marker), marker
+    _assert_enveloped(prompt)
+    without = _captured(importing.generate_flashcards, topic="Recursion", count=3)
+    assert "COURSE PASSAGES" not in without
+    assert _captured(importing.generate_flashcards, topic="Recursion", count=3, passages=[]) == without
+    assert _captured(importing.generate_flashcards, topic="Recursion", count=3, passages=["  "]) == without
 
 
 def test_a_deck_on_one_topic_asks_for_cards_on_it_alone():

@@ -91,7 +91,8 @@ WHAT YOU ARE GIVEN
 The message carries labelled parts:
 - SCOPE: what the guide is for (an exam, an assignment or the whole course), \
 with GOAL and DEPTH.
-- SECTIONS: the range of sections to plan, for example "3 to 5".
+- SECTIONS: the range of sections to plan, for example "3 to 5". Or, in its \
+place, PLANNED SECTIONS: the sections are already decided (below).
 - CONCEPTS: the names of the concepts this student is tracking in the class.
 - SOURCES: the student's own course material, each labelled S1, S2 and so on.
 - CURRENT OUTLINE, in an update run only: the sections the guide already has, \
@@ -119,6 +120,17 @@ until its condition turns false."), not a description of the section ("This \
 section covers loops.").
 - keep_id: null, except in an update run (below).
 
+PLANNED SECTIONS
+When the message has PLANNED SECTIONS instead of SECTIONS, the student has \
+already seen this outline and chosen it: which concepts, in which order, how \
+much room each gets. Write exactly one section per planned one, in the same \
+order, and no other section: never add, drop, merge, split or reorder one. \
+Each section teaches its planned concept: set concept to that name exactly as \
+PLANNED SECTIONS spells it, give the section a title naming that topic (the \
+concept's own name is fine) and a one_line stating its main idea from SOURCES. \
+When the sources say little about a planned concept, keep its one_line to \
+what they do say. The title, deck and takeaways cover these sections.
+
 UPDATE RUNS
 When the message has a CURRENT OUTLINE, the guide exists and new material has \
 arrived. Plan the whole outline again with the new material folded in. For a \
@@ -126,7 +138,9 @@ current section the new material does not change, set keep_id to its id and \
 repeat its title, concept and one_line as they are: the app keeps that section \
 exactly as written, with the student's progress on it. Give keep_id null to a \
 section that is new or that the new material changes; it is written fresh. \
-Use each id at most once, and only ids that appear in CURRENT OUTLINE.
+Use each id at most once, and only ids that appear in CURRENT OUTLINE. With \
+PLANNED SECTIONS, a planned section may keep only the current section that \
+teaches the same concept.
 
 GROUNDING
 Plan only what SOURCES teach. Do not add a section for a topic the sources do \
@@ -430,6 +444,9 @@ It may also say how well the student knows the concept. It gives the share \
 of the guide this section gets, beside what an even share would be.
 - CONCEPTS: the names of the concepts this student is tracking in the class.
 - SOURCES: the student's own course material, each labelled S1, S2 and so on.
+- PASSAGES, when there are any: more of those same sources, picked for this \
+section, each under the label of the source it comes from. They count as \
+SOURCES: cite a passage by its source's label.
 - QUIZ HISTORY, when the student has one: mistakes this student made on \
 quizzes, each with an id.
 
@@ -620,7 +637,8 @@ one block, and a program parses it, so the format below is exact.
 
 WHAT YOU ARE GIVEN
 The message carries the labelled parts the section was written from (GUIDE, \
-SECTION, CONCEPTS, SOURCES and, when the student has one, QUIZ HISTORY), says \
+SECTION, CONCEPTS, SOURCES and, when there are any, PASSAGES, more of those \
+sources cited by their source's label, and QUIZ HISTORY), says \
 why the block is being rewritten, and ends with the line "{BLOCK_REWRITE_MARKER}" \
 followed by the block as it stands.
 

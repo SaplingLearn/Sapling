@@ -57,17 +57,18 @@ export type Artifact =
       /** What the file covers (the upload's summary and concept notes), when read. */
       summary?: string | null; concepts?: { name: string; description?: string | null }[] | null }
   /** One Flashcards deck (a topic's cards), reviewed in the real Review.
-   *  `sessionId`: the session whose chat made it (a `flashcards` reference row). */
-  | { kind: "flashcards"; id: string; title: string; topic: string; cards: Card[]; sessionId?: string | null }
+   *  `sessionId`: the session whose chat made it (a `flashcards` reference row),
+   *  `storedId` that row (the newest, when the deck was asked for twice). */
+  | { kind: "flashcards"; id: string; title: string; topic: string; cards: Card[]; sessionId?: string | null; storedId?: string }
   | { kind: "notes"; id: string; title: string; noteId: string; summary: string | null; body: string; updatedAt: string }
   /** A study guide, opened by `guideId` in the real reader; `card` is the
    *  Study list's row, for the tile. `sessionId`: the session whose chat made
-   *  it (a `guide` reference row; Study's own maker made the guide). */
-  | { kind: "guide"; id: string; title: string; guideId: string; card: GuideCard; sessionId?: string | null }
+   *  it (a `guide` reference row; Study's own maker made the guide), `storedId` that row. */
+  | { kind: "guide"; id: string; title: string; guideId: string; card: GuideCard; sessionId?: string | null; storedId?: string }
   /** A quiz run on `conceptIds` (the session's plan, or the concept a chat's
    *  `practice` reference row names, then with its `sessionId`; empty:
-   *  nothing to run), and the course's earlier attempts. */
-  | { kind: "practice"; id: string; title: string; conceptIds: string[]; attempts: AttemptSummary[]; sessionId?: string | null }
+   *  nothing to run), and the course's earlier attempts. `storedId`: the reference row. */
+  | { kind: "practice"; id: string; title: string; conceptIds: string[]; attempts: AttemptSummary[]; sessionId?: string | null; storedId?: string }
   | { kind: "mistakes"; id: string; title: string; items: Mistake[] }
   /** The lesson kinds: `storedId` is their `tutor_artifacts` row and `topic`
    *  what it was made on (the block's short title); both absent in fixtures. */
@@ -126,6 +127,13 @@ export const ORDER: readonly ArtifactKind[] = ARTIFACT_ORDER;
 export function isSessionArtifact(a: Artifact, sessionId: string | null): boolean {
   if (a.kind === "plan" || a.kind === "summary" || a.kind === "map") return true;
   return !!sessionId && "sessionId" in a && a.sessionId === sessionId;
+}
+
+/** The `tutor_artifacts` row an artifact is (a lesson) or that names it (a
+ *  chat's reference to a deck, practice set or study guide): what Delete
+ *  removes. Null for everything else the pane shows (it is not the Tutor's). */
+export function storedIdOf(a: Artifact): string | null {
+  return "storedId" in a && a.storedId ? a.storedId : null;
 }
 
 export function sortArtifacts(list: readonly Artifact[]): Artifact[] {

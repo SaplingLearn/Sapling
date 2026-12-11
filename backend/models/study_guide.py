@@ -376,6 +376,16 @@ class Section(BaseModel):
     items: list[Item] = Field(default_factory=list)
 
 
+class PlanSection(BaseModel):
+    """One section of the planned outline (`services.study_guides.plan`): the
+    concept it teaches, as the materials name it, its mastery tier and its
+    share of the guide."""
+
+    title: str
+    tier: Tier
+    weight: int
+
+
 class GuideContent(BaseModel):
     """`study_guides.content` (encrypted JSON) for a format-2 row."""
 
@@ -399,6 +409,13 @@ class GuideContent(BaseModel):
     #: ready, so a lecture uploaded after it still counts as new. None on
     #: content from before it was kept.
     materials_read_at: str | None = Field(default=None, exclude=True)
+    #: The outline the New study guide modal showed, recomputed by the server
+    #: when the guide was made (`create`) and again by an Update or a
+    #: Regenerate: the guide is written as exactly these sections, in this
+    #: order, with these tiers and shares (`outline`). Stored the same way,
+    #: never sent. None on a guide made before it was kept, and when the
+    #: materials named no concept: its outline is then the agent's own.
+    plan: list[PlanSection] | None = Field(default=None, exclude=True)
 
 
 # ── Wire shapes ───────────────────────────────────────────────────────────────
@@ -499,12 +516,6 @@ class GuideRequest(BaseModel):
         default_factory=list, max_length=30
     )
     use_history: bool = True
-
-
-class PlanSection(BaseModel):
-    title: str
-    tier: Tier
-    weight: int
 
 
 class GuidePlan(BaseModel):

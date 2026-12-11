@@ -80,6 +80,16 @@ export function BesideCards({ artifacts, openId, onOpen }: { artifacts: readonly
 
 
 /** "Which one?": a chip per choice; a pick is sent as the student's message. */
+/** Under a reply whose turn found the course's shelf full: open the
+ *  artifacts list, where one is opened and deleted. */
+export function ShelfFull({ onOpen }: { onOpen: () => void }) {
+  return (
+    <ChatIndent>
+      <Button size="sm" data-testid="artifact-shelf-full" onClick={onOpen}>Open artifacts</Button>
+    </ChatIndent>
+  );
+}
+
 export function ArtifactAsk({ choices, disabled, onPick }: {
   choices: readonly { kind: string; label: string }[]; disabled: boolean; onPick: (label: string) => void;
 }) {
