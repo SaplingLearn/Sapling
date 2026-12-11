@@ -53,31 +53,54 @@ function useDueCount(userId: string) {
   return { count, refresh: useCallback(() => setTick((t) => t + 1), []) };
 }
 
-export function RailReviews({ courses, retentionCourse, box = true }: {
-  courses: EnrolledCourse[];
-  /** false: no box, only the two modals, so `?retention-course=` still opens
-   *  the check (the hub with a course, owner 2026-12-10: no Review box). */
-  box?: boolean;
-  /** `?retention-course=` (the Study deep link): opens the check on that course. */
-  retentionCourse: string;
-}) {
+/** The review queue's state, shared by the box and by the Study hub's
+ *  Flashcards card ("Review now"): what is due, and which modal is open. */
+export function useReviewQueue(retentionCourse: string) {
   const { userId } = useUser();
   const { count, refresh } = useDueCount(userId);
   const { courseIds: dueCourses, refresh: refreshRetention } = useRetentionDue();
   // The deep link opens the retention check at once, as it opened the old card.
   const [open, setOpen] = useState<"review" | "retention" | null>(retentionCourse ? "retention" : null);
-  const close = () => {
+  const close = useCallback(() => {
     setOpen(null);
     refresh(); // what was answered leaves the count
     refreshRetention();
-  };
+  }, [refresh, refreshRetention]);
+  return { userId, count, dueCourses, open, setOpen, close, retentionCourse };
+}
+export type ReviewQueue = ReturnType<typeof useReviewQueue>;
 
+/** The queue's and the retention check's modals, over the hub. */
+export function ReviewModals({ queue, courses }: { queue: ReviewQueue; courses: EnrolledCourse[] }) {
+  const { userId, open, close, dueCourses, retentionCourse } = queue;
+  return (
+    <>
+      <StudyModal open={open === "review"} onClose={close} label={LEARNING_COPY.review} width={640} maxHeight={760} top={72} gap={0}>
+        <div className={SHEET}><ReviewSlot userId={userId} courses={courses} /></div>
+      </StudyModal>
+      <StudyModal open={open === "retention"} onClose={close} label={RAIL_COPY.retention} width={640} maxHeight={760} top={72} gap={0}>
+        <div className={SHEET}>
+          <RetentionCheck key={userId} userId={userId} courses={courses} initialCourseId={retentionCourse || dueCourses[0] || ""} />
+        </div>
+      </StudyModal>
+    </>
+  );
+}
+
+/** The Review box (the hub with no course this term), with its modals. */
+export function RailReviews({ courses, retentionCourse }: {
+  courses: EnrolledCourse[];
+  /** `?retention-course=` (the Study deep link): opens the check on that course. */
+  retentionCourse: string;
+}) {
+  const queue = useReviewQueue(retentionCourse);
+  const { count, dueCourses, setOpen } = queue;
   const retentionReady = dueCourses.length > 0;
   const due = (count ?? 0) > 0;
   const headingId = React.useId();
   return (
     <>
-      {box && <TileBox labelledBy={headingId} testId="study-reviews">
+      <TileBox labelledBy={headingId} testId="study-reviews">
         <TileHeader look={REVIEW_LOOK} title={LEARNING_COPY.review} headingId={headingId} />
         <p className="h-sans m-0 mt-1 text-xl text-text">{reviewTitle(count)}</p>
         <p className="m-0 text-sm text-text-muted">
@@ -97,15 +120,8 @@ export function RailReviews({ courses, retentionCourse, box = true }: {
           <TileAction primary link={{ label: LEARNING_COPY.review, onClick: () => setOpen("review"), testId: "study-rail-review" }} onNavigate={noNavigate} />
           <TileAction link={{ label: RAIL_COPY.retention, onClick: () => setOpen("retention"), testId: "study-rail-retention" }} onNavigate={noNavigate} />
         </div>
-      </TileBox>}
-      <StudyModal open={open === "review"} onClose={close} label={LEARNING_COPY.review} width={640} maxHeight={760} top={72} gap={0}>
-        <div className={SHEET}><ReviewSlot userId={userId} courses={courses} /></div>
-      </StudyModal>
-      <StudyModal open={open === "retention"} onClose={close} label={RAIL_COPY.retention} width={640} maxHeight={760} top={72} gap={0}>
-        <div className={SHEET}>
-          <RetentionCheck key={userId} userId={userId} courses={courses} initialCourseId={retentionCourse || dueCourses[0] || ""} />
-        </div>
-      </StudyModal>
+      </TileBox>
+      <ReviewModals queue={queue} courses={courses} />
     </>
   );
 }

@@ -32,7 +32,7 @@ import { useRead } from "@/lib/readCache";
 import { reads } from "@/lib/screenReads";
 import { StudyHub } from "../study/StudyHub";
 import { studyGuideHref } from "@/lib/toolHrefs";
-import { RailReviews } from "../learn/review/RailReviews";
+import { RailReviews, ReviewModals, useReviewQueue } from "../learn/review/RailReviews";
 
 /** The retention check's deep-link parameter (RetentionDueContext). */
 const RETENTION_PARAM = "retention-course";
@@ -97,6 +97,10 @@ export function Study() {
     [scopedCourses, courses, retentionCourse],
   );
 
+  // The review queue for the hub with a course: its Flashcards card says what
+  // is due and opens the queue ("Review now", owner 2026-12-11).
+  const reviews = useReviewQueue(retentionCourse ?? "");
+
   // Render nothing for the one frame a retired `?mode=` is being replaced:
   // flashing the hub first reads as the navigation having failed.
   if (redirectTo) return null;
@@ -113,9 +117,11 @@ export function Study() {
       isMobile={isMobile}
       // The Review box shows only with no course this term (reviews due in an
       // earlier term's courses); with a course the hub has no Review box
-      // (owner, 2026-12-10), only the modal the retention deep link opens.
+      // (owner, 2026-12-10): the Flashcards card opens the queue, and the
+      // retention deep link the check.
       railReviews={<RailReviews courses={retentionCourses} retentionCourse={retentionCourse ?? ""} />}
-      reviewModals={<RailReviews courses={retentionCourses} retentionCourse={retentionCourse ?? ""} box={false} />}
+      review={{ due: reviews.count ?? 0, open: () => reviews.setOpen("review") }}
+      reviewModals={<ReviewModals queue={reviews} courses={retentionCourses} />}
     />
   );
 }

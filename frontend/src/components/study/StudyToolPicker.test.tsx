@@ -12,7 +12,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 import type { AnyToolSetup } from "./setup";
 import type { StudyToolId, StudyToolSetup, ToolContext, ToolSetupDialogProps } from "./setup/types";
-import { StudyToolPicker } from "./StudyToolPicker";
+import { cardsWithReviews, StudyToolPicker } from "./StudyToolPicker";
 
 type Len = { n: number };
 const start = vi.fn();
@@ -219,5 +219,39 @@ describe("StudyToolPicker", () => {
     renderPicker();
     fireEvent.click(screen.getByTestId("study-tool-clov"));
     expect(screen.queryByTestId("study-tool-change")).toBeNull();
+  });
+
+  it("with reviews due the Flashcards card says so, and Review now opens the queue without picking the card", () => {
+    const open = vi.fn();
+    render(<StudyToolPicker tools={TOOLS} ctx={CTX} status={STATUS} pages={PAGES} review={{ due: 3, open }} />);
+    expect(screen.getByTestId("study-tool-status-cards")).toHaveTextContent("3 reviews due · ~ 6 min");
+    expect(screen.queryByTestId("study-tool-home-cards")).toBeNull();
+    const button = screen.getByTestId("study-tool-review");
+    expect(button).toHaveTextContent("Review now");
+    expect(button).toHaveAttribute("aria-haspopup", "dialog");
+    fireEvent.click(button);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("study-tool-cards")).toHaveAttribute("aria-checked", "false");
+    // The other cards keep their own status and page.
+    expect(screen.getByTestId("study-tool-status-quiz")).toHaveTextContent("Last score 50%");
+    expect(screen.getByTestId("study-tool-home-quiz")).toHaveTextContent("All quizzes");
+  });
+
+  it("with nothing due the Flashcards card is as it was", () => {
+    render(<StudyToolPicker tools={TOOLS} ctx={CTX} status={STATUS} pages={PAGES} review={{ due: 0, open: vi.fn() }} />);
+    expect(screen.getByTestId("study-tool-status-cards")).toHaveTextContent("5 to review · 24 cards");
+    expect(screen.getByTestId("study-tool-home-cards")).toHaveTextContent("All sets");
+    expect(screen.queryByTestId("study-tool-review")).toBeNull();
+  });
+});
+
+describe("cardsWithReviews", () => {
+  const page = { label: "All sets", href: "/flashcards" };
+  it("one review reads in the singular", () => {
+    expect(cardsWithReviews({ due: 1, open: () => {} }, "24 cards", page).status).toBe("1 review due · ~ 2 min");
+  });
+  it("no queue, or none due, keeps the card's own line and page", () => {
+    expect(cardsWithReviews(undefined, "24 cards", page)).toEqual({ status: "24 cards", page });
+    expect(cardsWithReviews({ due: 0, open: () => {} }, "24 cards", page)).toEqual({ status: "24 cards", page });
   });
 });

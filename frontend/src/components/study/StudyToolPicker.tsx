@@ -30,6 +30,8 @@ import React from "react";
 import { Button } from "@/components/ui";
 import { HandoffLink } from "@/components/ui/HandoffLink";
 import { cn } from "@/lib/cn";
+import { plural } from "@/lib/plural";
+import { quickReviewEstimate } from "./hubModel";
 import { PlayGlyph, TickGlyph, ToolBadge } from "./HubIcons";
 import type { AnyToolSetup } from "./setup";
 import { useToolSettings } from "./setup/toolSettings";
@@ -76,10 +78,31 @@ function stepFor(key: string, at: number, count: number): number | null {
 
 const CARD_FOCUS = "has-[>[role=radio]:focus-visible]:outline-2 has-[>[role=radio]:focus-visible]:outline-offset-2 has-[>[role=radio]:focus-visible]:outline-accent";
 
+/** What the review queue has due (learn/review/RailReviews `useReviewQueue`),
+ *  and how to open it over the hub. */
+export interface ReviewEntry {
+  due: number;
+  open: () => void;
+}
+
+/** The card's link: the tool's own page, or (the Flashcards card, with
+ *  reviews due) a button that opens the review queue. */
+type CardLink = ToolPage | { label: string; onClick: () => void; testId: string };
+
+/** With reviews due, the Flashcards card says so and opens them (owner,
+ *  2026-12-11: the hub's Review box went; this is the queue's way in). */
+export function cardsWithReviews(review: ReviewEntry | undefined, status: string | undefined, page: ToolPage | undefined): { status: string | undefined; page: CardLink | undefined } {
+  if (!review || review.due <= 0) return { status, page };
+  return {
+    status: `${plural(review.due, "review")} due · ${quickReviewEstimate(review.due)}`,
+    page: { label: "Review now", onClick: review.open, testId: "study-tool-review" },
+  };
+}
+
 function ToolCard({ tool, status, page, checked, onPick, onKeyDown, onNavigate, cardRef }: {
   tool: AnyToolSetup;
   status: string | undefined;
-  page: ToolPage | undefined;
+  page: CardLink | undefined;
   checked: boolean;
   onPick: () => void;
   onKeyDown: (e: React.KeyboardEvent) => void;
@@ -119,11 +142,18 @@ function ToolCard({ tool, status, page, checked, onPick, onKeyDown, onNavigate, 
         // mt-auto: a card the bento makes taller keeps this line at its foot.
         <div className="mt-auto flex items-baseline justify-between gap-3 text-sm">
           {status && <span id={statusId} className="min-w-0 truncate text-text-dim" title={status} data-testid={`study-tool-status-${tool.id}`}>{status}</span>}
-          {page && (
+          {page && "href" in page && (
             <HandoffLink variant="plain" href={page.href} testId={`study-tool-home-${tool.id}`} className="ml-auto shrink-0 font-semibold"
               onClick={e => e.stopPropagation()} onNavigate={onNavigate}>
               {page.label}
             </HandoffLink>
+          )}
+          {page && "onClick" in page && (
+            <Button variant="link" data-testid={page.testId} aria-haspopup="dialog"
+              className="ml-auto h-auto shrink-0 p-0 text-sm font-semibold text-accent"
+              onClick={e => { e.stopPropagation(); page.onClick(); }}>
+              {page.label}
+            </Button>
           )}
         </div>
       )}
@@ -202,9 +232,11 @@ export interface StudyToolPickerProps {
   status: Partial<Record<StudyToolId, string>>;
   /** Each tool's own page ("All quizzes"), by tool. */
   pages: Partial<Record<StudyToolId, ToolPage>>;
+  /** The review queue: with reviews due the Flashcards card opens it. */
+  review?: ReviewEntry;
 }
 
-export function StudyToolPicker({ tools, ctx, status, pages }: StudyToolPickerProps) {
+export function StudyToolPicker({ tools, ctx, status, pages, review }: StudyToolPickerProps) {
   const headId = React.useId();
   const [picked, pick] = usePickedTool(tools);
   const cards = React.useRef<(HTMLButtonElement | null)[]>([]);
@@ -225,10 +257,13 @@ export function StudyToolPicker({ tools, ctx, status, pages }: StudyToolPickerPr
       {/* A bento: the cards' rows share what the bar leaves (each at least its
           content), so the bar ends level with the concept column's foot. */}
       <div role="radiogroup" aria-labelledby={headId} className="grid auto-rows-fr grid-cols-1 gap-2.5 @xs/tools:grid-cols-2 @3xl/main:flex-1">
-        {tools.map((tool, i) => (
-          <ToolCard key={tool.id} tool={tool} status={status[tool.id]} page={pages[tool.id]} checked={tool.id === picked?.id}
-            onPick={() => pick(tool.id)} onKeyDown={onKeyDown(i)} onNavigate={ctx.onNavigate} cardRef={el => { cards.current[i] = el; }} />
-        ))}
+        {tools.map((tool, i) => {
+          const card = tool.id === "cards" ? cardsWithReviews(review, status.cards, pages.cards) : { status: status[tool.id], page: pages[tool.id] };
+          return (
+            <ToolCard key={tool.id} tool={tool} status={card.status} page={card.page} checked={tool.id === picked?.id}
+              onPick={() => pick(tool.id)} onKeyDown={onKeyDown(i)} onNavigate={ctx.onNavigate} cardRef={el => { cards.current[i] = el; }} />
+          );
+        })}
       </div>
       {picked && <ToolBar key={picked.id} tool={picked} ctx={ctx} />}
     </section>

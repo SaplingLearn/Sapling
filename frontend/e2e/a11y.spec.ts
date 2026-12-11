@@ -8,8 +8,8 @@
  * Surfaces and states:
  *  - the shell's top-navigation layout, wide and on a phone with its menu open;
  *  - dashboard (and its courses key open), library (documents, a document's
- *    details dialog, the upload menu), study (the Study hub with the loop's
- *    review rows, its course picker open, the deadlines pop-up, the dates
+ *    details dialog, the upload menu), study (the Study hub with its
+ *    tools and a Flashcards card with reviews due, its course picker open, the deadlines pop-up, the dates
  *    editor, a concept's actions menu, the daily goal editor; the Study Guides
  *    home, the New study guide dialog with its class list open and with a
  *    class chosen, a guide open; flashcards), notes, settings (every tab),
@@ -970,18 +970,18 @@ test("learning loop: the budget pause and the degraded-mode notes", async ({ bro
   }
 });
 
-// Review in Study: the queue and the retention check are two rows in the hub's
-// rail, under Quick Reviews; each opens in the hub's modal, with the review
-// head (the title, a chip per course and All courses, "n of m").
-test("review queue: the rail rows, then in its modal a flashcard, its answer, the rated result and a multiple-choice check", async ({ browser }) => {
+// Review in Study: with reviews due, the hub's Flashcards card says so and its
+// "Review now" opens the queue in the hub's modal, with the review head (the
+// title, a chip per course and All courses, "n of m").
+test("review queue: the Flashcards card's Review now, then in its modal a flashcard, its answer, the rated result and a multiple-choice check", async ({ browser }) => {
   const { context, page } = await signIn(browser, USER_CAPPED, "Casey Cap");
   try {
     await page.goto("/study");
-    const review = page.getByTestId("study-rail-review");
+    const review = page.getByTestId("study-tool-review");
     await expect(review).toBeVisible();
-    await expect(page.getByTestId("study-rail-retention")).toBeVisible();
+    await expect(page.getByTestId("study-tool-status-cards")).toHaveText(/^\d+ reviews? due · ~ \d+ min$/);
     await expect(page.getByTestId("review-due-panel")).toHaveCount(0); // nothing on top of the hub
-    await expectAccessible(page, "review: the hub with its rail rows");
+    await expectAccessible(page, "review: the hub, its Flashcards card with reviews due");
     await review.click();
     const dialog = page.getByRole("dialog", { name: "Review" });
     await expect(dialog.getByTestId("review-item")).toBeVisible();

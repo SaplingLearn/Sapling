@@ -56,7 +56,7 @@ import s from "./StudyHub.module.css";
 import { StudyHubSkeleton } from "./StudyHubSkeleton";
 import { DoThisNext, DoThisNextEmpty, StudyHero } from "./StudyHero";
 import { StudyShell } from "./shell/StudyShell";
-import { StudyToolPicker } from "./StudyToolPicker";
+import { StudyToolPicker, type ReviewEntry } from "./StudyToolPicker";
 import { daysTo, fmtDow } from "./studyModel";
 import { cardsStatus, conceptsInScope, guideStatus, lastQuiz, pickGuide, quizStatus, tileLinks, toolPages } from "./tiles";
 import { useDatesEditor, useSelectAddedExam } from "./useDatesEditor";
@@ -87,9 +87,12 @@ export interface StudyHubProps {
   /** The reviews' modals with no box: the hub with a course has no Review box
    *  (owner, 2026-12-10), but `?retention-course=` still opens the check. */
   reviewModals?: React.ReactNode;
+  /** What the review queue has due, and how to open it (the Flashcards card's
+   *  "Review now"). */
+  review?: ReviewEntry;
 }
 
-export function StudyHub({ courses, coursesReady = true, semester, semesterReady, initialCourseId, initialExamId, isMobile, today: todayProp, railReviews, reviewModals }: StudyHubProps) {
+export function StudyHub({ courses, coursesReady = true, semester, semesterReady, initialCourseId, initialExamId, isMobile, today: todayProp, railReviews, reviewModals, review }: StudyHubProps) {
   // hide_quiz (#620) hides Quiz everywhere it is offered:
   // shown only once the flags are in and it is not hidden.
   const { flags, ready: flagsReady } = useFlagMap();
@@ -123,7 +126,7 @@ export function StudyHub({ courses, coursesReady = true, semester, semesterReady
     <HubPage courses={courses} course={course} onPickCourse={pickCourse} userId={userId} today={today} isMobile={isMobile} quizShown={quizShown}
       tutorShown={tutorShown} libraryShown={libraryShown}
       graph={graph} cards={cards} records={records} outline={outline} links={links} outlineReady={outlineReady} reloadOutline={reloadOutline}
-      learnerNext={learnerNext} st={st} set={set} closeTileMenu={closeTileMenu} reviewModals={reviewModals} />
+      learnerNext={learnerNext} st={st} set={set} closeTileMenu={closeTileMenu} reviewModals={reviewModals} review={review} />
   );
 }
 
@@ -170,6 +173,7 @@ function HubPage(props: {
   set: SetHub;
   closeTileMenu: (conceptId: string) => void;
   reviewModals?: React.ReactNode;
+  review?: ReviewEntry;
 }) {
   const { course, userId, today, isMobile, records, st, set } = props;
   const cid = course.course_id;
@@ -330,7 +334,7 @@ function MainColumn(props: MainProps) {
           )}
         </div>
         <div className={cn(s.noScrollbar, "flex min-w-0 flex-col @3xl/main:-mr-2 @3xl/main:min-h-0 @3xl/main:grow-[1.15] @3xl/main:basis-80 @3xl/main:overflow-y-auto @3xl/main:pr-2")}>
-          <StudyToolPicker tools={tools} ctx={ctx} status={recordsView.status} pages={toolPages(links)} />
+          <StudyToolPicker tools={tools} ctx={ctx} status={recordsView.status} pages={toolPages(links)} review={props.review} />
           {props.reviewModals}
         </div>
       </div>
