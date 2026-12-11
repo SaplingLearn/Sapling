@@ -36,10 +36,18 @@ import { SearchField } from "@/components/ui/SearchField";
 import { UsersEmptyRow } from "./admin/UsersEmptyRow";
 import { RemoveAccessDialog } from "./admin/RemoveAccessDialog";
 import { AiPlansTab } from "./admin/AiPlansTab";
+import { PromosTab } from "./admin/PromosTab";
 import { AiUsageDialog } from "./admin/AiUsageDialog";
 import { TierChip } from "./admin/TierChip";
 
-type Tab = "users" | "allowlist" | "email" | "roles" | "plans" | "flags" | "achievements" | "cosmetics" | "analytics" | "audit" | "feedback";
+type Tab = "users" | "allowlist" | "email" | "roles" | "plans" | "promos" | "flags" | "achievements" | "cosmetics" | "analytics" | "audit" | "feedback";
+
+/** What each tab draws (function declarations below, hoisted). */
+const TAB_BODIES: Record<Tab, React.ComponentType> = {
+  users: UsersTab, allowlist: AllowlistTab, email: EmailBroadcastsTab, roles: RolesTab, plans: AiPlansTab,
+  promos: PromosTab, flags: FeatureFlagsTab, achievements: AchievementWiki, cosmetics: CosmeticsTab,
+  analytics: AnalyticsTab, audit: AuditTab, feedback: FeedbackTab,
+};
 
 const RARITIES: RarityTier[] = ["common", "uncommon", "rare", "epic", "legendary"];
 const COSMETIC_TYPES: CosmeticType[] = ["avatar_frame", "banner", "name_color", "title"];
@@ -100,7 +108,7 @@ export function Admin() {
     );
   }
 
-  const tabs: Tab[] = ["users", "allowlist", "email", "roles", "plans", "flags", "achievements", "cosmetics", "analytics", "audit", "feedback"];
+  const tabs = Object.keys(TAB_BODIES) as Tab[];
 
   return (
     <div className={s.root}>
@@ -129,17 +137,7 @@ export function Admin() {
         {...(m.fade as MotionProps)}
         initial={switched ? (m.fade.initial as MotionProps["initial"]) : false}
       >
-        {tab === "users" && <UsersTab />}
-        {tab === "allowlist" && <AllowlistTab />}
-        {tab === "email" && <EmailBroadcastsTab />}
-        {tab === "roles" && <RolesTab />}
-        {tab === "plans" && <AiPlansTab />}
-        {tab === "flags" && <FeatureFlagsTab />}
-        {tab === "achievements" && <AchievementWiki />}
-        {tab === "cosmetics" && <CosmeticsTab />}
-        {tab === "analytics" && <AnalyticsTab />}
-        {tab === "audit" && <AuditTab />}
-        {tab === "feedback" && <FeedbackTab />}
+        {React.createElement(TAB_BODIES[tab])}
       </motion.div>
     </div>
   );

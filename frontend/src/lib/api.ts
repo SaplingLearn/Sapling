@@ -45,5 +45,6 @@ export * from './api/loop';
 export * from './api/notes';
 export * from './api/onboarding';
 export * from './api/profile';
+export * from './api/promoCard';
 export * from './api/social';
 export * from './api/tutor';

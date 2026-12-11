@@ -18,6 +18,7 @@ from services.auth.waitlist import (
 )
 from services.encryption import bind, decrypt_if_present, encrypt, encrypt_if_present
 from services.open_access import gate_open
+from services.promo_cards import claim_after_sign_in, grants_access
 
 logger = logging.getLogger(__name__)
 
@@ -182,9 +183,38 @@ def record_google_sign_in(
     avatar_url: str,
     creds,
     local_auto_approve: bool,
+    card_code: str | None = None,
 ) -> SignInResult:
     """Create or refresh the account behind a Google sign-in and decide
-    whether it gets in. ``creds`` are the Google OAuth credentials."""
+    whether it gets in. ``creds`` are the Google OAuth credentials.
+
+    ``card_code`` is the promo card the sign-in started from (/card,
+    services/promo_cards): a live card lets a new account in without the
+    waitlist, and an approved sign-in then claims it (premium for the first
+    claimants). An unknown or unreadable card is no card."""
+    card_access = grants_access(card_code)
+    result = _record_sign_in(
+        email=email, google_id=google_id, name=name, first_name=first_name,
+        last_name=last_name, avatar_url=avatar_url, creds=creds,
+        local_auto_approve=local_auto_approve, card_access=card_access,
+    )
+    if card_access and result.outcome == "approved" and result.user_id:
+        claim_after_sign_in(result.user_id, card_code)
+    return result
+
+
+def _record_sign_in(
+    *,
+    email: str,
+    google_id: str,
+    name: str,
+    first_name: str,
+    last_name: str,
+    avatar_url: str,
+    creds,
+    local_auto_approve: bool,
+    card_access: bool,
+) -> SignInResult:
     # Profile fields (name/first_name/last_name/avatar_url) live on user_profiles
     # after migration 0024; `users` keeps identity + auth + activity only.
     profile = {
@@ -218,7 +248,8 @@ def record_google_sign_in(
     waitlist = _waitlist_entry(email)
     waitlist_approved = bool(waitlist and waitlist.get("approved_at"))
     open_now = gate_open()
-    if not existing and not (local_auto_approve or waitlist_approved or open_now):
+    # A live promo card (/card) is an approval of its own, like the waitlist's.
+    if not existing and not (local_auto_approve or waitlist_approved or open_now or card_access):
         return SignInResult("not_approved")
     open_access_at = None
     if existing:
@@ -242,7 +273,7 @@ def record_google_sign_in(
         user_id = f"user_{google_id}"
         # Local dev, or approved on the waitlist — or neither, and in only
         # through the open gate (checked above): then not approved, marked.
-        is_approved = bool(local_auto_approve or waitlist_approved)
+        is_approved = bool(local_auto_approve or waitlist_approved or card_access)
         from datetime import datetime as _dt, timezone as _tz
         if not is_approved:
             open_access_at = _dt.now(_tz.utc).isoformat()
@@ -300,6 +331,13 @@ def record_google_sign_in(
         is_approved = True
         table("users").update({"is_approved": True}, filters={"id": f"eq.{user_id}"})
         logger.info("user %s approved via waitlist at sign-in", user_id)
+    # A promo card approves an account that came in through the open gate
+    # (so closing the gate later keeps them in). It never re-admits one an
+    # admin removed: that account has no `open_access_at`.
+    if not is_approved and card_access and open_access_at:
+        is_approved = True
+        table("users").update({"is_approved": True}, filters={"id": f"eq.{user_id}"})
+        logger.info("user %s approved via promo card at sign-in", user_id)
     # Waitlist → joined, shown in Admin → Allowlist. Users' emails are encrypted
     # with per-call nonces, so this sign-in (plaintext email from Google in
     # hand) is the only place the two can be matched.
