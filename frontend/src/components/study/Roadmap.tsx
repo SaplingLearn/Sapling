@@ -9,6 +9,7 @@
  * the same roadmap rearranging (./useFlip.ts, over the `data-flip` items).
  */
 import React from "react";
+import { ConceptCapNote } from "@/components/concepts/ConceptCapNote";
 import { cardsFor, type RoadmapColumn } from "./hubModel";
 import { ROADMAP_ID } from "./hubUi";
 import rm from "./Roadmap.module.css";
@@ -50,9 +51,12 @@ export interface RoadmapProps {
   nav: ToolNav;
   set: SetHub;
   closeTileMenu: (conceptId: string) => void;
+  /** The concept cap (lib/conceptCap.ts): how many are shown of how many, and
+   *  whether "Show all" is on. Nothing is said under the cap. */
+  cap?: { total: number; shown: number; expanded: boolean; capable: boolean };
 }
 
-export function Roadmap({ columns, pending = false, scope, cards, tileMenu, openCols, quizShown, nav, set, closeTileMenu }: RoadmapProps) {
+export function Roadmap({ columns, pending = false, scope, cards, tileMenu, openCols, quizShown, nav, set, closeTileMenu, cap }: RoadmapProps) {
   /* Stacking: every column is its own stacking context (its colEnter
      opacity/transform animation), and so is any lifted tile. A z-index on the menu alone is therefore trapped and later
      tiles/columns paint over it, so the column AND the tile that own the open
@@ -67,6 +71,10 @@ export function Roadmap({ columns, pending = false, scope, cards, tileMenu, open
       <div className={rm.head}>
         <span className={`label-micro ${rm.headLabel}`}>Roadmap</span>
         {scope && <span data-testid="roadmap-exam-caption" className={`${rm.caption} ${s.ellipsis}`}>{scopeCaption(scope)}</span>}
+        {cap && !pending && (
+          <ConceptCapNote {...cap} testId="roadmap-cap" className="ml-auto shrink-0"
+            onToggle={() => set({ allConcepts: !cap.expanded })} />
+        )}
       </div>
       {/* Positioned, and its rows packed to the top, for useFlip: it reads each
           column's place against this box and tweens this box's height. */}
