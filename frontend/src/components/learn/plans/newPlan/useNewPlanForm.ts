@@ -36,8 +36,8 @@ export function useNewPlanForm({ userId, courseId, options, nodes, edges, catego
   // added one. The backend puts the plan in learning order.
   const picked = useMemo(() => {
     const known = new Set(concepts.map((c) => c.id));
-    return (form.picked ?? (target ? scopeIds(target, concepts) : [])).filter((id) => known.has(id));
-  }, [form.picked, target, concepts]);
+    return (form.picked ?? (target ? scopeIds(target, concepts, pickMax(target, options)) : [])).filter((id) => known.has(id));
+  }, [form.picked, target, concepts, options]);
 
   // The preview never needs the note: typing one must not ask for a new plan.
   const previewDraft = useMemo(() => (target ? draftOf(courseId, target, form, picked, options, "") : null), [courseId, target, form, picked, options]);

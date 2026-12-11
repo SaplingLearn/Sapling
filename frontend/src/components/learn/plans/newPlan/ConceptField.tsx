@@ -69,17 +69,23 @@ function GroupsSkeleton() {
   );
 }
 
-export function ConceptField({ concepts, courseId, code, picked, needed, loading, unlinked = null, onToggle, onSelectAll, onClearAll }: {
+export function ConceptField({ concepts, courseId, code, picked, needed, max, loading, unlinked = null, capped = null, over = null, onToggle, onSelectAll, onClearAll }: {
   concepts: PickConcept[];
   courseId: string;
   code: string;
   picked: readonly string[];
   /** The prerequisites the plan adds ("Needed first"), less any the student dropped. */
   needed: readonly string[];
+  /** The most concepts a plan picks (`pickMax`): the step always says it. */
+  max: number;
   /** The course's categories are still being read. */
   loading: boolean;
   /** Said over the tiles when the target's syllabus links no concept (`unlinkedNote`): nothing is picked for it. */
   unlinked?: string | null;
+  /** Said over the tiles when the target covers more than a plan holds (`capNote`): fewer were picked. */
+  capped?: string | null;
+  /** Said over the tiles while more are picked than a plan holds (`overNote`): the plan cannot be made. */
+  over?: string | null;
   onToggle: (id: string) => void;
   onSelectAll: () => void;
   onClearAll: () => void;
@@ -104,8 +110,11 @@ export function ConceptField({ concepts, courseId, code, picked, needed, loading
     </>
   );
   return (
-    <PlanField step={2} label="Concepts" hint="What they build on is added for you" hintTestId="new-plan-concepts-caption" actions={actions}>
+    <PlanField step={2} label="Concepts" hint={`Up to ${max} · what they build on is added for you`} hintTestId="new-plan-concepts-caption" actions={actions}>
       {unlinked && <p role="status" data-testid="new-plan-unlinked" className="m-0 text-sm text-text-muted">{unlinked}</p>}
+      {over
+        ? <p role="status" data-testid="new-plan-concepts-over" className="m-0 text-sm font-semibold text-err">{over}</p>
+        : capped && <p role="status" data-testid="new-plan-capped" className="m-0 text-sm text-text-muted">{capped}</p>}
       <Matches query={q} matches={matches} code={code} onPick={add} />
       {loading ? <GroupsSkeleton /> : (
         <div role="group" aria-label="Concepts" className="flex flex-col gap-5">
