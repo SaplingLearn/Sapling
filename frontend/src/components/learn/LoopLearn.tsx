@@ -661,6 +661,7 @@ export function LoopLearn() {
           edges={railGraph.edges}
           highlightId={mapNodeId ?? undefined}
           practicedNodeIds={state.practiced}
+          keepIds={sessionPlan?.plan.sessions?.find((s) => s.index === sessionPlan.session.index)?.concept_ids}
         />
       ) : undefined}
     />
