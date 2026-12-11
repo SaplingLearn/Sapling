@@ -22,6 +22,30 @@
   background: #f1e3cf;
 }
 
+/* On a phone the sand does not meet its neighbours at straight edges (owner,
+   2026-12-10: it "doesn't blend in"): it grows out of the page's paper over
+   the top of the reel and thins back into it under the reel, on eased stops
+   so no line shows where a fade starts or ends. The same sand throughout,
+   with its alpha moving, so the fade never passes through grey. */
+@media (max-width: 639px) {
+  .sand {
+    --fade: min(26svh, 220px);
+    background: linear-gradient(
+      to bottom,
+      rgb(241 227 207 / 0) 0,
+      rgb(241 227 207 / 0.18) calc(var(--fade) * 0.3),
+      rgb(241 227 207 / 0.55) calc(var(--fade) * 0.6),
+      rgb(241 227 207 / 0.88) calc(var(--fade) * 0.85),
+      #f1e3cf var(--fade),
+      #f1e3cf calc(100% - var(--fade)),
+      rgb(241 227 207 / 0.88) calc(100% - var(--fade) * 0.85),
+      rgb(241 227 207 / 0.55) calc(100% - var(--fade) * 0.6),
+      rgb(241 227 207 / 0.18) calc(100% - var(--fade) * 0.3),
+      rgb(241 227 207 / 0) 100%
+    );
+  }
+}
+
 .white {
   background: #ffffff;
 }

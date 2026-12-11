@@ -177,7 +177,9 @@ export function Body({ onBeta, ctaLabel, footer, posts = [] }: StageBodyProps) {
           here. (The map turning into Exam 2's study guide, ready/ExamReady,
           is not on the page: the features' deck has the study guide's card.) */}
       <div className={bands.sand}>
-        <div id={AFTER_LOOP} className={GROUND_FADE}>
+        {/* The moss fade carries the pinned stage's foot into the band; a
+            phone has no such stage, so its band starts from the paper. */}
+        <div id={AFTER_LOOP} className={cn(GROUND_FADE, 'max-sm:[background:none]')}>
           <StageReel />
         </div>
       </div>
