@@ -307,6 +307,19 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "Daily job: remove (and revoke at Google) the credentials a deleted "
             "account still holds after its delete could not remove them. "
             "Global: per-user rules and rollouts do not apply.", False),
+    # Admin passkeys (services/admin_passkeys/): the admin console's second
+    # factor. On: every admin route needs a passkey check (a tap) within
+    # ADMIN_PASSKEY_WINDOW_SECONDS, destructive ones within
+    # ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS, instead of the Google sign-in
+    # step-up. Resolved GLOBALLY through `last_known_flag_on`, so a flag-store
+    # outage keeps it on. Seeded "off" by 20261211111855_admin_passkeys.sql:
+    # admins register passkeys first (Admin → Passkeys shows who has one).
+    # Kill switch: SAPLING_FLAG_ADMIN_PASSKEYS=off. Server-only.
+    FlagDef("admin_passkeys", ("off", "on"),
+            "Require a passkey check (fingerprint, face or device PIN) for the "
+            "admin console instead of a recent Google sign-in. Turn on only "
+            "once every admin has registered a passkey. Global: per-user rules "
+            "and rollouts do not apply.", False),
     # #685: the daily pass's PostHog erasure reconciliation
     # (services/account_purge_sweeper.py::reconcile_posthog_erasures): re-issues
     # the person `bulk_delete` for every account soft-deleted in the last few

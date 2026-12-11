@@ -43,6 +43,7 @@ export * from './api/gradebook';
 export * from './api/gradescope';
 export * from './api/loop';
 export * from './api/notes';
+export * from './api/passkeys';
 export * from './api/onboarding';
 export * from './api/profile';
 export * from './api/promoCard';

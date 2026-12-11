@@ -393,6 +393,7 @@ export function CalendarV2(props: CalendarV2Props) {
   const undated = React.useMemo(() => undatedOf(props.assignments, props.courses), [props.assignments, props.courses]);
   const { peeking, expandedId, editing, item: openItemNow, anchor, openItem, closeItem } = useOpenItem(all, undated);
   const items = React.useMemo(() => all.filter((i) => !hidden.has(i.courseId ?? "none")), [all, hidden]);
+  const empty = all.length === 0 && undated.length === 0;
   const undatedShown = React.useMemo(() => undated.filter((i) => !hidden.has(i.courseId ?? "none")), [undated, hidden]);
 
   const toggleCourse = (id: string | null) => setHidden((h) => {
@@ -451,8 +452,9 @@ export function CalendarV2(props: CalendarV2Props) {
       {/* While the form is open the calendar behind it is inert: the panel is modal (an item's card is not). */}
       <div className={styles.shell} inert={editing} data-testid="calendar-shell">
       <TopBar title={CALENDAR_COPY.title} actions={actions} />
-      <div className={styles.page} data-testid="calendar-v2" data-view={view}>
-        {all.length === 0 && undated.length === 0 ? (
+      {/* The Agenda (with something on it) fills the screen and scrolls its own list. */}
+      <div className={styles.page} data-testid="calendar-v2" data-view={view} data-fill={!empty && view === "agenda" ? "" : undefined}>
+        {empty ? (
           <EmptyCalendar onImport={props.onImportSyllabus} onAdd={(from) => openItem(null, from)} onConnect={props.onConnectGoogle} googleConnected={props.googleConnected} />
         ) : (
           <>
