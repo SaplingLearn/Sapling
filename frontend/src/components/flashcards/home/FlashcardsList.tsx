@@ -20,11 +20,9 @@
  * decksModel.ts, flashcardsModel.ts.
  */
 import React from "react";
-import Link from "next/link";
 import Dialog from "@/components/Dialog";
 import type { FlashcardSet } from "@/lib/flashcardSetsApi";
 import type { ChecklistTopic } from "@/lib/topicChecklistApi";
-import { useIsNavHidden } from "@/lib/useNavHidden";
 import { Icon } from "../../Icon";
 import { SkeletonBlock as B } from "../../SkeletonBlock";
 import {
@@ -53,6 +51,7 @@ import {
   sortLabel,
   type SetSort,
 } from "./listModel";
+import { NoConcepts } from "./NoConcepts";
 import { MixBar, SetRow } from "./SetRow";
 import type { SetsState } from "./useFlashcardsData";
 import { useSetActions } from "./useSetActions";
@@ -331,25 +330,6 @@ function MakeCards({ open, onClose, courseId, model, concepts, outline, exams, t
 }
 
 // ── empty and loading ───────────────────────────────────────────────────────
-
-/** Nothing to make a set of yet, and where the concepts come from. The way
- *  there is the Library; a student it is hidden from (`hide_library`) is told
- *  the same without a link that would only land on the Dashboard. */
-function NoConcepts({ hasCourse }: { hasCourse: boolean }) {
-  const libraryHidden = useIsNavHidden()("/library");
-  const library = libraryHidden ? null : <Link href="/library">Library</Link>;
-  return (
-    <p className="m-0 text-md text-text-dim" data-testid="flashcards-no-concepts">
-      {hasCourse
-        ? library
-          ? <>No concepts for this course yet. Upload its material in the {library} and you can make sets of them here.</>
-          : <>No concepts for this course yet. Once its material is uploaded you can make sets of them here.</>
-        : library
-          ? <>Add a course to make flashcards for it. Material you upload in the {library} becomes the concepts your sets are made of.</>
-          : <>Add a course to make flashcards for it. Its material becomes the concepts your sets are made of.</>}
-    </p>
-  );
-}
 
 /** The list's shape while its data loads: the green block and the chart as
  *  blocks, then a few rows. */

@@ -28,12 +28,12 @@ import { namesInSets } from "./decksModel";
 import {
   deckTitle,
   draftReducer,
-  emptyDraft,
   homeModel,
   orderNames,
   type Card,
 } from "./flashcardsModel";
 import {
+  arrivalDraft,
   courseAccent,
   courseLabel,
   headerPlace,
@@ -150,17 +150,18 @@ interface DataInput {
   semester: string;
   semesterReady: boolean;
   now?: Date;
-  /** The concepts the URL named: the draft starts with them ticked. */
-  concepts: string[];
+  /** What the URL named: the draft starts with its concepts ticked and its
+   *  options set. */
+  arrival: Arrival;
 }
 
-function usePageData({ userId, courseId, courseName, semester, semesterReady, now, concepts }: DataInput) {
+function usePageData({ userId, courseId, courseName, semester, semesterReady, now, arrival }: DataInput) {
   const today = React.useMemo(() => now ?? new Date(), [now]);
   const cards = useCards(userId, semester, semesterReady, now);
   const map = useCourseConcepts(userId, courseId, semester, semesterReady, today);
   const exams = useCourseExams(userId, courseId);
   const sets = useFlashcardSets(userId, courseId);
-  const [draft, dispatch] = React.useReducer(draftReducer, concepts, emptyDraft);
+  const [draft, dispatch] = React.useReducer(draftReducer, arrival, arrivalDraft);
   const inSets = React.useMemo(() => namesInSets(sets.sets), [sets.sets]);
   const model = React.useMemo(
     () => homeModel({ cards: cards.cards, courseId, courseName, concepts: map.concepts, custom: draft.custom, known: inSets, now: cards.now }),
@@ -300,7 +301,7 @@ export function useFlashcardsPage(input: PageInput) {
   const arrival = useArrival();
   const { course, courseId, pick } = useCourse(courses, coursesReady);
   const courseName = course?.course_name;
-  const data = usePageData({ userId, courseId, courseName, semester, semesterReady, now: input.now, concepts: arrival.concepts });
+  const data = usePageData({ userId, courseId, courseName, semester, semesterReady, now: input.now, arrival });
   const { cards, map, sets, draft, dispatch } = data;
 
   const [build, setBuild] = React.useState<OpenBuild | null>(() => (opensBuilder(arrival) ? { note: "" } : null));

@@ -140,6 +140,8 @@ export interface MapItem {
   name: string;
   /** Mastery status of a concept; null for a deck that is not a concept. */
   status: Status | null;
+  /** A concept's mastery, 0-100 (the hub's ring); absent for a deck. */
+  m?: number;
   cards: number;
   due: number;
   /** Added by the student and not generated yet: it can be taken off again. */
@@ -174,7 +176,7 @@ export function mapColumns(concepts: Concept[], index: CardIndex, custom: string
     label,
     items: concepts
       .filter(c => c.group === label)
-      .map(c => ({ id: c.id, name: c.name, status: c.st, ...countsFor(index, c.name), custom: false, ...(c.ladder ? { ladder: true } : {}) })),
+      .map(c => ({ id: c.id, name: c.name, status: c.st, m: c.m, ...countsFor(index, c.name), custom: false, ...(c.ladder ? { ladder: true } : {}) })),
   }));
   const own: MapItem[] = index.others.map(o => ({
     id: `deck:${o.key}`, name: o.name, status: null, ...countsFor(index, o.name), custom: false,
@@ -553,6 +555,20 @@ export const overSetLimit = (selected: string[]): number => Math.max(0, selected
 /** What the tray says of a selection too large to save. It can still be reviewed. */
 export function setLimitNote(over: number): string {
   return over > 0 ? `A set holds up to ${SET_CONCEPTS_MAX} concepts. Untick ${over} to save this one.` : "";
+}
+
+/** The line under a selection's count: what to do with nothing ticked, why
+ *  it cannot be saved as a set, else what Start will do about the concepts
+ *  with no cards ("" when every one has some). */
+export function selectionLine(summary: { concepts: number; missing: string[] }, onlyDue: boolean, over: number): string {
+  if (!summary.concepts) return "Tick concepts or a whole column.";
+  if (over) return setLimitNote(over);
+  const bare = summary.missing.length;
+  if (!bare) return "";
+  const verb = bare === 1 ? "has" : "have";
+  return onlyDue
+    ? `${bare} ${verb} no cards yet.`
+    : `${bare} ${verb} no cards yet and will be generated.`;
 }
 
 /** What the tray's save button does for this draft. */

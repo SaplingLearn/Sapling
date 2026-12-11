@@ -104,8 +104,27 @@ export function decodeConcepts(value: string | null | undefined): string[] {
   return names.map(x => x.trim()).filter(Boolean);
 }
 
+/**
+ * How a Flashcards link that starts a review asks for its options (the Study
+ * hub's Flashcards setup): `due=1` only the cards due now, `shuffle=0` in the
+ * map's order, `per=3|10` new cards per concept with none, `title=` what the
+ * review is called (a saved set's name). Each is written only when it is not
+ * the page's own default (all cards, shuffled, 5 per concept, a title made
+ * from the concepts), so a link without them reads as it always did.
+ */
+export const CARDS_OPTION_PARAMS = { onlyDue: "due", shuffle: "shuffle", perConcept: "per", title: "title" } as const;
+
+export interface FlashcardsLinkOptions {
+  start?: boolean;
+  onlyDue?: boolean;
+  shuffle?: boolean;
+  perConcept?: number;
+  title?: string;
+}
+
 /** Flashcards, optionally seeded with a course and a concept selection;
- *  `start` asks the page to begin (see `START_PARAM`).
+ *  `start` asks the page to begin (see `START_PARAM`), with the options in
+ *  `CARDS_OPTION_PARAMS`.
  *
  *  /flashcards is NOT under /study, so nothing comes with the prefix: it is
  *  auth-gated by its own entry in lib/appRoutes.ts SHELL_PREFIXES (and the
@@ -114,12 +133,16 @@ export function decodeConcepts(value: string | null | undefined): string[] {
 export function flashcardsHref(
   courseId?: string | null,
   concepts: string[] = [],
-  opts: { start?: boolean } = {},
+  opts: FlashcardsLinkOptions = {},
 ): string {
   const p = new URLSearchParams();
   if (courseId) p.set("course", courseId);
   if (concepts.length) p.set(CONCEPTS_PARAM, encodeConcepts(concepts));
   if (opts.start) p.set(START_PARAM, "1");
+  if (opts.onlyDue) p.set(CARDS_OPTION_PARAMS.onlyDue, "1");
+  if (opts.shuffle === false) p.set(CARDS_OPTION_PARAMS.shuffle, "0");
+  if (opts.perConcept && opts.perConcept !== 5) p.set(CARDS_OPTION_PARAMS.perConcept, String(opts.perConcept));
+  if (opts.title?.trim()) p.set(CARDS_OPTION_PARAMS.title, opts.title.trim());
   return p.size ? `/flashcards?${p.toString()}` : "/flashcards";
 }
 
