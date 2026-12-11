@@ -161,7 +161,8 @@ export function Body({ onBeta, ctaLabel, footer, posts = [] }: StageBodyProps) {
           <Constellation skipTo="loop" runway="short" handoff="frame" port={act} />
         </div>
       )}
-      <PhoneSteps className="sm:hidden" />
+      {/* Its foot fades into the sand band under it (bands.sandLead). */}
+      <PhoneSteps className={cn('sm:hidden', bands.sandLead)} />
       {phone ? null : pinned ? (
         <PinnedLoop next={AFTER_LOOP} check={check} act={act} />
       ) : (
