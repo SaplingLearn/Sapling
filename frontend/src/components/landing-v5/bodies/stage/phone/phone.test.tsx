@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The landing on a phone: one section of five step cards, swiped sideways
- * with no pinning, the first of them the semester's map (a button per
- * class). Lines over the cards (no chips, no arrows) move the deck; the one
+ * with no pinning, the first of them the semester's map. Lines over the cards (no chips, no arrows) move the deck; the one
  * question checks and feeds Grow and Branch.
  */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -53,20 +52,14 @@ describe('the phone semester', () => {
     expect(weakestOf(PHONE_COURSES[0]).name).toBe('Eigenvalues');
   });
 
-  it('is step 1: a button per class swaps the map in place, its weakest concept named', () => {
+  it('is step 1: the MA 242 map, Eigenvalues named, and no class switcher', () => {
     render(<PhoneSteps />);
     const map = screen.getByTestId('landing-phone-steps').querySelector<HTMLElement>('[data-step="map"]')!;
     expect(within(map).getByRole('img', { name: 'MA 242 concept map' })).toBeTruthy();
     expect(map.textContent).toContain('Eigenvalues');
-    const cs = within(map).getByRole('button', { name: 'CS 112' });
-    expect(cs.getAttribute('aria-pressed')).toBe('false');
-    fireEvent.click(cs);
-    expect(cs.getAttribute('aria-pressed')).toBe('true');
-    expect(within(map).getByRole('img', { name: 'CS 112 concept map' })).toBeTruthy();
-    expect(map.textContent).toContain(weakestOf(PHONE_COURSES[1]).name);
-    // Picking a class moves no deck.
-    expect(scrollTo).not.toHaveBeenCalled();
+    expect(within(map).queryAllByRole('button')).toHaveLength(0);
   });
+
 });
 
 describe('the phone steps', () => {

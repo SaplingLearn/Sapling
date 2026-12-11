@@ -2,8 +2,7 @@
 
 /**
  * The semester and Fix a weak topic on a phone, as one section: the five
- * steps as cards you swipe sideways, the first of them the semester's map
- * (a button per class),
+ * steps as cards you swipe sideways, the first of them the semester's map,
  * under a progress bar (SwipeProgress) that says which step is showing and
  * jumps to any other. It never pins or takes over the page's scroll: up and
  * down scroll the page, sideways moves the cards (useSwipeDeck).
