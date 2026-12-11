@@ -39,6 +39,8 @@ export type StageLive = {
   size: { w: number; h: number };
   /** Seconds since the loop started. */
   t: number;
+  /** What `paint` last wrote, so an unchanged frame touches no DOM. */
+  painted: Record<string, string>;
 };
 
 export type FrameFn = (live: StageLive, k: number) => void;
@@ -78,6 +80,7 @@ function initialLive(flat: boolean): StageLive {
     off: { x: 0, y: 0 },
     size: { w: 1440, h: 900 },
     t: 0,
+    painted: {},
   };
 }
 
@@ -98,20 +101,36 @@ function heldDt(dt: number): number {
   return clock.dt ?? 1 / 60;
 }
 
-/** Write one frame to the DOM. */
+/**
+ * Write one frame to the DOM — but only the values that actually changed.
+ *
+ * The loop runs whenever Graph Mode is open, and these variables drive the
+ * cockpit's tilt, which sits on panels carrying a 12px `backdrop-filter`.
+ * Writing a property re-invalidates style for its subtree whether or not the
+ * value differs, so writing all fourteen every frame kept Chrome recomputing
+ * style and recompositing those blurred panels at 60Hz on a map that was
+ * standing still. Each write is now compared against what was last written,
+ * so a settled frame touches nothing.
+ */
 function paint(live: StageLive, root: HTMLElement | null, world: HTMLElement | null, twin: HTMLElement | null, twinInner: HTMLElement | null) {
-  if (world) world.style.transform = worldTransform(live.view);
-  if (twin) twin.style.transform = overlayTransform(live.view);
-  if (twinInner) twinInner.style.transform = `translate(${live.view.tx.toFixed(1)}px, ${live.view.ty.toFixed(1)}px)`;
+  const was = live.painted;
+  const put = (el: HTMLElement | null, key: string, value: string) => {
+    if (!el || was[key] === value) return;
+    was[key] = value;
+    if (key.startsWith("--")) el.style.setProperty(key, value);
+    else el.style.transform = value;
+  };
+  put(world, "world", worldTransform(live.view));
+  put(twin, "twin", overlayTransform(live.view));
+  put(twinInner, "twinInner", `translate(${live.view.tx.toFixed(1)}px, ${live.view.ty.toFixed(1)}px)`);
   if (!root) return;
-  const s = root.style;
-  s.setProperty("--px", live.hud.x.toFixed(2));
-  s.setProperty("--py", live.hud.y.toFixed(2));
-  s.setProperty("--pz", live.hud.z.toFixed(2));
-  s.setProperty("--rx", live.hud.rx.toFixed(2));
-  s.setProperty("--ry", live.hud.ry.toFixed(2));
-  s.setProperty("--gx", `${(-live.ptr.x * 30).toFixed(1)}px`);
-  for (const key of PANES) s.setProperty(`--h-${key}`, live.hover[key].toFixed(3));
+  put(root, "--px", live.hud.x.toFixed(2));
+  put(root, "--py", live.hud.y.toFixed(2));
+  put(root, "--pz", live.hud.z.toFixed(2));
+  put(root, "--rx", live.hud.rx.toFixed(2));
+  put(root, "--ry", live.hud.ry.toFixed(2));
+  put(root, "--gx", `${(-live.ptr.x * 30).toFixed(1)}px`);
+  for (const key of PANES) put(root, `--h-${key}`, live.hover[key].toFixed(3));
 }
 
 export function useStage(opts: StageOptions) {
