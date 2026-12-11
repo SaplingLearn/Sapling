@@ -1659,14 +1659,34 @@ describe("StudyHub's Pick up row and exam-day forecast", () => {
     expect(fetchQuizV2Resume).toHaveBeenCalledWith("u1", "c1");
   });
 
-  it("leaves the row out with nothing open, and reads no quiz or chat that is hidden", async () => {
+  it("with nothing open, fills every slot with the next thing to start there", async () => {
+    vi.mocked(listAttempts).mockResolvedValue({ total: 0, limit: 100, offset: 0, attempts: [] });
+    vi.mocked(fetchQuizV2Resume).mockResolvedValue(null as never);
+    vi.mocked(api.getSessions).mockResolvedValue({ sessions: [] } as never);
+    renderHub();
+    await hubLoaded();
+    const row = await screen.findByRole("region", { name: "Pick up where you left off" });
+    await waitFor(() => expect(within(row).getAllByRole("link")).toHaveLength(3));
+    const names = within(row).getAllByRole("link").map(a => a.getAttribute("aria-label"));
+    expect(names[0]).toMatch(/^Start: .* quiz$/);
+    expect(names[1]).toMatch(/^New: /);
+    expect(names[2]).toMatch(/^Start: Ask Clov/);
+  });
+
+  it("keeps three cards when quiz and Clov are hidden, and reads neither", async () => {
     vi.mocked(listAttempts).mockResolvedValue({ total: 0, limit: 100, offset: 0, attempts: [] });
     flagState.hideQuiz = true;
     flagState.flags = { hide_tutor: "on" };
     try {
       renderHub();
       await hubLoaded();
-      expect(screen.queryByRole("region", { name: "Pick up where you left off" })).toBeNull();
+      const row = await screen.findByRole("region", { name: "Pick up where you left off" });
+      const names = within(row).getAllByRole("link").map(a => a.getAttribute("aria-label") ?? "");
+      // The guide's slot, then the flashcards in the hidden tools' place.
+      expect(names).toHaveLength(2);
+      expect(names[0]).toMatch(/^New: /);
+      expect(names[1]).toMatch(/^Open: .* flashcards$/);
+      expect(names.some(n => /quiz|Clov/.test(n))).toBe(false);
       expect(fetchQuizV2Resume).not.toHaveBeenCalled();
       expect(api.getSessions).not.toHaveBeenCalled();
     } finally {

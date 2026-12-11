@@ -13,7 +13,7 @@
  * pick is remembered for the tab (sessionStorage), and falls back to the first
  * tool on offer when the remembered one is hidden. Each tool's own page ("All
  * quizzes", "All sets", "All guides": the only Study way into them) is a small
- * link beside the heading, outside the radio group.
+ * link in that tool's card, beside the radio rather than inside it.
  *
  * The bar is its own component, keyed on the tool, so each tool's `useStart`
  * hook lives in an instance of its own, beside the chips it may fill in. A
@@ -69,33 +69,60 @@ function stepFor(key: string, at: number, count: number): number | null {
   return null;
 }
 
-function ToolCard({ tool, status, checked, onPick, onKeyDown, cardRef }: {
+/** The radio's focus ring, drawn round the whole card. */
+const CARD_FOCUS = "has-[>[role=radio]:focus-visible]:outline-2 has-[>[role=radio]:focus-visible]:outline-offset-2 has-[>[role=radio]:focus-visible]:outline-accent";
+
+function ToolCard({ tool, status, page, checked, onPick, onKeyDown, onNavigate, cardRef }: {
   tool: AnyToolSetup;
   status: string | undefined;
+  page: ToolPage | undefined;
   checked: boolean;
   onPick: () => void;
   onKeyDown: (e: React.KeyboardEvent) => void;
+  onNavigate: (href: string) => void;
   cardRef: (el: HTMLButtonElement | null) => void;
 }) {
+  const statusId = React.useId();
   return (
-    <button ref={cardRef} type="button" role="radio" aria-checked={checked} tabIndex={checked ? 0 : -1}
-      data-testid={`study-tool-${tool.id}`} onClick={onPick} onKeyDown={onKeyDown}
-      className={cn("group relative flex min-w-0 cursor-pointer flex-col items-stretch gap-3 rounded-lg border p-4 text-left text-text shadow-sm transition-colors duration-(--dur-fast)",
-        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+    // The card is not the control: it also holds the tool's own page, and a
+    // link cannot sit inside a button (axe nested-interactive). The radio is
+    // its content (glyph, tick, title, purpose) and the status line and the
+    // link sit under it; a press anywhere on the card but the link picks
+    // (the radio has no handler of its own: its click, keyboard ones too,
+    // bubbles here). In a card its row makes taller, the glyph stays at the
+    // top and the words sit at the bottom, level with its neighbour's.
+    <div onClick={onPick}
+      className={cn("flex min-w-0 cursor-pointer flex-col gap-1 rounded-lg border p-4 text-text shadow-sm transition-colors duration-(--dur-fast)", CARD_FOCUS,
         checked ? "border-accent bg-sap-50 ring-1 ring-accent ring-inset" : "border-border bg-bg-panel hover:border-border-strong hover:bg-white")}>
-      <span className="flex items-start justify-between gap-3">
-        <ToolBadge tool={tool.id} size="lg" />
-        <span aria-hidden="true" className={cn("box-border flex size-5.5 shrink-0 items-center justify-center rounded-full border-2",
-          checked ? "border-accent bg-accent text-white" : "border-border-strong bg-bg-panel text-transparent")}>
-          <TickGlyph size={13} />
+      <button ref={cardRef} type="button" role="radio" aria-checked={checked} tabIndex={checked ? 0 : -1}
+        aria-describedby={status ? statusId : undefined} data-testid={`study-tool-${tool.id}`} onKeyDown={onKeyDown}
+        className="flex min-w-0 flex-1 cursor-pointer flex-col items-stretch gap-3 text-left text-text outline-none">
+        <span className="flex items-start justify-between gap-3">
+          <ToolBadge tool={tool.id} size="lg" />
+          <span aria-hidden="true" className={cn("box-border flex size-5.5 shrink-0 items-center justify-center rounded-full border-2",
+            checked ? "border-accent bg-accent text-white" : "border-border-strong bg-bg-panel text-transparent")}>
+            <TickGlyph size={13} />
+          </span>
         </span>
-      </span>
-      <span className="flex flex-col gap-0.75">
-        <span className="mb-0.5 font-serif text-xl leading-tight">{tool.title}</span>
-        <span className="text-md leading-snug text-text">{tool.purpose}</span>
-        {status && <span className="text-sm text-text-dim" data-testid={`study-tool-status-${tool.id}`}>{status}</span>}
-      </span>
-    </button>
+        <span className="mt-auto flex flex-col gap-0.75">
+          <span className="mb-0.5 font-serif text-xl leading-tight">{tool.title}</span>
+          <span className="text-md leading-snug">{tool.purpose}</span>
+        </span>
+      </button>
+      {(status || page) && (
+        // One line: a long status ("75 cards · 4 concepts need cards") is cut
+        // short rather than wrapping, or every tile in the grid grows a row.
+        <div className="flex items-baseline justify-between gap-3 text-sm">
+          {status && <span id={statusId} className="min-w-0 truncate text-text-dim" title={status} data-testid={`study-tool-status-${tool.id}`}>{status}</span>}
+          {page && (
+            <HandoffLink variant="plain" href={page.href} testId={`study-tool-home-${tool.id}`} className="ml-auto shrink-0 font-semibold"
+              onClick={e => e.stopPropagation()} onNavigate={onNavigate}>
+              {page.label}
+            </HandoffLink>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -182,26 +209,17 @@ export function StudyToolPicker({ tools, ctx, status, pages }: StudyToolPickerPr
     pick(tools[to].id);
     cards.current[to]?.focus();
   };
-  const links = tools.flatMap(t => (pages[t.id] ? [{ id: t.id, ...pages[t.id]! }] : []));
   return (
     // data-testid: the Study tour points at it (components/tour/tours.ts).
-    <section aria-labelledby={headId} data-testid="study-tools" className="@container/tools flex min-w-0 flex-col gap-3 @3xl/main:min-h-full">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id={headId} className="m-0 text-md font-semibold text-text-dim">Or study your own way</h2>
-        {links.length > 0 && (
-          <nav aria-label="Your study tools" className="flex flex-wrap gap-x-3 text-sm">
-            {links.map(link => (
-              <HandoffLink key={link.id} variant="plain" href={link.href} testId={`study-tool-home-${link.id}`} className="font-semibold" onNavigate={ctx.onNavigate}>
-                {link.label}
-              </HandoffLink>
-            ))}
-          </nav>
-        )}
-      </div>
-      <div role="radiogroup" aria-labelledby={headId} className="grid flex-1 auto-rows-fr grid-cols-1 gap-3 @xs/tools:grid-cols-2">
+    // The cards keep their own height (the rows matched to each other), the
+    // bar right under them.
+    // pt-1: its heading on the concept column's (ConceptList's pt-1).
+    <section aria-labelledby={headId} data-testid="study-tools" className="@container/tools flex min-w-0 flex-col gap-3 pt-1 @3xl/main:min-h-full">
+      <h2 id={headId} className="m-0 text-md font-semibold text-text-dim">Or study your own way</h2>
+      <div role="radiogroup" aria-labelledby={headId} className="grid auto-rows-fr grid-cols-1 gap-3 @xs/tools:grid-cols-2">
         {tools.map((tool, i) => (
-          <ToolCard key={tool.id} tool={tool} status={status[tool.id]} checked={tool.id === picked?.id}
-            onPick={() => pick(tool.id)} onKeyDown={onKeyDown(i)} cardRef={el => { cards.current[i] = el; }} />
+          <ToolCard key={tool.id} tool={tool} status={status[tool.id]} page={pages[tool.id]} checked={tool.id === picked?.id}
+            onPick={() => pick(tool.id)} onKeyDown={onKeyDown(i)} onNavigate={ctx.onNavigate} cardRef={el => { cards.current[i] = el; }} />
         ))}
       </div>
       {picked && <ToolBar key={picked.id} tool={picked} ctx={ctx} />}

@@ -51,8 +51,10 @@ export type RenderSide = (placement: "inline" | "drawer", layout: StudyLayout) =
  *  corner reopen; `fit`: on a computer the column is exactly the frame's
  *  height, so the page scrolls inside its own regions, never as a whole. */
 function mainClass(cleared: boolean, leaving: boolean, fit: boolean): string {
-  return cn(s.hubType, "flex min-h-full flex-col pt-2 pb-4 @3xl/hub:pt-4.5 @3xl/hub:pb-6",
-    cleared ? "pr-5 pl-14 @3xl/hub:pr-8" : "px-5 @3xl/hub:px-8", fit && "@3xl/hub:h-full", leaving && s.leaving);
+  // 48px either side on a computer, 28 above and 24 below (owner, 2026-12-11:
+  // the content sat too close to the frame's edges).
+  return cn(s.hubType, "flex min-h-full flex-col pt-2 pb-4 @3xl/hub:pt-7 @3xl/hub:pb-6",
+    cleared ? "pr-5 pl-14 @3xl/hub:pr-12" : "px-5 @3xl/hub:px-12", fit && "@3xl/hub:h-full", leaving && s.leaving);
 }
 
 /** A phone's page bar: the reopen, and "Study" (the page's h1 when it has no title of its own). */

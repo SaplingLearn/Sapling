@@ -1,11 +1,11 @@
 "use client";
 /**
- * "Pick up where you left off" (design "Direction A"): up to three equal link
- * cards, an unfinished quiz, a guide part read and the last Clov chat, each
- * with its tool's glyph, its title, a small progress bar where there is
- * progress to show, and an arrow. The whole card is the link, through the
- * hub's fade. Three across on a wide column, one per row under that.
- * What goes in it is ./pickUpModel.ts; with nothing open the row is left out.
+ * "Pick up where you left off" (design "Direction A"): three equal link cards,
+ * quiz, guide and Clov chat, each what is open in that tool or else the next
+ * thing to start there, with its tool's glyph, its title, a small progress bar
+ * where there is progress to show, and an arrow. The whole card is the link,
+ * through the hub's fade. Three across on a wide column, one per row under
+ * that. What goes in it is ./pickUpModel.ts, which always fills it.
  */
 import React from "react";
 import { HandoffLink } from "@/components/ui/HandoffLink";
@@ -13,7 +13,7 @@ import { ArrowGlyph, SegBar, TOOL_BAR, ToolBadge } from "./HubIcons";
 import type { PickUpItem, PickUpKind } from "./pickUpModel";
 import type { StudyToolId } from "./setup/types";
 
-const TOOL_OF: Record<PickUpKind, StudyToolId> = { quiz: "quiz", guide: "guide", chat: "clov" };
+const TOOL_OF: Record<PickUpKind, StudyToolId> = { quiz: "quiz", guide: "guide", chat: "clov", cards: "cards" };
 /** A bar has at most this many segments; a longer quiz is drawn to scale. */
 const MAX_SEGMENTS = 12;
 

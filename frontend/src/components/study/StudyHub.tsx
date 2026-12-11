@@ -45,10 +45,10 @@ import { DatesEditorModal } from "./DatesEditorModal";
 import { forecastCount, forecastLine, paceLine, trendLine } from "./heroModel";
 import { assessmentsForCourse, cardsFor, upcomingOf, type FlashcardRow } from "./hubModel";
 import { PickUpRow } from "./PickUpRow";
-import { chatItem, guideItem, lastQuizItem, pickUpItems, quizResumeItem } from "./pickUpModel";
+import { cardsItem, chatItem, chatStartItem, guideItem, guideNewItem, guideOpenItem, lastQuizItem, pickUpItems, quizResumeItem, quizStartItem } from "./pickUpModel";
 import { SelectedConceptBar } from "./SelectedConceptBar";
 import { shownStudyTools } from "./setup";
-import { clovSetup, clovShown } from "./setup/clov";
+import { clovChatHref, clovSetup, clovShown } from "./setup/clov";
 import { clovStatusLine, useClovActivity } from "./setup/clovActivity";
 import { useToolSettings } from "./setup/toolSettings";
 import type { ToolContext } from "./setup/types";
@@ -257,9 +257,10 @@ function useToolContext(props: MainProps): ToolContext {
 }
 
 /** Pick up where you left off, and the tool cards' status lines, from the
- *  records (Ask Clov's from the Clov module's own reads). */
-function useRecordsView(props: MainProps, ctx: ToolContext) {
-  const { userId, course, view, records, today, quizShown, tutorShown } = props;
+ *  records (Ask Clov's from the Clov module's own reads). Every Pick up slot
+ *  falls back to the next thing to start in its tool (./pickUpModel.ts). */
+function useRecordsView(props: MainProps, ctx: ToolContext, links: ReturnType<typeof tileLinks>) {
+  const { userId, course, view, records, today, quizShown, tutorShown, nav } = props;
   const cid = course.course_id;
   const resume = useQuizResume(userId, cid, quizShown);
   const clov = useClovActivity(ctx, tutorShown);
@@ -267,17 +268,30 @@ function useRecordsView(props: MainProps, ctx: ToolContext) {
   return React.useMemo(() => {
     const last = lastQuiz({ topics: view.topics, scope: view.scope, courseId: cid, attempts: records.attempts, sessions: records.quizSessions, today });
     const guide = pickGuide(records.guides, cid, view.exam);
-    const quizItem = quizShown ? quizResumeItem(resume, cid, studyHref(cid, { exam: view.exam?.id })) ?? lastQuizItem(last) : null;
-    return {
-      pickUp: pickUpItems({ quiz: quizItem, guide: guideItem(guide), chat: tutorShown ? chatItem(clov?.lastChat, today) : null }),
-      status: {
-        quiz: quizStatus(last, conceptsInScope(view.topics, view.scope).length),
-        cards: cardsStatus({ topics: view.topics, scope: view.scope, cardCount: view.cardCount, learnerNext: props.learnerNext }),
-        guide: guideStatus(guide, view.exam),
-        clov: clovStatusLine(clov, clovSettings, ctx) ?? undefined,
-      },
+    const inScope = conceptsInScope(view.topics, view.scope);
+    const status = {
+      quiz: quizStatus(last, inScope.length),
+      cards: cardsStatus({ topics: view.topics, scope: view.scope, cardCount: view.cardCount, learnerNext: props.learnerNext }),
+      guide: guideStatus(guide, view.exam),
+      clov: clovStatusLine(clov, clovSettings, ctx) ?? undefined,
     };
-  }, [clov, clovSettings, ctx, cid, view, records, today, quizShown, tutorShown, resume, props.learnerNext]);
+    // What the page is about, in a card's title: the exam, else the course.
+    const scopeName = view.exam?.title ?? ctx.courseLabel;
+    const quizItem = quizShown
+      ? quizResumeItem(resume, cid, studyHref(cid, { exam: view.exam?.id })) ?? lastQuizItem(last)
+        ?? quizStartItem(scopeName, status.quiz, links.quizStart(view.scope ? inScope.map(t => t.id) : null), last?.score ?? null)
+      : null;
+    const guideCard = guideItem(guide)
+      ?? guideOpenItem(guide, status.guide)
+      ?? guideNewItem(view.exam, links.guideNew(view.exam?.id ?? null));
+    const focus = view.focus;
+    const chatCard = tutorShown
+      ? chatItem(clov?.lastChat, today)
+        ?? chatStartItem(focus, focus ? nav.learnHref(focus.id, focus.name) : clovChatHref(cid))
+      : null;
+    const cards = cardsItem(scopeName, status.cards, links.cardsPick(inScope.map(t => t.name)));
+    return { pickUp: pickUpItems({ quiz: quizItem, guide: guideCard, chat: chatCard, cards }), status };
+  }, [clov, clovSettings, ctx, cid, view, records, today, quizShown, tutorShown, resume, props.learnerNext, links, nav]);
 }
 
 /** The hero and Pick up, then the concept list beside the study tools. */
@@ -286,7 +300,7 @@ function MainColumn(props: MainProps) {
   const cid = course.course_id;
   const links = React.useMemo(() => tileLinks(nav, cid), [nav, cid]);
   const ctx = useToolContext(props);
-  const recordsView = useRecordsView(props, ctx);
+  const recordsView = useRecordsView(props, ctx, links);
   const tools = React.useMemo(() => shownStudyTools({ quizShown, tutorShown }), [quizShown, tutorShown]);
   return (
     // Its own container: the hero splits in two, Pick up goes three across and
@@ -296,8 +310,12 @@ function MainColumn(props: MainProps) {
     <div className="@container/main flex min-h-0 min-w-0 flex-1 flex-col gap-6">
       <Hero {...props} toolLinks={links} />
       <PickUpRow items={recordsView.pickUp} onNavigate={nav.leaveTo} />
-      <div className="grid gap-8 @3xl/main:min-h-0 @3xl/main:flex-1 @3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] @3xl/main:grid-rows-[minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-3 @3xl/main:min-h-0">
+      {/* The list and the tools as the design sizes them: from 340px and 320px,
+          sharing what is left 1 : 1.15, so the two come out about as wide as
+          each other at every width (a 1fr / 1.15fr split gave the tools ~16%
+          more and the list's rows less). */}
+      <div className="flex flex-col gap-8 @3xl/main:min-h-0 @3xl/main:flex-1 @3xl/main:flex-row">
+        <div className="flex min-w-0 flex-col gap-3 @3xl/main:min-h-0 @3xl/main:grow @3xl/main:basis-85">
           {/* No groups until the outline is the SELECTED course's. The graph is
               loaded per semester and survives a course switch, so the list
               had concepts but no categories for a moment and drew every one
@@ -311,7 +329,7 @@ function MainColumn(props: MainProps) {
             <SelectedConceptBar concept={view.focus} planned={view.planned} prereqs={view.focusPrereqs} graphShown onNavigate={nav.leaveTo} />
           )}
         </div>
-        <div className={cn(s.noScrollbar, "flex min-w-0 flex-col @3xl/main:-mr-2 @3xl/main:min-h-0 @3xl/main:overflow-y-auto @3xl/main:pr-2")}>
+        <div className={cn(s.noScrollbar, "flex min-w-0 flex-col @3xl/main:-mr-2 @3xl/main:min-h-0 @3xl/main:grow-[1.15] @3xl/main:basis-80 @3xl/main:overflow-y-auto @3xl/main:pr-2")}>
           <StudyToolPicker tools={tools} ctx={ctx} status={recordsView.status} pages={toolPages(links)} />
           {props.reviewModals}
         </div>

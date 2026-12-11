@@ -70,10 +70,35 @@ describe("StudyToolPicker", () => {
     expect(radios().map(r => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false", "false"]);
     // Only the picked card is in the tab order.
     expect(radios().map(r => r.tabIndex)).toEqual([0, -1, -1, -1]);
-    expect(screen.getByTestId("study-tool-cards").textContent).toBe("CARDSPurpose of cards5 to review · 24 cards");
-    // The tools' own pages are links beside the heading, outside the radio group.
-    expect(screen.getByRole("link", { name: "All quizzes" }).getAttribute("href")).toBe("/quiz?course=c1");
-    expect(within(screen.getByRole("radiogroup")).queryByRole("link")).toBeNull();
+    // The radio is named by its title and purpose and described by its status.
+    expect(screen.getByTestId("study-tool-cards").textContent).toBe("CARDSPurpose of cards");
+    const cards = screen.getByTestId("study-tool-cards");
+    expect(document.getElementById(cards.getAttribute("aria-describedby")!)!.textContent).toBe("5 to review · 24 cards");
+  });
+
+  it("puts each tool's own page in its card, beside the radio, never inside it", () => {
+    renderPicker();
+    expect(screen.queryByRole("navigation")).toBeNull();
+    const quizCard = screen.getByTestId("study-tool-quiz").parentElement!;
+    const link = within(quizCard).getByRole("link", { name: "All quizzes" });
+    expect(link).toBe(screen.getByTestId("study-tool-home-quiz"));
+    expect(link.getAttribute("href")).toBe("/quiz?course=c1");
+    expect(within(screen.getByTestId("study-tool-cards").parentElement!).getByRole("link", { name: "All sets" })).toBeTruthy();
+    // No radio holds a link (axe nested-interactive), and a tool with no page has none.
+    for (const radio of radios()) expect(within(radio).queryByRole("link")).toBeNull();
+    expect(within(screen.getByTestId("study-tool-clov").parentElement!).queryByRole("link")).toBeNull();
+    // Following it goes through the hub's fade and leaves the pick alone.
+    fireEvent.click(link);
+    expect(navigate).toHaveBeenCalledWith("/quiz?course=c1");
+    fireEvent.click(screen.getByTestId("study-tool-cards"));
+    fireEvent.click(screen.getByTestId("study-tool-home-quiz"));
+    expect(screen.getByTestId("study-tool-cards").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("a press anywhere on a card picks it, its status line too", () => {
+    renderPicker();
+    fireEvent.click(screen.getByTestId("study-tool-status-guide"));
+    expect(screen.getByTestId("study-tool-guide").getAttribute("aria-checked")).toBe("true");
   });
 
   it("the bar follows the pick: its title, chips, Start label and Change", () => {

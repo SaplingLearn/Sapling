@@ -1,15 +1,21 @@
 /**
- * "Pick up where you left off": up to three link cards on the Study hub, one
- * per tool the student has something open in. Each comes from a record the
- * hub has already read; a tool with nothing open has no card (never an empty
- * one), and the row is left out when all three are.
+ * "Pick up where you left off": three link cards on the Study hub, one per
+ * tool, ALWAYS filled (owner, 2026-12-11: the row read as empty with one
+ * card). Each slot shows what the student has open in that tool, and when
+ * there is nothing open, the next thing to start there. Every card comes from
+ * a record the hub has already read: no read of its own.
  *
  *   quiz ... the course's unfinished quiz v2 session (`GET /api/quiz/v2/resume`),
- *            else the last finished one's summary (the Quiz box's old "Last
- *            quiz" row, kept so the summary stays one press from the hub)
- *   guide .. the guide for the selected exam (else the course's newest) while
- *            it is part read
- *   chat ... the course's newest Clov chat (./setup/clovActivity.ts `lastChat`)
+ *            else the last finished one's summary (a v2 session; an older quiz
+ *            has no summary page), else a new quiz on the page's scope
+ *   guide .. the guide for the selected exam (else the course's newest): part
+ *            read, then not started / read through / still being written,
+ *            else a new guide for the exam
+ *   chat ... the course's newest Clov chat (./setup/clovActivity.ts `lastChat`),
+ *            else a chat about the "Do this next" concept, else the course's
+ *            chats in the Tutor
+ *   cards .. only in place of a hidden tool (hide_quiz, hide_tutor), so the
+ *            row keeps three: the scope's flashcards
  */
 import { historyTitle } from "@/lib/quizV2/history";
 import type { QuizV2Resumable } from "@/lib/quizV2/types";
@@ -18,9 +24,9 @@ import { studyGuideReaderHref } from "@/lib/toolHrefs";
 import { newSessionHref } from "../quizV2/launcher/launcherModel";
 import type { ClovChat } from "./setup/clovActivity";
 import { fmtWhen } from "./studyModel";
-import { guideProgress, type LastQuiz } from "./tiles/tilesModel";
+import { guideProgress, readAction, type LastQuiz } from "./tiles/tilesModel";
 
-export type PickUpKind = "quiz" | "guide" | "chat";
+export type PickUpKind = "quiz" | "guide" | "chat" | "cards";
 
 export interface PickUpItem {
   kind: PickUpKind;
@@ -57,7 +63,7 @@ export function lastQuizItem(last: LastQuiz | null): PickUpItem | null {
   return {
     kind: "quiz", label: `Results: ${last.name}`, title: last.name,
     sub: last.when ? `${score} · ${last.when}` : score,
-    progress: null, href: last.href, testId: "pick-up-last-quiz",
+    progress: scoreBar(last.score), href: last.href, testId: "pick-up-last-quiz",
   };
 }
 
@@ -85,11 +91,70 @@ export function chatItem(last: ClovChat | null | undefined, today: Date): PickUp
   };
 }
 
-/** The row: quiz, guide, chat, each only when there is one. */
+// ── when nothing is open: the next thing to start in each tool ─────────────
+
+/** A score as the card's bar: tenths filled (60% fills 6 of 10). */
+export function scoreBar(score: number | null | undefined): { done: number; total: number } | null {
+  if (score == null) return null;
+  return { done: Math.max(0, Math.min(10, Math.round(score / 10))), total: 10 };
+}
+
+/** A new quiz on what the page is scoped to ("Midterm Exam quiz"); `status`
+ *  is the Quiz card's line ("Last score 60%", "5 concepts, no quiz yet"), and
+ *  the bar is the last quiz's score when there was one. */
+export function quizStartItem(scope: string, status: string, href: string, lastScore: number | null = null): PickUpItem {
+  const title = `${scope} quiz`;
+  return { kind: "quiz", label: `Start: ${title}`, title, sub: status, progress: scoreBar(lastScore), href, testId: "pick-up-quiz-start" };
+}
+
+/** A guide that is not part read: not started, read through, or still being
+ *  written; `status` is the Study guide card's line ("3 sections, not started"). */
+export function guideOpenItem(guide: GuideCard | null, status: string): PickUpItem | null {
+  if (!guide) return null;
+  const { done, total } = guideProgress(guide);
+  const ready = guide.status === "ready";
+  const verb = ready ? readAction(done, total).replace(/ reading$/, "") : "Open";
+  return {
+    kind: "guide", label: `${verb}: ${guide.title}`, title: guide.title, sub: status,
+    progress: ready && total > 0 ? { done, total } : null,
+    href: studyGuideReaderHref(guide.id), testId: "pick-up-guide-open",
+  };
+}
+
+/** No guide yet: a new one, for the selected exam when there is one. */
+export function guideNewItem(exam: { title: string } | null, href: string): PickUpItem {
+  const title = exam ? `Guide for ${exam.title}` : "New study guide";
+  return {
+    kind: "guide", label: `New: ${title}`, title, sub: "Made from your lectures",
+    progress: null, href, testId: "pick-up-guide-new",
+  };
+}
+
+/** No chat yet: one about the concept to do next, else the course's chats. */
+export function chatStartItem(concept: { name: string } | null, href: string): PickUpItem {
+  const title = concept ? `Ask Clov about ${concept.name}` : "Ask Clov";
+  return { kind: "chat", label: `Start: ${title}`, title, sub: "New chat", progress: null, href, testId: "pick-up-chat-start" };
+}
+
+/** The scope's flashcards, in place of a hidden tool; `status` is the
+ *  Flashcards card's line ("5 to review · 24 cards", "No cards yet"). */
+export function cardsItem(scope: string, status: string, href: string): PickUpItem {
+  const title = `${scope} flashcards`;
+  return { kind: "cards", label: `Open: ${title}`, title, sub: status, progress: null, href, testId: "pick-up-cards" };
+}
+
+/**
+ * The row: quiz, guide, chat, each slot what is open there else its start
+ * (the caller passes `null` for a hidden tool). A hidden tool's place goes to
+ * the flashcards, so the row stays three wide while it can.
+ */
 export function pickUpItems(input: {
   quiz: PickUpItem | null;
   guide: PickUpItem | null;
   chat: PickUpItem | null;
+  cards?: PickUpItem | null;
 }): PickUpItem[] {
-  return [input.quiz, input.guide, input.chat].filter((x): x is PickUpItem => x !== null);
+  const shown = [input.quiz, input.guide, input.chat].filter((x): x is PickUpItem => x !== null);
+  if (shown.length < 3 && input.cards) shown.push(input.cards);
+  return shown;
 }

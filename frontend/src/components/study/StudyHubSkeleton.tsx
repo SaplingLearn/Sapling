@@ -22,7 +22,8 @@ export function StudyHubSkeleton() {
         <div className="@container/main flex min-w-0 flex-1 flex-col gap-6">
           <Hero />
           <PickUp />
-          <div className="grid gap-8 @3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+          {/* StudyHub.tsx's split: from 340px and 320px, sharing the rest 1 : 1.15. */}
+          <div className="flex flex-col gap-8 @3xl/main:flex-row">
             <Concepts />
             <Tools />
           </div>
@@ -70,7 +71,7 @@ function PickUp() {
 /** The concept list: its label, groups of 36px rows, then the selected-concept bar. */
 function Concepts() {
   return (
-    <div className="flex min-w-0 flex-col gap-4 px-1">
+    <div className="flex min-w-0 flex-col gap-4 px-1 @3xl/main:grow @3xl/main:basis-85">
       <B className="h-4 w-28 rounded-xs" />
       {[2, 3].map((rows, g) => (
         <div key={g} className="flex flex-col gap-1.5">
@@ -84,13 +85,13 @@ function Concepts() {
   );
 }
 
-/** The tool cards, two by two, then the bar. */
+/** The tool cards, two by two (each about a card's natural 160px), then the bar. */
 function Tools() {
   return (
-    <div className="@container/tools flex min-w-0 flex-col gap-3">
+    <div className="@container/tools flex min-w-0 flex-col gap-3 pt-1 @3xl/main:grow-[1.15] @3xl/main:basis-80">
       <B className="h-4 w-36 rounded-xs" />
       <div className="grid grid-cols-1 gap-3 @xs/tools:grid-cols-2">
-        {Array.from({ length: 4 }, (_, i) => <B key={i} className="h-36 rounded-lg" />)}
+        {Array.from({ length: 4 }, (_, i) => <B key={i} className="h-40 rounded-lg" />)}
       </div>
       <B className="h-32 rounded-lg" />
     </div>
