@@ -28,6 +28,10 @@
  *
  * On a phone the left panel is hidden and the graph sits small above the
  * heading instead, so the form still fits a 664px-tall screen unscrolled.
+ * While an on-screen keyboard is up the dialog fits what it leaves visible
+ * (useKeyboardViewport: iOS shrinks only the visual viewport, so a full-height
+ * overlay would keep the field behind the keyboard), the graph steps aside,
+ * and the field is scrolled into view.
  */
 
 import { useEffect, useId, useRef, useState } from 'react';
@@ -35,6 +39,7 @@ import { SaplingWordmark } from '@/components/SaplingWordmark';
 import { WaitlistConstellation } from '@/components/waitlist/WaitlistConstellation';
 import { Eyebrow, PRIMARY_BUTTON, Spinner } from '@/components/waitlist/WaitlistParts';
 import { useScrollLock } from '@/lib/useScrollLock';
+import { useKeyboardViewport } from '@/lib/useKeyboardViewport';
 import { cn } from "@/lib/cn";
 
 import { BetaSuccess } from './BetaSuccess';
@@ -65,6 +70,15 @@ export function BetaModal({
   const labelId = useId();
 
   useScrollLock(open);
+  const kb = useKeyboardViewport();
+
+  // The keyboard came up (or resized) over the field: bring the field back
+  // into the dialog's visible part, which now ends where the keyboard starts.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!open || !kb.keyboard || !input || document.activeElement !== input) return;
+    input.scrollIntoView({ block: 'nearest' });
+  }, [open, kb.keyboard, kb.height]);
 
   // play the exit animation before unmounting, and never close mid-request
   const dismiss = () => {
@@ -100,9 +114,12 @@ export function BetaModal({
   return (
     <div
       className={cn(`fixed inset-0 z-[100] flex items-center justify-center p-4 max-sm:p-3 ${closing ? 'modal-backdrop-out' : 'modal-backdrop-in'}`, "[background:rgba(12,18,26,0.55)] backdrop-blur-sm")}
+      // Over only what the keyboard leaves visible, not the whole window.
+      style={kb.keyboard ? { top: kb.top, height: kb.height, bottom: 'auto' } : undefined}
       onClick={dismiss}
     >
       <div
+        style={kb.keyboard ? { maxHeight: kb.height - 24 } : undefined}
         className={cn(
           'ld-betacard relative grid w-full max-w-5xl gap-2 overflow-y-auto overscroll-contain rounded-xl border border-white bg-white p-2 shadow-lg sm:grid-cols-[1fr_1.05fr]',
           'max-h-[calc(100dvh-32px)] max-sm:max-h-[calc(100dvh-24px)]',
@@ -138,6 +155,7 @@ export function BetaModal({
               labelId={labelId}
               inputRef={inputRef}
               email={email}
+              keyboard={kb.keyboard}
               subscribing={subscribing}
               error={localError || error}
               onEmail={(v) => { onEmail(v); setLocalError(''); }}
@@ -155,6 +173,7 @@ function BetaForm({
   labelId,
   inputRef,
   email,
+  keyboard,
   subscribing,
   error,
   onEmail,
@@ -163,6 +182,8 @@ function BetaForm({
   labelId: string;
   inputRef: React.RefObject<HTMLInputElement | null>;
   email: string;
+  /** An on-screen keyboard is up: the graph steps aside for the field. */
+  keyboard: boolean;
   subscribing: boolean;
   error: string | null;
   onEmail: (v: string) => void;
@@ -171,8 +192,8 @@ function BetaForm({
   const inputId = useId();
   const errorId = useId();
   return (
-    <div className="flex flex-col gap-5">
-      <WaitlistConstellation className="aspect-[2/1] rounded-md bg-leaf-50 sm:hidden" />
+    <div className={cn('flex flex-col', keyboard ? 'gap-3' : 'gap-5')}>
+      {!keyboard && <WaitlistConstellation className="aspect-[2/1] rounded-md bg-leaf-50 sm:hidden" />}
       <Eyebrow>Sapling beta</Eyebrow>
       <div className="flex flex-col gap-3">
         <h1 id={labelId} className="ld-beta-title m-0 font-display text-5xl font-semibold leading-tight tracking-tight text-moss-900 sm:text-6xl">
