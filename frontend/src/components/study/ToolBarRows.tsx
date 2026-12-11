@@ -21,15 +21,15 @@ import type { ToolChoice, ToolField, ToolNote } from "./setup/types";
 
 type Row = "first" | "second";
 
-const ROW_HEIGHT: Record<Row, string> = { first: "h-13.5", second: "h-9" };
+const ROW_HEIGHT: Record<Row, string> = { first: "h-15", second: "h-10.5" };
 /** Placeholders while a row is being read: as many as the quiz's lengths. */
 const LOADING_TILES = 3;
 
 /** The row's label, and what goes under it. */
 function Labelled({ label, labelId, children }: { label: string; labelId: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col">
-      <span id={labelId} className="truncate text-xs font-semibold text-text-muted">{label}</span>
+    <div className="flex min-w-0 flex-col gap-1">
+      <span id={labelId} className="truncate text-sm font-semibold text-text-muted">{label}</span>
       {children}
     </div>
   );
@@ -40,7 +40,7 @@ function Note({ field, row }: { field: ToolNote; row: Row }) {
   return (
     <Labelled label={field.label} labelId={labelId}>
       <p aria-labelledby={labelId} data-testid={`study-tool-note-${field.key}`}
-        className={cn(ROW_HEIGHT[row], "m-0 box-border flex items-center rounded-md border border-dashed border-border-strong px-2.5 text-sm text-text-muted")}>
+        className={cn(ROW_HEIGHT[row], "m-0 box-border flex items-center rounded-md border border-dashed border-border-strong px-3 text-md text-text-muted")}>
         <span className="line-clamp-2">{field.note}</span>
       </p>
     </Labelled>
@@ -55,17 +55,17 @@ function TileBody({ choice, on, row, stacked }: { choice: ToolChoice; on: boolea
     <>
       {Icon && (
         <span aria-hidden="true" className={cn("flex shrink-0 items-center justify-center rounded-sm transition-colors",
-          stacked ? "size-5" : "size-6.5", on ? "bg-brand-forest text-white" : "bg-bg-soft text-text-dim")}>
-          <Icon size={stacked ? 12 : 14} strokeWidth={2} />
+          stacked ? "size-5.5" : "size-7.5", on ? "bg-brand-forest text-white" : "bg-bg-soft text-text-dim")}>
+          <Icon size={stacked ? 13 : 15} strokeWidth={2} />
         </span>
       )}
       <span className={cn("flex min-w-0 flex-col", (stacked || row === "second") && "items-center")}>
         <span className={cn("font-semibold text-text",
-          stacked ? "line-clamp-2 text-2xs leading-tight" : row === "second" ? "text-md leading-tight tabular-nums" : "truncate text-sm")}>
+          stacked ? "line-clamp-2 text-xs leading-tight" : row === "second" ? "text-base leading-tight tabular-nums" : "truncate text-md")}>
           {choice.label}
         </span>
         {choice.sub && (
-          <span className={cn("text-text-muted", row === "second" ? "text-2xs leading-tight" : "truncate text-xs leading-snug")}>{choice.sub}</span>
+          <span className={cn("text-text-muted", row === "second" ? "text-2xs" : "truncate text-sm leading-snug")}>{choice.sub}</span>
         )}
       </span>
     </>
@@ -111,8 +111,8 @@ function Tiles<S>({ field, row, settings, onChange }: { field: ToolField<S>; row
               tabIndex={on || (at < 0 && i === 0) ? 0 : -1} onClick={() => choose(i)} data-testid={`study-tool-choice-${field.key}-${choice.key}`}
               className={cn("box-border flex h-full min-w-0 cursor-pointer rounded-md border text-left transition-colors duration-(--dur-fast)",
                 "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-                stacked ? "flex-col items-center justify-center gap-0.5 px-1 py-1 text-center"
-                  : row === "first" ? "items-center gap-2 px-2 py-1" : "flex-col items-center justify-center px-1 text-center",
+                stacked ? "flex-col items-center justify-center gap-1 px-1 py-1 text-center"
+                  : row === "first" ? "items-center gap-2.5 px-2.5 py-1.5" : "flex-col items-center justify-center px-1 text-center",
                 on ? "border-brand-forest bg-sap-50" : "border-border bg-bg-panel hover:border-border-strong hover:bg-bg-soft")}>
               <TileBody choice={choice} on={on} row={row} stacked={stacked} />
             </button>
@@ -143,7 +143,7 @@ export function ToolBarRows<S>({ first, second, settings, onChange }: {
     <>
       <Field field={first} row="first" settings={settings} onChange={onChange} />
       {second.length > 0 && (
-        <div className="grid gap-2" style={{ gridTemplateColumns: columns }}>
+        <div className="grid gap-3" style={{ gridTemplateColumns: columns }}>
           {second.map(f => <Field key={f.key} field={f} row="second" settings={settings} onChange={onChange} />)}
         </div>
       )}

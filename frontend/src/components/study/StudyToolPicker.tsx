@@ -96,26 +96,28 @@ function ToolCard({ tool, status, page, checked, onPick, onKeyDown, onNavigate, 
     // bubbles here). Compact type and padding, so the four cards and the bar
     // fit the column without it scrolling on a laptop screen.
     <div onClick={onPick}
-      className={cn("flex min-w-0 cursor-pointer flex-col gap-0.5 rounded-lg border px-2.5 py-1.5 text-text shadow-sm transition-colors duration-(--dur-fast)", CARD_FOCUS,
+      className={cn("flex min-w-0 cursor-pointer flex-col gap-1 rounded-lg border px-3.5 py-2.5 text-text shadow-sm transition-colors duration-(--dur-fast)", CARD_FOCUS,
         checked ? "border-accent bg-sap-50 ring-1 ring-accent ring-inset" : "border-border bg-bg-panel hover:border-border-strong hover:bg-white")}>
       <button ref={cardRef} type="button" role="radio" aria-checked={checked} tabIndex={checked ? 0 : -1}
         aria-describedby={status ? statusId : undefined} data-testid={`study-tool-${tool.id}`} onKeyDown={onKeyDown}
-        className="flex min-w-0 flex-1 cursor-pointer flex-col items-stretch gap-1 text-left text-text outline-none">
-        {/* The glyph on the title's line, not above it: the same card, a row shorter. */}
-        <span className="flex min-w-0 items-center gap-2">
-          <ToolBadge tool={tool.id} size="sm" />
-          <span className="min-w-0 flex-1 truncate font-serif text-base leading-tight">{tool.title}</span>
-          <span aria-hidden="true" className={cn("box-border flex size-4.5 shrink-0 items-center justify-center rounded-full border-2",
+        className="flex min-w-0 cursor-pointer flex-col items-stretch gap-1 text-left text-text outline-none">
+        {/* The glyph on the title's line, not above it, so the four cards and
+            the bar fit a laptop screen at full size. */}
+        <span className="flex min-w-0 items-center gap-2.5">
+          <ToolBadge tool={tool.id} size="md" />
+          <span className="min-w-0 flex-1 truncate font-serif text-lg leading-tight">{tool.title}</span>
+          <span aria-hidden="true" className={cn("box-border flex size-5.5 shrink-0 items-center justify-center rounded-full border-2",
             checked ? "border-accent bg-accent text-white" : "border-border-strong bg-bg-panel text-transparent")}>
-            <TickGlyph size={11} />
+            <TickGlyph size={13} />
           </span>
         </span>
-        <span className="truncate text-xs leading-snug" title={tool.purpose}>{tool.purpose}</span>
+        <span className="truncate text-md leading-snug" title={tool.purpose}>{tool.purpose}</span>
       </button>
       {(status || page) && (
         // One line: a long status ("75 cards · 4 concepts need cards") is cut
         // short rather than wrapping, or every tile in the grid grows a row.
-        <div className="flex items-baseline justify-between gap-2 text-xs">
+        // mt-auto: a card the bento makes taller keeps this line at its foot.
+        <div className="mt-auto flex items-baseline justify-between gap-3 text-sm">
           {status && <span id={statusId} className="min-w-0 truncate text-text-dim" title={status} data-testid={`study-tool-status-${tool.id}`}>{status}</span>}
           {page && (
             <HandoffLink variant="plain" href={page.href} testId={`study-tool-home-${tool.id}`} className="ml-auto shrink-0 font-semibold"
@@ -137,7 +139,7 @@ function ChangeControl({ tool, label, ctx, onOpen, onPrepare }: {
   onOpen: () => void;
   onPrepare: () => void;
 }) {
-  const cls = "shrink-0 text-sm font-semibold text-accent";
+  const cls = "shrink-0 text-md font-semibold text-accent";
   if (!tool.Dialog && tool.changeHref) {
     return <HandoffLink variant="plain" href={tool.changeHref(ctx)} testId="study-tool-change" className={cls} onNavigate={ctx.onNavigate}>{label}</HandoffLink>;
   }
@@ -166,25 +168,25 @@ function ToolBar({ tool, ctx }: { tool: AnyToolSetup; ctx: ToolContext }) {
   const Dialog = tool.Dialog;
   const rows = tool.rows(settings, ctx);
   return (
-    <div data-testid="study-tool-bar" className="flex flex-col gap-1.5 rounded-lg bg-bg-subtle px-3 py-2">
+    <div data-testid="study-tool-bar" className="flex shrink-0 flex-col gap-2 rounded-lg bg-bg-subtle px-3.5 pt-3 pb-3.5">
       {/* The glyph beside the name over what Start runs, then More options.
           Only that line and the error note are announced, not every tile. */}
-      <div className="flex min-w-0 items-center gap-2">
-        <ToolBadge tool={tool.id} size="sm" />
+      <div className="flex min-w-0 items-center gap-2.5">
+        <ToolBadge tool={tool.id} size="md" />
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-md leading-tight font-semibold">{tool.title}</span>
-          <span aria-live="polite" className="truncate text-xs leading-snug text-text-muted" data-testid="study-tool-summary">{tool.summary(settings, ctx)}</span>
+          <span className="truncate text-base leading-tight font-semibold">{tool.title}</span>
+          <span aria-live="polite" className="truncate text-sm leading-snug text-text-muted" data-testid="study-tool-summary">{tool.summary(settings, ctx)}</span>
         </div>
         <ChangeControl tool={tool} label={tool.changeLabel?.(settings, ctx) ?? "More options"} ctx={ctx}
           onOpen={() => { setMounted(true); setOpen(true); }} onPrepare={() => setMounted(true)} />
       </div>
       <ToolBarRows first={rows.first} second={rows.second} settings={settings} onChange={save} />
       <Button variant="primary" data-testid="study-tool-start" disabled={run.busy || blocked} aria-busy={run.busy || undefined}
-        className="h-8 w-full justify-center text-md" onClick={() => { setPressed(true); run.start(); }}>
-        <PlayGlyph size={14} />{tool.startLabel(settings, ctx)}
+        className="h-9.5 w-full justify-center text-base" onClick={() => { setPressed(true); run.start(); }}>
+        <PlayGlyph size={15} />{tool.startLabel(settings, ctx)}
       </Button>
       {/* A quiet note, not an alarm (a live region, so it is heard). */}
-      <p aria-live="polite" data-testid="study-tool-error" className="m-0 text-xs text-text-dim empty:hidden">{run.error}</p>
+      <p aria-live="polite" data-testid="study-tool-error" className="m-0 text-sm text-text-dim empty:hidden">{run.error}</p>
       {Dialog && mounted && <Dialog open={open} onClose={() => setOpen(false)} ctx={ctx} settings={settings} onSave={save} />}
     </div>
   );
@@ -216,9 +218,11 @@ export function StudyToolPicker({ tools, ctx, status, pages }: StudyToolPickerPr
     // The cards keep their own height (the rows matched to each other), the
     // bar right under them.
     // pt-1: its heading on the concept column's (ConceptList's pt-1).
-    <section aria-labelledby={headId} data-testid="study-tools" className="@container/tools flex min-w-0 flex-col gap-2 pt-1 @3xl/main:min-h-full">
+    <section aria-labelledby={headId} data-testid="study-tools" className="@container/tools flex min-w-0 flex-col gap-2.5 pt-1 @3xl/main:min-h-full">
       <h2 id={headId} className="m-0 text-md font-semibold text-text-dim">Or study your own way</h2>
-      <div role="radiogroup" aria-labelledby={headId} className="grid grid-cols-1 gap-2 @xs/tools:grid-cols-2">
+      {/* A bento: the cards' rows share what the bar leaves (each at least its
+          content), so the bar ends level with the concept column's foot. */}
+      <div role="radiogroup" aria-labelledby={headId} className="grid auto-rows-fr grid-cols-1 gap-2.5 @xs/tools:grid-cols-2 @3xl/main:flex-1">
         {tools.map((tool, i) => (
           <ToolCard key={tool.id} tool={tool} status={status[tool.id]} page={pages[tool.id]} checked={tool.id === picked?.id}
             onPick={() => pick(tool.id)} onKeyDown={onKeyDown(i)} onNavigate={ctx.onNavigate} cardRef={el => { cards.current[i] = el; }} />
