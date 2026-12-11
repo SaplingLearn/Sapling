@@ -125,7 +125,7 @@ def _own(user_id: str, guide_id: str) -> dict[str, str]:
 
 #: `GuideContent` fields kept out of every dump (they are never sent) that
 #: are stored all the same.
-_STORED_ONLY = ("last_section_number", "materials_read_at")
+_STORED_ONLY = ("last_section_number", "materials_read_at", "plan")
 
 
 def _encrypt_content(content: GuideContent, guide_id: str, column: str = "content") -> str:
@@ -133,7 +133,9 @@ def _encrypt_content(content: GuideContent, guide_id: str, column: str = "conten
     of guide ``guide_id``: each column is sealed for itself (M13), so the
     previous content is re-sealed, never copied as ciphertext."""
     stored = content.model_dump(mode="json")
-    stored.update((name, getattr(content, name)) for name in _STORED_ONLY)
+    for name in _STORED_ONLY:
+        value = getattr(content, name)
+        stored[name] = [entry.model_dump(mode="json") for entry in value] if isinstance(value, list) else value
     return encrypt_json(stored, bind=bind(TABLE, column, guide_id))
 
 
@@ -233,6 +235,25 @@ def _written(rows: list | None) -> GuideRow:
 
 
 # ── Reads ────────────────────────────────────────────────────────────────────
+
+
+def existing_ids(user_id: str, guide_ids: list[str]) -> set[str] | None:
+    """Which of ``guide_ids`` are still the user's guides: a plaintext id read
+    (nothing is decrypted), for the Tutor's shelf, whose references to a guide
+    must not outlive it (``services/tutor_artifacts/shelf.py``). Sync: the
+    shelf runs in a worker thread. None when the read fails (the caller then
+    keeps every reference: one is dropped only when its guide is known gone)."""
+    ids = [g for g in dict.fromkeys(guide_ids) if g]
+    if not ids:
+        return set()
+    try:
+        rows = table(TABLE).select(
+            "id", filters={"user_id": f"eq.{user_id}", "id": f"in.({','.join(ids)})"}, limit=len(ids),
+        ) or []
+    except Exception:  # noqa: BLE001 — unknown is not gone
+        logger.warning("study_guides: existing ids unreadable", exc_info=True)
+        return None
+    return {str(r["id"]) for r in rows if r.get("id")}
 
 
 async def aload_guide(user_id: str, guide_id: str) -> GuideRow:

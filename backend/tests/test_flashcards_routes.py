@@ -8,12 +8,14 @@ term-less cards (offering_id NULL — e.g. AI-generated ones) stay visible under
 ANY selection so picking a term never makes them unreachable. An unknown label
 degrades to "term-less cards only" — never a 500, never everything.
 
-Generation (`POST /generate`) grounds its context in the user's own documents
+Generation (`POST /generate`) grounds its context through the grounding base
+(services/grounding, the `flashcards` profile) in the user's own documents
 for the course (by `course_id` when sent, else the topic matched against the
 user's enrolled courses); with a `semester` those documents come from THAT
 term's offering — a term with no offering contributes no documents. No
 course → no documents: never every document the user owns (#829).
 """
+import contextlib
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -21,7 +23,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from main import app
-from routes.flashcards import _COURSE_DOC_LIMIT, _get_course_documents
+from routes.flashcards import _course_grounding
+from services.encryption import encrypt
+from services.flashcards.context import FlashcardGrounding
+from services.grounding import Learner, Passages
+from services.grounding.profiles import FLASHCARDS_MAX_DOCUMENTS
 from services.academics import COURSE_NOT_ENROLLED_DETAIL
 from tests.split_patches import patch_flashcards
 
@@ -122,10 +128,10 @@ class TestListFlashcards:
 
 
 def _doc_tables(captured, *, courses=(), docs=None, documents_raise=None):
-    """table() stand-in for _get_course_documents: records the filters (and
-    order/limit) sent to `courses` and `documents`."""
+    """table() stand-in for the base's documents read: records the filters
+    (and order/limit) sent to `courses` and `documents`."""
     docs = [{"id": "d1", "file_name": "a.pdf", "category": "notes",
-             "summary": None, "concept_notes": None}] if docs is None else docs
+             "summary": encrypt("Pointers hold addresses."), "concept_notes": None}] if docs is None else docs
 
     def side_effect(name):
         m = MagicMock()
@@ -147,65 +153,83 @@ def _doc_tables(captured, *, courses=(), docs=None, documents_raise=None):
     return side_effect
 
 
+@contextlib.contextmanager
+def _base(captured, **kwargs):
+    """The base's documents read on `_doc_tables`; passages and the learner
+    read nothing (their own tests are below and in test_grounding.py)."""
+    tables = _doc_tables(captured, **kwargs)
+    with patch("services.grounding.offerings.table", side_effect=tables), \
+         patch("services.grounding.documents.table", side_effect=tables), \
+         patch("services.grounding.passages.read_passages", return_value=Passages()), \
+         patch("services.grounding.learner.read_learner", return_value=Learner()), \
+         patch("services.grounding.gathering.report_empty_result"):
+        yield
+
+
+def _get_course_documents(user_id, topic, *, semester=None, course_id=None):
+    return _course_grounding(user_id, topic, semester=semester, course_id=course_id).documents
+
+
 class TestCourseDocumentsByCourseId:
     """#829 root fix: the Study screen sends the selected course's id, so the
     documents resolve by id — no name matching at all."""
 
     def test_course_id_reads_the_users_docs_in_every_offering_of_the_course(self):
         captured = {}
-        with patch("services.flashcards.context.table", side_effect=_doc_tables(captured)), \
-             patch("services.flashcards.context.course_offering_ids",
+        with _base(captured), \
+             patch("services.grounding.offerings.course_offering_ids",
                    return_value=["off-f25", "off-s26"]) as co, \
-             patch("services.flashcards.context.user_enrolled_course_ids") as enrolled:
+             patch("services.grounding.offerings.user_enrolled_course_ids") as enrolled:
             docs = _get_course_documents(USER_ID, "Intro CS", course_id="c1")
         co.assert_called_once_with("c1")
         enrolled.assert_not_called()  # no name match, no enrollment gate
         assert "courses" not in captured
         assert captured["documents"]["filters"] == {
             "user_id": f"eq.{USER_ID}",
-            "offering_id": "in.(off-f25,off-s26)",
+            "offering_id": 'in.("off-f25","off-s26")',
             "deleted_at": "is.null",
         }
-        assert captured["documents"]["order"] == "created_at.desc"
-        assert captured["documents"]["limit"] == _COURSE_DOC_LIMIT
-        assert len(docs) == 1
+        assert captured["documents"]["order"] == "created_at.desc,id.desc"
+        assert captured["documents"]["limit"] == FLASHCARDS_MAX_DOCUMENTS == 50
+        assert docs == [{"file_name": "a.pdf", "category": "notes",
+                         "summary": "Pointers hold addresses.", "concept_notes": []}]
 
     def test_course_id_ignores_a_misleading_topic(self):
         # The topic is only the prompt label once a course id is present.
         captured = {}
-        with patch("services.flashcards.context.table", side_effect=_doc_tables(captured)), \
-             patch("services.flashcards.context.course_offering_ids", return_value=["off-1"]):
+        with _base(captured), \
+             patch("services.grounding.offerings.course_offering_ids", return_value=["off-1"]):
             _get_course_documents(USER_ID, "Some Other Name", course_id="c1")
         assert "courses" not in captured
-        assert captured["documents"]["filters"]["offering_id"] == "in.(off-1)"
+        assert captured["documents"]["filters"]["offering_id"] == "eq.off-1"
 
     def test_course_id_with_semester_is_strict_to_that_terms_offering(self):
         captured = {}
-        with patch("services.flashcards.context.table", side_effect=_doc_tables(captured)), \
-             patch("services.flashcards.context.term_id_for_label", return_value="term-f25") as tl, \
-             patch("services.flashcards.context.resolve_offering", return_value="off-f25") as ro, \
-             patch("services.flashcards.context.course_offering_ids") as co:
+        with _base(captured), \
+             patch("services.grounding.offerings.term_id_for_label", return_value="term-f25") as tl, \
+             patch("services.grounding.offerings.resolve_offering", return_value="off-f25") as ro, \
+             patch("services.grounding.offerings.course_offering_ids") as co:
             docs = _get_course_documents(USER_ID, "Intro CS", semester="Fall 2025", course_id="c1")
         tl.assert_called_once_with("Fall 2025")
         ro.assert_called_once_with("c1", "term-f25", fallback=False)
         co.assert_not_called()
-        assert captured["documents"]["filters"]["offering_id"] == "in.(off-f25)"
+        assert captured["documents"]["filters"]["offering_id"] == "eq.off-f25"
         assert len(docs) == 1
 
     def test_semester_with_no_offering_yields_no_docs(self):
         captured = {}
-        with patch("services.flashcards.context.table", side_effect=_doc_tables(captured)), \
-             patch("services.flashcards.context.term_id_for_label", return_value="term-su26"), \
-             patch("services.flashcards.context.resolve_offering", return_value=None):
+        with _base(captured), \
+             patch("services.grounding.offerings.term_id_for_label", return_value="term-su26"), \
+             patch("services.grounding.offerings.resolve_offering", return_value=None):
             docs = _get_course_documents(USER_ID, "Intro CS", semester="Summer 2026", course_id="c1")
         assert docs == []
         assert "documents" not in captured  # never widened to other terms
 
     def test_unknown_semester_label_yields_no_docs(self):
         captured = {}
-        with patch("services.flashcards.context.table", side_effect=_doc_tables(captured)), \
-             patch("services.flashcards.context.term_id_for_label", return_value=None), \
-             patch("services.flashcards.context.resolve_offering") as ro:
+        with _base(captured), \
+             patch("services.grounding.offerings.term_id_for_label", return_value=None), \
+             patch("services.grounding.offerings.resolve_offering") as ro:
             assert _get_course_documents(USER_ID, "Intro CS", semester="Nope", course_id="c1") == []
         ro.assert_not_called()
         assert "documents" not in captured
@@ -213,10 +237,19 @@ class TestCourseDocumentsByCourseId:
     def test_offering_scope_unknown_yields_no_docs(self):
         # course_offering_ids -> None = "could not tell" (it logs); never all docs.
         captured = {}
-        with patch("services.flashcards.context.table", side_effect=_doc_tables(captured)), \
-             patch("services.flashcards.context.course_offering_ids", return_value=None):
+        with _base(captured), \
+             patch("services.grounding.offerings.course_offering_ids", return_value=None):
             assert _get_course_documents(USER_ID, "Intro CS", course_id="c1") == []
         assert "documents" not in captured
+
+    def test_a_document_with_no_category_reads_as_a_document(self):
+        captured = {}
+        docs = [{"id": "d1", "file_name": "a.pdf", "category": None,
+                 "summary": encrypt("S."), "concept_notes": None}]
+        with _base(captured, docs=docs), \
+             patch("services.grounding.offerings.course_offering_ids", return_value=["off-1"]):
+            [doc] = _get_course_documents(USER_ID, "Intro CS", course_id="c1")
+        assert doc["category"] == "document"
 
 
 class TestCourseDocumentsByName:
@@ -228,11 +261,10 @@ class TestCourseDocumentsByName:
 
     def test_name_matched_within_enrolled_courses_deterministically(self):
         captured = {}
-        with patch("services.flashcards.context.table",
-                   side_effect=_doc_tables(captured, courses=[{"id": "c-a"}])), \
-             patch("services.flashcards.context.user_enrolled_course_ids",
+        with _base(captured, courses=[{"id": "c-a"}]), \
+             patch("services.grounding.offerings.user_enrolled_course_ids",
                    return_value={"c-b", "c-a"}) as enrolled, \
-             patch("services.flashcards.context.course_offering_ids", return_value=["off-1"]) as co:
+             patch("services.grounding.offerings.course_offering_ids", return_value=["off-1"]) as co:
             docs = _get_course_documents(USER_ID, "Intro CS")
         enrolled.assert_called_once_with(USER_ID)
         assert captured["courses"] == {
@@ -246,27 +278,26 @@ class TestCourseDocumentsByName:
 
     def test_name_match_with_semester_is_strict(self):
         captured = {}
-        with patch("services.flashcards.context.table",
-                   side_effect=_doc_tables(captured, courses=[{"id": "c1"}])), \
-             patch("services.flashcards.context.user_enrolled_course_ids", return_value={"c1"}), \
-             patch("services.flashcards.context.term_id_for_label", return_value="term-f25"), \
-             patch("services.flashcards.context.resolve_offering", return_value="off-f25") as ro:
+        with _base(captured, courses=[{"id": "c1"}]), \
+             patch("services.grounding.offerings.user_enrolled_course_ids", return_value={"c1"}), \
+             patch("services.grounding.offerings.term_id_for_label", return_value="term-f25"), \
+             patch("services.grounding.offerings.resolve_offering", return_value="off-f25") as ro:
             _get_course_documents(USER_ID, "Intro CS", semester="Fall 2025")
         ro.assert_called_once_with("c1", "term-f25", fallback=False)
-        assert captured["documents"]["filters"]["offering_id"] == "in.(off-f25)"
+        assert captured["documents"]["filters"]["offering_id"] == "eq.off-f25"
 
     def test_no_enrolled_course_matches_yields_no_docs_never_the_whole_library(self):
         captured = {}
-        with patch("services.flashcards.context.table", side_effect=_doc_tables(captured, courses=[])), \
-             patch("services.flashcards.context.user_enrolled_course_ids", return_value={"c-other"}):
+        with _base(captured, courses=[]), \
+             patch("services.grounding.offerings.user_enrolled_course_ids", return_value={"c-other"}):
             docs = _get_course_documents(USER_ID, "Mitosis")
         assert docs == []
         assert "documents" not in captured  # the all-docs read is gone
 
     def test_no_enrollments_yields_no_docs_without_a_courses_read(self):
         captured = {}
-        with patch("services.flashcards.context.table", side_effect=_doc_tables(captured)), \
-             patch("services.flashcards.context.user_enrolled_course_ids", return_value=set()):
+        with _base(captured), \
+             patch("services.grounding.offerings.user_enrolled_course_ids", return_value=set()):
             assert _get_course_documents(USER_ID, "Intro CS") == []
             assert _get_course_documents(USER_ID, "Intro CS", semester="Fall 2025") == []
         assert captured == {}
@@ -275,19 +306,24 @@ class TestCourseDocumentsByName:
 class TestCourseDocumentsFailure:
     def test_lookup_failure_is_logged_and_degrades_to_no_docs(self, caplog):
         captured = {}
-        with patch("services.flashcards.context.table", side_effect=_doc_tables(
-                 captured, documents_raise=RuntimeError("PostgREST 400"))), \
-             patch("services.flashcards.context.course_offering_ids", return_value=["off-1"]), \
-             caplog.at_level("WARNING", logger="services.flashcards.context"):
+        with _base(captured, documents_raise=RuntimeError("PostgREST 400")), \
+             patch("services.grounding.offerings.course_offering_ids", return_value=["off-1"]), \
+             caplog.at_level("WARNING", logger="services.grounding.gathering"):
             assert _get_course_documents(USER_ID, "Intro CS", course_id="c1") == []
-        assert "could not load course documents" in caplog.text
+        assert "the documents read failed" in caplog.text
         assert any(r.exc_info for r in caplog.records)
+
+    def test_a_failed_course_lookup_degrades_to_no_grounding(self, caplog):
+        with patch("services.grounding.offerings.user_enrolled_course_ids",
+                   side_effect=RuntimeError("db down")), \
+             caplog.at_level("WARNING", logger="services.flashcards.context"):
+            assert _course_grounding(USER_ID, "Intro CS") == FlashcardGrounding()
+        assert "could not resolve the course" in caplog.text
 
 
 class TestGenerateThreadsSemester:
     def test_route_passes_the_semester_into_the_docs_context(self):
-        with patch_flashcards("_get_course_documents", return_value=[]) as gd, \
-             patch_flashcards("_get_weak_concepts", return_value=[]), \
+        with patch_flashcards("_course_grounding", return_value=FlashcardGrounding()) as gd, \
              patch_flashcards("generate_flashcards", return_value=[{"front": "q", "back": "a"}]), \
              patch_flashcards("table", side_effect=_tables([])), \
              patch_flashcards("check_achievements"):
@@ -296,11 +332,11 @@ class TestGenerateThreadsSemester:
                 "semester": "Fall 2025",
             })
         assert r.status_code == 200
-        gd.assert_called_once_with(USER_ID, "Intro CS", semester="Fall 2025", course_id=None)
+        gd.assert_called_once_with(USER_ID, "Intro CS", semester="Fall 2025", course_id=None,
+                                   weak_concepts=True)
 
     def test_route_passes_the_course_id_into_the_docs_context(self):
-        with patch_flashcards("_get_course_documents", return_value=[]) as gd, \
-             patch_flashcards("_get_weak_concepts", return_value=[]), \
+        with patch_flashcards("_course_grounding", return_value=FlashcardGrounding()) as gd, \
              patch_flashcards("generate_flashcards", return_value=[{"front": "q", "back": "a"}]), \
              patch_flashcards("enrolled_offering_for_course", return_value="off-c1"), \
              patch_flashcards("table", side_effect=_tables([])), \
@@ -309,20 +345,20 @@ class TestGenerateThreadsSemester:
                 "user_id": USER_ID, "topic": "Intro CS", "count": 1, "course_id": "c1",
             })
         assert r.status_code == 200
-        gd.assert_called_once_with(USER_ID, "Intro CS", semester=None, course_id="c1")
+        gd.assert_called_once_with(USER_ID, "Intro CS", semester=None, course_id="c1",
+                                   weak_concepts=True)
 
 
 class TestOnTopicOnly:
     def test_a_deck_on_one_topic_reads_no_weak_concepts(self):
         from services.flashcards import generate_topic_cards
 
-        with patch_flashcards("_get_course_documents", return_value=[]), \
-             patch_flashcards("_get_weak_concepts", return_value=["Other"]) as weak, \
+        with patch_flashcards("_course_grounding", return_value=FlashcardGrounding()) as read, \
              patch_flashcards("generate_flashcards", return_value=[{"front": "q", "back": "a"}]) as gen, \
              patch_flashcards("table", side_effect=_tables([])), \
              patch_flashcards("check_achievements"):
             generate_topic_cards(USER_ID, topic="Bitwise Operators", count=1, on_topic_only=True)
-        weak.assert_not_called()
+        assert read.call_args.kwargs["weak_concepts"] is False
         assert gen.call_args.kwargs["weak_concepts"] == [] and gen.call_args.kwargs["on_topic_only"] is True
 
 
@@ -331,8 +367,7 @@ class TestOnTopicOnly:
 def _table_recording_flashcard_inserts(captured_inserts):
     """table() stand-in that records every row passed to flashcards.insert()
     into `captured_inserts`, and returns [] for every other select (so
-    _get_course_documents/_get_weak_concepts helpers, when not mocked out,
-    degrade harmlessly)."""
+    grounding reads, when not mocked out, degrade harmlessly)."""
     def side_effect(name):
         m = MagicMock()
         m.select.return_value = []
@@ -357,8 +392,7 @@ class TestGeneratedCardsAreFiledUnderTheirCourse:
         captured: list[dict] = []
         held = held or {}
 
-        with patch_flashcards("_get_course_documents", return_value=[]), \
-             patch_flashcards("_get_weak_concepts", return_value=[]), \
+        with patch_flashcards("_course_grounding", return_value=FlashcardGrounding()), \
              patch_flashcards("generate_flashcards", return_value=[{"front": "Q", "back": "A"}]), \
              patch_flashcards("user_offering_ids_for_course",
                               return_value=list(held)) as held_mock, \
@@ -429,7 +463,7 @@ class TestGeneratedCardsAreFiledUnderTheirCourse:
         if semester:
             body["semester"] = semester
         with patch_flashcards("generate_flashcards") as agent, \
-             patch_flashcards("_get_course_documents") as docs:
+             patch_flashcards("_course_grounding") as docs:
             rows, resolve = self._generate(body, enrolled=None,
                                            held={"off-f25": "term-f25"}, status=404)
         assert self.response["detail"] == COURSE_NOT_ENROLLED_DETAIL
@@ -456,8 +490,7 @@ class TestGeneratedCardsAreFiledUnderTheirCourse:
     def test_a_failed_offering_lookup_costs_no_generation(self):
         """The offering is resolved BEFORE the model is called, so a database
         failure there never throws away cards the student's budget paid for."""
-        with patch_flashcards("_get_course_documents", return_value=[]), \
-             patch_flashcards("_get_weak_concepts", return_value=[]), \
+        with patch_flashcards("_course_grounding", return_value=FlashcardGrounding()), \
              patch_flashcards("generate_flashcards") as model, \
              patch_flashcards("enrolled_offering_for_course",
                               side_effect=RuntimeError("db down")), \
@@ -480,8 +513,7 @@ class TestFlashcardEncryption:
         plaintext_topic = "CS Basics"
         captured_inserts: list[dict] = []
 
-        with patch_flashcards("_get_course_documents", return_value=[]), \
-             patch_flashcards("_get_weak_concepts", return_value=[]), \
+        with patch_flashcards("_course_grounding", return_value=FlashcardGrounding()), \
              patch_flashcards("generate_flashcards", return_value=[
                  {"front": plaintext_front, "back": plaintext_back},
              ]), \
@@ -714,37 +746,65 @@ class TestListErrors:
 
 
 
-# ── Weak concepts: the request's course only ─────────────────────────────────
+# ── Weak concepts: the request's course only, off the one skill read ────────
 
 
-#: (course, concept, mastery). `graph_nodes.subject` is NULL on every row, as
-#: it is for a real account: only seeds ever write it.
+#: (course, node id, concept, stored mirror, (p_known, opps) or None).
+#: `graph_nodes.subject` is NULL on every row, as it is for a real account:
+#: only seeds ever write it. The mirror column is deliberately the opposite
+#: of the skill where the two differ: weak concepts are the A160 skill's.
 _NODES = [
-    ("c-cs", "Recursion", 0.10),
-    ("c-cs", "Pointers and Memory", 0.20),
-    ("c-cs", "Control Flow", 0.90),
-    ("c-math", "Eigenvalues", 0.05),
-    ("c-math", "Determinants", 0.15),
+    ("c-cs", "n-rec", "Recursion", 0.95, (0.10, 4)),
+    ("c-cs", "n-ptr", "Pointers and Memory", 0.90, (0.20, 3)),
+    ("c-cs", "n-flow", "Control Flow", 0.05, (0.97, 6)),
+    ("c-cs", "n-new", "Big O", 0.90, None),  # never graded: Not started
+    ("c-math", "n-eig", "Eigenvalues", 0.05, (0.05, 2)),
+    ("c-math", "n-det", "Determinants", 0.15, (0.15, 2)),
 ]
 
 
 def _graph_tables(reads):
-    """`graph_nodes` honouring the `user_id` / `course_id` / `subject` filters
-    the weak-concepts read sends; every read's filters land in `reads`."""
+    """`graph_nodes` honouring the `user_id` / `course_id` filters the
+    learner read sends; every read's filters land in `reads`."""
     def side_effect(name):
         m = MagicMock()
         m.select.return_value = []
+        m.aselect.return_value = []
         if name == "graph_nodes":
             def _select(columns, filters=None, **_):
                 reads.append(dict(filters or {}))
-                if "subject" in (filters or {}):
-                    return []
                 course = (filters or {}).get("course_id", "").removeprefix("eq.")
-                return [{"concept_name": n, "mastery_score": s}
-                        for c, n, s in _NODES if not course or c == course]
+                return [{"id": i, "concept_name": n, "mastery_score": mirror}
+                        for c, i, n, mirror, _ in _NODES if c == course]
             m.select.side_effect = _select
         return m
     return side_effect
+
+
+def _read_states(user_id, node_ids, now=None):
+    from types import SimpleNamespace
+
+    states = {i: state for _, i, _, _, state in _NODES if state}
+    return {n: SimpleNamespace(p_known=states[n][0], opps=states[n][1]) for n in node_ids if n in states}
+
+
+@contextlib.contextmanager
+def _learner_base(reads, *, enrolled=frozenset(), courses=()):
+    """The base's learner read on `_graph_tables`; no documents, no passages."""
+    def courses_table(name):
+        m = MagicMock()
+        m.select.return_value = list(courses)
+        return m
+
+    with patch("services.grounding.learner.table", side_effect=_graph_tables(reads)), \
+         patch("services.grounding.learner.read_states", side_effect=_read_states), \
+         patch("services.grounding.learner.report_empty_result"), \
+         patch("services.grounding.offerings.offering_ids_for", return_value=[]), \
+         patch("services.grounding.offerings.user_enrolled_course_ids", return_value=set(enrolled)), \
+         patch("services.grounding.offerings.table", side_effect=courses_table), \
+         patch("services.grounding.passages.read_passages", return_value=Passages()), \
+         patch("services.grounding.gathering.report_empty_result"):
+        yield
 
 
 class TestWeakConceptsStayInTheRequestsCourse:
@@ -753,16 +813,15 @@ class TestWeakConceptsStayInTheRequestsCourse:
     matches nothing on a real account, so the fall-back to all nodes always
     fired): a "Recursion" deck in CS was told to prioritise linear algebra."""
 
-    def _weak(self, topic, course_id=None):
-        from services.flashcards import context
-
+    def _weak(self, topic, course_id=None, **base):
         reads: list[dict] = []
-        with patch("services.flashcards.context.table", side_effect=_graph_tables(reads)):
-            return context._get_weak_concepts(USER_ID, topic, course_id=course_id), reads
+        with _learner_base(reads, **base):
+            return _course_grounding(USER_ID, topic, course_id=course_id).weak_concepts, reads
 
     def test_a_course_id_reads_that_courses_concepts_only(self):
         weak, reads = self._weak("Intro to CS", course_id="c-cs")
-        assert weak == ["Recursion", "Pointers and Memory"]  # weakest first
+        # Not started first (as 0), then the lowest skill: never the mirror
+        assert weak == ["Big O", "Recursion", "Pointers and Memory"]
         assert reads == [{"user_id": f"eq.{USER_ID}", "course_id": "eq.c-cs"}]
 
     def test_a_course_with_no_concepts_never_falls_back_to_other_courses(self):
@@ -775,29 +834,28 @@ class TestWeakConceptsStayInTheRequestsCourse:
         weak, _ = self._weak(topic, course_id="c-cs")
         assert weak == []
 
-    def test_without_a_course_a_concept_topic_still_pulls_in_no_other_course(self):
-        """A free-text topic has no course to scope by; when it names one of
-        the student's concepts the answer is still "nothing else"."""
-        weak, _ = self._weak("Recursion")
-        assert weak == []
+    def test_without_a_course_a_free_topic_reads_no_weak_concepts(self):
+        """No course, no weak concepts (as no documents): the old answer was
+        every concept in every course."""
+        weak, reads = self._weak("Exam cram", enrolled={"c-cs"}, courses=[])
+        assert weak == [] and reads == []
 
-    def test_without_a_course_a_free_topic_keeps_the_old_whole_graph_answer(self):
-        weak, reads = self._weak("Exam cram")
-        assert weak[:2] == ["Eigenvalues", "Recursion"] and len(weak) == 4
-        assert [sorted(r) for r in reads] == [["subject", "user_id"], ["user_id"]]
+    def test_without_a_course_id_a_topic_naming_an_enrolled_course_reads_that_course(self):
+        weak, reads = self._weak("Intro to CS", enrolled={"c-cs"}, courses=[{"id": "c-cs"}])
+        assert weak == ["Big O", "Recursion", "Pointers and Memory"]
+        assert reads == [{"user_id": f"eq.{USER_ID}", "course_id": "eq.c-cs"}]
 
     def _prompt_for(self, topic):
         """The prompt the flashcard agent is handed by a real `/generate`."""
         prompts: list[str] = []
         reads: list[dict] = []
 
-        def fake_agent(prompt):
+        def fake_agent(prompt, **_):
             prompts.append(prompt)
             return [{"front": "Q", "back": "A"}]
 
-        with patch("services.flashcards.context.table", side_effect=_graph_tables(reads)), \
+        with _learner_base(reads), \
              patch("services.flashcards.importing._run_flashcard_agent", side_effect=fake_agent), \
-             patch_flashcards("_get_course_documents", return_value=[]), \
              patch_flashcards("enrolled_offering_for_course", return_value="off-cs"), \
              patch_flashcards("table"), \
              patch_flashcards("check_achievements"):
@@ -818,13 +876,13 @@ class TestWeakConceptsStayInTheRequestsCourse:
 
     def test_the_prompt_for_a_course_prioritises_that_courses_weak_concepts(self):
         prompt, body = self._prompt_for("Intro to CS")
-        assert "prioritize them: Recursion, Pointers and Memory" in prompt
+        assert "prioritize them: Big O, Recursion, Pointers and Memory" in prompt
+        assert "Control Flow" not in prompt  # weak on the mirror, strong on the skill
         assert "Eigenvalues" not in prompt and "Determinants" not in prompt
-        assert body["context_used"]["weak_concepts_found"] == 2
+        assert body["context_used"]["weak_concepts_found"] == 3
 
-    def test_the_route_hands_the_course_to_the_weak_concepts_read(self):
-        with patch_flashcards("_get_course_documents", return_value=[]), \
-             patch_flashcards("_get_weak_concepts", return_value=[]) as weak, \
+    def test_the_route_hands_the_course_to_the_grounding_read(self):
+        with patch_flashcards("_course_grounding", return_value=FlashcardGrounding()) as read, \
              patch_flashcards("generate_flashcards", return_value=[]), \
              patch_flashcards("enrolled_offering_for_course", return_value="off-cs"), \
              patch_flashcards("table"), \
@@ -832,22 +890,104 @@ class TestWeakConceptsStayInTheRequestsCourse:
             client.post("/api/flashcards/generate", json={
                 "user_id": USER_ID, "topic": "Recursion", "count": 1, "course_id": "c-cs",
             })
-        weak.assert_called_once_with(USER_ID, "Recursion", course_id="c-cs")
+        read.assert_called_once_with(USER_ID, "Recursion", semester=None, course_id="c-cs",
+                                     weak_concepts=True)
 
 
-def test_a_nan_score_neither_breaks_nor_hides_the_weak_concept_list(monkeypatch):
-    """PostgREST sends a float8 NaN as the string "NaN". The filter and the sort
-    read it through one rule (stored_score): the row is a weak concept at 0.0,
-    sorted first, and the other weak concepts are still listed. Before, the
-    filter classified it and the sort compared "NaN" with floats, which raised
-    and the caller's guard returned [] for the whole course."""
-    from services.flashcards import context
+class TestWeakConceptsAreTheSkillsNotTheMirror:
+    """Spec §13 A160: one mastery read. The stored `graph_nodes.mastery_score`
+    mirror is not decayed and can disagree with the skill; flashcards used to
+    read it, so a concept could be weak on the Tree and fine here."""
 
-    rows = [
-        {"concept_name": "Heaps", "mastery_score": 0.2},
-        {"concept_name": "Graphs", "mastery_score": "NaN"},
-        {"concept_name": "Trees", "mastery_score": 0.9},
-        {"concept_name": "Tries", "mastery_score": 0.1},
-    ]
-    monkeypatch.setattr(context, "_weak_concept_candidates", lambda *a, **k: rows)
-    assert context._get_weak_concepts("u1", "CS101") == ["Graphs", "Tries", "Heaps"]
+    def test_a_concept_the_mirror_calls_strong_but_the_skill_calls_weak_is_drilled(self):
+        reads: list[dict] = []
+        with _learner_base(reads):
+            weak = _course_grounding(USER_ID, "Intro to CS", course_id="c-cs").weak_concepts
+        assert "Recursion" in weak and "Pointers and Memory" in weak  # mirror 0.95 / 0.90
+
+    def test_a_concept_the_mirror_calls_weak_but_the_skill_calls_strong_is_not(self):
+        reads: list[dict] = []
+        with _learner_base(reads):
+            weak = _course_grounding(USER_ID, "Intro to CS", course_id="c-cs").weak_concepts
+        assert "Control Flow" not in weak  # mirror 0.05, skill 0.97
+
+    def test_a_failed_learner_read_costs_only_the_weak_concepts(self):
+        reads: list[dict] = []
+        with _learner_base(reads), \
+             patch("services.grounding.learner.read_states", side_effect=RuntimeError("db down")):
+            got = _course_grounding(USER_ID, "Intro to CS", course_id="c-cs")
+        assert got.weak_concepts == []
+
+
+class TestFlashcardPassages:
+    """Flashcards read a few course passages for the topic beside the
+    documents (the `flashcards` profile: the course's index, the class pool
+    plus the reader's own rows, the student named as the reader)."""
+
+    def _read(self, retrieval, **kwargs):
+        from services import rag_service
+
+        asked: list[dict] = []
+
+        def retrieve(query, course_id=None, k=5, *args, **kw):
+            asked.append({"query": query, "course_id": course_id, "k": k, **kw})
+            if isinstance(retrieval, Exception):
+                raise retrieval
+            return retrieval
+
+        def courses(name):
+            m = MagicMock()
+            m.select.return_value = [{"course_code": "CAS CS 111"}] if name == "courses" else []
+            return m
+
+        with patch.object(rag_service, "retrieve_chunks_detailed", side_effect=retrieve), \
+             patch("services.grounding.passages.table", side_effect=courses), \
+             patch("services.grounding.offerings.offering_ids_for", return_value=[]), \
+             patch("services.grounding.learner.read_learner", return_value=Learner()), \
+             patch("services.grounding.gathering.report_empty_result"):
+            return _course_grounding(USER_ID, "Recursion", course_id="c-cs", **kwargs), asked
+
+    def test_passages_are_read_for_the_topic_with_the_reader_named(self):
+        from services import rag_service
+
+        rows = [{"id": "c1", "chunk_text": " A base case stops it. "}, {"id": "c2", "chunk_text": "  "}]
+        got, [asked] = self._read(rag_service.Retrieval(chunks=rows))
+        assert got.passages == ["A base case stops it."]
+        assert (asked["query"], asked["course_id"], asked["k"]) == ("Recursion", "CAS CS 111", 4)
+        assert asked["user_id"] == USER_ID and asked["own_only"] is False
+        assert asked["feature"] == "flashcards"
+
+    def test_a_failed_or_skipped_retrieval_degrades_to_no_passages(self):
+        from services import rag_service
+
+        assert self._read(rag_service.Retrieval(chunks=[], failed=True))[0].passages == []
+        assert self._read(rag_service.Retrieval(chunks=[], skipped=True))[0].passages == []
+        assert self._read(RuntimeError("index down"))[0].passages == []
+
+    def test_no_course_reads_no_passages(self):
+        from services import rag_service
+
+        with patch.object(rag_service, "retrieve_chunks_detailed") as retrieve, \
+             patch("services.grounding.offerings.user_enrolled_course_ids", return_value=set()):
+            assert _course_grounding(USER_ID, "Exam cram").passages == []
+        retrieve.assert_not_called()
+
+    def test_the_route_puts_the_passages_in_the_prompt_inside_the_envelope(self):
+        from services.prompt_safety import UNTRUSTED_END
+
+        prompts: list[str] = []
+        material = FlashcardGrounding(passages=["A base case stops it."])
+        with patch_flashcards("_course_grounding", return_value=material), \
+             patch("services.flashcards.importing._run_flashcard_agent",
+                   side_effect=lambda prompt, **_: prompts.append(prompt) or [{"front": "Q", "back": "A"}]), \
+             patch_flashcards("enrolled_offering_for_course", return_value="off-cs"), \
+             patch_flashcards("table"), \
+             patch_flashcards("check_achievements"):
+            r = client.post("/api/flashcards/generate", json={
+                "user_id": USER_ID, "topic": "Recursion", "count": 1, "course_id": "c-cs",
+            })
+        assert r.status_code == 200
+        [prompt] = prompts
+        envelope = prompt[prompt.index("MATERIAL:"):]
+        assert "COURSE PASSAGES" in envelope and "A base case stops it." in envelope
+        assert envelope.index("A base case stops it.") < envelope.index(UNTRUSTED_END)

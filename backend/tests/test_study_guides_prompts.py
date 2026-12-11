@@ -23,7 +23,7 @@ from models.study_guide import (
 from services.prompt_safety import UNTRUSTED_BEGIN_PREFIX, UNTRUSTED_END, UNTRUSTED_NOTICE
 from services.study_guides import prompts
 from services.study_guides.markup import parse_block
-from services.study_guides.materials import SourceText
+from services.study_guides.materials import SourcePassage, SourceText
 from services.study_guides.prompts import Brief
 from services.study_guides.signals import QuizMistake
 
@@ -175,6 +175,35 @@ def test_the_section_message_carries_the_labels_the_section_agent_is_told_about(
     order = [message.index(label) for label in
              ("GUIDE:", "SECTION:", "CONCEPTS", "SOURCES:", "QUIZ HISTORY:")]
     assert order == sorted(order)
+
+
+def test_passages_come_after_the_sources_each_enveloped_under_its_sources_label():
+    content = _content()
+    passages = [
+        SourcePassage(label="S2", source_id="document:doc-2", text="A later slide on loops."),
+        SourcePassage(label="S1", source_id="document:doc-1", text=INJECTION),
+    ]
+
+    message = prompts.section_message(_brief(), content, content.sections[0], passages)
+
+    assert "PASSAGES" in message and "PASSAGES" in agents._SECTION_PROMPT
+    assert "PASSAGES" in agents._BLOCK_PROMPT
+    order = [message.index(label) for label in ("SOURCES:", "PASSAGES", "QUIZ HISTORY:")]
+    assert order == sorted(order)
+    assert f"{UNTRUSTED_BEGIN_PREFIX} source=S2]\n{UNTRUSTED_NOTICE}\nA later slide on loops." in message
+    # Two sources, two passages and the quiz history: the forged end in a
+    # passage closed nothing.
+    assert _envelopes(message) == 5
+    block = prompts.block_message(_brief(), content, content.sections[0], block_text="{}",
+                                  why=prompts.REWRITE_ASKED, passages=passages)
+    assert "A later slide on loops." in block
+
+
+def test_without_passages_the_section_message_is_as_before():
+    content = _content()
+    message = prompts.section_message(_brief(), content, content.sections[0])
+    assert message == prompts.section_message(_brief(), content, content.sections[0], [])
+    assert "PASSAGES" not in message
 
 
 def test_the_section_message_says_what_to_write_and_what_the_others_cover():

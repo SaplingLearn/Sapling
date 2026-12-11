@@ -54,12 +54,8 @@ from services.flashcards.cards import (  # noqa: F401  (re-export, #118)
 )
 from services.flashcards.integrity import IntegrityRefused
 from services.flashcards.context import (  # noqa: F401  (re-export, #118)
-    _COURSE_DOC_COLS,
-    _COURSE_DOC_LIMIT,
-    _enrolled_course_by_name,
-    _get_course_documents,
+    _course_grounding,
     _get_session_summary,
-    _get_weak_concepts,
 )
 from services.flashcards.import_flow import (  # noqa: F401  (re-export, #118)
     MAX_UPLOAD_BYTES as _MAX_UPLOAD_BYTES,

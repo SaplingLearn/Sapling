@@ -151,7 +151,7 @@ def test_chunk_count_takes_the_larger_of_the_two():
 
 
 def _coverage(rows, total):
-    from routes.quiz import _course_chunk_coverage
+    from services.grounding.passages import course_chunk_coverage
 
     def factory(name):
         m = MagicMock()
@@ -159,7 +159,7 @@ def _coverage(rows, total):
         return m
 
     with patch_quiz("table", side_effect=with_async_twins(factory)):
-        return _course_chunk_coverage("CAS CS 330", "user-1")
+        return course_chunk_coverage("CAS CS 330", "user-1")
 
 
 def test_trustworthy_zero_count_is_reported():
@@ -180,7 +180,7 @@ def test_unparseable_count_is_unknown_not_zero():
 
 
 def test_count_read_failure_is_unknown():
-    from routes.quiz import _course_chunk_coverage
+    from services.grounding.passages import course_chunk_coverage
 
     def factory(name):
         m = MagicMock()
@@ -188,7 +188,7 @@ def test_count_read_failure_is_unknown():
         return m
 
     with patch_quiz("table", side_effect=with_async_twins(factory)):
-        assert _course_chunk_coverage("CAS CS 330", "user-1") is None
+        assert course_chunk_coverage("CAS CS 330", "user-1") is None
 
 
 # ── E5: identity + provenance are written ───────────────────────────────────

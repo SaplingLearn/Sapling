@@ -25,7 +25,7 @@ from agents.usage import record_agent_usage
 from learning.help_ledger import record_help
 from learning.params import RUNG_NO_CREDIT_MIN
 from models.tutor_artifact import KINDS, parse_artifact
-from services import integrity_guard, rag_service
+from services import grounding, integrity_guard
 from services.academics import (
     COURSE_NOT_ENROLLED_DETAIL,
     enrolled_offering_for_course,
@@ -45,8 +45,8 @@ SURFACE = "tutor_artifacts"
 TOPIC_MAX = 300
 #: What the writer reads of the student's message that asked for the artifact.
 REQUEST_MAX = 1500
-#: Course passages the writer reads, and the quiz mistakes a cheat sheet's traps draw on.
-PASSAGES = 6
+#: The quiz mistakes a cheat sheet's traps draw on. The passages the writer
+#: reads are the `tutor_artifact` grounding profile's (k=6).
 SHEET_MISTAKES = 6
 FAILED_DETAIL = "Couldn't make that just now. Try again."
 #: Spec §13 A156: the hint-ladder step (learning/ladder.py::RUNG_INTENT) each
@@ -94,12 +94,14 @@ def _charge_open_checks(user_id: str, course_id: str, kind: str) -> dict | None:
 
 
 def _passages(user_id: str, course_id: str, topic: str) -> list[str]:
-    """The course passages for the topic, best first. A failed retrieval
-    degrades to none (rag_service logs it): the writer still knows the subject."""
-    found = rag_service.retrieve_chunks_detailed(topic, course_id, k=PASSAGES, user_id=user_id)
-    if found.failed:
+    """The course passages for the topic, best first, through the grounding
+    base (`tutor_artifact` profile: the course's index, the class pool plus
+    the student's own rows, the student named as the reader). A failed
+    retrieval degrades to none: the writer still knows the subject."""
+    found = grounding.gather(user_id, course_id, grounding.profiles.tutor_artifact(topic))
+    if found.diagnostics.passages_failed or found.diagnostics.resolution_failed:
         logger.warning("tutor_artifact: passage retrieval failed; writing without passages")
-    return [str(r.get("chunk_text") or "").strip() for r in found.chunks if r.get("chunk_text")]
+    return [p.text for p in found.passages]
 
 
 def _prompt(kind: str, topic: str, passages: list[str], mistakes: list[dict], request: str = "") -> str:

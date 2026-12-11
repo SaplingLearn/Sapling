@@ -11,7 +11,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { GuideCard } from "@/lib/studyGuide/types";
-import { ArtifactPane, GRID, PANE_COPY, emptyBodyOf } from "./ArtifactPane";
+import { ArtifactPane, GRID, PANE_COPY, deleteCopyOf, emptyBodyOf } from "./ArtifactPane";
 import { ArtifactCard } from "./ArtifactCard";
 import { LESSON_COPY } from "./LessonViews";
 import { RecentArtifacts } from "./RecentArtifacts";
@@ -25,6 +25,8 @@ import { MIDTERM_CONTEXT, todayPlan } from "./__fixtures__/todayPlan";
 const shown = vi.hoisted(() => ({ study: true, flags: {} as Record<string, string> }));
 vi.mock("../../../useRetentionNav", () => ({ useStudyNavShown: () => shown.study }));
 vi.mock("@/context/FlagsContext", () => ({ useFlag: (key: string) => shown.flags[key] ?? "off" }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock("@/components/ToastProvider", () => ({ useToast: () => toast }));
 
 afterEach(() => { cleanup(); shown.study = true; shown.flags = {}; });
 
@@ -286,5 +288,56 @@ describe("the viewers render their typed shape", () => {
     view({ kind: "mistakes", id: "mk", title: "Misses", items: [{ id: "m1", concept: "Trees", when: "Today", question: "Height of a leaf?", yours: "1", right: "0", why: null }] });
     expect(screen.getByTestId("artifact-mistakes").textContent).toContain("Right answer: 0");
     expect(screen.getByTestId("artifact-mistakes").textContent).toContain(MISTAKES_COPY.count(1, 1));
+  });
+});
+
+describe("delete", () => {
+  const SHEET: Artifact = { kind: "sheet", id: "made:a1", storedId: "a1", title: "Costs", takeaways: ["Arrays index in O(1)."], columns: [], rows: [], traps: [] };
+  const REF_DECK: Artifact = { ...(DECK as Extract<Artifact, { kind: "flashcards" }>), storedId: "r-deck" };
+  afterEach(() => { toast.success.mockClear(); toast.error.mockClear(); });
+
+  it("is offered only on an open artifact the Tutor stored, and only where the page can delete", () => {
+    const onDelete = vi.fn(async () => {});
+    pane({ artifacts: [SHEET, DECK], openId: null, onDelete });
+    expect(screen.queryByTestId("artifact-pane-delete")).toBeNull(); // the list: open one to delete it
+    cleanup();
+    pane({ artifacts: [SHEET, DECK], openId: "cards:Trees", onDelete });
+    expect(screen.queryByTestId("artifact-pane-delete")).toBeNull(); // the student's own deck, not the Tutor's
+    cleanup();
+    pane({ artifacts: [SHEET], openId: "made:a1" });
+    expect(screen.queryByTestId("artifact-pane-delete")).toBeNull(); // no onDelete
+  });
+
+  it("asks once more, then deletes the stored row and goes back to the list", async () => {
+    const onDelete = vi.fn(async () => {});
+    const p = pane({ artifacts: [SHEET], openId: "made:a1", onDelete });
+    const button = screen.getByTestId("artifact-pane-delete");
+    expect(button.getAttribute("aria-label")).toBe("Delete");
+    fireEvent.click(button);
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.getByTestId("artifact-pane-delete").textContent).toBe("Confirm delete");
+    fireEvent.click(screen.getByTestId("artifact-pane-delete"));
+    expect(onDelete).toHaveBeenCalledWith("a1");
+    expect(p.setOpenId).toHaveBeenCalledWith(null);
+    await waitFor(() => expect(toast.success).not.toHaveBeenCalled());
+  });
+
+  it("a failed delete says so (the hook puts the artifact back)", async () => {
+    const onDelete = vi.fn(async () => { throw new Error("boom"); });
+    pane({ artifacts: [SHEET], openId: "made:a1", onDelete });
+    fireEvent.click(screen.getByTestId("artifact-pane-delete"));
+    fireEvent.click(screen.getByTestId("artifact-pane-delete"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(deleteCopyOf(SHEET).failed));
+  });
+
+  it("a deck or guide a chat made is removed from the Tutor, and the student is told where it still is", async () => {
+    const onDelete = vi.fn(async () => {});
+    pane({ artifacts: [REF_DECK], openId: "cards:Trees", onDelete });
+    expect(screen.getByTestId("artifact-pane-delete").getAttribute("aria-label")).toBe("Remove from the Tutor");
+    fireEvent.click(screen.getByTestId("artifact-pane-delete"));
+    fireEvent.click(screen.getByTestId("artifact-pane-delete"));
+    expect(onDelete).toHaveBeenCalledWith("r-deck");
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Removed from the Tutor. The deck is still in Flashcards."));
+    expect(deleteCopyOf(GUIDE).kept).toBe("Removed from the Tutor. The guide is still in Study guides.");
   });
 });

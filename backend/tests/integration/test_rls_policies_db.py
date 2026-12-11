@@ -698,7 +698,7 @@ def test_course_chunks_direct_read_stays_inside_the_readers_school(two_schools):
     assert _chunks(two_schools) == {"rlsp-cc-catalog"}
     # Who uploaded a chunk is no longer a student's to read or to filter on
     # (20261203211919, audit L2), so the coverage count quiz grounding makes
-    # (services/quiz/grounding.py::_course_chunk_coverage) runs as the service
+    # (services/grounding/passages.py::course_chunk_coverage) runs as the service
     # role. There its filter is the whole rule: the course code's shared rows
     # plus the student's own, the other school's shared row included, exactly
     # as with `db_user_scope` off.

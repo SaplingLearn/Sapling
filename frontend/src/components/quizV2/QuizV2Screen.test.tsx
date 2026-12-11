@@ -264,15 +264,19 @@ it("opens a quiz that was built and never started on question 1", async () => {
 });
 
 it("holds Building until the first question exists, and only then starts", async () => {
-  // Initialised rather than null: assigning inside the executor is
-  // invisible to TypeScript's flow analysis, which then narrows it away.
+  // The gate exists before the stream starts, so release() opens it whether
+  // or not the generator has reached its await yet (on a slow runner the
+  // loading screen can show first, and a release assigned inside the
+  // generator was still the no-op). Initialised rather than null: assigning
+  // inside the executor is invisible to TypeScript's flow analysis.
   let release: () => void = () => {};
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
   api.fetchSession.mockResolvedValue(BEING_WRITTEN);
   api.follow.mockImplementation(() =>
     (async function* () {
-      await new Promise<void>((r) => {
-        release = r;
-      });
+      await gate;
       yield { event: "question_ready", item_id: "qi_1", position: 0, ready: 1, wanted: 2 };
       yield { event: "ready", session_id: "qs_1", items: 1, short: true };
     })(),

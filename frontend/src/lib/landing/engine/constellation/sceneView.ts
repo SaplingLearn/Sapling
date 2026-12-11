@@ -30,20 +30,43 @@ export function createRenderer(): THREE.WebGLRenderer | null {
   }
 }
 
-/** Sizes the view to `width` × `height` px and fits the picture to it (a
- *  tall window stands the three courses one above another; the picture
- *  stands in the upper part of the frame, the captions have the foot of
- *  it; `centred`, with no captions, it stands in the middle). Returns the
- *  px one scene unit spans at the picture's depth. */
-export function fitView(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, rig: THREE.Group, width: number, height: number, centred = false): number {
+/** Whether a window this shape takes the tall arrangement (points.ts
+ *  `arrange`): the three courses one above another. */
+export const isTall = (width: number, height: number) => width / height < 0.95;
+
+/** Sizes the view to `width` × `height` px and fits the picture to it (on a
+ *  tall window the points stand in their tall arrangement, ./points
+ *  `arrange`, which the caller makes; nothing is turned on its side). The
+ *  picture stands in the upper part of the frame and the captions have the
+ *  foot of it; `centred`, with no captions, it stands in the middle. A tall
+ *  one is as large as the window's width and its room allow. Returns the px
+ *  one scene unit spans at the picture's depth. */
+export function fitView(
+  renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, rig: THREE.Group, width: number, height: number,
+  reach: { x: number; y: number },
+  centred = false,
+): number {
   renderer.setSize(width, height);
   const aspect = width / height;
   camera.aspect = aspect;
   camera.updateProjectionMatrix();
-  const upright = aspect < 0.95;
-  rig.rotation.z = upright ? Math.PI / 2 : 0;
-  rig.scale.setScalar(upright ? 0.44 : Math.min(1, Math.max(0.62, aspect / 1.7)));
-  rig.position.y = centred ? 0 : upright ? 1.2 : 0.75;
+  rig.rotation.z = 0;
+  if (isTall(width, height)) {
+    // The view's half height and half width at the picture's depth.
+    const halfH = CAMERA_Z * Math.tan((FOV * Math.PI) / 360);
+    const halfW = halfH * aspect;
+    // `reach`: how far the points go from the middle (./points `reach`).
+    // The picture may fill 96% of the width (its outermost points are
+    // faint fillers), and stands between 7% under the frame's top and 22%
+    // over its foot (the captions' room), or, centred, 10% from each.
+    const [top, foot] = centred ? [halfH * 0.8, -halfH * 0.8] : [halfH * 0.86, -halfH * 0.56];
+    const scale = Math.min(0.8, (halfW * 0.96) / reach.x, (top - foot) / 2 / reach.y);
+    rig.scale.setScalar(scale);
+    rig.position.y = (top + foot) / 2;
+  } else {
+    rig.scale.setScalar(Math.min(1, Math.max(0.62, aspect / 1.7)));
+    rig.position.y = centred ? 0 : 0.75;
+  }
   return (height / (2 * Math.tan((FOV * Math.PI) / 360))) * rig.scale.x;
 }
 

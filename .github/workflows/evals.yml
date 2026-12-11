@@ -69,6 +69,7 @@ on:
       - 'backend/services/extraction_backends/**'
       - 'backend/services/flashcards/**'
       - 'backend/services/gradebook/**'
+      - 'backend/services/grounding/**'
       - 'backend/services/quiz/**'
       # The old quiz's helpers are quiz v2's shared ones now (algebra,
       # identity, numbers, repetition, text live in services/quiz_v2/shared

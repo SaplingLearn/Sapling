@@ -20,7 +20,13 @@ from services.study_guides.errors import (
     GuideNotFound,
 )
 from services.study_guides.generation import arelease_guide
-from services.study_guides.inputs import Inputs, aload_inputs, amaterial_ids, facts_for
+from services.study_guides.inputs import (
+    Inputs,
+    aload_inputs,
+    amaterial_ids,
+    asection_passages,
+    facts_for,
+)
 from services.study_guides.limits import Charge
 from services.study_guides.store import GuideRow
 
@@ -67,7 +73,9 @@ async def _aread(
 
 async def _arewritten(guide: GuideRow, section: Section, block: Block, inputs: Inputs) -> Block:
     """A new, checked version of `block`. `GuideGenerationFailed` when the
-    rewrite is not a valid block of the same type, or does not pass the check."""
+    rewrite is not a valid block of the same type, or does not pass the check.
+    It reads the section's passages too, as the section was written from them."""
+    passages = await asection_passages(inputs.brief, inputs.deps, section)
     rewritten = await writer.arewrite_block(
         inputs.brief, guide.content, section,
         block_id=block.id,
@@ -75,8 +83,11 @@ async def _arewritten(guide: GuideRow, section: Section, block: Block, inputs: I
         block_text=prompts.block_as_written(block, inputs.brief),
         why=prompts.REWRITE_ASKED,
         deps=inputs.deps,
+        passages=passages,
     )
-    checked = verify.check_block(rewritten, facts_for(inputs.brief, section)) if rewritten else None
+    checked = (
+        verify.check_block(rewritten, facts_for(inputs.brief, section, passages)) if rewritten else None
+    )
     if checked is None:
         raise GuideGenerationFailed(NOT_REWRITTEN_DETAIL)
     return checked

@@ -36,6 +36,7 @@ from services.exam_proximity import is_exam
 from services.quiz.distractors import DIGEST_SCHEMA_VERSION
 from services.quiz.wire import _is_wire_question, _strip_answer_key
 from services.study_guides import legacy, verify
+from services.grounding import documents as grounding_documents
 from services.study_guides import materials as guide_materials
 from services.study_guides.plan import SECTION_COUNT, weights
 from services.study_guides.scopes import Scope
@@ -360,7 +361,7 @@ def _server_text(doc: dict) -> str:
         "concept_notes": encrypt_json(doc["concept_notes"]),
         "extracted_text": encrypt_if_present(doc["extracted_text"]),
     }
-    return guide_materials._unlabelled(stored).text
+    return grounding_documents.opened(stored).body
 
 
 def test_the_text_the_seed_checks_against_is_the_text_the_app_reads(rows):

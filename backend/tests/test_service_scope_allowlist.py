@@ -205,8 +205,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "sessions.plan_id is server-only; the tutor session was just opened for the plan's owner",
     ("services/plans/store.py", "release_session_start", "service_scope"):
         "sessions.plan_id is server-only; undoes set_session_started on the same session",
-    ("services/quiz/grounding.py", "_course_chunk_coverage", "runs_as_service"):
-        "L2: a COUNT filtered on course_chunks.uploader_id, which the token cannot read; never text",
+    ("services/grounding/passages.py", "course_chunk_coverage", "runs_as_service"):
+        "L2: the quiz's coverage COUNT filtered on course_chunks.uploader_id, which the token cannot read; never text",
     # ── Services ──
     ("services/academics.py", "resolve_offering", "service_scope"): "on-demand course_offerings insert (catalog)",
     ("services/academics.py", "school_peer_user_ids", "runs_as_service"): "reads other students' enrollments",
@@ -359,6 +359,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/rag_service.py", "index_document_chunks_detailed", "runs_as_service"): "shared chunks",
     ("services/rag_service.py", "_uploaders_of", "runs_as_service"):
         "M6 per-uploader cap: uploader ids of rows already retrieved for this reader, never text",
+    ("services/rag_service.py", "_own_chunk_ids", "runs_as_service"):
+        "own_only retrieval: uploader / contributor ids of rows already retrieved for this reader, never text",
     ("services/social_cache_service.py", "get_cached_summary", "runs_as_service"): "room_summaries cache",
     ("services/social_cache_service.py", "invalidate", "runs_as_service"): "room_summaries cache",
     ("services/social_cache_service.py", "save_summary", "runs_as_service"): "room_summaries cache",
