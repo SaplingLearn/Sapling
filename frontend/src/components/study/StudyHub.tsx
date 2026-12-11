@@ -323,7 +323,7 @@ function MainColumn(props: MainProps) {
               replaced it. */}
           <div className={cn(s.noScrollbar, s.scrollFade, "min-w-0 @3xl/main:-mr-2 @3xl/main:min-h-0 @3xl/main:flex-1 @3xl/main:overflow-y-auto @3xl/main:pr-2")} data-testid="concept-list-scroll">
             <ConceptList key={`concepts:${cid}`} groups={props.outlineReady ? view.columns : []} pending={!props.outlineReady} scopeId={view.scope?.id ?? null}
-              cards={view.cardCount} tileMenu={st.tileMenu} openCols={st.openCols} quizShown={quizShown} tutorShown={tutorShown} nav={nav} set={set} closeTileMenu={props.closeTileMenu} />
+              cards={view.cardCount} tileMenu={st.tileMenu} openCols={st.openCols} quizShown={quizShown} tutorShown={tutorShown} nav={nav} set={set} closeTileMenu={props.closeTileMenu} cap={view.listCap} />
           </div>
           {view.focus && (
             <SelectedConceptBar concept={view.focus} planned={view.planned} prereqs={view.focusPrereqs} graphShown onNavigate={nav.leaveTo} />

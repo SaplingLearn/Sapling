@@ -7,9 +7,9 @@
  * codes, then the other concepts in order; a concept with neither side
  * clear fades out (a code or the followed concept keeps its side). A name
  * picks its side while it is unseen; once seen it keeps it while it is
- * clear, and slides across, or fades, in a few frames. A tall, narrow
- * window squeezes the turning picture sideways, and a code and the concept
- * beside it (STAT 101 and Probability) would otherwise stand on each other. Handed off (./handOff), a name the frame's real graph draws
+ * clear, and slides across, or fades, in a few frames; on a narrow window
+ * a code and the concept beside it (STAT 101 and Probability) would
+ * otherwise stand on each other. Handed off (./handOff), a name the frame's real graph draws
  * goes onto the real one with its point, on the move's own curve (a
  * course's code round its hub's lower right, faded while the points cross;
  * a concept's round its point at the point's own pace), its size and its
@@ -118,7 +118,7 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
 
   /** Each act name's side this frame (module doc): `places[i]` is name
    *  `i`'s. */
-  const pickSides = (places: readonly (NamePlace | null)[]) => {
+  const pickSides = (places: readonly (NamePlace | null)[], snap: boolean) => {
     const standing: Box[] = [];
     const seen = (p: NamePlace | null): p is NamePlace => Boolean(p && p.shown > 0.01);
     const dots = places.map((p) => (seen(p) ? { x0: p.at.x - DOT, x1: p.at.x + DOT, y0: p.at.y - DOT, y1: p.at.y + DOT } : null));
@@ -135,7 +135,9 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
         { x0: p.at.x - p.reach - w, x1: p.at.x - p.reach, y0, y1 },
       ];
       const clear = sides.map((b) => !standing.some((s) => overlaps(s, b)) && !dots.some((d, j) => d && j !== i && overlaps(d, b)));
-      const fresh = p.shown < 0.05;
+      // A still scene (reduced motion) draws only when the scroll moves, so
+      // a name takes its side at once rather than a step at a time.
+      const fresh = snap || p.shown < 0.05;
       // Unseen: the first clear side. Seen: its own while clear, else the other.
       const pick = fresh ? (clear[0] || !clear[1] ? 0 : 1) : clear[n.want] || !clear[1 - n.want] ? n.want : ((1 - n.want) as 0 | 1);
       n.want = pick;
@@ -189,11 +191,16 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
   };
 
   return {
+    /** Whether a name is still sliding to its side or fading for room: the
+     *  scene keeps drawing until each has arrived (else a name that turned
+     *  on the last frame stops a step into its slide, over its point). */
+    settling: () => names.some((n) => n && (Math.abs(n.flip - n.want) > 0.01 || Math.abs(n.room - Number(n.fits)) > 0.01)),
     /** Places every name (`places[i]` is name `i`'s; null: not shown). In
      *  the act each picks its side first; handed off, each starts from the
-     *  side it stood on. */
-    placeAll(places: readonly (NamePlace | null)[], hand: SceneHandOff | null) {
-      if (!hand) pickSides(places);
+     *  side it stood on. `still`: the scene draws only when the scroll
+     *  moves, so each takes its side at once. */
+    placeAll(places: readonly (NamePlace | null)[], hand: SceneHandOff | null, still = false) {
+      if (!hand) pickSides(places, still);
       places.forEach((p, i) => {
         const n = names[i];
         if (!n) return;

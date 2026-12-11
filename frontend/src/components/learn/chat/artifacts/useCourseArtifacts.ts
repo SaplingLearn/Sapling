@@ -3,13 +3,14 @@
 // flashcards (one deck per topic), notes, study guides and quiz attempts; and
 // from /api/learn/artifacts the lesson artifacts made for the course and the
 // mistake log (§13 A154).
-// Nothing here writes; a failed read leaves its kind out (the pane never
-// invents an artifact), and `failed` names which reads failed. Each kind
+// The one write is `remove`: Delete in the pane, on a stored row. A failed
+// read leaves its kind out (the pane never invents an artifact), and `failed`
+// names which reads failed. Each kind
 // follows its own section's flag (lib/artifactKinds.ts `hiddenBy`): while
 // `hide_study` hides Study the backend 404s Flashcards and study guides,
 // `hide_notetaker` the notes and `hide_quiz` the mistake log, so a hidden
 // kind is not read at all (and is not a failure), and never shown.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Card } from "@/components/flashcards/home/flashcardsModel";
 import type { ArtifactKind } from "@/lib/artifactKinds";
 import { useHiddenArtifactKinds } from "@/lib/useHiddenArtifactKinds";
@@ -20,7 +21,7 @@ import { listGuides } from "@/lib/studyGuide/api";
 import type { GuideCard } from "@/lib/studyGuide/types";
 import type { Note } from "@/lib/types";
 import type { Artifact } from "./model";
-import { listArtifacts, listMistakes, type MistakeRow, type TutorArtifactRow } from "./api";
+import { deleteArtifact, listArtifacts, listMistakes, type MistakeRow, type TutorArtifactRow } from "./api";
 
 /** How many recent quiz attempts the practice artifact reads. */
 const ATTEMPTS_READ = 50;
@@ -51,9 +52,12 @@ const guideOf = (g: GuideCard): Guide => ({ kind: "guide", id: `guide:${g.id}`, 
  *  guide a chat just made when it is first opened. A reference to a guide
  *  Study no longer lists (deleted there, or not read) is left out. */
 export function guidesOf(guides: readonly GuideCard[], courseId: string | null, rows: readonly TutorArtifactRow[] = []): Guide[] {
-  const made = new Map(rows.filter((r) => r.kind === "guide").map((r) => [text(r.content?.guide_id), r.session_id ?? null]));
+  const made = new Map(rows.filter((r) => r.kind === "guide").map((r) => [text(r.content?.guide_id), r]));
   return guides.filter((g) => !courseId || g.course_id === courseId).filter((g) => g.status === "ready" || made.has(g.id))
-    .map((g) => (made.has(g.id) ? { ...guideOf(g), sessionId: made.get(g.id) } : guideOf(g)));
+    .map((g) => {
+      const ref = made.get(g.id);
+      return ref ? { ...guideOf(g), sessionId: ref.session_id ?? null, storedId: ref.id } : guideOf(g);
+    });
 }
 
 /** One practice artifact: a quiz run on `concepts` (a session's plan) with
@@ -148,7 +152,7 @@ export function withDeckRefs(decks: readonly Deck[], rows: readonly TutorArtifac
     const id = artifactIdOf(r);
     const topic = id.slice("cards:".length);
     const deck = byId.get(id) ?? { kind: "flashcards", id, title: "", topic, cards: [] };
-    byId.set(id, { ...deck, title: r.title || `${topic} flashcards`, sessionId: r.session_id ?? null });
+    byId.set(id, { ...deck, title: r.title || `${topic} flashcards`, sessionId: r.session_id ?? null, storedId: r.id });
   }
   return [...byId.values()];
 }
@@ -161,7 +165,7 @@ export function practiceRefOf(row: TutorArtifactRow, attempts: readonly AttemptS
   const on = new Set(ids);
   const mine = attempts.filter((t) => t.course_id === row.course_id && on.has(t.concept_node_id));
   return { kind: "practice", id: artifactIdOf(row), title: row.title || `Practice: ${text(row.content?.concept_name)}`,
-    conceptIds: ids, attempts: mine.slice(0, 8), sessionId: row.session_id ?? null };
+    conceptIds: ids, attempts: mine.slice(0, 8), sessionId: row.session_id ?? null, storedId: row.id };
 }
 
 /** The mistake log: one artifact when there is at least one wrong answer. */
@@ -205,10 +209,29 @@ export function useCourseArtifacts(userId: string | null | undefined, courseId: 
     return () => { live = false; };
   }, [userId, courseId, base, nonce, hidden]);
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
+  // Rows deleted here: gone from the lists at once, put back if the delete fails.
+  // Removing a row removes every row the pane shows as the same artifact: a
+  // deck (or a guide) asked for in several chats has a reference row per ask.
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(NO_IDS);
+  const made = state?.made;
+  const remove = useCallback(async (rowId: string) => {
+    if (!userId) return;
+    const row = made?.find((r) => r.id === rowId);
+    const ids = row ? made!.filter((r) => artifactIdOf(r) === artifactIdOf(row)).map((r) => r.id) : [rowId];
+    setRemoved((s) => { const next = new Set(s); ids.forEach((id) => next.add(id)); return next; });
+    const results = await Promise.allSettled(ids.map((id) => deleteArtifact(userId, id)));
+    const failed = ids.filter((_, i) => results[i].status === "rejected");
+    if (failed.length === 0) return;
+    setRemoved((s) => { const next = new Set(s); failed.forEach((id) => next.delete(id)); return next; });
+    throw (results.find((r) => r.status === "rejected") as PromiseRejectedResult).reason;
+  }, [userId, made]);
   // a refresh keeps what is on screen until the new read lands
   const now = state && state.base === base ? state : null;
-  return { data: now, loading: !now, refresh };
+  const data = useMemo(() => (now && removed.size > 0 ? { ...now, made: now.made.filter((r) => !removed.has(r.id)) } : now), [now, removed]);
+  return { data, loading: !now, refresh, remove, removed };
 }
+
+const NO_IDS: ReadonlySet<string> = new Set();
 
 /** Everything the course holds, as artifacts (a failed read is simply absent).
  *  `made` rows are the stored lessons and the chat-made references (a deck,

@@ -28,7 +28,7 @@ export type ArticleBlock =
   | { t: 'ul'; items: string[] };
 
 /** Motif illustrations live in components/journal/ArticleArt.tsx. */
-export type ArtMotif = 'graph' | 'spacing' | 'teachback' | 'syllabus' | 'canopy' | 'loop' | 'guide' | 'vault' | 'approach' | 'context';
+export type ArtMotif = 'graph' | 'spacing' | 'teachback' | 'syllabus' | 'canopy' | 'loop' | 'guide' | 'vault' | 'approach' | 'context' | 'waitlist';
 
 /**
  * Every post has artwork. A post with no photograph gets a drawn motif

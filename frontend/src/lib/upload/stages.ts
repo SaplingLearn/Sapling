@@ -95,3 +95,26 @@ export function conceptNamesOf(
     .map(c => c?.name)
     .filter((n): n is string => typeof n === "string" && n.trim().length > 0);
 }
+
+/**
+ * The upload's cap note (`concepts_capped`, backend services/concept_dedupe.py):
+ * an upload adds at most `limit` new concepts. Null when nothing was left out.
+ */
+export interface ConceptsCapped {
+  kept: number;
+  found: number;
+  limit: number;
+  similar?: number;
+}
+
+/** "Added 6 new concepts, the most one upload adds. 4 more were left out." */
+export function cappedNoteOf(
+  result: { concepts_capped?: unknown } | null | undefined,
+): string | null {
+  const c = result?.concepts_capped as Partial<ConceptsCapped> | null | undefined;
+  if (!c || typeof c.kept !== "number" || typeof c.found !== "number") return null;
+  const more = c.found - c.kept;
+  if (more <= 0) return null;
+  const added = `Added ${c.kept} new ${c.kept === 1 ? "concept" : "concepts"}, the most one upload adds.`;
+  return `${added} ${more} more ${more === 1 ? "was" : "were"} left out.`;
+}

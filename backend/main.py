@@ -35,9 +35,11 @@ from services import log_privacy  # noqa: E402
 log_privacy.install()
 
 from routes import graph, learn, learn_loop, learn_plans, quiz, quiz_v2, calendar, social, extract, auth, documents, flashcards, study_guide, feedback, careers, onboarding, gradebook, gradescope, notes, academics, gamification
+from routes import promo_card
 from routes.profile import router as profile_router
 from routes.tutor_artifacts import router as tutor_artifacts_router
 from routes.auth_handoff import router as auth_handoff_router
+from routes.auth_passkeys import router as auth_passkeys_router
 from routes.admin_flags import router as admin_flags_router
 from routes.flags import router as flags_router
 from routes.admin import router as admin_router
@@ -45,7 +47,9 @@ from routes.admin_analytics import router as admin_analytics_router
 from routes.admin_documents import router as admin_documents_router
 from routes.admin_check_items import router as admin_check_items_router
 from routes.admin_jobs import router as admin_jobs_router
+from routes.admin_passkeys import router as admin_passkeys_router
 from routes.admin_llm import router as admin_llm_router
+from routes.admin_promos import router as admin_promos_router
 from routes.admin_journal import router as admin_journal_router
 from routes.admin_email import router as admin_email_router
 from routes.admin_accounts import router as admin_accounts_router
@@ -634,14 +638,18 @@ app.include_router(extract.router,     prefix="/api/extract")
 app.include_router(auth.router,        prefix="/api/auth")
 # sec2 M2: the BFF's single-use OAuth handoff exchange (server to server, no session).
 app.include_router(auth_handoff_router, prefix="/api/auth", dependencies=_SVC)
+# Admin passkeys (the admin step-up itself): outside /api/admin, each handler
+# checks the admin role; admin_passkeys / admin_passkey_challenges are service-only.
+app.include_router(auth_passkeys_router, prefix="/api/auth/passkeys", dependencies=_SVC)
 app.include_router(documents.router,   prefix="/api/documents")
 app.include_router(flashcards.router,  prefix="/api/flashcards", dependencies=nav_feature_gate("/api/flashcards"))
 app.include_router(study_guide.router, prefix="/api/study-guide", dependencies=nav_feature_gate("/api/study-guide"))
 app.include_router(study_router,       prefix="/api/study", dependencies=nav_feature_gate("/api/study"))
 app.include_router(feedback.router,    prefix="/api")
 app.include_router(careers.router,     prefix="/api/careers", dependencies=_SVC)  # public; job_applications is service-only
+app.include_router(promo_card.router,  prefix="/api/card", dependencies=_SVC)  # /card launch QR; promo_* are service-only
 app.include_router(onboarding.router,  prefix="/api/onboarding")
-app.include_router(profile_router,     prefix="/api/profile")
+app.include_router(profile_router,     prefix="/api/profile", dependencies=nav_feature_path_gate("/api/profile"))
 # Mounted BEFORE admin_router so its specific /flags paths win over any
 # generic admin_router route that could otherwise shadow them.
 app.include_router(admin_flags_router, prefix="/api/admin/flags", dependencies=_ADMIN_SVC)
@@ -653,8 +661,10 @@ app.include_router(admin_account_sync_router, prefix="/api/admin/accounts", depe
 # #116: the job queue's depth and dead letters (`jobs` is service-only).
 # Mounted before the generic admin router so /jobs is never shadowed.
 app.include_router(admin_jobs_router,  prefix="/api/admin/jobs", dependencies=_ADMIN_SVC)
+app.include_router(admin_passkeys_router, prefix="/api/admin/passkeys", dependencies=_ADMIN_SVC)
 # #119: per-user LLM budgets + the outage-drill state. Before admin_router.
 app.include_router(admin_llm_router,   prefix="/api/admin/llm", dependencies=_ADMIN_SVC)
+app.include_router(admin_promos_router, prefix="/api/admin/promos", dependencies=_ADMIN_SVC)  # promo_* are service-only
 # The Sapling Journal's admin (articles incl. drafts, upsert, delete). Before admin_router.
 app.include_router(admin_journal_router, prefix="/api/admin/journal", dependencies=_ADMIN_SVC)
 app.include_router(admin_router,       prefix="/api/admin", dependencies=_ADMIN_SVC)

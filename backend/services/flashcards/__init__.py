@@ -3,8 +3,9 @@ these; each of its handlers' bodies lives here under the handler's own name.
 
 - ``cards``: card rows (``get_flashcards`` / ``rate_card`` / ``delete_card``,
   the row a new card is stored as, the library-document read).
-- ``context``: what grounds a generation (session summary, course documents,
-  weak concepts).
+- ``context``: what grounds a generation (the session summary, and the
+  course documents, passages and weak concepts read through
+  ``services/grounding``'s ``flashcards`` profile).
 - ``generation``: ``generate`` (topic → agent → stored cards), also exported
   as ``generate_topic_cards`` for the Tutor's in-chat decks
   (services/tutor_artifacts/references.py).

@@ -36,3 +36,20 @@ export function usePinnedLoop(): boolean {
   const roomy = useSyncExternalStore(subscribe, () => window.matchMedia(PIN_QUERY).matches, () => false);
   return roomy && !reduced;
 }
+
+/** A phone: narrower than Tailwind's `sm`. The landing draws its own
+ *  section there (phone/PhoneSteps), cards you swipe sideways, in place of
+ *  the constellation and the stage. Before hydration
+ *  both builds are on the page and CSS shows one (`max-sm:hidden` /
+ *  `sm:hidden`); after it only the one this hook picks is mounted. */
+export const PHONE_QUERY = '(max-width: 639px)';
+
+function subscribePhone(onChange: () => void) {
+  const mq = window.matchMedia(PHONE_QUERY);
+  mq.addEventListener('change', onChange);
+  return () => mq.removeEventListener('change', onChange);
+}
+
+export function usePhoneLanding(): boolean {
+  return useSyncExternalStore(subscribePhone, () => window.matchMedia(PHONE_QUERY).matches, () => false);
+}

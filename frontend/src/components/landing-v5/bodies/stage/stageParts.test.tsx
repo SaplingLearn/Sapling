@@ -68,12 +68,34 @@ describe('the stage body, stacked', () => {
 
   it('runs act, loop, the app’s reel, the features, journal, answers, ending; the act hands off on its short runway', () => {
     render(<Body onBeta={() => {}} posts={toLandingPosts(JOURNAL_FIXTURES)} />);
-    expect([...document.querySelectorAll('section')].map((s) => s.id)).toEqual(['constellation', 'loop', 'dashboard', 'features', 'journal', 'answers', 'cta']);
+    // The phone's one section stays on the page, hidden above `sm` by CSS,
+    // until the window is known to be a phone (phone/).
+    expect([...document.querySelectorAll('section')].map((s) => s.id)).toEqual(['constellation', 'steps', 'loop', 'dashboard', 'features', 'journal', 'answers', 'cta']);
+    expect(document.getElementById('steps')!.className).toContain('sm:hidden');
+    expect(document.getElementById('constellation')!.parentElement!.className).toContain('max-sm:hidden');
+    expect(document.getElementById('loop')!.className).toContain('max-sm:hidden');
     expect([...document.getElementById('after-loop')!.querySelectorAll('section')].map((s) => s.id)).toEqual(['dashboard']);
     const act = document.getElementById('constellation')!;
     expect(act.dataset.handoff).toBe('true');
     expect(act.dataset.runway).toBe('short');
     expect(document.getElementById('cta-title')!.textContent).toBe('Start growing');
+  });
+
+  it('on a phone mounts only the phone section: no 3D act, no stage', () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(max-width: 639px)', media: query, onchange: null,
+      addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    try {
+      render(<Body onBeta={() => {}} posts={[]} />);
+      const ids = [...document.querySelectorAll('section')].map((s) => s.id);
+      expect(ids.slice(0, 2)).toEqual(['steps', 'dashboard']);
+      expect(document.getElementById('constellation')).toBeNull();
+      expect(document.getElementById('loop')).toBeNull();
+    } finally {
+      window.matchMedia = real;
+    }
   });
 
   it('tells the loop as five numbered chapters in the rail’s type, each with its line', () => {

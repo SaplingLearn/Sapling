@@ -11,9 +11,12 @@ const NOTE = `${FIELD_NOTE} m-0 leading-normal`;
 /**
  * What the guide will cover for the choices as they stand: how many sections
  * and how long it reads, how it spends its space, and each planned section
- * with its mastery tier and share. `ready` is false while there is no class
- * and material to plan for, which is also the case while the class's
- * materials are still `loading`.
+ * with its mastery tier and share. The server stores this same plan when the
+ * guide is made and writes exactly these sections
+ * (services/study_guides/outline.py); only their titles and main ideas are
+ * left to the writer. `ready` is false while there is no class and material
+ * to plan for, which is also the case while the class's materials are still
+ * `loading`.
  */
 export function PlannedOutline({ ready, loading, state }: { ready: boolean; loading: boolean; state: PlanState }) {
   return (
@@ -34,7 +37,7 @@ function OutlineBody({ ready, state }: { ready: boolean; state: PlanState }) {
   if (state.failed) return <p className={NOTE}>Couldn&apos;t plan the outline. You can still generate the guide.</p>;
   const plan = state.plan;
   if (!plan) return <OutlineSkeleton />;
-  if (plan.sections.length === 0) return <p className={NOTE}>Nothing to outline from these materials yet.</p>;
+  if (plan.sections.length === 0) return <p className={NOTE}>These materials name no topics yet. The guide picks its sections as it&apos;s written.</p>;
   return (
     <div className="flex flex-col gap-3.5" data-stale={state.loading || undefined}>
       <p className="m-0 font-serif text-2xl leading-tight text-text">
@@ -60,7 +63,7 @@ function OutlineBody({ ready, state }: { ready: boolean; state: PlanState }) {
           </li>
         ))}
       </ol>
-      <p className={NOTE}>Written from the materials you tick. The written guide may merge or rename sections.</p>
+      <p className={NOTE}>Written from the materials you tick, as these sections. Their titles are written with it.</p>
     </div>
   );
 }

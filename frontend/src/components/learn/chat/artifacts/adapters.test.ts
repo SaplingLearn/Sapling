@@ -11,7 +11,7 @@ import type { Note } from "@/lib/types";
 import { closeParts, planRows, sessionArtifacts, type SessionArtifactsInput } from "./session";
 import { artifactIdOf, courseArtifactsOf, decksOf, guidesOf, lessonOf, mistakesOf, notesOf, practiceOf } from "./useCourseArtifacts";
 import { artifactLinks } from "./links";
-import { artifactMeta, leanKind, sortArtifacts, varietyFirst, type Artifact, type ArtifactKind } from "./model";
+import { artifactMeta, leanKind, sortArtifacts, storedIdOf, varietyFirst, type Artifact, type ArtifactKind } from "./model";
 
 const PLAN = [
   { node_id: "a", concept_name: "Arrays", kind: "review" },
@@ -114,6 +114,13 @@ describe("the course's artifacts", () => {
     const listed = guidesOf([guide("g1", "cs", "ready"), guide("g2", "cs", "generating")], "cs", [ref]);
     expect(listed.map((g) => [g.id, g.sessionId ?? null])).toEqual([["guide:g1", null], ["guide:g2", "s1"]]);
     expect(guidesOf([guide("g1", "cs", "ready")], "cs", [ref]).map((g) => g.id)).toEqual(["guide:g1"]); // deleted in Study: gone
+  });
+
+  it("a chat's reference carries its row's id (what Delete removes); Study's own guide carries none", () => {
+    const ref = { id: "r1", course_id: "cs", session_id: "s1", kind: "guide" as const, title: "Study guide", topic: "Whole course",
+      content: { guide_id: "g2" }, created_at: null };
+    const listed = guidesOf([guide("g1", "cs", "ready"), guide("g2", "cs", "generating")], "cs", [ref]);
+    expect(listed.map(storedIdOf)).toEqual([null, "r1"]);
   });
 
   it("practice: a run on the plan's concepts (with the attempts on them), else the course's attempts", () => {

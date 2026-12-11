@@ -74,6 +74,9 @@ async def create_note(
         table("notes").insert(row)
 
     await asyncio.to_thread(_insert)
+    # Scribbler / Noted / Ink Well, off the event loop (the check reads the database).
+    from services.achievement_service import check_achievements_safe
+    await asyncio.to_thread(check_achievements_safe, user_id, "notes_created")
     return _decrypt_row(row)
 
 

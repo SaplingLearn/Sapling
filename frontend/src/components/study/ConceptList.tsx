@@ -14,6 +14,7 @@
  * groups and rows).
  */
 import React from "react";
+import { ConceptCapNote } from "@/components/concepts/ConceptCapNote";
 import { cn } from "@/lib/cn";
 import { cardsFor, type RoadmapColumn } from "./hubModel";
 import { RoadmapColumnHead, RoadmapFold } from "./RoadmapParts";
@@ -47,9 +48,13 @@ export interface ConceptListProps {
   nav: ToolNav;
   set: SetHub;
   closeTileMenu: (conceptId: string) => void;
+  /** The concept cap (lib/conceptCap.ts, hubModel's `capRoadmap`): how many
+   *  are shown of how many, how many of all are mastered, and whether "Show
+   *  all" is on. `groups` then holds only the shown concepts. */
+  cap?: { total: number; shown: number; mastered: number; expanded: boolean; capable: boolean };
 }
 
-export function ConceptList({ groups, pending = false, scopeId, cards, tileMenu, openCols, quizShown, tutorShown = true, nav, set, closeTileMenu }: ConceptListProps) {
+export function ConceptList({ groups, pending = false, scopeId, cards, tileMenu, openCols, quizShown, tutorShown = true, nav, set, closeTileMenu, cap }: ConceptListProps) {
   // Every group is its own stacking context (its colEnter animation), so the
   // group AND the row that own the open menu are lifted above their siblings,
   // and the section above what follows it, or they paint over the menu.
@@ -58,8 +63,9 @@ export function ConceptList({ groups, pending = false, scopeId, cards, tileMenu,
   const headId = React.useId();
   useFlip(list, scopeId ?? "");
   const all = groups.flatMap(g => [...g.shown, ...g.hidden]);
-  const total = all.length;
-  const mastered = all.filter(x => x.t.st === "mastered").length;
+  // The label counts every concept on the list, the ones the cap hides too.
+  const total = cap ? cap.total : all.length;
+  const mastered = cap ? cap.mastered : all.filter(x => x.t.st === "mastered").length;
   return (
     <section aria-labelledby={headId} data-testid="concept-list" className={cn(s.paneEnter, "relative px-1 pt-1", lift(!!tileMenu))}>
       {/* The column's small head (design "Direction A"), with its label: how
@@ -89,6 +95,10 @@ export function ConceptList({ groups, pending = false, scopeId, cards, tileMenu,
           </div>
         ))}
       </div>
+      {/* Under the list: the rest of the course is past its end. Nothing under the cap. */}
+      {cap && !pending && (
+        <ConceptCapNote {...cap} testId="concept-list-cap" className="px-1 pt-3" onToggle={() => set({ allConcepts: !cap.expanded })} />
+      )}
       {/* Never while `pending`: "this course has nothing" is a claim about
           the student's data, and a course mid-read has not made it yet. */}
       {groups.length === 0 && !pending && <p className="m-0 text-md text-text-muted">Concepts from this course&apos;s knowledge graph will appear here.</p>}

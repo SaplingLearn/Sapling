@@ -38,7 +38,7 @@ name: Security
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, production]
   schedule:
     # Mondays 06:17 UTC (off the hour, when scheduled runs pile up).
     - cron: "17 6 * * 1"

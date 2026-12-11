@@ -77,6 +77,43 @@ const HOLD = {
 /** The hold's classes, for the test that holds them to PIN_QUERY. */
 export const REEL_HOLD = HOLD;
 
+/**
+ * The frame off the hold. A laptop's window is 3:2, and so is the frame from
+ * a tablet up. A phone's frame is too narrow to show that window whole (its
+ * words would be 3 px tall), so the recording shows a part of it there and
+ * follows the pointer (./camera), and on a phone held upright the frame
+ * stands taller, 3:4, to give that picture room. Held sideways it keeps the
+ * laptop's shape: a tall frame in a wide, short window was a 200 px strip.
+ * Either way the frame is never taller than the window it is read in: its
+ * width is held to what its shape allows in 86% of the window's height.
+ */
+const FRAME = {
+  shape: 'aspect-[3/2] max-sm:portrait:aspect-[3/4]',
+  fits: 'max-w-[129svh] max-sm:portrait:max-w-[64.5svh]',
+};
+
+/** The frame's classes, for the tests. */
+export const REEL_FRAME = FRAME;
+
+/**
+ * The squirrel on the frame's top edge, off the hold, and the gap between
+ * the sentence and the frame it stands in.
+ *
+ * On a wide frame the squirrel stands out past the sentence's last word,
+ * and the gap is the page's own. A narrow frame puts it under the
+ * sentence's words: under 640 px wide, and in a window 560 px tall or less,
+ * where the frame is held to the window's height (a phone held sideways).
+ * There the gap is the squirrel's height and 16 px, or it rose into the
+ * sentence (a 320 px phone) or stood against its last word (844 by 390).
+ */
+const ON_EDGE = {
+  squirrel: 'h-[clamp(56px,_7.6vw,_116px)]',
+  gap: 'mt-[clamp(40px,_7vh,_72px)] max-sm:mt-18 [@media(max-height:560px)]:mt-[calc(clamp(56px,_7.6vw,_116px)_+_16px)]',
+};
+
+/** The squirrel's and the gap's classes, for the tests. */
+export const REEL_PEEK = ON_EDGE;
+
 export function StageReel() {
   const copy = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -98,18 +135,21 @@ export function StageReel() {
               </p>
             </div>
 
-            <div className={cn('mt-[clamp(40px,_7vh,_72px)] [perspective:1600px]', HOLD.slot)}>
+            <div className={cn(ON_EDGE.gap, '[perspective:1600px]', HOLD.slot)}>
               {/* The frame and the squirrel on its edge lean as one. */}
-              <div ref={frame} className={cn('relative origin-[50%_100%]', HOLD.frame)}>
+              <div ref={frame} className={cn('relative mx-auto origin-[50%_100%]', FRAME.fits, HOLD.frame)}>
                 <Squirrel
                   pose="peek"
                   poses={SQUIRREL}
                   shadow={false}
+                  // Peeking over the recording: a hover or a click would
+                  // bounce it, so here it takes no pointer at all.
+                  reacts={false}
                   testId="squirrel-dashboard"
                   // On the edge: nothing of it shows below the frame's top.
-                  className={cn('absolute bottom-full right-[9%] h-[clamp(56px,_7.6vw,_116px)] w-auto [clip-path:inset(-80%_-80%_0_-80%)]', HOLD.squirrel)}
+                  className={cn('absolute bottom-full right-[9%] w-auto [clip-path:inset(-80%_-80%_0_-80%)]', ON_EDGE.squirrel, HOLD.squirrel)}
                 />
-                <div className="relative aspect-[3/2] overflow-hidden rounded-xl border border-moss-200 [background:var(--surface-stage)] shadow-lg">
+                <div className={cn('relative overflow-hidden rounded-xl border border-moss-200 [background:var(--surface-stage)] shadow-lg', FRAME.shape)}>
                   {near && <DashboardRecording run={run} />}
                 </div>
                 <button

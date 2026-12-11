@@ -110,6 +110,7 @@ def session_cookie_name(secure: bool) -> str:
 #   b"sapling-email-unsubscribe-v1"      services/email_service.py (unsubscribe links)
 #   b"sapling-oauth-state-v1"            services/auth/oauth_state.py (sign-in state cookie)
 #   b"sapling-calendar-oauth-state-v1"   services/auth/oauth_state.py (calendar connect cookie)
+#   b"sapling-admin-passkey-proof-v1"    services/admin_passkeys/proof.py (passkey check cookie)
 
 
 def derived_key(label: bytes, *, secret: str | None = None) -> bytes:

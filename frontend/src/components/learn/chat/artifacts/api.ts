@@ -29,3 +29,11 @@ export const linkPracticeAttempt = (userId: string, artifactId: string, attemptI
   fetchJSON<{ artifact: TutorArtifactRow }>(`${base}/${encodeURIComponent(artifactId)}/attempt`, {
     method: "PUT", body: JSON.stringify({ user_id: userId, attempt_id: attemptId }),
   });
+
+/** Delete one of the student's stored artifacts (a lesson, or the Tutor's
+ *  reference to a deck, practice set or study guide: the deck and the guide
+ *  themselves stay in Study). Frees its place on the course's shelf. */
+export const deleteArtifact = (userId: string, artifactId: string) =>
+  fetchJSON<{ deleted: boolean }>(`${base}/${encodeURIComponent(artifactId)}?${new URLSearchParams({ user_id: userId })}`, {
+    method: "DELETE",
+  });

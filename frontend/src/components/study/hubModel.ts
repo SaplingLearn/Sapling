@@ -6,6 +6,7 @@
  * (The sidebar's own rows are ./sidebarModel.ts.)
  */
 import type { Assignment, EnrolledCourse } from "@/lib/api";
+import { capConcepts, leastReadyFirst } from "@/lib/conceptCap";
 import {
   classifyAssessment,
   daysTo,
@@ -289,6 +290,27 @@ function foldColumn(tiles: RoadmapTile[], open: boolean): { shown: RoadmapTile[]
   return { shown: open ? tiles : tiles.filter((_, i) => keep[i]), hidden };
 }
 
+/** What the concept list's cap lets it show (lib/conceptCap.ts): of the concepts
+ *  on the roadmap (the selected exam's, else the course's), the ones not yet
+ *  mastered first, in the roadmap's column order, then mastered ones, up to
+ *  the cap; the clicked, Up Next and hovered concepts always. Every one when
+ *  `expanded`. `visible` feeds `roadmapColumns`, which keeps its own order. */
+export function capRoadmap(
+  topics: Concept[], marks: RoadmapMarks, expanded: boolean, limit?: number,
+): { visible: Set<string>; total: number; shown: number; hidden: number; mastered: number } {
+  const { covered } = marks;
+  const onMap = covered ? topics.filter(t => covered.has(t.id)) : topics;
+  const inColumns = roadmapGroups(topics).flatMap(label => onMap.filter(t => t.group === label));
+  const ranked = leastReadyFirst(inColumns, t => t.st === "mastered");
+  const keep = [marks.sel, marks.rec, marks.hot].flatMap(t => (t ? [t.id] : []));
+  const capped = capConcepts(ranked, t => t.id, { expanded, limit, keep });
+  return {
+    visible: new Set(capped.shown.map(t => t.id)), total: capped.total, shown: capped.shown.length, hidden: capped.hidden,
+    // Over every concept on the list, the ones the cap hides included.
+    mastered: inColumns.filter(t => t.st === "mastered").length,
+  };
+}
+
 /**
  * The roadmap, column by column, in `roadmapGroups`' order.
  *
@@ -302,18 +324,23 @@ export function roadmapColumns(
   marks: RoadmapMarks,
   courseId: string,
   openCols: Record<string, boolean>,
+  /** The concepts the cap lets the roadmap show (`capRoadmap`); every one when absent. */
+  visible?: ReadonlySet<string> | null,
 ): RoadmapColumn[] {
   const tile = tileMaker(marks);
   const { covered } = marks;
   const shown = covered ? topics.filter(t => covered.has(t.id)) : topics;
   return roadmapGroups(topics).flatMap(label => {
     const own = shown.filter(t => t.group === label);
-    if (own.length === 0) return [];
+    const tiles = visible ? own.filter(t => visible.has(t.id)) : own;
+    if (tiles.length === 0) return [];
     const key = courseId + label;
     const open = !!openCols[key];
     return [{
       label, key, open,
-      ...foldColumn(own.map(tile), open),
+      // The column's head (its fraction and bars) still counts all its
+      // concepts; the cap only takes tiles away.
+      ...foldColumn(tiles.map(tile), open),
       frac: `${own.filter(t => t.st === "mastered").length}/${own.length}`,
       bars: squaresOrder(own).map(t => TC[t.st]),
     }];

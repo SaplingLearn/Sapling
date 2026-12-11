@@ -15,12 +15,14 @@ import {
   conceptMarks,
   courseLabel,
   examTabs,
+  capRoadmap,
   prerequisitesOf,
   roadmapColumns,
   type FlashcardRow,
 } from "./hubModel";
 import { sidebarGroups } from "./sidebarModel";
 import type { StudyNext } from "@/lib/studyApi";
+import { CONCEPTS_SHOWN } from "@/lib/conceptCap";
 import {
   categoriesFromChecklist,
   conceptsForCourse,
@@ -101,6 +103,9 @@ export function useHubView(input: {
     [list, topics, links, outlineReady, today],
   );
   const cardCount = React.useMemo(() => cardCounts(cardsOfCourse(cards, cid)), [cards, cid]);
+  const roadmapMarks = { ...marks, lvl: st.lvl, covered: scope?.ids };
+  // The concept list shows up to CONCEPTS_SHOWN concepts and says so (lib/conceptCap.ts).
+  const cap = capRoadmap(topics, roadmapMarks, st.allConcepts);
 
   return {
     label, list, exams, exam, sidebar,
@@ -112,7 +117,8 @@ export function useHubView(input: {
     /** Learner-next's entry for the focus concept (its reason), when it names it. */
     planned: plannedFor(learnerNext, marks.focus?.id ?? null),
     cardCount,
-    columns: roadmapColumns(topics, { ...marks, lvl: st.lvl, covered: scope?.ids }, cid, st.openCols),
+    columns: roadmapColumns(topics, roadmapMarks, cid, st.openCols, cap.visible),
+    listCap: { total: cap.total, shown: cap.shown, mastered: cap.mastered, expanded: st.allConcepts, capable: cap.hidden > 0 || (st.allConcepts && cap.total > CONCEPTS_SHOWN) },
   };
 }
 

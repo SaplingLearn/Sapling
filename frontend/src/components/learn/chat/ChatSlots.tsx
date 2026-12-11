@@ -80,7 +80,7 @@ export function HomeSlot({ courses, onCourse, ...props }: Omit<React.ComponentPr
     return (
       <ArtifactPane artifacts={artifacts} label={label} openId={openId}
         setOpenId={(id) => setOpenId(id)} wide setWide={() => {}} canDock={false} onClose={() => setOpenId(null)}
-        links={links} word={word} failed={held.data?.failed} />
+        links={links} word={word} failed={held.data?.failed} onDelete={held.remove} />
     );
   }
   return (
@@ -88,7 +88,7 @@ export function HomeSlot({ courses, onCourse, ...props }: Omit<React.ComponentPr
     {/* It opens in the artifacts window beside the page, which keeps the home. */}
     <Presence show={!!openId && !!aside}>
       <ArtifactWindow key="home-artifacts" artifacts={artifacts} label={label} openId={openId} setOpenId={setOpenId}
-        onClose={() => setOpenId(null)} links={links} word={word} failed={held.data?.failed} />
+        onClose={() => setOpenId(null)} links={links} word={word} failed={held.data?.failed} onDelete={held.remove} />
     </Presence>
     <ChatHome {...props} firstName={first} waiting={waiting}
       course={current ? {
@@ -140,7 +140,8 @@ export function useSessionArtifacts({ courseId, starting, closed, materials, pla
   const held = useCourseArtifacts(userId, courseId);
   const hidden = useHiddenArtifactKinds();
   const planIds = new Set((plan ?? []).map((c) => c.node_id));
-  const rows = mergeRows(held.data?.made ?? [], made.filter((r) => r.course_id === courseId));
+  // a row deleted here stays gone, the turn that made it notwithstanding
+  const rows = mergeRows(held.data?.made ?? [], made.filter((r) => r.course_id === courseId && !held.removed.has(r.id)));
   const artifacts: Artifact[] = [
     // the course's files follow the Library (`hide_library`), as every kind follows its section
     ...sessionArtifacts({ plan, currentNodeId, cursor, checked, skills, starting, ladder: skillWords, closed, hasMap, materials, close })
@@ -158,6 +159,8 @@ export function useSessionArtifacts({ courseId, starting, closed, materials, pla
     made: rows,
     failed: held.data?.failed,
     refresh,
+    /** Delete a stored row (the pane's Delete): gone at once, back if it fails. */
+    remove: held.remove,
   };
 }
 
@@ -193,6 +196,6 @@ export function RailSlot({ arts, courseId, skillWords, map, sessionId, openId, s
       onClose={onHide} closeTestId="tutor-panel-hide"
       sessionId={sessionId} links={links}
       map={map} word={(s) => tierWord(meterTier(s, skillWords), skillWords)} onAsk={onAsk} sessionPlan={sessionPlan}
-      failed={arts.failed} />
+      failed={arts.failed} onDelete={arts.remove} />
   );
 }

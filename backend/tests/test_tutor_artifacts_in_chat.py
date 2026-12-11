@@ -275,6 +275,9 @@ def world(monkeypatch):
                                 for k, v in NODES.items()]
     monkeypatch.setattr(store, "table", fake.table)
     monkeypatch.setattr("services.tutor_artifacts.mistakes.table", fake.table)
+    monkeypatch.setattr("services.tutor_artifacts.shelf.table", fake.table)
+    monkeypatch.setattr("services.tutor_artifacts.shelf.existing_guide_ids",
+                        lambda uid, ids: {r["id"] for r in fake.rows["study_guides"] if r["user_id"] == uid} & set(ids))
     fake.guard = StubGuard()
     monkeypatch.setattr(chat.integrity_guard, "open_guard", lambda *a, **k: fake.guard)
     fake.limited: set[str] = set()

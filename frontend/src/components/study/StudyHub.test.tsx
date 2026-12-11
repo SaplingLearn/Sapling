@@ -303,6 +303,31 @@ describe("StudyHub", () => {
     expect(within(roadmap).queryByText("Core Methods")).toBeNull();
   });
 
+  it("a course over the concept cap lists 20 concepts, says so, and shows all on a tap", async () => {
+    vi.mocked(api.getGraph).mockResolvedValue({
+      nodes: Array.from({ length: 30 }, (_, i) => node(`k${i}`, `Concept ${i}`, "learning", 0.5)), edges: [], stats: {},
+    });
+    renderHub();
+    const list = await screen.findByTestId("concept-list");
+    const note = await within(list).findByTestId("concept-list-cap");
+    expect(note.textContent).toMatch(/Showing 20 of 30 concepts/);
+    // The label still counts the whole course, the hidden ten too.
+    expect(within(list).getByTestId("concept-list-label").textContent).toBe("0 of 30 mastered");
+    // One group: four rows, and the other 16 of the 20 folded.
+    expect(within(list).getAllByTestId(/^tile-k/)).toHaveLength(4);
+    expect(list.textContent).toMatch(/16 more/);
+    fireEvent.click(within(list).getByTestId("concept-list-cap-toggle"));
+    await waitFor(() => expect(list.textContent).toMatch(/26 more/));
+    expect(within(list).getByTestId("concept-list-cap").textContent).toMatch(/Showing all 30 concepts.*Show fewer/);
+  });
+
+  it("says nothing about a cap for a course under it", async () => {
+    renderHub();
+    const list = await screen.findByTestId("concept-list");
+    await waitFor(() => expect(within(list).getByText("Foundations")).toBeTruthy());
+    expect(within(list).queryByTestId("concept-list-cap")).toBeNull();
+  });
+
   it("keeps the fallback labels when the course has no checklist", async () => {
     renderHub(); // beforeEach mocks an empty outline
     const roadmap = await screen.findByTestId("concept-list");

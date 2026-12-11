@@ -1090,7 +1090,7 @@ class CreateAchievementBody(BaseModel):
     slug: ShortText
     description: Optional[LongText] = None
     icon: Optional[Url] = None
-    category: ShortText = "milestone"
+    category: ShortText = "mastery"
     rarity: ShortText = "common"
     is_secret: bool = False
 

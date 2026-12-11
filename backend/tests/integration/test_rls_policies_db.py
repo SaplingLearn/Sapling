@@ -68,6 +68,8 @@ BUCKETS: dict[str, frozenset[str]] = {
         "document_uploads",
         "llm_budgets",
         "ai_tiers", "user_ai_plans",  # 20261207205241_ai_plans.sql
+        "promo_cards", "promo_card_claims",  # 20261210224323_promo_cards.sql
+        "admin_passkeys", "admin_passkey_challenges",  # 20261211111855_admin_passkeys.sql
         "journal_articles",  # 20261210040046_journal_articles.sql (public reads go through the backend)
         "rate_limit_hits", "feature_flags_version",  # #117
         "app_leases",  # #117 wave 3 (stateless_locks)
@@ -698,7 +700,7 @@ def test_course_chunks_direct_read_stays_inside_the_readers_school(two_schools):
     assert _chunks(two_schools) == {"rlsp-cc-catalog"}
     # Who uploaded a chunk is no longer a student's to read or to filter on
     # (20261203211919, audit L2), so the coverage count quiz grounding makes
-    # (services/quiz/grounding.py::_course_chunk_coverage) runs as the service
+    # (services/grounding/passages.py::course_chunk_coverage) runs as the service
     # role. There its filter is the whole rule: the course code's shared rows
     # plus the student's own, the other school's shared row included, exactly
     # as with `db_user_scope` off.

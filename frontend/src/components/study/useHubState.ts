@@ -20,13 +20,15 @@ export interface HubState {
   tileMenu: string | null;
   /** Concept groups opened past their fold, by course id + label. */
   openCols: Record<string, boolean>;
+  /** The concept list past its concept cap ("Show all", lib/conceptCap.ts). */
+  allConcepts: boolean;
 }
 
 export type SetHub = (patch: Partial<HubState>) => void;
 
 const INITIAL: HubState = {
   exam: null, topic: null, hover: null, lvl: null,
-  tileMenu: null, openCols: {},
+  tileMenu: null, openCols: {}, allConcepts: false,
 };
 
 /** Selecting an exam (its sidebar row, or one just added) starts its readiness figure clean. */
@@ -34,7 +36,7 @@ export const examPicked = (id: string): Partial<HubState> => ({ exam: id, topic:
 
 /** A course change keeps only which concept groups were opened. */
 export const COURSE_PICKED: Partial<HubState> = {
-  exam: null, topic: null, hover: null, lvl: null, tileMenu: null,
+  exam: null, topic: null, hover: null, lvl: null, tileMenu: null, allConcepts: false,
 };
 
 /** `initialExam`: the exam or quiz the page opens on (`/study?exam=`, from a

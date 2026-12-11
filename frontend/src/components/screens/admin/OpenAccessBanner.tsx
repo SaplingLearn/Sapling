@@ -5,6 +5,7 @@ import Dialog from "@/components/Dialog";
 import { useToast } from "@/components/ToastProvider";
 import { adminListFlags, adminUpdateFlag } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { adminErrorMessage } from "@/lib/adminErrors";
 
 /**
  * The waitlist gate on the Allowlist tab: whether `open_access` is on, and a
@@ -67,7 +68,7 @@ export function OpenAccessBanner({ onChanged }: { onChanged?: (open: boolean | n
         ? "Open access is on. Anyone who signs in can use Sapling."
         : "Open access is off. People who joined through it are back on the waitlist.");
     } catch (err) {
-      toast.error(`Could not change open access: ${String(err)}`);
+      toast.error(adminErrorMessage("Could not change open access", err));
     } finally {
       setSaving(false);
     }

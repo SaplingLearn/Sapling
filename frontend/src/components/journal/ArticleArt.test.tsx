@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { ArtMotif } from '@/lib/landing/journalArticles';
 
 import { ArticleArt } from './ArticleArt';
+import { fixed } from './motifs/shared';
 import { ART_STYLES, type ArtStyleName, DEFAULT_ART_STYLE } from './styles';
 
 // Typed as a full Record so a new ArtMotif key fails to compile here until it is listed.
@@ -18,6 +19,7 @@ const LISTED: Record<ArtMotif, true> = {
   vault: true,
   approach: true,
   context: true,
+  waitlist: true,
 };
 const MOTIFS = Object.keys(LISTED) as ArtMotif[];
 
@@ -52,6 +54,16 @@ describe('ArticleArt', () => {
     const sizes = (html: string) => [...html.matchAll(/font-size="([\d.]+)"/g)].map((m) => Number(m[1]));
     expect(sizes(hero)[0]).toBeCloseTo(sizes(card)[0] * 0.52);
     expect(plateLabel(hero)).toBe(plateLabel(card));
+  });
+
+  it('drops the plate label with label={false}, and only the label', () => {
+    const plain = renderToStaticMarkup(<ArticleArt art={{ kind: 'motif', motif: 'waitlist' }} label={false} />);
+    expect(plateLabel(plain)).toBeUndefined();
+    expect(plain).toContain('viewBox="0 0 243 158"');
+    expect(plateLabel(render('waitlist'))).toBe('Waitlist · Your knowledge tree');
+    // the drawing itself is unchanged
+    const svg = (html: string) => /<svg[\s\S]*<\/svg>/.exec(html)?.[0].replace(/aa[a-zA-Z0-9_-]+-/g, 'u-');
+    expect(svg(plain)).toBe(svg(render('waitlist')));
   });
 
   it('falls back to a neutral drawing for a motif this build does not have', () => {
@@ -104,5 +116,29 @@ describe('ArticleArt', () => {
       expect(night).not.toContain(`fill="${ART_STYLES.paper.colors.card.fill}"`);
       expect(render('loop', 'card', 'ink')).toContain('font-[family-name:var(--font-caveat)]');
     });
+  });
+});
+
+describe('ArticleArt on the server and in the browser', () => {
+  // The art is drawn on the server and hydrated in the browser. A cosine's
+  // last digit differs between JavaScript engines (sums and products do
+  // not), so a point on a circle written at full precision is a hydration
+  // mismatch on every load of every page that shows the drawing: the
+  // landing's journal did, on the loop's cycle.
+  it('rounds a computed coordinate to three decimals', () => {
+    expect(fixed(90.23578250765301)).toBe(90.236);
+    expect(fixed(90.235782507653)).toBe(90.236);
+    expect(fixed(41)).toBe(41);
+  });
+
+  it('writes the loop’s cycle (points on a circle) to at most three decimals', () => {
+    for (const variant of ['card', 'hero'] as const) {
+      const html = render('loop', variant);
+      const arcs = [...html.matchAll(/ d="(M[^"]*A35 35[^"]*)"/g)].map((m) => m[1]);
+      const heads = [...html.matchAll(/transform="(translate\([^"]*rotate[^"]*)"/g)].map((m) => m[1]);
+      expect(arcs).toHaveLength(4);
+      expect(heads).toHaveLength(4);
+      for (const text of [...arcs, ...heads]) expect(text).not.toMatch(/\.\d{4,}/);
+    }
   });
 });

@@ -21,6 +21,8 @@ on:
       # the learn route and its graph tools sit on graph_service.
       - 'backend/routes/learn.py'
       - 'backend/services/graph_service.py'
+      # the upload merge step's near-duplicate test (agents/tools/graph.py)
+      - 'backend/services/concept_dedupe.py'
       - 'backend/services/graph_context.py'
       # The learning loop's datasets (loop_tutor, misconception_confront,
       # session_close, grader, decisions, check_items, the rung judge) score
@@ -69,6 +71,7 @@ on:
       - 'backend/services/extraction_backends/**'
       - 'backend/services/flashcards/**'
       - 'backend/services/gradebook/**'
+      - 'backend/services/grounding/**'
       - 'backend/services/quiz/**'
       # The old quiz's helpers are quiz v2's shared ones now (algebra,
       # identity, numbers, repetition, text live in services/quiz_v2/shared
@@ -95,6 +98,7 @@ on:
       - 'backend/services/archive_limits.py'
       - 'backend/services/assignment_types.py'
       - 'backend/services/auth_guard.py'
+      - 'backend/services/admin_passkeys/**'
       - 'backend/services/cache.py'
       - 'backend/services/check_item_service.py'
       - 'backend/services/chunk_visibility.py'

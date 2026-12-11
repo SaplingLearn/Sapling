@@ -414,7 +414,9 @@ export function LoopLearn() {
   const openArtifact = (id: string) => { shell.setPaneOpenId(id); layout.revealPanel(); };
   // An artifact opens only when the student opens it (owner, 2026-12-01: the
   // plan and the summary no longer open the pane on their own).
-  const turnArts = chatArts.view({ ...shownLog(sessionId, readOnly, logMessages), rows: arts.made, artifacts: arts.artifacts, openId: showPanel ? shell.paneOpenId : null, onOpen: openArtifact, onPick: turns.send, streaming, inChat: inChatContextOf(userId, sessionId, readOnly) });
+  // a full shelf's "Open artifacts": the list, where one is opened and deleted
+  const openArtifactList = artsShown ? () => { shell.setPaneOpenId(null); layout.revealPanel(); } : undefined;
+  const turnArts = chatArts.view({ ...shownLog(sessionId, readOnly, logMessages), rows: arts.made, artifacts: arts.artifacts, openId: showPanel ? shell.paneOpenId : null, onOpen: openArtifact, onOpenList: openArtifactList, onPick: turns.send, streaming, inChat: inChatContextOf(userId, sessionId, readOnly) });
   const artifactCard = turnArts.card;
 
   // A phone has no sidebar or panel on screen: the map and New session sit here.
@@ -661,6 +663,7 @@ export function LoopLearn() {
           edges={railGraph.edges}
           highlightId={mapNodeId ?? undefined}
           practicedNodeIds={state.practiced}
+          keepIds={sessionPlan?.plan.sessions?.find((s) => s.index === sessionPlan.session.index)?.concept_ids}
         />
       ) : undefined}
     />

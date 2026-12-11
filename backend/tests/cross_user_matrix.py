@@ -267,6 +267,10 @@ EXCLUDED_PARAMS: dict[str, str] = {
     "question_id": "index of a question inside the caller's own attempt (the attempt is probed)",
     "topic_id": "topic key inside the caller's own enrollment-scoped outline (the course is probed)",
     "popup_id": "OAuth popup correlation nonce, stored only in the signed state cookie",
+    "challenge_id": "admin passkey ceremony (admin role first, 403 otherwise); the challenge is consumed "
+                    "only with user_id = the session's (tests/test_admin_passkeys.py)",
+    "passkey_id": "admin passkey (admin role first, 403 otherwise); removal filters on user_id = the "
+                  "session's, so another admin's id is a 404 (tests/test_admin_passkeys.py)",
     "gradescope_course_id": "external Gradescope id; sync uses the caller's own Gradescope credentials",
     "role_id": "catalog id (roles); holding a role is checked against the caller",
     "cosmetic_id": "catalog id (cosmetics); ownership is checked against the caller",

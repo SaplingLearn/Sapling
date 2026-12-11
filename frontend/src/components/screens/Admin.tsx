@@ -28,6 +28,9 @@ import { AllowlistTab } from "./admin/AllowlistTab";
 import { EmailBroadcastsTab } from "./admin/EmailBroadcasts";
 import { AccountToolsDialog } from "./admin/AccountToolsDialog";
 import { AdminReauthBanner } from "./admin/AdminReauthBanner";
+import { PasskeysTab } from "./admin/PasskeysTab";
+import { Sparkline } from "./admin/Sparkline";
+import { onReauthResolved } from "@/lib/reauth";
 import { sentenceCase } from "@/lib/sentenceCase";
 import { useMotionPresets } from "@/lib/motion";
 import { AnimatedNumber } from "./AnimatedNumber";
@@ -36,10 +39,19 @@ import { SearchField } from "@/components/ui/SearchField";
 import { UsersEmptyRow } from "./admin/UsersEmptyRow";
 import { RemoveAccessDialog } from "./admin/RemoveAccessDialog";
 import { AiPlansTab } from "./admin/AiPlansTab";
+import { PromosTab } from "./admin/PromosTab";
 import { AiUsageDialog } from "./admin/AiUsageDialog";
 import { TierChip } from "./admin/TierChip";
+import { adminErrorMessage } from "@/lib/adminErrors";
 
-type Tab = "users" | "allowlist" | "email" | "roles" | "plans" | "flags" | "achievements" | "cosmetics" | "analytics" | "audit" | "feedback";
+type Tab = "users" | "allowlist" | "email" | "roles" | "plans" | "promos" | "flags" | "passkeys" | "achievements" | "cosmetics" | "analytics" | "audit" | "feedback";
+
+/** What each tab draws (function declarations below, hoisted). */
+const TAB_BODIES: Record<Tab, React.ComponentType> = {
+  users: UsersTab, allowlist: AllowlistTab, email: EmailBroadcastsTab, roles: RolesTab, plans: AiPlansTab,
+  promos: PromosTab, flags: FeatureFlagsTab, passkeys: PasskeysTab, achievements: AchievementWiki, cosmetics: CosmeticsTab,
+  analytics: AnalyticsTab, audit: AuditTab, feedback: FeedbackTab,
+};
 
 const RARITIES: RarityTier[] = ["common", "uncommon", "rare", "epic", "legendary"];
 const COSMETIC_TYPES: CosmeticType[] = ["avatar_frame", "banner", "name_color", "title"];
@@ -89,6 +101,9 @@ export function Admin() {
   // The first tab paints still; only a switch fades the new one in.
   const [switched, setSwitched] = React.useState(false);
   const m = useMotionPresets();
+  // After an in-place passkey check, a tab whose load failed mounts again.
+  const [reloads, setReloads] = React.useState(0);
+  React.useEffect(() => onReauthResolved((reload) => { if (reload) setReloads((n) => n + 1); }), []);
 
   if (gate === "pending") return <AdminConsoleSkeleton />;
   if (gate === "denied") {
@@ -100,7 +115,7 @@ export function Admin() {
     );
   }
 
-  const tabs: Tab[] = ["users", "allowlist", "email", "roles", "plans", "flags", "achievements", "cosmetics", "analytics", "audit", "feedback"];
+  const tabs = Object.keys(TAB_BODIES) as Tab[];
 
   return (
     <div className={s.root}>
@@ -124,22 +139,12 @@ export function Admin() {
         ))}
       </div>
       <motion.div
-        key={tab}
+        key={`${tab}:${reloads}`}
         className={s.body}
         {...(m.fade as MotionProps)}
         initial={switched ? (m.fade.initial as MotionProps["initial"]) : false}
       >
-        {tab === "users" && <UsersTab />}
-        {tab === "allowlist" && <AllowlistTab />}
-        {tab === "email" && <EmailBroadcastsTab />}
-        {tab === "roles" && <RolesTab />}
-        {tab === "plans" && <AiPlansTab />}
-        {tab === "flags" && <FeatureFlagsTab />}
-        {tab === "achievements" && <AchievementWiki />}
-        {tab === "cosmetics" && <CosmeticsTab />}
-        {tab === "analytics" && <AnalyticsTab />}
-        {tab === "audit" && <AuditTab />}
-        {tab === "feedback" && <FeedbackTab />}
+        {React.createElement(TAB_BODIES[tab])}
       </motion.div>
     </div>
   );
@@ -180,7 +185,7 @@ function UsersTab() {
       setTotal(u.total || 0);
       setRoles(r.roles || []);
     } catch (err) {
-      toast.error(`Load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Load failed", err));
       setLoadFailed(true);
     } finally {
       setLoading(false);
@@ -201,7 +206,7 @@ function UsersTab() {
       setAssignRoleId("");
       await load();
     } catch (err) {
-      toast.error(`Assign failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Assign failed", err));
     }
   };
 
@@ -210,9 +215,7 @@ function UsersTab() {
       await adminRevokeRole(uid, rid);
       toast.success("Role revoked");
       await load();
-    } catch (err) {
-      toast.error(`Revoke failed: ${String(err)}`);
-    }
+    } catch (err) { toast.error(adminErrorMessage("Revoke failed", err)); }
   };
 
   // Removing access sends the account back to the waitlist (backend: PATCH
@@ -403,7 +406,7 @@ function RolesTab() {
       const r = await adminListRoles();
       setRoles(r.roles || []);
     } catch (err) {
-      toast.error(`Load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Load failed", err));
     }
   };
   React.useEffect(() => { load(); }, []);
@@ -430,7 +433,7 @@ function RolesTab() {
       await load();
       toast.success("Role created");
     } catch (err) {
-      toast.error(`Create failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Create failed", err));
     } finally {
       setSaving(false);
     }
@@ -442,7 +445,7 @@ function RolesTab() {
       await load();
       toast.success("Role deleted");
     } catch (err) {
-      toast.error(`Delete failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Delete failed", err));
     }
   };
 
@@ -543,7 +546,7 @@ function CosmeticsTab() {
   const ensureRoles = React.useCallback(async () => {
     if (allRoles.length) return;
     try { setAllRoles((await adminListRoles()).roles || []); }
-    catch (err) { toast.error(`Roles load failed: ${String(err)}`); }
+    catch (err) { toast.error(adminErrorMessage("Roles load failed", err)); }
   }, [allRoles.length, toast]);
 
   const loadLinks = async (cosmeticId: string) => {
@@ -558,7 +561,7 @@ function CosmeticsTab() {
         .map(({ r }) => r.id);
       setLinkedRoleIdsByCosmetic(prev => ({ ...prev, [cosmeticId]: linked }));
     } catch (err) {
-      toast.error(`Link load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Link load failed", err));
     }
   };
 
@@ -568,7 +571,7 @@ function CosmeticsTab() {
       if (linked.includes(roleId)) await adminUnlinkRoleCosmetic(roleId, cosmeticId);
       else                          await adminLinkRoleCosmetic(roleId, cosmeticId);
       await loadLinks(cosmeticId);
-    } catch (err) { toast.error(`Toggle failed: ${String(err)}`); }
+    } catch (err) { toast.error(adminErrorMessage("Toggle failed", err)); }
   };
 
   const toggleOpen = async (id: string) => {
@@ -582,7 +585,7 @@ function CosmeticsTab() {
       const r = await adminListCosmetics();
       setItems(r.cosmetics || []);
     } catch (err) {
-      toast.error(`Load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Load failed", err));
     }
   };
   React.useEffect(() => { load(); }, []);
@@ -597,7 +600,7 @@ function CosmeticsTab() {
       setForm(f => ({ ...f, asset_url }));
       toast.success("Asset uploaded");
     } catch (err) {
-      toast.error(`Upload failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Upload failed", err));
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -635,7 +638,7 @@ function CosmeticsTab() {
       await load();
       toast.success("Cosmetic created");
     } catch (err) {
-      toast.error(`Create failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Create failed", err));
     } finally {
       setSaving(false);
     }
@@ -647,7 +650,7 @@ function CosmeticsTab() {
       await load();
       toast.success("Cosmetic deleted");
     } catch (err) {
-      toast.error(`Delete failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Delete failed", err));
     }
   };
 
@@ -802,7 +805,7 @@ function AnalyticsTab() {
     let alive = true;
     adminAnalyticsOverview()
       .then(r => { if (alive) setData(r); })
-      .catch(err => toast.error(`Analytics load failed: ${String(err)}`))
+      .catch(err => toast.error(adminErrorMessage("Analytics load failed", err)))
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [toast]);
@@ -860,33 +863,6 @@ function MetricCard({ label, value, accent, warn }: { label: string; value: numb
         <AnimatedNumber value={value} format={plainCount} />
       </div>
     </div>
-  );
-}
-
-/** The sparkline's drawing box (viewBox units; the SVG stretches to the
- *  card's width and --admin-spark-h), its inset, and its marks. */
-const SPARK = { w: 600, h: 80, pad: 4, stroke: 2, dot: 2 } as const;
-
-function Sparkline({ points, accent }: { points: { date: string; count: number }[]; accent?: boolean }) {
-  if (points.length === 0) return <div className={s.note}>No data.</div>;
-  const { w, h, pad } = SPARK;
-  const max = Math.max(1, ...points.map(p => p.count));
-  const stepX = (w - pad * 2) / Math.max(1, points.length - 1);
-  const path = points.map((p, i) => {
-    const x = pad + i * stepX;
-    const y = h - pad - (p.count / max) * (h - pad * 2);
-    return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
-  }).join(" ");
-  const stroke = accent ? "var(--accent)" : "var(--text-dim)";
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className={s.spark}>
-      <path d={path} fill="none" stroke={stroke} strokeWidth={SPARK.stroke} />
-      {points.map((p, i) => (
-        <circle key={p.date} cx={pad + i * stepX} cy={h - pad - (p.count / max) * (h - pad * 2)} r={SPARK.dot} fill={stroke}>
-          <title>{`${p.date}: ${p.count}`}</title>
-        </circle>
-      ))}
-    </svg>
   );
 }
 
@@ -1018,7 +994,7 @@ function AuditTab() {
       setEntries(r.entries || []);
       setTotal(r.total || 0);
     } catch (err) {
-      toast.error(`Audit load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Audit load failed", err));
     } finally {
       setLoading(false);
     }
@@ -1096,7 +1072,7 @@ function FeedbackTab() {
       setFeedback(f.feedback || []);
       setReports(r.reports || []);
     } catch (err) {
-      toast.error(`Load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Load failed", err));
     } finally {
       setLoading(false);
     }

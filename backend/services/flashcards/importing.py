@@ -579,8 +579,12 @@ _TRANSIENT_STATUSES = frozenset({429, 500, 502, 503, 504, 529})
 _AGENT_RETRIES = 1
 
 
-def _run_flashcard_agent(prompt: str) -> list[Card]:
+def _run_flashcard_agent(prompt: str, *, user_id: str | None = None) -> list[Card]:
     """Run the flashcard agent on a rendered prompt and return front/back dicts.
+
+    ``user_id`` attributes the ``llm_usage`` row to the student explicitly; None
+    leaves it to the acting user of the request (`record_agent_usage`), which
+    a deck made from the Tutor's stream may not carry.
 
     Filters out cards missing either side. Error contract (unified across the
     generate + import seams):
@@ -607,7 +611,7 @@ def _run_flashcard_agent(prompt: str) -> list[Card]:
         try:
             result = record_agent_usage(
                 run_agent_sync(flashcard_agent.run(prompt)),
-                feature="flashcard", task="flashcard",
+                feature="flashcard", task="flashcard", user_id=user_id,
             )
             break
         except LLMBudgetExceeded:
@@ -736,6 +740,8 @@ def generate_flashcards(
     documents: list[dict] | None = None,
     weak_concepts: list[str] | None = None,
     on_topic_only: bool = False,
+    passages: list[str] | None = None,
+    user_id: str | None = None,
 ) -> list[Card]:
     """Generate flashcards grounded in the student's course material, via the
     flashcard agent. Moved off gemini_service in #146.
@@ -746,13 +752,19 @@ def generate_flashcards(
         context:        Optional free-text context (e.g. session summary).
         documents:      Document dicts (file_name, category, summary, concept_notes).
         weak_concepts:  Concept names the student has low mastery on, weighted higher.
+        passages:       Course passages retrieved for the topic (best first): the
+                        material's own wording, beside the summaries and notes.
+                        None or [] (retrieval off, failed or empty) leaves the
+                        prompt exactly as it was without them.
+        user_id:        The student the run is billed to (``llm_usage``).
         on_topic_only:  Every card is on the topic itself (a deck the student
                         asked the Tutor for on one concept): the task says so.
     """
     # ── Build document context block ──────────────────────────────────────────
     # M10: the topic, the documents' names, summaries and concept notes, the
-    # weak concepts and the free-text context are all student-derived; they
-    # go into ONE untrusted envelope after a task header built here in code.
+    # retrieved passages, the weak concepts and the free-text context are all
+    # student-derived; they go into ONE untrusted envelope after a task
+    # header built here in code.
     doc_blocks = []
     if documents:
         for doc in documents:
@@ -784,6 +796,12 @@ def generate_flashcards(
         material.append(
             "COURSE MATERIAL (use this as the primary source for flashcard content):\n"
             + "\n\n---\n\n".join(doc_blocks)
+        )
+    found = [p.strip() for p in passages or [] if p and p.strip()]
+    if found:
+        material.append(
+            "COURSE PASSAGES (excerpts of the course's material on this topic):\n"
+            + "\n\n---\n\n".join(found)
         )
     if weak_concepts and not on_topic_only:
         material.append(
@@ -821,4 +839,4 @@ Rules:
 MATERIAL:
 {wrapped}"""
 
-    return _run_flashcard_agent(prompt)
+    return _run_flashcard_agent(prompt, user_id=user_id)
