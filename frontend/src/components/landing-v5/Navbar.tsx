@@ -1,7 +1,8 @@
 'use client';
 
 /**
- * The landing's top row: the wordmark and Sign In, full-bleed, at the top of
+ * The landing's top row on a tablet or wider (a phone has its own bar:
+ * PhoneNavBar): the wordmark and Sign In, full-bleed, at the top of
  * the page, with no bar under them (owner, 2026-12-08: "drop the entire
  * bar"). The wordmark is not fixed: it scrolls away with the hero. Sign In
  * (with Get Started where the bar has it) stays in the window's top right
