@@ -5,6 +5,7 @@ Called synchronously after events to grant achievements when thresholds are met.
 
 import logging
 from datetime import datetime, timedelta, timezone
+from itertools import pairwise
 from db.connection import MAX_ROWS, page_all, table
 from services.session_modes import NOT_REVIEW
 from db.scope import runs_as_service
@@ -286,7 +287,7 @@ def _stat_return_after_days(user_id: str) -> int:
     """The longest break, in days, between two study days: a student who
     stopped for two weeks and then studied again reports 14 or more."""
     days = _session_days(user_id)
-    return max(((b - a).days for a, b in zip(days, days[1:])), default=0)
+    return max(((b - a).days for a, b in pairwise(days)), default=0)
 
 
 def _runs(days: list) -> list:
