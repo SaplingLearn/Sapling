@@ -125,18 +125,21 @@ function ReadyRow({ gm, c, onOpen }: { gm: GraphModeState; c: MapConcept; onOpen
     <li {...talk} className="group flex items-center gap-2.5 rounded-md px-1.5 py-1.25 hover:bg-ink-700/5">
       <button data-testid="graph-mode-ready-row" data-node-id={c.id} type="button" onClick={() => gm.clov.say(conceptMessage(c))} className="flex min-w-0 flex-1 cursor-pointer flex-col border-0 bg-transparent p-0 text-left leading-[1.3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright">
         <span className="truncate text-md font-semibold">{c.name}</span>
-        <span className="flex items-center gap-1.25 whitespace-nowrap text-(length:--gm-fs-note) text-text-muted">
-          <Dot color={c.color} />
-          <span>{gm.courseName(c.courseId)}</span>
-          <span aria-hidden="true">·</span>
-          <span>{c.st === "new" ? "not started" : `${pct(c.p)}%`}</span>
-          <span aria-hidden="true">·</span>
+        {/* Course, status, then what the concept opens up. Spacing separates
+            them, not middots, and each reads as a sentence case phrase — the
+            same words the concept card uses. */}
+        <span className="mt-0.5 flex items-center gap-x-3 whitespace-nowrap text-(length:--gm-fs-note) text-text-muted">
+          <span className="flex items-center gap-1.25">
+            <Dot color={c.color} />
+            {gm.courseName(c.courseId)}
+          </span>
+          <span>{c.st === "new" ? STAGES.new.name : `${pct(c.p)}%`}</span>
           {planned ? (
             <span className="font-semibold text-brand-forest">In your plan</span>
           ) : c.down ? (
-            <span className="font-semibold text-info">unlocks {c.down} more</span>
+            <span className="font-semibold text-info">Unlocks {c.down} more</span>
           ) : (
-            <span>end of a branch</span>
+            <span>End of a branch</span>
           )}
         </span>
       </button>

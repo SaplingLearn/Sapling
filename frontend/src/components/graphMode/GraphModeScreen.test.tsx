@@ -154,8 +154,8 @@ describe("GraphModeScreen", () => {
     expect(within(lenses).getByRole("button", { name: /Ready now/ }).textContent).toContain("2 you can learn next");
     const rows = within(screen.getByRole("region", { name: "Ready now" })).getAllByRole("listitem");
     expect(rows.map((r) => r.textContent)).toEqual([
-      expect.stringMatching(/^Induction.*MA 293.*not started.*In your plan/),
-      expect.stringMatching(/^Sets.*unlocks 1 more/),
+      expect.stringMatching(/^Induction.*MA 293.*Not started.*In your plan/),
+      expect.stringMatching(/^Sets.*Unlocks 1 more/),
     ]);
     // What is not ready dims; the hub wears the lens's count.
     expect(node("b").style.opacity).toBe("0.18");
