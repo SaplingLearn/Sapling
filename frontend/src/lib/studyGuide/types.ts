@@ -265,6 +265,9 @@ export interface GuideCard {
   semester: string | null;
   scope_kind: ScopeKind;
   scope_label: string;
+  /** The assessment (or unit) the guide is for; null for the whole course.
+   *  Optional until every backend serving the list sends it. */
+  scope_id?: string | null;
   goal: Goal;
   depth: Depth;
   status: GuideStatus;
