@@ -1127,6 +1127,11 @@ week`) and its `dialog` "Upcoming deadlines", and the dates editor's `dialog`
 | `study-tools` | the header's "Study tools" nav (`HubHeader.tsx`: Quiz, Flashcards, Study Guide); the Study tour waits for a press on any of them |
 | `study-empty` | the copy of the page a student with no course this term gets instead of the hub (`StudyHub.tsx` `NoCourses`); the Study tour explains it |
 | `tile-actions-{conceptId}` | that tile's "..." button, which opens its menu: "Quiz Me" (absent under `hide_quiz`) and "Make Flashcards" / "{n} Flashcards", each a link INTO the tool for that concept (`start=1`, `lib/toolHrefs.ts`) |
+| `study-tool-{id}` | one of "Or study your own way"'s four radio cards (`id`: `quiz`, `cards`, `guide`, `clov`; Direction A, `docs/design/study-redesign/study-page-spec.md`): a `role="radio"` in the tools' radiogroup, `aria-checked` on the picked one. `study-tool-clov` is absent under `hide_tutor` |
+| `study-tool-bar` | the one bar under the cards: the picked tool's name, its settings as chips, Change and Start |
+| `study-tool-start` | the bar's full-width Start; its label follows the pick ("Start quiz", "Start plan", "Start chat", …) and it runs the tool with the settings the student last chose (`components/study/setup/`) |
+| `study-tool-change` | the bar's Change: opens the picked tool's setup dialog, or for Ask Clov is a link to the Tutor's New plan page for the exam |
+| `study-setup-{id}` | a tool's setup dialog, opened by Change (`quiz`, `cards`, `guide`; Ask Clov has none) |
 
 ### `flashcards`
 

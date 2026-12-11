@@ -1,49 +1,104 @@
-# Study page redesign ("2b"): build spec (BUILT on feat/study-bento; kept for reference)
+# Study page ("Direction A"): build spec
 
-Owner-approved design. Reference: `Study-page.png` in this folder. Build with the app's own
-components and Tailwind token classes (frontend/CLAUDE.md). Sample data in the
-mock (CAS CS 111, Midterm Exam 1, "Quiz 1", "Problem Set 2") is illustration only.
+Owner-approved design, 2026-12-11. It replaces the "2b" bento (the three Study
+tools boxes under the hero), which is superseded; `Study-page.png` in this
+folder is that older layout. Build with the app's own components and Tailwind
+token classes (frontend/CLAUDE.md). Sample data in the boards (course names,
+numbers) is illustration only: wire real data.
 
-## What changes on /study (the Study hub, `frontend/src/components/study/StudyHub.tsx`)
+Rule for the port: the design sets the look, layout and proportions; today's
+behaviour, states, gates, testids and deep links stay unless a decision below
+says otherwise.
 
-Today: header (title, course picker, three tool buttons), exam tabs, readiness band +
-Up Next block, roadmap grid, right rail (daily goal, reviews, recent activity).
+## Layout (`frontend/src/components/study/StudyHub.tsx`)
 
-New layout, left to right inside the page:
+Inside the app shell and the Study sidebar (course picker, "All concepts",
+Exams, Quizzes and homework, Add an exam or quiz, the Daily goal in its foot),
+top to bottom:
 
-1. **Study sidebar** (about 248px, hairline divider on its right)
-   - "Study" page title (same h-serif 42px title as today), then the existing CoursePicker, full width.
-   - "All concepts" row (sub line: "N concepts", trailing: course mastery percent).
-   - Group "Exams": one row per exam (title, date sub line, trailing readiness percent).
-   - Group "Quizzes and homework": the course's other dated assessments, same row shape.
-   - Dashed "Add an exam or quiz" button (opens the existing dates editor, as "+" does today).
-   - Selected row: solid `brand-forest` fill, white text (sub line slightly dimmed white).
-   - Foot of the sidebar: compact Daily goal ("Daily goal", "0 of 30 min", a 6px progress bar).
-     Clicking it may open the existing DailyGoalCard in a popover or dialog so the goal stays editable.
-   - The sidebar REPLACES the exam tabs (ExamTabs) and the deadlines bell. Selection state is the
-     same state the tabs drive today (`st.exam`; none selected = all concepts).
+1. **Green hero**: readiness for the selected exam ("3 of 7 ready"), the pace
+   / exam-day forecast (`GET /api/study/{u}/readiness`
+   `readiness_on_exam_day`), and ONE "Do this next" with a Start button. Start
+   is a quiz on the focus concept (today's focus-quiz link); "learn it with
+   Clov" and "flashcards" are text links beside it.
+2. **Pick up where you left off**: up to three equal link cards (a quiz in
+   progress, a guide in progress, the last Clov chat), each with the tool's
+   icon, a title, a small progress bar and an arrow; the whole card is the
+   link.
+3. **Two columns**, whose bottoms line up:
+   - LEFT: the concept list (units, rings, Needed first / Unlocks, the
+     prerequisite mark, the "..." menu). Its bottom is a grey bar for the
+     selected concept (ring, name, state line, "Open in graph"). The list
+     scrolls inside its column.
+   - RIGHT: "Or study your own way": four big radio cards (Quiz, Flashcards,
+     Study guide, Ask Clov: icon, check, title, purpose line, status line;
+     real `role="radiogroup"` / `role="radio"` semantics) and under them ONE
+     bar: the picked tool's name, its settings as chips, a Change link, and
+     one full-width Start whose label follows the pick.
 
-2. **Main column**
-   - **Green hero** (one block, `sidenav-bg` fill, white text, radius lg). Left half: big percent,
-     "Ready for <exam>" (or "<course> Mastery" for all concepts), date and concept count, the concept
-     squares. Right half (hairline divider): "Up Next" with the small ring, concept name,
-     prerequisites line and the existing three actions (Start quiz / Make flashcards / Learn).
-     It merges today's ReadinessBand and FocusCard. No page title row above it.
-   - Below, two columns:
-     - Left (about one third): open (unboxed) **concept list**, "On this exam" / "Concepts" label,
-       grouped by roadmap category with the existing per-group fraction and bars; one 34px row per
-       concept: ring, name, "Next" tag, prerequisite warning mark, the existing "..." menu.
-       Selecting a concept keeps today's behaviour (it becomes the focus in the hero).
-     - Right (about two thirds): **Study tools** = three boxes.
-       - Quiz and Flashcards side by side, same structure: header (tool glyph, name, "All quizzes" /
-         "All sets" link), title, one meta line, one tag, one "last / set" row, primary + secondary button.
-       - Study guide below, full width, taller: guide title, made/status line, tags, "Open guide";
-         a tinted inset panel with "Most room", a labelled section progress bar and four counts.
+The page fits 1440x900. Tool cards stay 2x2 down to 520px; the pick-up row
+stays three across, stacking under 1180px; the whole page stacks around
+1100px.
 
-Dropped from the page: the three header tool buttons, the right rail, Recent Activity.
-Keep `railReviews` (the learning loop's review rows passed in by the page) rendered under the
-concept list so nothing loses its entry point; flag it in your report.
+## The tools (`frontend/src/components/study/setup/`)
 
-## Status
+The hub renders the cards and the bar only through `StudyToolSetup`
+(`setup/types.ts`): title, purpose, defaults, normalize, chips, startLabel, a
+`useStart` hook, and either a `Dialog` (the Change modal, a `StudyModal`) or a
+`changeHref`. The settings a student last chose are kept per student, course
+and tool in browser storage (`setup/toolSettings.ts`); Start always runs with
+them, or with the tool's defaults. One module per tool: `quiz.tsx`
+(custom mix from the quiz config's question types), `cards.tsx`, `guide.tsx`,
+`clov.ts`; `index.ts` is the registry (`STUDY_TOOLS`).
 
-Built: StudySidebar, ReadinessHero, ConceptList, StudyTools with the tiles in `components/study/tiles/`.
+### Ask Clov (`setup/clov.ts`)
+
+Clov is the Tutor, and the hub builds none of it again: there is no Clov
+modal (owner, 2026-12-11). `Dialog` is null; Start and Change are links onto
+the Tutor's own pages, which keep every rule they have: one active plan per
+course (New plan's 409 "Open it"), the crisis-support card, the AI-plan pause,
+the concept search, Select all and tap-to-pick days.
+
+- Settings: `mode` `"plan" | "chat"`. Default: a plan when an exam is
+  selected (a plan records the exam it is for), a chat for the whole course.
+- Chips: "New plan" + the exam (or the course), or "New chat" + the course (a
+  chat belongs to no exam).
+- Start ("Start plan" / "Start chat"), through the hub's `onNavigate`:
+  - plan: New plan for the course with the exam picked under "Studying for"
+    (`/learn?course=…&milestone=…`, the calendar's Prepare link); with no
+    exam, New plan with nothing picked (`/learn?course=…&view=new-plan`).
+  - chat: the course's page in the Tutor (`/learn?course=…&view=course`),
+    whose Ask box starts a `just_ask` chat and whose Chats list holds the
+    earlier ones. A chat starts on the student's own first message, so the
+    hub cannot start it for them.
+- Change: New plan for the exam (`clovSetup.changeHref`).
+- "Learn with Clov" on a concept (the row menu, the hero's text link):
+  `clovPlanHref({ courseId, conceptId, conceptName })`, New plan with the
+  concept as My own pick, the route every Learn link in the app takes.
+- Status line: `useClovActivity` + `clovStatusLine` (`setup/clovActivity.ts`),
+  from the reads the Tutor already makes. A plan's sessions count per exam
+  ("2 Clov sessions on Midterm 1", "Plan made for Midterm 1", "No plan for
+  Midterm 1 yet"); chats count per COURSE ("3 chats in CS101"), because a
+  `just_ask` chat records no exam. The same read gives the last chat for
+  "Pick up where you left off" (`lastChat`, `/learn?resume=`).
+- Gate: Ask Clov and every hub link into the Tutor hide under `hide_tutor`
+  (`clovShown(flags, ready)`; the flag is frontend-only, the backend does not
+  enforce it).
+
+## Decisions (owner)
+
+- Daily goal stays the minutes goal (week chart, presets dialog, API),
+  restyled for the sidebar foot.
+- Session length stays out (removed 2026-12-06; tests pin its absence). A
+  concepts-based daily goal stays out.
+- Copy: nothing is "due" and dates are never countdowns ("5 to review", "Exam
+  Thu Jul 9", not "5 due", "9 days").
+
+## Testids
+
+New ids take the `study-` prefix (docs/frontend-testids.md "Study hub"): the
+tool card `study-tool-{id}`, the bar `study-tool-bar`, its Start
+`study-tool-start`, its Change `study-tool-change`, a setup dialog
+`study-setup-{id}` (`id`: `quiz`, `cards`, `guide`, `clov`; Ask Clov has no
+dialog). Every id the hub had keeps its element or moves to the equivalent
+one.
