@@ -20,11 +20,17 @@ vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1" }) }));
 vi.mock("@/context/FlagsContext", () => ({
   useFlagMap: () => ({ flags: state.flags, ready: state.ready }),
 }));
-vi.mock("@/components/ToastProvider", () => {
-  const toast = { show };
-  return { useToast: () => toast };
-});
-vi.mock("@/components/AchievementUnlockToast", () => ({ AchievementUnlockToast: () => null }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard" }));
+vi.mock("@/components/achievements/AchievementToasts", () => ({
+  pushUnlockToast: show,
+  AchievementToastStack: () => null,
+}));
+// One badge per earned tier, so every fresh tier finds its badge.
+vi.mock("@/lib/achievements/catalog", () => ({
+  buildBadges: (earned: { achievement: { id: string } }[]) =>
+    earned.map((a) => ({ tiers: [{ id: a.achievement.id }] })),
+}));
+vi.mock("@/lib/achievements/unseen", () => ({ addUnseen: () => {} }));
 vi.mock("@/lib/api", () => ({ fetchAchievements }));
 
 import { AchievementUnlockWatcher } from "./AchievementUnlockWatcher";
@@ -47,7 +53,7 @@ beforeEach(() => {
   state.earned = [];
   show.mockReset();
   fetchAchievements.mockReset();
-  fetchAchievements.mockImplementation(async () => ({ earned: state.earned }));
+  fetchAchievements.mockImplementation(async () => ({ earned: state.earned, available: [] }));
 });
 
 afterEach(() => {

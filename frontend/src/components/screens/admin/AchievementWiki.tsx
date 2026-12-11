@@ -9,7 +9,9 @@ import { useConfirm } from "@/lib/useConfirm";
 import { useMotionPresets } from "@/lib/motion";
 import { AnimatedNumber } from "../AnimatedNumber";
 import w from "./AchievementWiki.module.css";
-import { CAT_META, CAT_ORDER } from "../achievements/BadgeGrid";
+import { CAT_META, CATEGORIES } from "@/lib/achievements/catalog";
+
+const CAT_ORDER = CATEGORIES.map((c) => c.id);
 import {
   adminListAchievements, adminUpdateAchievement, adminUploadAchievementIcon,
   adminListXpRules, adminUpdateXpRule, adminGrantAchievement,
@@ -485,14 +487,14 @@ function AchievementCard({
     <div className={`card ${w.card}`}>
       <div className={w.cardTop}>
         <div className={w.cardArt}>
-          <BadgeArt slug={achievement.slug} rarity={achievement.rarity} locked={false}
+          <BadgeArt art={achievement.track} slug={achievement.slug} rarity={achievement.rarity} locked={false}
                     iconUrl={achievement.icon_url} emoji={achievement.icon} size={CARD_BADGE_PX} />
         </div>
         <div className={w.cardBody}>
           <div className={w.cardTitleRow}>
             <span className={w.cardName}>{achievement.name}</span>
             <span className={`chip ${w.tag}`}>{sentenceCase(achievement.rarity)}</span>
-            <span className={`chip ${w.tag}`}>{CAT_META[achievement.category].label}</span>
+            <span className={`chip ${w.tag}`}>{CAT_META[achievement.category]?.label ?? achievement.category}</span>
             {achievement.is_secret && <span className="chip chip--warn">secret</span>}
           </div>
           <div className={w.cardDescription}>

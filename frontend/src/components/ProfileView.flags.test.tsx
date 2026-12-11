@@ -49,21 +49,21 @@ afterEach(() => {
 describe("ProfileView under hide_achievements", () => {
   it("shows the achievements when Achievements is visible", () => {
     const { container } = render(<ProfileView profile={profile} />);
-    expect(screen.getByText("Featured achievements")).toBeTruthy();
+    expect(screen.getByTestId("profile-shelf")).toBeTruthy();
     expect(strip(container)).toBe("4-day streak·12 sessions·3 documents·7 achievements");
   });
 
   it("drops the featured row and the count when Achievements is hidden", () => {
     state.flags = { hide_achievements: "on" };
     const { container } = render(<ProfileView profile={profile} />);
-    expect(screen.queryByText("Featured achievements")).toBeNull();
+    expect(screen.queryByTestId("profile-shelf")).toBeNull();
     expect(strip(container)).toBe("4-day streak·12 sessions·3 documents");
   });
 
   it("holds them back until flags load, so they never flash", () => {
     state.ready = false;
     const { container } = render(<ProfileView profile={profile} />);
-    expect(screen.queryByText("Featured achievements")).toBeNull();
+    expect(screen.queryByTestId("profile-shelf")).toBeNull();
     expect(strip(container)).toBe("4-day streak·12 sessions·3 documents");
   });
 });

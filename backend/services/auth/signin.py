@@ -387,6 +387,7 @@ def welcome_and_achievements_after_sign_in(
     try:
         from services.achievement_service import check_achievements
         check_achievements(user_id, "login_streak", {})
+        check_achievements(user_id, "streak_rebuilt", {})
     except Exception:
         logger.warning(
             "sign-in achievement check failed for %r", user_id, exc_info=True
