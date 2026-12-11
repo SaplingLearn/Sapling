@@ -265,8 +265,10 @@ export interface GuideCard {
   semester: string | null;
   scope_kind: ScopeKind;
   scope_label: string;
-  /** The assessment (or unit) the guide is for; null for the whole course.
-   *  Optional until every backend serving the list sends it. */
+  /** The exam or assignment the guide is for (its `assignments` row id, the
+   *  New study guide modal's `scope_id`); null for the whole course. The
+   *  backend sends it on every card (services/study_guides/cards.py
+   *  `scope_id`); optional here so a backend not yet redeployed still types. */
   scope_id?: string | null;
   goal: Goal;
   depth: Depth;

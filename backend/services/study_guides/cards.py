@@ -82,6 +82,12 @@ def _status(guide: GuideRow) -> GuideStatus:
     return "failed" if guide.unreadable else guide.status
 
 
+def scope_id(guide: GuideRow) -> str | None:
+    """The exam or assignment the guide is for, as stored (``exam_id``); None
+    for a whole-course guide, whatever the row holds."""
+    return None if guide.scope_kind == "course" else guide.exam_id
+
+
 def card(guide: GuideRow, guide_class: GuideClass, lecture_docs: list[dict]) -> GuideCard:
     """One guide's card. ``lecture_docs`` is ``materials.alist_lecture_docs``
     for the guide's owner."""
@@ -102,6 +108,7 @@ def card(guide: GuideRow, guide_class: GuideClass, lecture_docs: list[dict]) -> 
         semester=guide_class.semester,
         scope_kind=guide.scope_kind,
         scope_label=content.scope_label,
+        scope_id=scope_id(guide),
         goal=guide.goal,
         depth=guide.depth,
         status=_status(guide),
