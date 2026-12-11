@@ -14,6 +14,7 @@
 import React from "react";
 import {
   adminErrors,
+  adminLearningLoopKpis,
   adminLlmCost,
   adminUsageByUser,
   adminUsageSummary,
@@ -22,6 +23,7 @@ import { humanizeError } from "./errorMessage";
 import type {
   AnalyticsBucket,
   ErrorsPageData,
+  LearningLoopKpisData,
   LlmCostData,
   LlmCostGroupBy,
   UsageByUserData,
@@ -51,11 +53,21 @@ export interface AnalyticsQuery<T> {
   loading: boolean;
   error: string | null;
   reload: () => void;
+  /** Put a reply already in hand (a save's response) in place of the data;
+   *  a read still in flight is dropped, so it can't overwrite it. */
+  set: (data: T) => void;
 }
 
-function useAnalyticsQuery<T>(
+/**
+ * One read, newest wins: a stable `fetcher` (useCallback over its inputs)
+ * re-runs whenever it changes, and only the latest run may commit. Also used
+ * outside analytics (Admin → Plans, the AI usage dialog, Settings → AI plan).
+ * `fallback` is the message when the error carries none of its own.
+ */
+export function useAnalyticsQuery<T>(
   fetcher: () => Promise<T>,
   onBackgroundError?: (message: string) => void,
+  fallback = "Couldn't load analytics.",
 ): AnalyticsQuery<T> {
   const [data, setData] = React.useState<T | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -80,7 +92,7 @@ function useAnalyticsQuery<T>(
       setError(null);
     } catch (err) {
       if (seq !== seqRef.current) return;
-      const message = humanizeError(err, "Couldn't load analytics.");
+      const message = humanizeError(err, fallback);
       setError(message);
       // #463 convention: initial failure renders the banner (no data yet);
       // a failed BACKGROUND reload keeps the loaded view and toasts instead.
@@ -88,13 +100,21 @@ function useAnalyticsQuery<T>(
     } finally {
       if (seq === seqRef.current) setLoading(false);
     }
-  }, [fetcher]);
+  }, [fetcher, fallback]);
+
+  const set = React.useCallback((next: T) => {
+    seqRef.current++;
+    hasDataRef.current = true;
+    setData(next);
+    setError(null);
+    setLoading(false);
+  }, []);
 
   React.useEffect(() => {
     load();
   }, [load]);
 
-  return { data, loading, error, reload: load };
+  return { data, loading, error, reload: load, set };
 }
 
 export interface AnalyticsHookOptions {
@@ -154,6 +174,20 @@ export function useErrorsFeed(
   const fetcher = React.useCallback(
     () => adminErrors({ from, to, limit, offset, bucket }),
     [from, to, limit, offset, bucket],
+  );
+  return useAnalyticsQuery(fetcher, onBackgroundError);
+}
+
+/** spec §10 / A110: the learning loop's KPIs, gates and BKT calibration. */
+export function useLearningLoopKpis(
+  range: AnalyticsRangeValue,
+  opts?: AnalyticsHookOptions,
+): AnalyticsQuery<LearningLoopKpisData> {
+  const { from, to } = range;
+  const { onBackgroundError } = opts ?? {};
+  const fetcher = React.useCallback(
+    () => adminLearningLoopKpis({ from, to }),
+    [from, to],
   );
   return useAnalyticsQuery(fetcher, onBackgroundError);
 }

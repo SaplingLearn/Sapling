@@ -1,0 +1,294 @@
+"use client";
+/**
+ * Ask Clov: the 440px panel on the right, and the round button that brings it
+ * back once it is closed.
+ *
+ * The panel does not unmount when it closes — its width animates to zero and
+ * its contents fade, so the toolbar beside it can be squeezed on the same
+ * curve. Its collapsed state is remembered across visits.
+ */
+import React from "react";
+
+import { Glyph } from "../library/primitives";
+import { canAct, SUGGESTIONS, type ClovMessage } from "@/lib/notes/useClovChat";
+import { cn } from "@/lib/cn";
+
+export const CLOV_WIDTH = 440;
+
+export interface ClovPanelProps {
+  open: boolean;
+  onToggle: () => void;
+  docTitle: string;
+  messages: ClovMessage[];
+  busy: boolean;
+  input: string;
+  onInput: (v: string) => void;
+  quote: string | null;
+  onClearQuote: () => void;
+  onSend: () => void;
+  onAsk: (text: string) => void;
+  onClear: () => void;
+  /** Put a reply into the notes; `forRewrite` replaces the quoted passage. */
+  onInsert: (m: ClovMessage) => void;
+  /** Which message was just copied, so its button can say so. */
+  copied: number | null;
+  onCopy: (index: number, text: string) => void;
+}
+
+/** Clov's mark, the one glyph this panel repeats. */
+function ClovMark({ size }: { size: number }) {
+  return <Glyph name="clov" size={size} fill="#445D22" />;
+}
+
+/** The three bouncing dots shown while a reply is on its way. */
+function Typing() {
+  return (
+    <span className="inline-flex gap-[5px] py-2 px-0">
+      {[0, 1, 2].map(i => (
+        <span key={i} className="w-[7px] h-[7px] rounded-[50%] bg-brand-forest-bright" style={{ animation: `sapDot 1.2s ${i * 0.15}s infinite ease-in-out` }} />
+      ))}
+    </span>
+  );
+}
+
+function EmptyState({
+  docTitle, onAsk,
+}: {
+  docTitle: string;
+  onAsk: (text: string) => void;
+}) {
+  return (
+    <div className="my-auto mx-0 flex flex-col items-center gap-3.5 text-center">
+      <span className="w-16 h-16 rounded-[50%] bg-leaf-50 grid place-items-center">
+        <ClovMark size={32} />
+      </span>
+      <span className="font-serif text-2xl font-semibold">
+        Hi, I&apos;m Clov. How can I help?
+      </span>
+      <span className="max-w-80 text-base text-text-muted text-pretty">
+        Ask about anything in {docTitle}, or select text in your notes to ask about that part.
+      </span>
+      <div className="flex flex-col items-stretch gap-2 w-full mt-2">
+        {SUGGESTIONS.map(s => (
+          <button
+            key={s}
+            className="sapHoverSuggest flex items-center justify-between gap-2.5 h-11.5 py-0 px-4 border border-[rgba(42,39,31,0.12)] rounded-[12px] [background:#FFFFFF] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-semibold text-left cursor-pointer"
+            onClick={() => onAsk(s)}
+          >
+            <span>{s}</span>
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <path
+                d="M4 2l4 4-4 4" fill="none" stroke="#6F6857" strokeWidth="1.8"
+                strokeLinecap="round" strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Message({
+  m, index, onInsert, copied, onCopy,
+}: {
+  m: ClovMessage;
+  index: number;
+  onInsert: (m: ClovMessage) => void;
+  copied: number | null;
+  onCopy: (index: number, text: string) => void;
+}) {
+  if (m.role === "user") {
+    return (
+      <div className="self-end max-w-[86%] flex flex-col items-end gap-1.5">
+        {m.quote && (
+          <span className="max-w-full py-1.5 px-2.5 border-l-3 border-l-sap-300 font-serif text-base italic text-ink-600 [display:-webkit-box] [-webkit-line-clamp:3] [-webkit-box-orient:vertical] overflow-hidden">“{m.quote}”</span>
+        )}
+        <span className="py-2.5 px-3.5 [border-radius:14px_14px_4px_14px] bg-leaf-50 text-ink-800 text-[15px] whitespace-pre-wrap text-pretty">{m.text}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex gap-3 items-start">
+      <span className="w-7.5 h-7.5 shrink-0 rounded-[50%] bg-leaf-50 grid place-items-center">
+        <ClovMark size={16} />
+      </span>
+      <div className="flex-1 min-w-0 flex flex-col gap-2">
+        <span className="text-[15px] leading-[1.6] text-ink-800 whitespace-pre-wrap text-pretty">{m.text}</span>
+        {canAct(m.text) && (
+          <div className="flex gap-1.5">
+            <button
+              className="sapHoverTint inline-flex items-center gap-1.5 h-8 py-0 px-3 border border-sap-200 rounded-[9px] bg-sap-50 text-brand-forest [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-bold cursor-pointer"
+              onClick={() => onInsert(m)}
+            >{m.forRewrite ? "Replace Selection" : "Add to Notes"}</button>
+            <button
+              className="sapHoverWarmerInk h-8 py-0 px-3 border-0 rounded-[9px] [background:transparent] text-text-muted [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-semibold cursor-pointer"
+              onClick={() => onCopy(index, m.text)}
+            >{copied === index ? "Copied" : "Copy"}</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The round button that reopens the panel, shown only while it is closed. */
+export function ClovButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <button
+      onClick={onToggle}
+      title="Ask Clov"
+      aria-label="Show Ask Clov"
+      aria-expanded={open}
+      data-testid="notes-clov-open"
+      style={{ transition: `opacity 200ms ease ${open ? "0ms" : "240ms"}, `
+          + `transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1) ${open ? "0ms" : "240ms"}, `
+          + "background 120ms" }}
+      className={cn("sapHoverTintStrong", "absolute top-21.5 right-5 z-6 w-10 h-10 grid place-items-center border-0 rounded-[50%] bg-leaf-50 cursor-pointer", open ? "opacity-0" : "opacity-100", open ? "pointer-events-none" : "pointer-events-auto", open ? "[transform:scale(0.6)]" : "[transform:scale(1)]")}
+    >
+      <Glyph name="clov" size={22} fill="#445D22" />
+    </button>
+  );
+}
+
+export function ClovPanel(props: ClovPanelProps) {
+  const {
+    open, onToggle, docTitle, messages, busy, input, onInput, quote, onClearQuote,
+    onSend, onAsk, onClear, onInsert, copied, onCopy,
+  } = props;
+
+  const listRef = React.useRef<HTMLDivElement>(null);
+  const inputRef = React.useRef<HTMLTextAreaElement>(null);
+
+  // Every new turn scrolls to the bottom, as a chat should.
+  React.useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length, busy]);
+
+  // A selection sent from the editor lands here with the caret in the box.
+  React.useEffect(() => {
+    if (quote) inputRef.current?.focus();
+  }, [quote]);
+
+  return (
+    <aside
+      aria-label="Ask Clov"
+      aria-hidden={!open}
+      data-testid="notes-clov"
+      className={cn("[animation:sapFadeIn_420ms_cubic-bezier(0.2,_0.7,_0.2,_1)_920ms_both] shrink-0 overflow-hidden bg-bg-panel [transition:width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_border-color_380ms]", open ? "w-110" : "w-0", open ? "border-l border-l-[rgba(42,39,31,0.10)]" : "border-l border-l-transparent")}
+    >
+      <div className={cn("w-110 h-full flex flex-col", open ? "opacity-100" : "opacity-0", open ? "[transition:opacity_220ms_ease_160ms]" : "[transition:opacity_220ms_ease_0ms]")}>
+        <div className="h-15 shrink-0 flex items-center justify-between pt-0 pr-5 pb-0 pl-3">
+          <div className="flex items-center gap-1.5">
+            <button
+              className="sapHoverClov w-9 h-9 grid place-items-center border-0 rounded-[9px] [background:transparent] text-ink-600 cursor-pointer"
+              onClick={onToggle}
+              title="Hide Ask Clov"
+              aria-label="Hide Ask Clov"
+              aria-expanded={open}
+            >
+              <svg
+                width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+                strokeWidth="1.6" aria-hidden="true"
+              >
+                <rect x="2.5" y="3" width="15" height="14" rx="2.5" />
+                <path d="M12.5 3v14" />
+                <path d="M6 7.5L8.5 10 6 12.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            <span className="font-serif text-[20px] font-semibold">
+              Ask Clov
+            </span>
+          </div>
+          {messages.length > 0 && (
+            <button
+              className="sapHoverWarmerInk h-8 py-0 px-2.5 border-0 rounded-[8px] [background:transparent] text-text-muted [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-semibold cursor-pointer"
+              onClick={onClear}
+            >New Chat</button>
+          )}
+        </div>
+
+        <div
+          ref={listRef}
+          data-chatlist=""
+          className="flex-1 min-h-0 overflow-y-auto pt-1 px-6 pb-4 flex flex-col gap-4.5"
+        >
+          {messages.length === 0 && !busy
+            ? <EmptyState docTitle={docTitle} onAsk={onAsk} />
+            : messages.map((m, i) => (
+              <Message
+                key={i}
+                m={m}
+                index={i}
+                onInsert={onInsert}
+                copied={copied}
+                onCopy={onCopy}
+              />
+            ))}
+          {busy && (
+            <div className="flex gap-3 items-center">
+              <span className="w-7.5 h-7.5 shrink-0 rounded-[50%] bg-leaf-50 grid place-items-center">
+                <ClovMark size={16} />
+              </span>
+              <Typing />
+            </div>
+          )}
+        </div>
+
+        <div className="shrink-0 pt-2 px-5 pb-3.5">
+          <div className="flex flex-col gap-2 pt-1.5 pr-1.5 pb-1.5 pl-3.5 border border-[rgba(42,39,31,0.16)] rounded-lg bg-sidenav-fg [box-shadow:0_2px_8px_rgba(25,37,11,0.05)]">
+            {quote && (
+              <div className="flex items-start gap-2 py-2 px-2.5 rounded-md bg-ink-50">
+                <span className="flex-1 min-w-0 font-serif text-base italic text-ink-600 [display:-webkit-box] [-webkit-line-clamp:2] [-webkit-box-orient:vertical] overflow-hidden">“{quote}”</span>
+                <button
+                  className="sapHoverAsh w-5.5 h-5.5 shrink-0 grid place-items-center border-0 rounded-sm [background:transparent] text-text-muted cursor-pointer"
+                  onClick={onClearQuote}
+                  aria-label="Remove selected text"
+                >
+                  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                    <path
+                      d="M2 2l6 6M8 2L2 8" stroke="currentColor" strokeWidth="1.6"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </button>
+              </div>
+            )}
+            <div className="flex items-end gap-2.5">
+              <textarea
+                ref={inputRef}
+                data-testid="notes-clov-input"
+                value={input}
+                onChange={e => onInput(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); onSend(); }
+                }}
+                rows={1}
+                placeholder={quote
+                  ? "Ask about the selected text…"
+                  : "Ask about these notes, or how to improve them…"}
+                aria-label="Ask Clov about your notes"
+                className="flex-1 min-w-0 resize-none border-0 outline-none bg-transparent [font-family:inherit] [font-weight:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] text-[15px] leading-[1.5] text-ink-800 py-[7px] px-0 max-h-35 [field-sizing:content]"
+              />
+              <button
+                onClick={onSend}
+                aria-label="Send"
+                data-testid="notes-clov-send"
+                className={cn("w-9 h-9 shrink-0 grid place-items-center border-0 rounded-[12px] text-sidenav-fg cursor-pointer", input.trim() && !busy ? "bg-brand-forest" : "bg-sap-200")}
+              >
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                  <path
+                    d="M8 13V3M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="currentColor"
+                    strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}

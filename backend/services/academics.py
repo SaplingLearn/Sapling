@@ -25,15 +25,85 @@ from functools import lru_cache
 import httpx
 from fastapi import HTTPException
 
-from db.connection import table
+from db.connection import pg_quote_value, table
 from db.scope import runs_as_service, service_scope
 
 logger = logging.getLogger(__name__)
 
-#: Cap on a per-course offering read. A course has one offering per
-#: (term, section), so this sits far above any real catalog row — it exists so
-#: a pathological one cannot build an unbounded ``in.(…)`` filter downstream.
+#: Cap on a per-course offering read: it exists so no course can build an
+#: unbounded ``in.(…)`` filter downstream. A course has one CLASS row per term
+#: (see ``_CLASS_OFFERING_ORDER``), which sits far below this. Registrar
+#: sections do not: once the offerings sync has run, a large course carries a
+#: row per lecture, lab and discussion section per term, and can pass the cap
+#: on its own. ``course_offering_ids`` then counts the class rows only.
 _OFFERING_SCAN_LIMIT = 200
+
+
+#: Which offering of (course, term) is "the class" when the catalog holds
+#: several. A term's offerings are the sectionless row ('' sorts first) the
+#: app creates on demand plus, once the offerings sync has run for the term
+#: (scripts/sync_offerings.py), one row per registrar section. Enrollments and
+#: everything keyed on them (class stats, uploads, sessions) must converge on
+#: ONE row per (course, term), or classmates split across lecture and lab
+#: sections. This order puts the sectionless row first when there is one. A
+#: term whose class lives on a section row instead (Fall 2026 on staging,
+#: where an import renamed the sectionless row to a section) resolves to its
+#: OLDEST row (``_class_offering_id``), and the sync never adds a sectionless
+#: row beside it (``offerings_sync/plan.py``), so nobody moves.
+_CLASS_OFFERING_ORDER = "section.asc,created_at.asc"
+
+#: Warn when the last seeded term ends within this many days (or has ended):
+#: `terms` is reference data only a migration writes, and running off its end
+#: files every new enrollment under the term that just finished, silently.
+TERM_COVER_WARN_DAYS = 120
+#: The one day this process last checked, and its answer: the check is one
+#: read (and at most one warning) per process per day, however often asked.
+_term_cover_checked: dict[str, int | None] = {}
+
+
+def check_term_cover(today: date | None = None) -> int | None:
+    """Days of seeded term cover left after ``today`` (negative: already past
+    the last term), or None when it cannot be told. Logs a WARNING, once per
+    process per day, when that is under :data:`TERM_COVER_WARN_DAYS`. Never
+    raises: this is an early warning, not a gate."""
+    d = today or date.today()
+    day = d.isoformat()
+    if day in _term_cover_checked:
+        return _term_cover_checked[day]
+    try:
+        last = table("terms").select("id,end_date", order="end_date.desc", limit=1)
+        left = (date.fromisoformat(str(last[0]["end_date"])[:10]) - d).days if last else None
+    except (httpx.HTTPError, RuntimeError, KeyError, TypeError, ValueError):
+        logger.debug("term cover check failed", exc_info=True)
+        return None  # not remembered: the next call asks again
+    _term_cover_checked.clear()
+    _term_cover_checked[day] = left
+    if left is not None and left < TERM_COVER_WARN_DAYS:
+        logger.warning(
+            "terms: the last seeded term (%s) %s; add the next terms in a migration "
+            "(see 20261203094239_terms_through_spring_2028.sql) or new enrollments "
+            "will be filed under it",
+            last[0].get("id"),
+            f"ended {-left} day(s) ago" if left < 0 else f"ends in {left} day(s)",
+        )
+    return left
+
+
+def _term_sort_key(offering_id: str) -> int:
+    t = term_for_offering(offering_id) or {}
+    try:
+        return int(t.get("sort_key") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def latest_term_offering(offering_ids: list[str]) -> str | None:
+    """Of several offerings (a course a student holds in more than one term),
+    the one in the LATEST term. PostgREST returns them in no particular order,
+    so "the first" is not an answer."""
+    if not offering_ids:
+        return None
+    return max(offering_ids, key=_term_sort_key)
 
 
 def current_term(today: date | None = None) -> dict | None:
@@ -175,6 +245,26 @@ def user_enrolled_course_ids(user_id: str) -> set[str]:
     return {o["course_id"] for o in offs if o.get("course_id")}
 
 
+def _class_offering_id(course_id: str, term_id: str) -> str | None:
+    """The one offering of (course, term) that enrollments attach to: the
+    sectionless row, else the oldest row. One read when the term has a
+    sectionless row (the usual shape); a second only for a term without one,
+    where "first by section code" would be a different row from the one the
+    term's enrollments were always filed under."""
+    filters = {"course_id": f"eq.{course_id}", "term_id": f"eq.{term_id}"}
+    rows = table("course_offerings").select(
+        "id,section", filters=filters, order=_CLASS_OFFERING_ORDER, limit=1,
+    )
+    if not rows:
+        return None
+    if not rows[0].get("section"):
+        return rows[0]["id"]
+    oldest = table("course_offerings").select(
+        "id", filters=filters, order="created_at.asc", limit=1,
+    )
+    return (oldest or rows)[0]["id"]
+
+
 def resolve_offering(
     course_id: str,
     term_id: str | None = None,
@@ -208,14 +298,9 @@ def resolve_offering(
         term_id = t["id"] if t else None
 
     if term_id:
-        rows = table("course_offerings").select(
-            "id",
-            filters={"course_id": f"eq.{course_id}", "term_id": f"eq.{term_id}"},
-            order="created_at.asc",
-            limit=1,
-        )
-        if rows:
-            return rows[0]["id"]
+        found = _class_offering_id(course_id, term_id)
+        if found:
+            return found
 
     if create and term_id:
         new_id = str(uuid.uuid4())
@@ -234,14 +319,9 @@ def resolve_offering(
             # section) rejected a second offering for (course, term) — both
             # inserts defaulted section to ''. The winner's row exists now —
             # return it.
-            rows = table("course_offerings").select(
-                "id",
-                filters={"course_id": f"eq.{course_id}", "term_id": f"eq.{term_id}"},
-                order="created_at.asc",
-                limit=1,
-            )
-            if rows:
-                return rows[0]["id"]
+            found = _class_offering_id(course_id, term_id)
+            if found:
+                return found
             raise
 
     if not fallback:
@@ -297,6 +377,16 @@ def course_offering_ids(course_id: str | None) -> list[str] | None:
             "id", filters={"course_id": f"eq.{course_id}"},
             limit=_OFFERING_SCAN_LIMIT,
         )
+        if total > len(rows or []):
+            # Past the cap the course carries registrar sections (the
+            # offerings sync stamps `source` on those and on nothing else).
+            # Nothing is ever filed under one: every writer resolves to the
+            # term's class row. So the class rows alone are the complete
+            # keyspace, and a small one.
+            rows, total = table("course_offerings").select_with_count(
+                "id", filters={"course_id": f"eq.{course_id}", "source": "is.null"},
+                limit=_OFFERING_SCAN_LIMIT,
+            )
     except Exception:
         # WARNING, not debug. This is a real failure on a request path, and at
         # debug it is invisible in production — a transient PostgREST outage
@@ -311,7 +401,7 @@ def course_offering_ids(course_id: str | None) -> list[str] | None:
     ids = [r["id"] for r in (rows or []) if r.get("id")]
     if total > len(ids):
         logger.warning(
-            "academics: course=%s has %s offerings, over the %s scan cap; "
+            "academics: course=%s has %s class offerings, over the %s scan cap; "
             "reporting the scope unknown rather than a partial one",
             course_id, total, _OFFERING_SCAN_LIMIT,
         )
@@ -482,6 +572,7 @@ def clear_academics_caches() -> None:
     cached mappings are immutable."""
     offering_course_id.cache_clear()
     _term_for_offering_cached.cache_clear()
+    _term_cover_checked.clear()
 
 
 def user_enrollment_ids(user_id: str) -> list[dict]:
@@ -607,19 +698,94 @@ def school_peer_user_ids(user_id: str) -> set[str]:
     }
 
 
+class CourseAtAnotherSchool(Exception):
+    """An enrollment refused by :func:`require_courses_in_account_school`:
+    ``course_id`` is at a school the account is not in. The route decides the
+    status and the sentence; nothing was written."""
+
+    def __init__(self, course_id: str):
+        super().__init__(f"course {course_id} is at another school")
+        self.course_id = course_id
+
+
+def require_courses_in_account_school(
+    user_id: str, course_ids: list[str], *, school_of: dict[str, str | None] | None = None,
+) -> None:
+    """Refuse an enrollment in a course at a school the account is not in
+    (security finding M6). Reads only; raises :class:`CourseAtAnotherSchool`
+    for the first course that does not fit.
+
+    An account belongs to one school: the school of the courses it is enrolled
+    in (``enrollments`` -> ``course_offerings.course_id`` ->
+    ``courses.school_id``, the same derivation as :func:`school_peer_user_ids`
+    and the chunk pool's ``app_auth.chunk_in_reader_school``). Enrollment is
+    what the class aggregates, the school directory and the shared chunk pool
+    key on, so without this "my school" was whatever a student enrolled into.
+
+    The rule: among the account's enrollments in courses that HAVE a school,
+    there is at most one school.
+
+    * An account with no such enrollment may pick any school; its first
+      course with a school fixes it, also for the rest of ``course_ids`` (one
+      onboarding submit).
+    * A course with no school recorded (``school_id`` NULL) is outside the
+      rule: anyone may join it and it fixes nothing. That opens no school's
+      data: ``chunk_in_reader_school`` matches NULL only to NULL, and
+      :func:`school_peer_user_ids` ignores it, so such an enrollment reads
+      the schoolless pool alone. Holding it to the rule would refuse real
+      students on a catalog where only some courses have their school set
+      (the admin seeder's fallback school produces exactly that mix).
+    * An account that already spans schools (rows older than the rule) may
+      still add courses at each school it holds, and at no other.
+    * An id the catalog does not have is skipped: the caller's own "course
+      not found" answers it.
+
+    ``school_of`` is ``{course id: school id}`` for courses the caller has
+    already read from the catalog; only the others are read here.
+
+    The database holds the same rule for a student's token
+    (``trg_enrollments_account_school``); this is what turns it into a 4xx
+    before anything is written. Service-role writers (the admin seeder, the
+    account copy) are exempt in both places.
+    """
+    wanted = [c for c in dict.fromkeys(course_ids or []) if c]
+    if not user_id or not wanted:
+        return
+    held = user_enrolled_course_ids(user_id)
+    school_of = dict(school_of or {})
+    unread = sorted((held | set(wanted)) - set(school_of))
+    if unread:
+        rows = table("courses").select(
+            "id,school_id",
+            filters={"id": f"in.({','.join(pg_quote_value(c) for c in unread)})"},
+        ) or []
+        school_of.update({r["id"]: r.get("school_id") for r in rows if r.get("id")})
+    schools = {school_of[c] for c in held if school_of.get(c) is not None}
+    for course_id in wanted:
+        school = school_of.get(course_id)
+        if school is None:
+            continue  # not in the catalog, or a course with no school
+        if not schools:
+            schools = {school}
+        elif school not in schools:
+            raise CourseAtAnotherSchool(course_id)
+
+
 def enrollment_id_for(user_id: str, course_id: str, *, create: bool = False) -> str | None:
     """Resolve (user, abstract course) → the user's current-term enrollment id.
 
     Prefer the user's enrollment in the course's current-term offering, else
-    their only offering of the course. With ``create=True``, ensure an offering
-    (current term) and an enrollment row exist so a write never silently drops.
+    the one in the latest term they hold the course in. With ``create=True``, ensure an offering
+    (current term) and an enrollment row exist so a write never silently drops;
+    a course at a school the account is not in raises
+    :class:`CourseAtAnotherSchool` first (nothing is created).
     """
     if not user_id or not course_id:
         return None
 
     offering_ids = user_offering_ids_for_course(user_id, course_id)
     if offering_ids:
-        chosen = offering_ids[0]
+        chosen = latest_term_offering(offering_ids) or offering_ids[0]
         cur = current_term()
         cur_id = cur["id"] if cur else None
         if cur_id:
@@ -639,6 +805,7 @@ def enrollment_id_for(user_id: str, course_id: str, *, create: bool = False) -> 
     if not create:
         return None
 
+    require_courses_in_account_school(user_id, [course_id])
     offering_id = resolve_offering(course_id, create=True)
     if not offering_id:
         return None

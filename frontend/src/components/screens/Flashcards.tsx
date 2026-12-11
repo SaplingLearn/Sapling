@@ -35,13 +35,17 @@
  * enters with the Study tools' `tool-enter` fade.
  */
 import React from "react";
+import { motion } from "framer-motion";
 
 import { BackLink } from "../BackLink";
+import { ReturnBackLink } from "../ReturnBackLink";
 import { AIDisclaimerChip } from "../chat/AIDisclaimerChip";
 import { Icon } from "../Icon";
 import { CoursePicker } from "../study/CoursePicker";
 import fc from "./Flashcards.module.css";
-import { FlashcardsSkeleton } from "../Skeleton";
+import { useMotionPresets } from "@/lib/motion";
+import { SkeletonBlock } from "../SkeletonBlock";
+import loadingStyles from "../flashcards/FlashcardsLoading.module.css";
 import { useUser } from "@/context/UserContext";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useLatestRequest } from "@/lib/useLatestRequest";
@@ -54,7 +58,9 @@ import { useFlashcardsPage, useTermCourses, type FlashcardsPageState } from "../
 import type { StartProgress } from "../flashcards/home/useStart";
 import { Review } from "../flashcards/review/Review";
 import rv from "../flashcards/review/review.module.css";
+import { ReviewSkeleton } from "../flashcards/review/ReviewSkeleton";
 import { studyHref } from "@/lib/toolHrefs";
+import { useIsNavHidden } from "@/lib/useNavHidden";
 
 export function Flashcards({
   now,
@@ -75,6 +81,7 @@ export function Flashcards({
       <PageHeader
         isMobile={isMobile}
         courses={term.courses}
+        coursesLoading={!term.coursesReady && !term.coursesFailed}
         courseId={page.courseId}
         onCourse={page.pick}
         place={page.place}
@@ -92,6 +99,7 @@ export function Flashcards({
 
 function PageBody({ page }: { page: FlashcardsPageState }) {
   const { view, courseId, model, exams, sets, draft, dispatch, progress, running, notice } = page;
+  const studyHidden = useIsNavHidden()("/study");
   switch (view.kind) {
     case "review":
       return (
@@ -104,6 +112,7 @@ function PageBody({ page }: { page: FlashcardsPageState }) {
           onAllSets={page.leaveReview}
           initial={page.session.initial}
           onProgress={page.session.onProgress}
+          studyHref={studyHidden ? null : studyHref(courseId || null)}
         />
       );
     case "arriving":
@@ -167,11 +176,13 @@ function PageBody({ page }: { page: FlashcardsPageState }) {
  * field gives way to what is being reviewed or built, and Import to the way
  * back.
  */
-function PageHeader({
-  isMobile, courses, courseId, onCourse, place, onBack, importTopic, onImported,
+export function PageHeader({
+  isMobile, courses, coursesLoading, courseId, onCourse, place, onBack, importTopic, onImported,
 }: {
   isMobile: boolean;
   courses: EnrolledCourse[];
+  /** The course list is still on its way: hold the field's place. */
+  coursesLoading: boolean;
   courseId: string;
   onCourse: (id: string) => void;
   /** null on the home. */
@@ -187,10 +198,13 @@ function PageHeader({
   return (
     <>
       <header className={fc.head}>
-        <h1 className="h-serif" style={{ margin: 0, fontSize: isMobile ? 34 : 42, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--text)" }}>Flashcards</h1>
+        <h1 className={`h-serif ${fc.title} ${isMobile ? fc.titleMobile : ""}`}>Flashcards</h1>
         {place && <span className={fc.deckName} data-testid="flashcards-deck-name">{place.label}</span>}
         {!place && courses.length > 0 && (
           <CoursePicker courses={courses} value={courseId} onChange={onCourse} fullWidth={isMobile} />
+        )}
+        {!place && courses.length === 0 && coursesLoading && (
+          <SkeletonBlock className={loadingStyles.picker} />
         )}
         <div className={fc.actions}>
           <AIDisclaimerChip />
@@ -204,7 +218,7 @@ function PageHeader({
               hub (on the course this page is showing). */}
           {place
             ? <BackLink label={place.back} ariaLabel={place.backLabel} onClick={onBack} />
-            : <BackLink href={studyHref(courseId || null)} label="Study" />}
+            : <ReturnBackLink href={studyHref(courseId || null)} label="Study" />}
         </div>
       </header>
       <FlashcardImportModal
@@ -259,15 +273,17 @@ const NO_DOCUMENTS: LibraryDocument[] = [];
 
 /** Arrived with `start=1`: the deck is loading, or its cards are being made. */
 function Arriving({ progress }: { progress: StartProgress | null }) {
-  if (!progress) return <div className={rv.stage}><FlashcardsSkeleton /></div>;
+  const m = useMotionPresets();
+  if (!progress) return <ReviewSkeleton />;
   return (
     <div className={rv.stage}>
-      <div className={rv.message} role="status">
-        <div className="h-serif" style={{ fontSize: "var(--fs-2xl)", color: "var(--text)" }}>Making cards for {progress.name}…</div>
-        <div style={{ marginTop: 6 }}>
+      {/* Replaces the skeleton once the deck is known to be in the making. */}
+      <motion.div className={rv.message} role="status" variants={{ hidden: m.fade.initial, shown: m.fade.animate }} initial="hidden" animate="shown" transition={m.fade.transition}>
+        <div className={`h-serif ${fc.messageTitle}`}>Making cards for {progress.name}…</div>
+        <div className={fc.messageBody}>
           {progress.of > 1 ? `${progress.at} of ${progress.of}. ` : ""}From your course material. Review starts as soon as they&apos;re ready.
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }
@@ -275,13 +291,14 @@ function Arriving({ progress }: { progress: StartProgress | null }) {
 /** The card list could not be read. Offering the map now would call every
  *  concept "no cards yet" and generate over a deck that is really there. */
 function LoadFailed({ onRetry }: { onRetry: () => void }) {
+  const m = useMotionPresets();
   return (
     <div className={rv.stage}>
-      <div className={rv.message} role="alert">
-        <div className="h-serif" style={{ fontSize: "var(--fs-2xl)", color: "var(--text)" }}>Couldn&apos;t load your flashcards</div>
-        <div style={{ marginTop: 6 }}>Check your connection and try again.</div>
-        <button type="button" className="btn btn--primary" style={{ marginTop: 16 }} onClick={onRetry}>Try again</button>
-      </div>
+      <motion.div className={rv.message} role="alert" variants={m.list.item} initial="hidden" animate="shown">
+        <div className={`h-serif ${fc.messageTitle}`}>Couldn&apos;t load your flashcards</div>
+        <div className={fc.messageBody}>Check your connection and try again.</div>
+        <button type="button" className={`btn btn--primary ${fc.messageAction}`} onClick={onRetry}>Try again</button>
+      </motion.div>
     </div>
   );
 }

@@ -80,7 +80,6 @@ export interface ScopeOptionInput {
   /** The course the current scope sits in, or null for "No Course". */
   scopeCourseId: string | null;
   /** How many documents are in the Trash, for its option's count. */
-  trashCount: number;
   go: (loc: Loc) => void;
 }
 
@@ -97,12 +96,13 @@ export interface ScopeOptionModel {
 const plural = (n: number) => `${n} ${n === 1 ? "document" : "documents"}`;
 
 /**
- * All Documents, then one per course, then No Course, then the Trash — each
- * with its count. The Trash used to be a button beside the switcher; owner's
- * call 2026-11-25 moved it in here, last, so the row holds one scope control.
+ * All Documents, then one per course, then No Course — each with its count.
+ * The Trash was briefly one of these (owner's call 2026-11-25, to keep the
+ * row to one scope control) and went back out a day later; see the note on
+ * the return below. It takes no `trashCount` because of that.
  */
 export function scopeOptions({
-  documents, courses, loc, scopeCourseId, trashCount, go,
+  documents, courses, loc, scopeCourseId, go,
 }: ScopeOptionInput): ScopeOptionModel[] {
   const { kind } = parseLoc(loc);
   const isTrash = kind === "trash";
@@ -131,14 +131,8 @@ export function scopeOptions({
     pick: () => go("c:none"),
   };
 
-  const trash: ScopeOptionModel = {
-    id: "Trash",
-    sub: `Deleted after 30 days · ${plural(trashCount)}`,
-    color: null,
-    on: isTrash,
-    pick: () => go("trash"),
-    trash: true,
-  };
-
-  return [all, ...perCourse, none, trash];
+  // The Trash is NOT one of these. It is its own chip beside the switcher
+  // (`LibraryScopeBar.TrashButton`, the handoff's `trashBtn`), because it is a
+  // drop target — something a menu item cannot be. Owner's call 2026-11-26.
+  return [all, ...perCourse, none];
 }

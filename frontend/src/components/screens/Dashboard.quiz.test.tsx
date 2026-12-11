@@ -27,13 +27,19 @@ vi.mock("@/context/UserContext", () => ({
 
 vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: vi.fn(() => false) }));
 
+// The paths this student's flags hide (lib/useNavHidden.ts); none by default.
+const navHidden = vi.hoisted(() => ({ paths: new Set<string>() }));
+vi.mock("@/lib/useNavHidden", () => ({ useIsNavHidden: () => (path: string) => navHidden.paths.has(path.split(/[?#]/)[0]) }));
+
 // Exercise both shell layouts.
 const layoutState = vi.hoisted(() => ({ pref: "topnav" }));
 vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => [layoutState.pref, vi.fn()] }));
 
-vi.mock("../graph/KnowledgeGraph", () => ({ KnowledgeGraph: () => null }));
+// The stage's concept box toasts its add/delete; the app always has the provider.
+vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
+vi.mock("../graph/KnowledgeGraph", () => ({ useGraphColorMode: () => ["course", () => {}], KnowledgeGraph: () => null }));
 vi.mock("../ManageCoursesModal", () => ({ ManageCoursesModal: () => null }));
-vi.mock("../Skeleton", () => ({ DashboardSkeleton: () => null }));
+vi.mock("../dashboard/DashboardSkeleton", () => ({ DashboardSkeleton: () => null }));
 vi.mock("../MiniStat", () => ({ MiniStat: () => null }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
 
@@ -91,6 +97,7 @@ function apiNode(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   layoutState.pref = "topnav";
+  navHidden.paths = new Set();
   searchParams = new URLSearchParams();
   window.localStorage.clear();
   globalThis.ResizeObserver = class {
@@ -125,6 +132,16 @@ describe("Dashboard — suggest card entry (?suggest=<name>)", () => {
       "/quiz?concept=node-recursion&from=dashboard&return=%2Fdashboard",
     );
   });
+
+  it("offers no quiz while Quiz is hidden (hide_quiz): no suggest card, no Quiz item in today's plan", async () => {
+    navHidden.paths = new Set(["/quiz"]);
+    searchParams = new URLSearchParams("suggest=recursion");
+    render(<Dashboard />);
+    await screen.findByText(/concepts? across/);
+    expect(screen.queryByText("Start quiz")).toBeNull();
+    expect(screen.queryByText("Try this next:")).toBeNull();
+    expect(screen.queryByTestId("dashboard-plan-quiz")).toBeNull();
+  });
 });
 
 describe("Dashboard — simplified actions", () => {
@@ -134,7 +151,7 @@ describe("Dashboard — simplified actions", () => {
         layoutState.pref = layout;
         vi.mocked(useIsMobile).mockReturnValue(mobile);
         render(<Dashboard />);
-        await screen.findByText(/concepts across/);
+        await screen.findByText(/concepts? across/);
         expect(screen.queryByTestId("dashboard-review-due")).toBeNull();
         expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
         expect(screen.queryByRole("button", { name: /Review what's due/ })).toBeNull();

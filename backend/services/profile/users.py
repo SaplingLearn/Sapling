@@ -7,7 +7,8 @@ route answers as a 404.
 import httpx
 
 from db.connection import table
-from services.encryption import bind, decrypt_if_present
+from services.encryption import bind, decrypt_if_present, encrypt_if_present
+from services.session_modes import NOT_REVIEW
 from services.profile.errors import UserNotFound
 
 
@@ -17,9 +18,23 @@ _USERS_COLS = "id,email,streak_count,created_at"
 # Profile columns live on `user_profiles` (1:1 with users). 🔒 = encrypted at rest.
 _PROFILE_COLS = (
     "user_id,username,name,first_name,last_name,avatar_url,"
-    "year,majors,minors,bio,location,website,learning_style"
+    "year,majors,minors,bio,location,website"
 )
 _PROFILE_ENCRYPTED = ("name", "first_name", "last_name", "bio", "location")
+
+
+def name_columns(user_id: str, display_name: str) -> dict:
+    """The three 🔒 name columns for a display name the student typed.
+
+    `name` is what the app shows. `first_name` (the "Hi {{first_name}}" of an
+    email) and `last_name` follow it, split at the first space the way sign-in
+    splits a Google name, so a renamed student is not greeted by the old one.
+    """
+    first, _, last = display_name.partition(" ")
+    return {
+        column: encrypt_if_present(value, bind=bind("user_profiles", column, user_id))
+        for column, value in (("name", display_name), ("first_name", first), ("last_name", last))
+    }
 
 
 # Postgres foreign_key_violation. PostgREST answers it with a 409, the same
@@ -89,12 +104,39 @@ def _get_or_create_row(name: str, columns: str, user_id: str) -> dict:
     return rows[0]
 
 
-def _get_or_create_profile(user_id: str) -> dict:
-    """Return the decrypted user_profiles row, creating it if missing."""
-    row = _get_or_create_row("user_profiles", _PROFILE_COLS, user_id)
+def _read_row(name: str, columns: str, user_id: str) -> dict:
+    """The 1:1 `user_id`-keyed row of `name`, or ``{}`` — never created.
+
+    The read half of :func:`_get_or_create_row`, for the paths that only
+    PROJECT a row and must not write one (#678 item 2). A missing row is an
+    empty dict rather than a stub: every caller here reads it with
+    ``.get(col)`` and a column default, so "no row yet" and "a row holding
+    the defaults" render identically — which is what makes not creating it
+    safe, and what the created row would have held anyway.
+
+    No `{"user_id": ...}` key either, for the reason #723 took it off
+    `_get_or_create_row`: a dict that looks like a row is how a caller ends
+    up believing it has one.
+    """
+    rows = table(name).select(columns, filters={"user_id": f"eq.{user_id}"})
+    return rows[0] if rows else {}
+
+
+def _decrypt_profile(row: dict, user_id: str) -> dict:
     for col in _PROFILE_ENCRYPTED:
         row[col] = decrypt_if_present(row.get(col), bind=bind("user_profiles", col, user_id))
     return row
+
+
+def _get_or_create_profile(user_id: str) -> dict:
+    """Return the decrypted user_profiles row, creating it if missing."""
+    return _decrypt_profile(_get_or_create_row("user_profiles", _PROFILE_COLS, user_id), user_id)
+
+
+def _read_profile(user_id: str) -> dict:
+    """The decrypted user_profiles row, or ``{}``. Read-only (#678 item 2)."""
+    row = _read_row("user_profiles", _PROFILE_COLS, user_id)
+    return _decrypt_profile(row, user_id) if row else row
 
 
 def _live_user_or_404(user_id: str, cols: str = "id") -> dict:
@@ -118,6 +160,10 @@ def _get_user_or_404(user_id: str) -> dict:
     on `user_profiles` (migration 0024). We read both and merge so callers keep the
     same flat dict they relied on before the split.
 
+    Creates the profile row if it is missing, so this is for the paths that
+    are about to WRITE one (the profile PATCHes, the owner's own export). The
+    cross-user read uses :func:`_public_user_or_404` instead (#678 item 2).
+
     A soft-deleted account is a 404 (`_live_user_or_404`). For the public read
     that is the whole fix. The other callers are behind `require_self`, whose
     account-state check refuses a deleted account's session — but that state is
@@ -126,12 +172,40 @@ def _get_user_or_404(user_id: str) -> dict:
     deleted session can still reach them; this filter is what turns those into
     a 404 too (and keeps the profile/settings rows from being re-created).
     """
+    identity = _identity_or_404(user_id)
+    # Merge profile fields onto the identity row (id/email/streak/created_at win).
+    return {**_get_or_create_profile(user_id), **identity}
+
+
+def _identity_or_404(user_id: str) -> dict:
+    """The LIVE `users` row's identity columns, decrypted, or a 404.
+
+    Read FIRST by both callers below: a deleted or missing account must 404
+    without the profile read (and, for `_get_user_or_404`, without creating
+    the profile row of an account that is gone).
+    """
     user = dict(_live_user_or_404(user_id, _USERS_COLS))
     user["email"] = decrypt_if_present(user.get("email"), bind=bind("users", "email", user_id))
-    profile = _get_or_create_profile(user_id)
-    # Merge profile fields onto the identity row (id/email/streak/created_at win).
-    merged = {**profile, **user}
-    return merged
+    return user
+
+
+def _public_user_or_404(user_id: str) -> dict:
+    """:func:`_get_user_or_404`'s read-only twin, for a CROSS-USER projection.
+
+    `GET /api/profile/{user_id}` is readable by any viewer, signed in or not
+    (#134), and it used to run `_get_user_or_404` — so viewing a profile
+    CREATED the target's missing `user_profiles` row (and, through
+    `_get_or_create_settings`, their `user_settings` row), before the viewer
+    was even looked at (#678 item 2). An unauthenticated GET that writes two
+    rows per never-onboarded account id is a write anyone can drive from
+    outside; and because the created rows hold nothing but defaults, the
+    projection reads exactly the same without them.
+
+    The target's own first-party paths (onboarding, the settings GET, every
+    profile PATCH) still create the rows when they need one.
+    """
+    identity = _identity_or_404(user_id)
+    return {**_read_profile(user_id), **identity}
 
 
 _SETTINGS_COLS = (
@@ -152,6 +226,13 @@ _SETTINGS_ETAG_VERSION = "2"
 
 def _get_or_create_settings(user_id: str) -> dict:
     return _get_or_create_row("user_settings", _SETTINGS_COLS, user_id)
+
+
+def _read_settings(user_id: str) -> dict:
+    """The user_settings row, or ``{}``. Read-only (#678 item 2): every reader
+    of this dict already defaults its keys (`profile_visibility` falls back to
+    'public', an unset cosmetic slot is simply absent)."""
+    return _read_row("user_settings", _SETTINGS_COLS, user_id)
 
 
 def _get_user_roles(user_id: str) -> list:
@@ -178,7 +259,7 @@ def _get_user_stats(user_id: str) -> dict:
     )
     streak = effective_streak(user[0] if user else None)
 
-    sessions = table("sessions").select("id", filters={"user_id": f"eq.{user_id}"})
+    sessions = table("sessions").select("id", filters={"user_id": f"eq.{user_id}", **NOT_REVIEW})
     session_count = len(sessions) if sessions else 0
 
     docs = table("documents").select("id", filters={"user_id": f"eq.{user_id}"})

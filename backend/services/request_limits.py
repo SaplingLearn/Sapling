@@ -34,6 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple, Optional, Union
 
 import anyio
+import anyio.to_thread
 from fastapi import HTTPException, UploadFile
 
 logger = logging.getLogger("sapling.request_limits")
@@ -47,6 +48,10 @@ HITS_TABLE = "rate_limit_hits"
 # "ocr:<user_id>"). Process-local: the `stateless_rate_limit` flag moves it
 # to Postgres for multi-replica deployments.
 _rate_state: dict[str, list[float]] = {}
+#: Guards a memory claim's whole read/copy/write and a memory refund: a claim
+#: publishes a filtered COPY of the bucket, so a refund that removed its slot
+#: from the old list between the copy and the write would be undone by it.
+_memory_lock = threading.Lock()
 
 
 class DbSlot(NamedTuple):
@@ -72,6 +77,11 @@ class RateLimitClaim(NamedTuple):
 
 
 def _claim_memory(key: str, limit: int, window_sec: int) -> RateLimitClaim:
+    with _memory_lock:
+        return _claim_memory_locked(key, limit, window_sec)
+
+
+def _claim_memory_locked(key: str, limit: int, window_sec: int) -> RateLimitClaim:
     now = time.time()
     bucket = [t for t in _rate_state.get(key, []) if now - t < window_sec]
     if len(bucket) >= limit:
@@ -302,13 +312,16 @@ def refund_rate_limit(key: str, slot) -> None:
         except Exception:
             logger.warning("stateless_rate_limit: refund not submitted", exc_info=True)
         return
-    bucket = _rate_state.get(key)
-    if not bucket:
-        return
-    try:
-        bucket.remove(slot)
-    except ValueError:
-        pass
+    with _memory_lock:
+        bucket = _rate_state.get(key)
+        if not bucket:
+            return
+        try:
+            bucket.remove(slot)
+        except ValueError:
+            # The slot already aged out of the window (a claim pruned it) or
+            # was never recorded: nothing to give back, as the docstring says.
+            pass
 
 
 # ── Abuse guards: one call per route, a friendly 429 ─────────────────────────

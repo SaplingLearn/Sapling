@@ -54,7 +54,6 @@ def sessions(place: Placement) -> list[dict]:
             "offering_id": place.enrolled.offering_id,
             "mode": session.mode,
             "topic": concept.name,
-            "name": session.name,
             "summary_json": {"bullets": [
                 f"Went back over {concept.name} from its definition",
                 "Worked one example step by step",

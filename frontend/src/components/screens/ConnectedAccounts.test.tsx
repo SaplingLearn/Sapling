@@ -1,27 +1,42 @@
 // @vitest-environment jsdom
 /** #770: the Gradescope card reports the connection STATE, not row existence. */
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 const toast = vi.hoisted(() => ({
   show: vi.fn(), dismiss: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn(),
 }));
 vi.mock("@/components/ToastProvider", () => ({ useToast: () => toast }));
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1", userReady: true }) }));
-vi.mock("@/lib/api", () => ({ getGradescopeStatus: vi.fn(), deleteGradescopeCredentials: vi.fn() }));
+vi.mock("@/lib/api", () => ({ getCourses: vi.fn(), listGradescopeCourses: vi.fn(), getGradescopeStatus: vi.fn(), deleteGradescopeCredentials: vi.fn() }));
 vi.mock("next/link", () => ({
   default: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock("@/components/TopBar", () => ({ TopBar: () => null }));
 vi.mock("@/components/Gradebook/GradescopeSyncModal", () => ({ GradescopeSyncModal: () => null }));
+vi.mock("@/lib/gradescopeMatching", () => ({ syncMatchingGradescopeCourses: vi.fn() }));
 
 import { ConnectedAccounts } from "./ConnectedAccounts";
-import { getGradescopeStatus } from "@/lib/api";
+import { getCourses, getGradescopeStatus, listGradescopeCourses } from "@/lib/api";
+import { syncMatchingGradescopeCourses } from "@/lib/gradescopeMatching";
+
+beforeEach(() => { vi.mocked(getCourses).mockResolvedValue({ courses: [] }); });
 
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 describe("ConnectedAccounts Gradescope card", () => {
+  it("syncs matching courses without a manual course picker", async () => {
+    vi.mocked(getGradescopeStatus).mockResolvedValue({ has_credentials: true, auth_mode: "cookies", last_synced_at: null });
+    vi.mocked(listGradescopeCourses).mockResolvedValue({ courses: [] });
+    vi.mocked(syncMatchingGradescopeCourses).mockResolvedValue({ synced: 1, failed: 0, unmatched: 1 });
+    render(<ConnectedAccounts />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("1 course synced.");
+    expect(syncMatchingGradescopeCourses).toHaveBeenCalledWith("u1", [], []);
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
   it("shows rejected credentials as needing a reconnect, not as connected", async () => {
     vi.mocked(getGradescopeStatus).mockResolvedValue({
       has_credentials: true, auth_mode: "cookies", last_synced_at: null,
@@ -75,5 +90,20 @@ describe("ConnectedAccounts Gradescope card", () => {
     render(<ConnectedAccounts />);
     expect(await screen.findByText("Couldn't check status")).toBeInTheDocument();
     expect(screen.queryByText("Not connected")).not.toBeInTheDocument();
+  });
+});
+
+describe("ConnectedAccounts sits inside Settings", () => {
+  it("draws the Settings section list, with Connected accounts as the current one", async () => {
+    vi.mocked(getGradescopeStatus).mockResolvedValue({
+      has_credentials: false, auth_mode: null, last_synced_at: null,
+      state: "disconnected", needs_reauth: false, connected: false, last_sync_error: null,
+    });
+    render(<ConnectedAccounts />);
+    const nav = screen.getByRole("navigation", { name: "Settings" });
+    expect(nav).toHaveTextContent("Profile");
+    expect(nav).toHaveTextContent("Connected accounts");
+    expect(screen.getByRole("heading", { name: "Connected accounts" })).toBeInTheDocument();
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
   });
 });

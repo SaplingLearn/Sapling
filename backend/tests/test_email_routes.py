@@ -86,6 +86,22 @@ def test_unsubscribe_get_renders_a_form_and_writes_nothing(unsub_tables):
     unsub_tables["email_suppressions"].upsert.assert_not_called()
 
 
+@pytest.mark.parametrize("method,query", [("get", "?t={token}"), ("post", "?t={token}"),
+                                          ("get", "?t=abc")])
+def test_unsubscribe_pages_cannot_be_framed(unsub_tables, method, query):
+    """The confirm page is a one-button form acting on the token in its URL:
+    another site must not be able to frame it and clickjack the button."""
+    token = email_service.unsubscribe_token("a@bu.edu")
+    r = getattr(client, method)("/api/email/unsubscribe" + query.format(token=token))
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["x-content-type-options"] == "nosniff"
+    csp = r.headers["content-security-policy"]
+    assert "frame-ancestors 'none'" in csp and "default-src 'none'" in csp
+    # Nothing the page needs is refused: its inline style and its own form.
+    assert "style-src 'unsafe-inline'" in csp and "form-action 'self'" in csp
+    assert "<script" not in r.text
+
+
 def test_unsubscribe_post_suppresses_the_hash(unsub_tables):
     token = email_service.unsubscribe_token("a@bu.edu")
     r = client.post(f"/api/email/unsubscribe?t={token}")

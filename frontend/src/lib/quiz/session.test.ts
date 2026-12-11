@@ -1,14 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  DISMISSED_KEY,
-  QUEUE_COUNT,
   QUEUE_MAX,
   STORAGE_KEY,
-  clearDismissed,
   clearSession,
-  dismissAttempt,
-  isDismissed,
   loadSession,
   persistSession,
   saveSession,
@@ -42,7 +37,6 @@ afterEach(() => {
 describe("constants", () => {
   it("caps a queued session at get_recommendations' own limit", () => {
     expect(QUEUE_MAX).toBe(5);
-    expect(QUEUE_COUNT).toBe(3);
   });
 });
 
@@ -51,6 +45,20 @@ describe("saveSession / loadSession", () => {
     const s = session("active");
     saveSession(s);
     expect(loadSession()).toEqual(s);
+  });
+
+  it("round-trips each question's stated confidence (learning-loop spec §13 A132)", () => {
+    const base = session("active");
+    const question = { id: 1, question: "Q1?", options: [{ label: "A", text: "a" }], difficulty: "medium" };
+    const s: QuizSession = {
+      ...base,
+      items: [
+        { index: 0, question, selectedIndex: null, verdict: null, flagged: false, confidence: "fairly_sure" },
+        { index: 1, question: { ...question, id: 2 }, selectedIndex: null, verdict: null, flagged: false, confidence: null },
+      ],
+    };
+    persistSession(s);
+    expect(loadSession()?.items.map(i => i.confidence)).toEqual(["fairly_sure", null]);
   });
 
   it("returns null when nothing is stored", () => {
@@ -156,58 +164,41 @@ describe("persistSession", () => {
   });
 });
 
-describe("dismissed attempts", () => {
-  it("remembers a discard and forgets it on clear", () => {
-    expect(isDismissed("a-1")).toBe(false);
-    dismissAttempt("a-1");
-    expect(isDismissed("a-1")).toBe(true);
-    clearDismissed();
-    expect(isDismissed("a-1")).toBe(false);
-  });
-
-  it("de-duplicates and caps the list", () => {
-    dismissAttempt("a-1");
-    dismissAttempt("a-1");
-    expect(JSON.parse(window.localStorage.getItem(DISMISSED_KEY) as string)).toEqual(["a-1"]);
-
-    for (let i = 0; i < 60; i += 1) dismissAttempt(`x-${i}`);
-    const stored = JSON.parse(window.localStorage.getItem(DISMISSED_KEY) as string) as string[];
-    expect(stored.length).toBe(50);
-    expect(stored[0]).toBe("x-59");
-  });
-
-  it("ignores an empty id and a corrupted list", () => {
-    dismissAttempt("");
-    expect(window.localStorage.getItem(DISMISSED_KEY)).toBeNull();
-    window.localStorage.setItem(DISMISSED_KEY, '"nope"');
-    expect(isDismissed("a-1")).toBe(false);
-  });
-});
-
 describe("prefs", () => {
   it("has exactly the two feedback modes and nothing else hardcoded", () => {
     expect(FEEDBACK_MODES).toEqual(["as-you-go", "at-end"]);
   });
 
   it("defaults to no remembered count/difficulty and at-end feedback", () => {
-    expect(loadPrefs()).toEqual({ count: null, difficulty: null, feedback: "at-end" });
+    expect(loadPrefs()).toEqual({
+      count: null, difficulty: null, feedback: "at-end", sessionMode: "practice",
+    });
   });
 
   it("round-trips", () => {
-    savePrefs({ count: 10, difficulty: "hard", feedback: "as-you-go" });
-    expect(loadPrefs()).toEqual({ count: 10, difficulty: "hard", feedback: "as-you-go" });
+    savePrefs({ count: 10, difficulty: "hard", feedback: "as-you-go", sessionMode: "exam_twin" });
+    expect(loadPrefs()).toEqual({
+      count: 10, difficulty: "hard", feedback: "as-you-go", sessionMode: "exam_twin",
+    });
   });
 
   it("drops a remembered value the live config no longer offers", () => {
     savePrefs({ count: 15, difficulty: "impossible", feedback: "as-you-go" });
-    expect(loadPrefs(CONFIG)).toEqual({ count: null, difficulty: null, feedback: "as-you-go" });
-    // Without a config to check against, the stored value is left alone.
-    expect(loadPrefs()).toEqual({ count: 15, difficulty: "impossible", feedback: "as-you-go" });
+    expect(loadPrefs(CONFIG)).toEqual({
+      count: null, difficulty: null, feedback: "as-you-go", sessionMode: "practice",
+    });
+    // Without a config to check against, the stored value is left alone —
+    // sessionMode still defaults when the stored record omitted it.
+    expect(loadPrefs()).toEqual({
+      count: 15, difficulty: "impossible", feedback: "as-you-go", sessionMode: "practice",
+    });
   });
 
   it("keeps a remembered value the config still offers", () => {
     savePrefs({ count: 3, difficulty: "adaptive", feedback: "at-end" });
-    expect(loadPrefs(CONFIG)).toEqual({ count: 3, difficulty: "adaptive", feedback: "at-end" });
+    expect(loadPrefs(CONFIG)).toEqual({
+      count: 3, difficulty: "adaptive", feedback: "at-end", sessionMode: "practice",
+    });
   });
 
   it("falls back for a corrupted or hostile record", () => {

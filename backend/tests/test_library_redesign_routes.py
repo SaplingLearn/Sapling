@@ -6,8 +6,10 @@ The Library redesign's new routes in routes/documents.py:
   - POST   /api/documents/doc/{id}/restore  take one back out
   - DELETE /api/documents/doc/{id}?hard=1   delete forever
   - GET/POST/PATCH/DELETE /api/documents/folders
+  - POST   /api/documents/blank             "New Document"
+  - the per-document notes: GET / PUT / regenerate / ask
 
-Every DB call is mocked; what is pinned here is the contract the
+Every DB call and agent run is mocked; what is pinned here is the contract the
 Library depends on, and the two guards that keep it safe: a hard delete is
 Trash-only, and a move is refused into a course the student is not taking.
 """
@@ -236,41 +238,232 @@ class TestFolders:
         delete.assert_not_awaited()
 
 
+# ── "New Document" ───────────────────────────────────────────────────────────
+
+class TestBlankDocument:
+    def test_creates_an_unindexable_row(self):
+        """An empty document has no text, so it is born terminal: a `pending`
+        row with nothing to index would be claimed until it exhausted its
+        attempt budget."""
+        with _validated(), patch_documents("table", return_value=fake_table()) as t:
+            t.return_value.insert.side_effect = lambda row: [dict(row)]
+            r = client.post("/api/documents/blank", json={"user_id": "u1"})
+
+        assert r.status_code == 200
+        row = t.return_value.insert.call_args[0][0]
+        assert row["index_status"] == "skipped"
+        assert row["file_name"] == "New Document"
+        assert row["category"] == "other"
+        # The HTTP boundary speaks the abstract course id, not the offering.
+        assert "offering_id" not in r.json()
+
+    def test_inherits_the_open_course_and_folder(self):
+        with _validated(), patch_documents("table", return_value=fake_table()) as t, \
+                patch_documents("require_course_enrollment", return_value="off-2"), \
+                patch_documents("get_folder", new=AsyncMock(return_value={"id": "f1"})):
+            t.return_value.insert.side_effect = lambda row: [dict(row)]
+            r = client.post(
+                "/api/documents/blank",
+                json={"user_id": "u1", "file_name": "Scratch", "course_id": "c1",
+                      "folder_id": "f1"},
+            )
+
+        assert r.status_code == 200
+        row = t.return_value.insert.call_args[0][0]
+        assert row["offering_id"] == "off-2"
+        assert row["folder_id"] == "f1"
+        assert r.json()["course_id"] == "c1"
+
+
+# ── the document's notes ─────────────────────────────────────────────────────
+
+STORED = {
+    "document_id": "d1", "user_id": "u1", "title": "Determinants",
+    "content": "<h2>Overview</h2>", "final": False,
+    "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-01T00:00:00Z",
+}
+
+
+class TestDocumentNotes:
+    def test_returns_what_is_stored_without_generating_again(self):
+        with _validated(), patch_documents("table", return_value=fake_table()) as t, \
+                patch_documents("doc_notes") as notes:
+            _owned(t)
+            notes.get_notes = AsyncMock(return_value=STORED)
+            notes.save_notes = AsyncMock()
+            r = client.get("/api/documents/doc/d1/notes?user_id=u1")
+
+        assert r.status_code == 200
+        assert r.json()["content"] == "<h2>Overview</h2>"
+        # Generation happens once; a reload must not draft a second version.
+        notes.save_notes.assert_not_awaited()
+
+    def test_generates_and_stores_on_the_first_read(self):
+        with _validated(), patch_documents("table", return_value=fake_table()) as t, \
+                patch_documents("doc_notes") as notes, \
+                patch_documents("generate", new=AsyncMock(return_value="<p>Drafted</p>")):
+            _owned(t)
+            notes.get_notes = AsyncMock(return_value=None)
+            notes.source_text = AsyncMock(return_value=("text", {"file_name": "a.pdf"}))
+            notes.save_notes = AsyncMock(return_value={**STORED, "content": "<p>Drafted</p>"})
+            r = client.get("/api/documents/doc/d1/notes?user_id=u1")
+
+        assert r.status_code == 200
+        assert r.json()["content"] == "<p>Drafted</p>"
+        assert notes.save_notes.await_args.kwargs["content"] == "<p>Drafted</p>"
+
+    def test_saves_only_the_fields_it_is_given(self):
+        """The editor autosaves a body on a debounce while Finalize flips a
+        flag; neither may clear the other."""
+        with _validated(), patch_documents("table", return_value=fake_table()) as t, \
+                patch_documents("doc_notes") as notes:
+            _owned(t)
+            notes.MAX_CONTENT = 400_000
+            notes.save_notes = AsyncMock(return_value=STORED)
+            r = client.put("/api/documents/doc/d1/notes", json={"user_id": "u1", "final": True})
+
+        assert r.status_code == 200
+        kwargs = notes.save_notes.await_args.kwargs
+        assert kwargs["final"] is True
+        assert kwargs["content"] is None
+        assert kwargs["title"] is None
+
+    def test_refuses_a_body_past_the_cap(self):
+        with _validated(), patch_documents("table", return_value=fake_table()) as t, \
+                patch_documents("doc_notes") as notes:
+            _owned(t)
+            notes.MAX_CONTENT = 10
+            notes.save_notes = AsyncMock()
+            r = client.put(
+                "/api/documents/doc/d1/notes",
+                json={"user_id": "u1", "content": "x" * 50},
+            )
+        assert r.status_code == 413
+        notes.save_notes.assert_not_awaited()
+
+    def test_regenerate_replaces_the_body_and_clears_final(self):
+        with _validated(), patch_documents("table", return_value=fake_table()) as t, \
+                patch_documents("doc_notes") as notes, \
+                patch_documents("generate", new=AsyncMock(return_value="<p>Fresh</p>")):
+            _owned(t)
+            notes.source_text = AsyncMock(return_value=("text", {"file_name": "a.pdf"}))
+            notes.save_notes = AsyncMock(return_value={**STORED, "content": "<p>Fresh</p>"})
+            r = client.post("/api/documents/doc/d1/notes/regenerate", json={"user_id": "u1"})
+
+        assert r.status_code == 200
+        kwargs = notes.save_notes.await_args.kwargs
+        assert kwargs["content"] == "<p>Fresh</p>"
+        assert kwargs["final"] is False
+
+    def test_ask_needs_a_question(self):
+        with _validated(), patch_documents("table", return_value=fake_table()) as t:
+            _owned(t)
+            r = client.post("/api/documents/doc/d1/notes/ask", json={"user_id": "u1", "message": " "})
+        assert r.status_code == 400
+
+    def test_ask_answers_with_the_reply(self):
+        with _validated(), patch_documents("table", return_value=fake_table()) as t, \
+                patch_documents("doc_notes") as notes, \
+                patch_documents("run_agent", new=AsyncMock(return_value="  Try this.  ")):
+            _owned(t)
+            notes.MAX_SOURCE_CHARS = 24_000
+            notes.source_text = AsyncMock(return_value=("text", {"file_name": "a.pdf"}))
+            r = client.post(
+                "/api/documents/doc/d1/notes/ask",
+                json={"user_id": "u1", "message": "What is a determinant?",
+                      "notes": "Some notes", "history": [{"role": "user", "text": "hi"}]},
+            )
+
+        assert r.status_code == 200
+        assert r.json() == {"reply": "Try this."}
+
+    def test_notes_for_a_document_that_is_not_yours_is_a_404(self):
+        with _validated(), patch_documents("table", return_value=fake_table()) as t:
+            _owned(t, [])
+            r = client.get("/api/documents/doc/d1/notes?user_id=u1")
+        assert r.status_code == 404
+
+
 # ── the deploy-before-migrate window ─────────────────────────────────────────
 
+def _column_error(body: str):
+    from httpx import Response
+    err = Exception("Client error '400 Bad Request'")
+    err.response = Response(400, text=body)
+    return err
+
+
+#: How PostgREST words an absent column: on a read (the Postgres error, 42703)
+#: and in its schema-cache wording (PGRST204).
+_ABSENT = {
+    "select": '{{"code":"42703","message":"column documents.{col} does not exist"}}',
+    "schema_cache": '{{"code":"PGRST204","message":"Could not find the '
+                    "'{col}' column of 'documents' in the schema cache\"}}",
+}
+
+
 class TestReadBeforeMigration:
-    """A deploy can land before its migration runs. The Library's two new
-    columns are display-only, so the list read drops them rather than failing:
-    a thinner page beats no page. Anything else still surfaces."""
+    """`documents.folder_id` and `page_count` come from 20261125062932, which
+    is newer than the last production promotion, and a deploy can land before
+    its migration runs. Both are display-only, so the list read drops them
+    rather than failing: a thinner page beats no page. The upload's insert
+    tolerates the same migration (`persistence._DROPPABLE_COLUMNS`); the two
+    go together. Any other absent column is drift and still fails."""
 
-    def _missing_column_error(self):
-        from httpx import Response
-        err = Exception("Client error '400 Bad Request'")
-        err.response = Response(
-            400, text='{"code":"PGRST204","message":"Could not find the '
-                      "'page_count' column of 'documents'\"}",
-        )
-        return err
+    def test_the_fallback_list_is_the_full_one_without_the_two_columns(self):
+        from services.documents import library
 
-    def test_falls_back_to_the_columns_that_exist(self):
+        assert library._UNPROMOTED_COLS == ("folder_id", "page_count")
+        assert library._LIBRARY_COLS_LEGACY.split(",") == [
+            col for col in library._LIBRARY_COLS.split(",")
+            if col not in library._UNPROMOTED_COLS]
+
+    @pytest.mark.parametrize("read", ["list_user_documents", "list_trashed_documents"])
+    @pytest.mark.parametrize("wording", sorted(_ABSENT))
+    @pytest.mark.parametrize("column", ["folder_id", "page_count"])
+    def test_falls_back_to_the_columns_that_exist(self, read, wording, column):
         from services.documents import library
 
         calls = []
 
         async def aselect(cols, **kw):
             calls.append(cols)
-            if "page_count" in cols:
-                raise self._missing_column_error()
+            if "page_count" in cols or "folder_id" in cols:
+                raise _column_error(_ABSENT[wording].format(col=column))
             return [{"id": "d1", "user_id": "u1", "offering_id": None}]
 
         with patch_documents("table", return_value=fake_table()) as t:
             t.return_value.aselect = aselect
-            docs = __import__("asyncio").run(library.list_user_documents("u1"))
+            docs = __import__("asyncio").run(getattr(library, read)("u1"))
 
         assert len(calls) == 2
         assert "page_count" in calls[0] and "folder_id" in calls[0]
         assert "page_count" not in calls[1] and "folder_id" not in calls[1]
+        # Nothing else is given up: the second read is the first without the two.
+        assert set(calls[0].split(",")) - set(calls[1].split(",")) == {"folder_id", "page_count"}
         assert docs[0]["id"] == "d1"
+
+    @pytest.mark.parametrize("read", ["list_user_documents", "list_trashed_documents"])
+    @pytest.mark.parametrize("wording", sorted(_ABSENT))
+    def test_any_other_missing_column_fails_the_read_after_one_attempt(self, read, wording):
+        """`summary` has been on every environment for a long time: losing it
+        is drift, and a fallback that read around it is how drift stays quiet."""
+        from services.documents import library
+
+        calls = []
+        error = _column_error(_ABSENT[wording].format(col="summary"))
+
+        async def aselect(cols, **kw):
+            calls.append(cols)
+            raise error
+
+        with patch_documents("table", return_value=fake_table()) as t:
+            t.return_value.aselect = aselect
+            with pytest.raises(Exception) as raised:
+                __import__("asyncio").run(getattr(library, read)("u1"))
+
+        assert raised.value is error
+        assert len(calls) == 1
 
     def test_a_real_failure_still_fails(self):
         from services.documents import library

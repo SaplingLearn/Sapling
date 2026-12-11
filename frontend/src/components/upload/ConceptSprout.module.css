@@ -1,0 +1,130 @@
+@layer components {
+/* The upload dialog's small tree (ConceptSprout.tsx). */
+.sprout {
+  margin: 0;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(ellipse at 50% 46%, var(--bg-panel) 0%, var(--ink-50) 78%);
+  overflow: hidden;
+  /* Can be squeezed by a short container: the drawing scales to fit. */
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.caption {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-7) var(--sp-6);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--ink-600);
+  font-variant-numeric: tabular-nums;
+}
+
+.more {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+/* ── the centre ─────────────────────────────────────────────────────────── */
+
+.root {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.swell { animation: sprout-swell var(--dur-slower) var(--ease-emphasized) both; }
+
+.ripples circle {
+  fill: none;
+  stroke-width: 1.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  animation: sprout-ripple calc(var(--dur-slower) * 4) ease-out infinite;
+}
+.ripples circle:nth-child(2) { animation-delay: calc(var(--dur-slower) * 2); }
+
+/* An empty leaf position, while a file is still being read. */
+.socket {
+  fill: none;
+  stroke-width: 1.25;
+  stroke-dasharray: 3 4;
+  opacity: 0.16;
+  animation: sprout-breathe calc(var(--dur-slower) * 4) ease-in-out infinite;
+}
+
+/* ── a concept arriving ─────────────────────────────────────────────────── */
+
+.link {
+  fill: none;
+  stroke-linecap: round;
+  stroke-opacity: 0.38;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: sprout-draw var(--dur-slow) var(--ease-out) var(--sprout-delay, 0s) forwards;
+}
+.leaf .link { stroke-width: 2.2; }
+.bud .link { stroke-width: 1.5; stroke-opacity: 0.3; }
+
+.mark {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0);
+  animation: sprout-pop var(--dur-slow) var(--ease-emphasized) calc(var(--sprout-delay, 0s) + var(--dur)) forwards;
+}
+.bud .mark { opacity: 0.8; }
+
+.name {
+  font-family: var(--font-sans);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  fill: var(--ink-600);
+  opacity: 0;
+  animation: sprout-fade var(--dur) ease-out calc(var(--sprout-delay, 0s) + var(--dur-slow)) forwards;
+}
+
+@keyframes sprout-draw { to { stroke-dashoffset: 0; } }
+@keyframes sprout-pop {
+  0% { transform: scale(0); }
+  62% { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+@keyframes sprout-fade { to { opacity: 1; } }
+@keyframes sprout-swell {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+@keyframes sprout-ripple {
+  0% { transform: scale(1); opacity: 0.32; }
+  100% { transform: scale(2.7); opacity: 0; }
+}
+@keyframes sprout-breathe {
+  0%, 100% { opacity: 0.12; }
+  50% { opacity: 0.3; }
+}
+
+/* Reduced motion: everything is simply there. The global reset shortens the
+   animations; the stagger and the loops are dropped here. */
+@media (prefers-reduced-motion: reduce) {
+  .link, .mark, .name { animation-delay: 0s; }
+  .ripples { display: none; }
+  .socket, .swell { animation: none; }
+}
+
+}

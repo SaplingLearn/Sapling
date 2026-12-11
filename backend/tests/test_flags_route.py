@@ -12,10 +12,10 @@ client = TestClient(app)
 def test_signed_in_gets_client_visible_flags():
     with patch("routes.flags.get_session_user_id", return_value="u1"), \
          patch("routes.flags.feature_flags.resolved_client_flags",
-               return_value={"hide_quiz": "on", "hide_tree": "on"}) as res:
+               return_value={"hide_quiz": "on", "hide_library": "on"}) as res:
         r = client.get("/api/flags")
     assert r.status_code == 200
-    assert r.json() == {"flags": {"hide_quiz": "on", "hide_tree": "on"}}
+    assert r.json() == {"flags": {"hide_quiz": "on", "hide_library": "on"}}
     res.assert_called_once_with("u1")
     assert r.headers["cache-control"] == "private, no-store"
 

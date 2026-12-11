@@ -10,6 +10,7 @@ enrollment's gradebook and record the outcome. The inline route and the
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from typing import Any, Callable
 
@@ -38,6 +39,34 @@ def _due_to_date_string(iso: str | None) -> str | None:
         return iso.split("T")[0] if "T" in iso else iso
     except Exception:
         return None
+
+
+def _assignment_type(title: str) -> str:
+    if re.search(r"\bproject\b", title, re.IGNORECASE):
+        return "project"
+    if re.search(r"\bquiz\b", title, re.IGNORECASE):
+        return "quiz"
+    if re.search(r"\b(exam|midterm)\b|^\s*final\s*$", title, re.IGNORECASE):
+        return "exam"
+    return "homework"
+
+
+def _assignment_record(assignment: dict[str, Any], assignment_id: str, gs_id: str) -> dict[str, Any]:
+    title = assignment.get("name") or "(untitled)"
+    record = {
+        "title": title,
+        "due_date": _due_to_date_string(assignment.get("due_date")),
+        "assignment_type": _assignment_type(title),
+        "source": "gradescope",
+        "gradescope_assignment_id": gs_id,
+    }
+    if path := assignment.get("gradescope_assignment_path"):
+        record["gradescope_assignment_path"] = path
+    for field in ("points_earned", "points_possible"):
+        value = assignment.get(field)
+        if value is not None:
+            record[field] = encrypt_if_present(value, bind=bind("assignments", field, assignment_id))
+    return record
 
 
 def _run_linked_sync(
@@ -133,30 +162,12 @@ def _run_linked_sync(
             skipped += 1
             continue
         seen.add(gs_id)
-        title = a.get("name") or "(untitled)"
-        due_date = _due_to_date_string(a.get("due_date"))
-        points_earned = a.get("points_earned")
-        points_possible = a.get("points_possible")
-
-        # The row id is known before sealing: the existing row's, or one
-        # minted here for the insert (the points are bound to it, M13).
+        # The id is needed before sealing the score fields.
         existing_id = by_gs_id.get(gs_id)
         assignment_id = existing_id or str(uuid.uuid4())
-        record_write: dict[str, Any] = {
-            "title": title,
-            "due_date": due_date,
-            "source": "gradescope",
-            "gradescope_assignment_id": gs_id,
-        }
-        # Only include grade fields when Gradescope returned a value —
-        # absent grades (None) must not overwrite previously synced data.
-        if points_earned is not None:
-            record_write["points_earned"] = encrypt_if_present(
-                points_earned, bind=bind("assignments", "points_earned", assignment_id))
-        if points_possible is not None:
-            record_write["points_possible"] = encrypt_if_present(
-                points_possible, bind=bind("assignments", "points_possible", assignment_id))
         try:
+            record_write = _assignment_record(a, assignment_id, gs_id)
+            title = record_write["title"]
             if existing_id:
                 table("assignments").update(
                     record_write,

@@ -2,7 +2,7 @@
  * Journey: earning XP moves the hero card, the leaderboard and the activity
  * tab (Task 17, closing out the gamification/XP/achievements plan).
  *
- * Unlike upload.spec.ts/quiz.spec.ts, this journey doesn't drive the action
+ * Unlike upload.spec.ts, this journey doesn't drive the action
  * that earns XP through the UI — there is no single "do a thing, get XP"
  * control to click, and every real earning path (session/quiz/upload/notes)
  * already has its own journey. Instead it mints XP directly the way the app

@@ -1,10 +1,9 @@
 """Code-size ratchet for architecture-hardening Phase 4, "Domain modules" (#118).
 
-Phase 4 is done when no route file is over 600 lines and no function is over
-complexity 25 (docs/architecture-hardening-plan.md). Neither is true today, and
-the files that miss it most (routes/quiz.py, routes/learn.py,
-routes/documents.py) are under active edit by open PRs, so they cannot be split
-yet. This ratchet stops things getting worse in the meantime:
+Phase 4's target was no route file over 600 lines and no function over
+complexity 25 (docs/architecture-hardening-plan.md); PR #866 tightened the
+complexity ceiling to 15 (ruff.toml max-complexity). The functions still over
+it are baselined and may only shrink. This ratchet stops things getting worse:
 
   complexity        every function ruff's C901 (McCabe) scores above
                     ``[lint.mccabe] max-complexity`` in ruff.toml is listed in
@@ -75,7 +74,7 @@ _MESSAGE = re.compile(r"^`(?P<name>[^`]+)` is too complex \((?P<score>\d+) > \d+
 
 
 def _ruff_config(root: pathlib.Path) -> dict:
-    return tomllib.loads((root / "ruff.toml").read_text())
+    return tomllib.loads((root / "ruff.toml").read_text(encoding="utf-8"))
 
 
 def max_complexity(root: pathlib.Path = BACKEND) -> int:
@@ -291,7 +290,7 @@ def shrink(baseline: dict[str, int], current: dict[str, int]) -> dict[str, int]:
 
 
 def load_baseline(root: pathlib.Path = BACKEND) -> dict:
-    return json.loads((root / BASELINE_FILE).read_text())
+    return json.loads((root / BASELINE_FILE).read_text(encoding="utf-8"))
 
 
 def write_baseline(data: dict, root: pathlib.Path = BACKEND) -> None:

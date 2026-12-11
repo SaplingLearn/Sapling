@@ -9,6 +9,8 @@ import { postSignInRoute } from "@/lib/localSeed";
 import { stashPendingToken } from "@/lib/pendingToken";
 import { signInStartPath } from "@/lib/signinStart";
 import { signInErrorMessage } from "./signInErrors";
+import { cn } from "@/lib/cn";
+import { GoogleMark } from "../GoogleMark";
 
 const POPUP_TIMEOUT_MS = 3 * 60 * 1000;
 
@@ -233,8 +235,7 @@ export default function SignInModal({ open, onClose, errorCode, variant = "signi
 
   return (
     <div
-      className={`fixed inset-0 z-[100] flex items-center justify-center p-4 ${closing ? "modal-backdrop-out" : "modal-backdrop-in"}`}
-      style={{ background: "rgba(12,18,26,0.55)" }}
+      className={cn(`fixed inset-0 z-[100] flex items-center justify-center p-4 ${closing ? "modal-backdrop-out" : "modal-backdrop-in"}`, "[background:rgba(12,18,26,0.55)]")}
       onClick={close}
     >
       <HeroCard
@@ -255,42 +256,22 @@ export default function SignInModal({ open, onClose, errorCode, variant = "signi
           data-testid="signin-close"
           onClick={close}
           aria-label="Close dialog"
-          style={{
-            position: "absolute", top: 14, right: 14,
-            width: 32, height: 32, borderRadius: 16,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            color: "#4b5563", fontSize: 20, lineHeight: 1,
-            background: "none", border: "none", cursor: "pointer",
-            transition: "background 0.15s",
-          }}
+          className="absolute top-3.5 right-3.5 w-8 h-8 rounded-lg flex items-center justify-center text-[#4b5563] text-[20px] leading-none [background:none] border-0 cursor-pointer [transition:background_0.15s]"
           onMouseEnter={e => (e.currentTarget.style.background = "rgba(107,114,128,0.1)")}
           onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
         >×</button>
 
         <SaplingWordmark width={88} style={{ marginBottom: 24 }} />
 
-        <h2 id="signin-modal-title" data-testid="signin-title" style={{
-          margin: 0,
-          fontFamily: "var(--font-aleo), 'Aleo', Georgia, serif",
-          fontSize: 34, lineHeight: 1.05, fontWeight: 600,
-          letterSpacing: "-0.02em", color: "#1a1a1a",
-        }}>
-          {heading.lead} <span style={{ fontStyle: "italic", color: "var(--brand-forest)" }}>{heading.accent}</span>
+        <h2 id="signin-modal-title" data-testid="signin-title" className="m-0 font-serif text-[34px] leading-[1.05] font-semibold tracking-[-0.02em] text-[#1a1a1a]">
+          {heading.lead} <span className="italic text-brand-forest">{heading.accent}</span>
         </h2>
-        <p style={{ margin: "12px 0 0", fontSize: 14, color: "#4b5563", lineHeight: 1.55 }}>
+        <p className="mt-3 mx-0 mb-0 text-base text-[#4b5563] leading-[1.55]">
           {heading.sub}
         </p>
 
         {errorMessage && (
-          <div data-testid="signin-error" role="alert" style={{
-            marginTop: 20,
-            background: "rgba(220,38,38,0.08)",
-            color: "#b91c1c",
-            padding: "10px 12px",
-            borderRadius: 10,
-            fontSize: 13,
-            border: "1px solid rgba(220,38,38,0.2)",
-          }}>
+          <div data-testid="signin-error" role="alert" className="mt-5 bg-[rgba(220,38,38,0.08)] text-[#b91c1c] py-2.5 px-3 rounded-md text-md border border-[rgba(220,38,38,0.2)]">
             {errorMessage}
           </div>
         )}
@@ -300,19 +281,7 @@ export default function SignInModal({ open, onClose, errorCode, variant = "signi
           data-testid="signin-google-button"
           onClick={signInWithGoogle}
           disabled={waiting}
-          style={{
-            marginTop: 28,
-            width: "100%", padding: "14px 16px", borderRadius: 12,
-            background: "#fff", color: "#1a1a1a",
-            fontSize: 14, fontWeight: 600, letterSpacing: "0.01em",
-            border: "1.5px solid rgba(107,114,128,0.25)",
-            cursor: waiting ? "wait" : "pointer",
-            opacity: waiting ? 0.7 : 1,
-            display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
-            fontFamily: "var(--font-suse), 'SUSE', system-ui, sans-serif",
-            transition: "all 0.18s",
-            boxShadow: "0 4px 14px rgba(15,23,42,0.06)",
-          }}
+          className={cn("mt-7 w-full py-3.5 px-4 rounded-[12px] bg-accent-fg text-[#1a1a1a] text-base font-semibold tracking-[0.01em] border-[1.5px] border-[rgba(107,114,128,0.25)] flex items-center justify-center gap-2.5 font-sans [transition:all_0.18s] [box-shadow:0_4px_14px_rgba(15,23,42,0.06)]", waiting ? "cursor-wait" : "cursor-pointer", waiting ? "opacity-70" : "opacity-100")}
           onMouseEnter={e => {
             if (waiting) return;
             e.currentTarget.style.borderColor = "var(--brand-forest)";
@@ -323,12 +292,7 @@ export default function SignInModal({ open, onClose, errorCode, variant = "signi
             e.currentTarget.style.boxShadow = "0 4px 14px rgba(15,23,42,0.06)";
           }}
         >
-          <svg width="18" height="18" viewBox="0 0 48 48">
-            <path fill="#4285f4" d="M45 24c0-1.5-.1-2.9-.4-4.3H24v8.1h11.8c-.5 2.8-2 5.1-4.3 6.7v5.6h7c4.1-3.8 6.5-9.3 6.5-16.1z" />
-            <path fill="#34a853" d="M24 46c5.8 0 10.7-1.9 14.2-5.2l-7-5.6c-1.9 1.3-4.4 2.1-7.2 2.1-5.5 0-10.2-3.7-11.9-8.7H5v5.7C8.5 41.7 15.7 46 24 46z" />
-            <path fill="#fbbc04" d="M12.1 28.5c-.4-1.3-.7-2.6-.7-4s.3-2.7.7-4v-5.7H5C3.5 18 3 20.9 3 24s.5 6 2 8.5l7.1-4z" />
-            <path fill="#ea4335" d="M24 10.5c3.1 0 5.9 1.1 8.1 3.2l6.1-6.1C34.6 4.1 29.7 2 24 2 15.7 2 8.5 6.3 5 12.8L12.1 18c1.7-4.9 6.4-7.5 11.9-7.5z" />
-          </svg>
+          <GoogleMark />
           {waiting ? "Waiting for Google…" : "Continue with Google"}
         </button>
 
@@ -337,27 +301,17 @@ export default function SignInModal({ open, onClose, errorCode, variant = "signi
             type="button"
             data-testid="signin-cancel"
             onClick={cancelSignIn}
-            style={{
-              marginTop: 10,
-              width: "100%",
-              padding: "6px 0",
-              background: "none",
-              border: "none",
-              color: "#6b7280",
-              fontSize: 12.5,
-              cursor: "pointer",
-              fontFamily: "var(--font-suse), 'SUSE', system-ui, sans-serif",
-            }}
+            className="mt-2.5 w-full py-1.5 px-0 [background:none] border-0 text-[#6b7280] text-[12.5px] cursor-pointer font-sans"
           >
             Cancel
           </button>
         )}
 
-        <p style={{ margin: "16px 0 0", fontSize: 11.5, color: "#6b7280", textAlign: "center", lineHeight: 1.5 }}>
+        <p className="mt-4 mx-0 mb-0 text-[11.5px] text-[#6b7280] text-center leading-[1.5]">
           By signing in, you agree to the{" "}
-          <a href="/terms" style={{ color: "var(--brand-forest)", textDecoration: "underline" }}>terms</a>
+          <a href="/terms" className="text-brand-forest underline">terms</a>
           {" "}and{" "}
-          <a href="/privacy" style={{ color: "var(--brand-forest)", textDecoration: "underline" }}>privacy policy</a>.
+          <a href="/privacy" className="text-brand-forest underline">privacy policy</a>.
         </p>
       </HeroCard>
     </div>

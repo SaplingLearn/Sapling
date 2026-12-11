@@ -33,11 +33,12 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import TYPE_CHECKING
 
-from config import get_mastery_tier
+from learning.bkt import tier_for
 from db.connection import table
 from models.study_guide import GUIDE_FORMAT
 from services.academics import clear_academics_caches, current_term, resolve_offering
 from services.account_bundle import account_exists
+from services.account_seed.quiz_v2_rows import quiz_v2_rows
 from services.account_wipe import wipe_account_data
 from services.auth_guard import clear_account_state_cache
 from services.encryption import bind, encrypt_if_present, encrypt_json
@@ -74,6 +75,15 @@ INSERT_ORDER = (
     "study_guides",
     "quiz_attempts",
     "quiz_responses",
+    # Quiz v2 (docs/design/quiz-v2.md §3), only for a pack course that declares
+    # `quiz_v2`. learner_state is what makes a concept "due"; every v2
+    # table is wiped by `account_wipe` first, so re-seeding replaces. No
+    # quiz_v2_item_events: the table's id column is bigint under one migration
+    # and text under the other (see quiz_v2_rows.py), and no frame reads it.
+    "learner_state",
+    "quiz_v2_sessions",
+    "quiz_v2_items",
+    "quiz_v2_item_responses",
     "sessions",
     "messages",
     "xp_events",
@@ -207,8 +217,10 @@ def _course_rows(
 
     # Documents (before the enrollment: the syllabus is its syllabus_doc_id).
     syllabus_doc_id = None
+    doc_ids: dict[str, str] = {}
     for i, doc in enumerate(course.documents):
         doc_id = _new_id()
+        doc_ids[doc.file_name] = doc_id
         if doc.category == "syllabus" and syllabus_doc_id is None:
             syllabus_doc_id = doc_id
         day = in_term(1 + i * 9)
@@ -293,7 +305,7 @@ def _course_rows(
             "concept_name": concept.name,
             "subject": rc.name,
             "mastery_score": concept.mastery,
-            "mastery_tier": get_mastery_tier(concept.mastery),
+            "mastery_tier": tier_for(concept.mastery),
             # times_studied = 0 is how the app tells "never studied" apart
             # from "studied, still below the struggling floor".
             "times_studied": (1 + round(concept.mastery * 6)) if studied else 0,
@@ -316,6 +328,12 @@ def _course_rows(
             "reason": m.reason,
             "created_at": _at(past(2 + i * 4), 18),
         })
+
+    # Quiz v2 sessions, items, answers and the learner state behind "due".
+    quiz_v2_rows(
+        user_id, course, course_id=rc.course_id, node_ids=node_ids, doc_ids=doc_ids,
+        today=today, rows=rows,
+    )
 
     # Notes (+ concept links).
     for i, note in enumerate(course.notes):
@@ -449,7 +467,6 @@ def _course_rows(
         "offering_id": rc.offering_id,
         "mode": s.mode,
         "topic": s.topic,
-        "name": s.name,
         # The shape routes/learn.py::_session_summary stores, plus the pack's
         # recap bullets.
         "summary_json": encrypt_json({
@@ -592,6 +609,11 @@ def seed_account(user_id: str, major: str, *, today: date | None = None) -> dict
         if made:
             created["courses"] = created.get("courses", 0) + 1
 
+    # A pack's quiz v2 sessions are seeded like the rest of its study data.
+    # That includes learner_state rows no answer produced: the seed is the one
+    # writer of that table besides the evidence transaction, because a concept
+    # can only be made "due" by backdating its last review. A seed replaces an
+    # account's study data wholesale, so this is the same act as the rest.
     rows = build_rows(user_id, pack, resolved, term_start=term_start, today=today)
     for name in INSERT_ORDER:
         if rows[name]:

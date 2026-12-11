@@ -1,0 +1,499 @@
+/* Sapling design tokens: the one source of every value.
+ *
+ * Plain CSS custom properties on :root, unlayered, so every stylesheet and
+ * every Tailwind utility can read them. src/styles/theme.css maps them onto
+ * Tailwind's namespaces (bg-bg-panel, text-text-dim, rounded-md, text-md).
+ * Font roles and shadows live in theme.css instead, because Tailwind owns
+ * those variable names (--font-sans, --shadow-sm).
+ */
+
+/* Sapling — design tokens
+ *
+ * Typography per .impeccable.md (the approved Pen type, from #728):
+ *  - display = Aleo (brand moments, h1s, hero)
+ *  - serif   = Aleo (long-form prose, tutor voice in chat)
+ *  - sans    = SUSE (all UI chrome)
+ *  - code    = the system monospace, for real code only (code blocks, ids,
+ *              pasted tokens). No mono webfont ships: labels, eyebrows and
+ *              numerals are SUSE with tabular figures (`.mono`, `.label-micro`).
+ *
+ * "Serif for soul, sans for function" — a slab serif for headings and
+ * long-form, SUSE for UI chrome, so the hierarchy is doing the work, not
+ * decoration. display and serif are one face today; they stay two roles so
+ * a screen can still split them.
+ */
+:root {
+  /* Each role leads with the loader's variable, not the human family name.
+     `next/font/local` registers every face under a generated name, so a bare
+     'Aleo' matches nothing and silently renders Times — see
+     lib/landing/fonts.ts. The human names stay behind the variable as a
+     courtesy to anyone who has the font installed. */
+  /* Gummi is licensed for saplinglearn.com only, so it is not loaded here:
+     lib/licensedFonts.ts's boot script overrides both of these (html:root) on
+     a licensed host, and every other host — a workers.dev preview, an E2E
+     slot — keeps Aleo and never requests the font. */
+  --font-gummi: var(--font-aleo);
+  /* Gummi ships no medium (500): a medium heading renders Regular, thickened by
+     this outline stroke (0.6px under Gummi; 0 on the Aleo fallback, which has a
+     real 500). */
+  --medium-stroke: 0px;
+
+  /* Canonical brand green — olive ("forest" is the legacy role name; the
+     value moved from #1B6C42 to the moss olive #445D22). Mirrored by
+     BRAND_FOREST in lib/brand.ts. 7.4:1 under white text. */
+  --brand-forest: #445D22;
+  /* Hover-darken of the base forest, for primary-forest button :hover states. */
+  --brand-forest-hover: #384E19;
+  /* Brighter olive used for the primary CTA fill + the hero "growth" leaf.
+     5.2:1 under white text — still AA for the white-on-accent sinks. */
+  --brand-forest-bright: #597536;
+  --brand-forest-bright-hover: #4B6627;
+  /* The SideNav rail's fill; read by the rail and the ShellFrame corners.
+     A light olive, a step above --brand-forest-bright, so the rail sits back
+     from the forest CTAs. Dark enough for WCAG AA (A135): pure white is
+     4.85:1 here and the rail's 0.96 white tint 4.61:1. Going lighter means
+     dark rail text. */
+  --sidenav-bg: #5f7a3b;
+  /* Text, chips and secondary buttons on that olive where it is a fill
+     outside the rail (the Study hub, Library and Flashcards heroes; the rail's
+     own scoped tokens, [data-app-sidenav] in components.css, do not reach
+     it). Text is white, as on the rail; a chip or a secondary button is a
+     dark wash, which darkens the fill under that white text. */
+  --sidenav-fg: #ffffff;
+  --sidenav-wash: rgba(18, 17, 13, 0.16);
+  --sidenav-wash-strong: rgba(18, 17, 13, 0.26);
+
+  /* Brand greens — the original ramp's lightness/chroma steps, re-hued onto
+     the olive (OKLCH h≈129) so tints and the brand anchor read as one family. */
+  --sap-50:  #f2f6ee;
+  --sap-100: #e1ecd7;
+  --sap-200: #c5d7b2;
+  --sap-300: #a1bc83;
+  --sap-400: #7ea055;
+  --sap-500: #60842c;
+  --sap-600: #49671d;
+  --sap-700: #385015;
+  --sap-800: #293c0e;
+  --sap-900: #19250b;
+
+  /* Warm neutrals (paper) */
+  --ink-0:   #faf8f3;
+  --ink-50:  #f4f1ea;
+  --ink-100: #ebe6dc;
+  --ink-200: #ddd6c6;
+  --ink-300: #b9b1a0;
+  --ink-400: #8a8372;
+  --ink-500: #5d5749;
+  --ink-600: #3f3b31;
+  --ink-700: #2a271f;
+  --ink-800: #1a1814;
+  --ink-900: #12110d;
+
+  /* Semantic (light) */
+  --bg:        var(--ink-0);
+  --bg-panel:  #fdfcf9;
+  --bg-subtle: var(--ink-50);
+  --bg-soft:   var(--ink-100);
+  --bg-input:  #fdfcf9;
+  --bg-inset:  #f7f3eb;
+  --bg-topbar: var(--ink-50);
+  /* The dashboard stage's page: a warm wash under the knowledge graph,
+     peach at its middle, rose at the top-left, sage at the bottom-right. */
+  --surface-stage:
+    radial-gradient(58% 54% at 40% 56%, rgba(244, 205, 160, 0.26) 0%, rgba(244, 214, 180, 0.10) 46%, rgba(255, 255, 255, 0) 76%),
+    radial-gradient(46% 42% at 6% 2%, rgba(226, 190, 196, 0.34) 0%, rgba(255, 255, 255, 0) 72%),
+    radial-gradient(56% 66% at 100% 100%, rgba(197, 215, 178, 0.55) 0%, rgba(255, 255, 255, 0) 72%),
+    linear-gradient(160deg, #fbf7ef 0%, #faf8f3 50%, #f4f3ea 100%);
+  --border:    rgba(42, 39, 31, 0.10);
+  --border-strong: rgba(42, 39, 31, 0.18);
+  --text:      var(--ink-800);
+  --text-dim:  var(--ink-600);
+  --text-muted:#696252;  /* WCAG AA (A135): ≥4.5:1 on every surface, 4.51:1 on --err-soft; --ink-400 was 3.4:1 */
+  /* --accent (sage) is a distinct ROLE (highlights/focus), NOT a primary green.
+     Do not consolidate into --brand-forest. */
+  --accent:    #4e6a2d;  /* A135: a step under --brand-forest-bright (4.29:1 on --warn-soft) so it is AA (≥4.57:1) on every surface */
+  --accent-fg: #ffffff;
+  --accent-soft: var(--sap-50);
+  --accent-border: var(--sap-200);
+
+  --warn: #a34c26;  /* A135: AA on --warn-soft, so .chip--warn is AA */
+  --warn-soft: #f7e6d8;
+  --err:  #a83a3a;
+  --err-soft: #f5d8d3;
+  /* Quiz v2's raised surfaces (docs/design/quiz-v2.md §10.2,
+     `Quiz Simulation.dc.html`): the solid, unblurred shadow a control sits
+     on, and presses down onto. One shade darker than the surface above it,
+     never a tint of it — a lighter shadow reads as a glow and loses the
+     physical "key" the whole design is built from. */
+  --raise-neutral: #e3ddd0;
+  /* Quiz v2's Check button before a wager is set. The design does not
+     grey it out — it puts it on a flat tan that reads as "not yet",
+     while staying a key you can still press (and be told why). */
+  --quiz-wait:       #d8d1c2;
+  --quiz-wait-raise: #c4bcab;
+  /* Quiz v2's progress bar (`Quiz Simulation.dc.html`:1492). A fill, not
+     text: the accent is a step darker so words on a tint pass AA, and a
+     bar drawn in it reads heavier than the design's. */
+  --quiz-progress:   #688443;
+  /* Quiz v2's marked answer rows (`T`, `Quiz Simulation.dc.html`:1350):
+     the ground a right, wrong or partly-right row sits on, and the solid
+     shadow under it. Paler than the `-soft` tints, which are banner
+     grounds: four of these stack in a column and must stay quieter than
+     the one verdict banner below them. */
+  --quiz-right:       #ebf1ea;
+  --quiz-right-raise: #a9c9b1;
+  --quiz-wrong:       #f8f1ee;
+  --quiz-wrong-raise: #e2b3ae;
+  --quiz-part:        #fbf3ea;
+  --quiz-part-raise:  #e8c3a6;
+  /* The one shadow under a quiz popover (`Quiz Simulation.dc.html`:240):
+     a single, closer and darker drop than `--shadow-lg`'s two, because it
+     hangs off a control in the question and not over the whole page. */
+  --quiz-shadow-pop:  0 18px 40px rgba(25, 37, 11, 0.18);
+  --raise-accent:  #2f4016;
+  --raise-ok:      #2b5c3a;
+  --raise-info:    #2f5870;
+  --raise-warn:    #7d3a1c;
+  --raise-err:     #7f2b2b;
+  --info: #3a6984;  /* A135: AA on --info-soft, so .chip--info is AA */
+  --info-soft: #dfe9ef;
+
+  /* Knowledge-status palette (mastery/progress/struggle legend + graph dots).
+     Single source for the 3 previously-inlined copies in Dashboard / Tree /
+     notetaker. Values are byte-identical to those inline copies. */
+  /* Canonical "positive status" green — one value for mastery + grade-A (Phase 2 green collapse). */
+  --positive:       #3a7d4e;
+  /* Progress and neutral are marks (rings, squares, bars, dots), so each
+     clears 3:1 (WCAG 1.4.11) on --bg, --bg-panel, --bg-subtle, --bg-soft and
+     a picked tile's --sap-100 (owner, 2026-12-06). Progress is --c-amber-deep
+     (3.33:1 on --bg-soft, 3.39:1 on --sap-100; --c-amber is 2.92/2.98);
+     neutral is --ink-400 (3.03:1 on --bg-soft at its lowest). Neither is a
+     text colour: a status word takes studyModel's SC inks. */
+  --state-mastery:  var(--positive);
+  --state-progress: var(--c-amber-deep);
+  --state-struggle: #b25855;
+  --state-neutral:  var(--ink-400);
+
+  /* Course "unknown" placeholder gray: a UI fallback, not a mastery status,
+     so it does not follow --state-neutral. */
+  --fallback-muted: #9a9a9a;
+
+  /* Dashboard alert one-offs (streak shield / notification dot). Kept distinct
+     from --warn (#b4562c) / --err (#a83a3a), whose values differ. */
+  --alert-warn: #e87734;
+  --alert-err:  #e94b5c;
+
+  /* The deep heading colours on the three soft grounds (quiz v2's feedback
+     banner, `Quiz Simulation.dc.html`'s `FB` table). Darker than --warn /
+     --err / --accent, which are tuned to be AA as BODY text on those
+     grounds; a 24px serif verdict carries the weight the headline needs. */
+  --accent-ink: #2f4016;
+  --warn-ink:   #8a3f1e;
+  --err-ink:    #8a3f3c;
+
+  --font-inter: var(--font-sans);
+
+  /* Category palette — 10 colors, one per hue family, no repeats. */
+  --c-crimson: #c03535;   /* red          */
+  --c-rust:    #c06020;   /* orange       */
+  --c-amber:   #a88020;   /* amber        */
+  --c-amber-deep: #9c771e; /* amber, one step darker: --state-progress */
+  --c-brown:   #7a4220;   /* brown        */
+  --c-sage:    #3e8030;   /* green        */
+  --c-teal:    #207878;   /* teal         */
+  --c-sky:     #2868b0;   /* blue         */
+  --c-plum:    #7030a8;   /* purple       */
+  --c-magenta: #b02888;   /* magenta      */
+  --c-rose:    #b83060;   /* rose         */
+  --c-ink:    #3f3b31;
+
+  /* Grade-band semantic colors. Used by the Gradebook landing and any
+   * future "grade pill" surface. Tied to the 90/80/70/60 letter scale. */
+  --grade-a: var(--positive);
+  --grade-b: var(--c-amber);
+  --grade-c: var(--c-rust);
+  --grade-d: var(--c-rose);
+  --grade-f: var(--err);
+
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  /* The quiz v2 session's own step. The design handoff (S4.3) draws its
+     primary buttons and answer cards at 14 -- between --r-md and --r-lg,
+     and neither. It is a token rather than a literal because it repeats
+     across every raised surface in the session, so how round a key is
+     stays one edit. */
+  /* Quiz v2's answer-row radius. 14 at every row height the handoff
+     draws -- it has compact variants at 48 and 54px and keeps 14 on both
+     ("Quiz Simulation.dc.html"), so this is a constant there, not a
+     ratio. */
+  --r-quiz: 14px;
+  /* Its KEYS are 12, which is the handoff's own number for the 40px
+     button (the 56px one is 14). A key is not a row. */
+  --r-quiz-key: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --r-full: 999px;
+
+
+  /* Spacing scale (#866). For margin, padding and gap. DERIVED like the type
+     scale: the steps are the px values the app's margins, paddings and gaps
+     already use, counted across src/ (8, 10, 12, 6, 16 and 4 lead; 22 is
+     --pad-lg). `--sp-N` is N × 2px, so the name says the size: --sp-4 = 8px,
+     --sp-8 = 16px. Contiguous to 32px, then the four large steps in use.
+     Odd values (3, 5, 7, 9px) have no step: round to a neighbour.
+     Not density-aware; --pad-* below is, and stays the token for a panel's
+     inset. docs/frontend-design-tokens.md. */
+  --sp-1:  2px;
+  --sp-2:  4px;
+  --sp-3:  6px;
+  --sp-4:  8px;
+  --sp-5:  10px;
+  --sp-6:  12px;
+  --sp-7:  14px;
+  --sp-8:  16px;
+  --sp-9:  18px;
+  --sp-10: 20px;
+  --sp-11: 22px;
+  --sp-12: 24px;
+  --sp-13: 26px;
+  --sp-14: 28px;
+  --sp-15: 30px;
+  --sp-16: 32px;
+  --sp-20: 40px;
+  --sp-24: 48px;
+  --sp-28: 56px;
+  --sp-32: 64px;
+
+  /* Density-aware insets: html[data-density] below redefines these with its
+     own px values. The defaults are steps of the scale above. */
+  --pad-sm: var(--sp-5);
+  --pad-md: var(--sp-8);
+  --pad-lg: var(--sp-11);
+  --pad-xl: var(--sp-16);
+  --row-h: 40px;
+
+  /* Screen-size bands (docs/design/quiz-v2-takeover.md §7). A design is
+     drawn once, at 1440×900, and has to hold from 1280×720 to 2560×1440.
+     The rule is that a component never changes size: only the space AROUND
+     it does. So space is the one thing that reads the viewport, and it
+     reads it through these two multipliers and nothing else.
+
+       --band-x  by width   compact <1366 0.75 · base 1366–1599 1 ·
+                            wide 1600–1919 1.15 · xwide ≥1920 1.3
+       --band-y  by height  short <800 0.75 · normal 800–999 1 ·
+                            tall ≥1000 1.2
+
+     The media queries that set them are below the density rules. */
+  --band-x: 1;
+  --band-y: 1;
+
+  /* What a layout's space measures in the BASE band, i.e. as drawn. These
+     are an app page's (the Quiz Builder's frame, `Quiz Launcher 7.dc.html`:
+     main inset 28/32, shelves 26 apart, tiles 12 apart). A surface drawn
+     to other numbers names itself with `data-bands` and restates them: see
+     `[data-bands="session"]` below. Layout reads the six derived tokens
+     (--page-pad-x … --stack-gap), never these. */
+  --page-pad-x-base: var(--sp-16);
+  --page-pad-y-base: var(--sp-14);
+  --section-gap-base: var(--sp-13);
+  --column-gap-base: var(--sp-12);
+  --grid-gap-base: var(--sp-6);
+  --stack-gap-base: var(--sp-6);
+
+  /* Layering (#866). Every z-index the app uses, by role, measured: a raised
+     sibling (1), sticky chrome (TopNav, sticky bars: 20), menus and selects
+     (100), full-screen takeovers (Tree / Dashboard fullscreen: 150), modals
+     and their backdrops (200), a guided tour's spotlight over the page
+     (components/tour: 900, above every menu and modal a step may point
+     into, below toasts), toasts (1000). Stay inside a role's band:
+     a value between two roles is a new role, so name it here. */
+  --z-base:    0;
+  --z-raised:  1;
+  --z-sticky:  20;
+  --z-popover: 100;
+  --z-overlay: 150;
+  --z-modal:   200;
+  --z-tour:    900;
+  --z-toast:   1000;
+
+  /* Role colours (#866) the app writes out by hand in several places.
+     --text-on-fill: text and marks on a saturated fill (a verdict badge, a
+     step dot, a dark hero). --scrim: the dimmed page behind a modal.
+     --focus-ring / --focus-halo: the keyboard-focus outline and the soft ring
+     an input wears while focused. --tool-quiz(-soft): the Quiz tool's hue
+     wherever the study hub, flashcards and the daily goal name it.
+     --series-compare: the second series when two people's mastery is drawn
+     together (Social's comparison, the graph's comparison overlay). */
+  --text-on-fill:   #ffffff;
+  --scrim:          rgba(25, 37, 11, 0.45);
+  --focus-ring:     var(--accent);
+  --focus-halo:     var(--accent-soft);
+  --tool-quiz:      #7a4a78;
+  --tool-quiz-soft: #ebddee;
+  --series-compare: #8a7bc4;
+
+  /* The three lighting washes a RAISED surface is lit by (quiz v2 §10.2,
+     `Quiz Simulation.dc.html`). Not colours of their own: white and black
+     at low alpha over whatever colour the surface happens to be, which is
+     what lets one progress bar read as lit whether it is accent green or
+     mastery green. --sheen is the highlight along the top of a fill,
+     --shade the darker lip at its foot, --well the recess a track sits
+     in. */
+  --surface-sheen: rgb(255 255 255 / 0.35);
+  --surface-shade: rgb(0 0 0 / 0.14);
+  --surface-well:  rgb(0 0 0 / 0.06);
+
+  /* Type scale (#289).
+     DERIVED, not invented: every step is a size the app already uses, counted
+     across screens/ and components/ — 13px is the true body size (107 uses),
+     12/11/10 carry chrome and micro-labels, 14-16 body copy, 18-26 headings,
+     30 is TopBar's screen title, 32 the display numeral on Dashboard.
+
+     Deliberately NOT density-aware, unlike --pad-*. Retuning the whole type
+     ramp with the density preference is a real product decision — it changes
+     how much text fits on every screen — and this scale's job right now is to
+     give one source of truth for sizes that are currently inline literals at
+     ~300 call sites. Making it density-aware later is additive; making it
+     density-aware now would ship a behaviour change disguised as a refactor.
+
+     Adopted by Onboarding first. The rest of the app keeps its inline sizes
+     until each screen is converted deliberately. */
+  --fs-2xs:  10px;
+  --fs-xs:   11px;
+  --fs-sm:   12px;
+  --fs-md:   13px;   /* body */
+  --fs-base: 14px;
+  --fs-lg:   16px;
+  --fs-xl:   18px;
+  --fs-2xl:  22px;
+  --fs-3xl:  26px;
+  --fs-4xl:  30px;   /* screen title — matches TopBar */
+  --fs-5xl:  32px;
+  --fs-6xl:  42px;   /* page title — Dashboard, Study, the Tutor home and course page */
+
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-fast: 140ms;
+  --dur: 220ms;
+  --dur-slow: 420ms;
+
+  /* Motion (#866), beside the four above. Mirrored in seconds and as
+     cubic-bezier arrays by lib/designTokens.ts (MOTION) for framer-motion;
+     designTokens.test.ts fails if the two drift. lib/motion.ts holds the
+     presets built from them.
+     --ease-out: entrances and anything settling into place (the app's most
+       used curve: modals, tool switches). --ease-in: exits (modal-out).
+     --ease-in-out: a thing moving between two resting places.
+     --ease-emphasized: an entrance meant to be noticed (study-mode-enter).
+     --dur-instant: press feedback. --dur-slower: a large surface arriving
+       (onboarding's moments, a full-screen takeover). */
+  --ease-out:        cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in:         cubic-bezier(0.4, 0, 1, 1);
+  --ease-in-out:     cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-emphasized: cubic-bezier(0.2, 0.85, 0.35, 1);
+  --dur-instant: 60ms;
+  --dur-slower: 600ms;
+
+  /* Marketing palette: the public pages (landing, careers, news, wiki,
+     library-design surfaces) draw in a cooler moss ink and paper than the
+     app's warm --ink-* ramp. These were raw hex at ~450 call sites. */
+  --moss-900: #191F13;  /* headings */
+  --moss-700: #3B4233;  /* body */
+  --moss-500: #697062;  /* secondary */
+  --moss-400: #91978B;  /* muted */
+  --moss-300: #9FA49A;  /* faint, placeholders */
+  --moss-200: #C7CBC2;
+  --moss-100: #E0E6DA;  /* hairlines */
+  --moss-75:  #E6EAE2;
+  --moss-50:  #EDF0EA;
+  --moss-25:  #F6F8F4;  /* page wash */
+  /* The text-highlight wash (the editor's `hiliteColor`, and the swatch the
+     selection bubble shows for it). A warm yellow is the one highlight role
+     no green in the palette can play. */
+  --highlight: #F6E7B0;
+  --leaf-800: #2F4417;
+  --leaf-500: #68951F;  /* marketing accent */
+  --leaf-100: #D9E7C4;
+  --leaf-50:  #EAF1E4;
+  --paper-100: #ECE9DE;
+  --paper-200: #E8E5DA;
+  --paper-300: #E3E0D5;
+}
+
+/* Light-mode only per .impeccable.md. Dark-mode rules removed to
+ * prevent accidental activation. If we ever ship dark mode, it gets
+ * its own branch — not squatting in the same stylesheet. */
+
+html[data-density="compact"] {
+  --pad-sm: 8px; --pad-md: 12px; --pad-lg: 16px; --pad-xl: 22px; --row-h: 34px;
+}
+html[data-density="spacious"] {
+  --pad-sm: 14px; --pad-md: 20px; --pad-lg: 28px; --pad-xl: 44px; --row-h: 48px;
+}
+
+/* ── Screen-size bands ───────────────────────────────────────────────────
+ *
+ * Range syntax, not min-/max-width pairs: at a zoomed or fractional
+ * viewport (1365.5px) a `max-width: 1365px` / `min-width: 1366px` pair
+ * matches neither, and the page would sit in the base band by accident.
+ */
+@media (width < 1366px) { :root { --band-x: 0.75; } }
+@media (width >= 1600px) { :root { --band-x: 1.15; } }
+@media (width >= 1920px) { :root { --band-x: 1.3; } }
+@media (height < 800px) { :root { --band-y: 0.75; } }
+@media (height >= 1000px) { :root { --band-y: 1.2; } }
+
+/* The six tokens layout is written in. Horizontal ones follow the width
+ * band, vertical ones the height band:
+ *
+ *   --page-pad-x   a page's or a full-width band's left/right inset
+ *   --page-pad-y   its top/bottom inset
+ *   --section-gap  between a page's sections (vertical)
+ *   --column-gap   between side-by-side columns (horizontal)
+ *   --grid-gap     between the tiles of a grid (horizontal; a grid's row
+ *                  gap is the design's own and does not scale)
+ *   --stack-gap    between the components stacked in a column (vertical)
+ *
+ * Declared for `:root` AND for `[data-bands]`, because a custom property
+ * that reads another is resolved where it is DECLARED: a surface that
+ * restates a base gets its own six only if they are re-derived on it.
+ *
+ * Whole pixels (§7: "round to whole pixels"). `round()` is the newest thing
+ * here (Chrome 125), so the unrounded product is the fallback: a fraction
+ * of a pixel on an old browser, rather than no padding at all, which is
+ * what an unsupported function inside a custom property turns into.
+ */
+:root,
+[data-bands] {
+  --page-pad-x: calc(var(--page-pad-x-base) * var(--band-x));
+  --page-pad-y: calc(var(--page-pad-y-base) * var(--band-y));
+  --section-gap: calc(var(--section-gap-base) * var(--band-y));
+  --column-gap: calc(var(--column-gap-base) * var(--band-x));
+  --grid-gap: calc(var(--grid-gap-base) * var(--band-x));
+  --stack-gap: calc(var(--stack-gap-base) * var(--band-y));
+}
+@supports (width: round(1.5px, 1px)) {
+  :root,
+  [data-bands] {
+    --page-pad-x: round(calc(var(--page-pad-x-base) * var(--band-x)), 1px);
+    --page-pad-y: round(calc(var(--page-pad-y-base) * var(--band-y)), 1px);
+    --section-gap: round(calc(var(--section-gap-base) * var(--band-y)), 1px);
+    --column-gap: round(calc(var(--column-gap-base) * var(--band-x)), 1px);
+    --grid-gap: round(calc(var(--grid-gap-base) * var(--band-x)), 1px);
+    --stack-gap: round(calc(var(--stack-gap-base) * var(--band-y)), 1px);
+  }
+}
+
+/* The quiz session (focus mode), as `Quiz Simulation.dc.html` draws it:
+ * header and footer inset 40 (:186, :630), the question column ends 28
+ * above the footer (:229), the summary's sections sit 36 apart (:730),
+ * the footer's three groups and a passage's two columns 24 apart (:630,
+ * :256), and the prompt, the answer and the hints 18 apart (:229). */
+[data-bands="session"] {
+  --page-pad-x-base: var(--sp-20);
+  --page-pad-y-base: var(--sp-14);
+  --section-gap-base: 36px;
+  --column-gap-base: var(--sp-12);
+  --grid-gap-base: var(--sp-6);
+  --stack-gap-base: var(--sp-9);
+}

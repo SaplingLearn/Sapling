@@ -94,28 +94,29 @@ def test_the_row_is_enqueued_for_indexing():
     assert calls[-1]["index_attempts"] == 0
 
 
-def test_the_index_columns_are_droppable_before_their_migration_runs():
-    """Code can ship ahead of the migration: each new column the error names
-    is dropped and the upload still succeeds."""
+def test_an_absent_index_column_fails_the_insert():
+    """The indexing queue's columns (20260921063714) are on every environment.
+    The insert used to drop one PostgREST called absent and carry on, which
+    would have saved a document no sweeper could ever find; it is raised
+    now, from the first attempt."""
+    import pytest
+
     def names(col):
         return Exception(
             "{'code': 'PGRST204', 'message': \"Could not find the "
             f"'{col}' column of 'documents' in the schema cache\"}}"
         )
-    absent = {1: names("index_status"), 2: names("index_attempts"),
-              3: names("shareability_confidence")}
 
-    calls, _ = _persist(insert_side_effect=lambda n: absent.get(n))
-
-    final = calls[-1]
-    assert len(calls) == 4
     for col in ("index_status", "index_attempts", "shareability_confidence"):
-        assert col not in final
-    # The replay key survives: dropping it would let a same-X-Request-ID
-    # retry persist a duplicate document.
-    assert final["request_id"] == "req-1"
-    # extracted_text predates this migration (0030) and is not droppable.
-    assert "extracted_text" in final
+        attempts: list[int] = []
+
+        def fail(n, col=col, attempts=attempts):
+            attempts.append(n)
+            return names(col)
+
+        with pytest.raises(Exception, match=col):
+            _persist(insert_side_effect=fail)
+        assert attempts == [1]
 
 
 def test_no_text_stores_nothing_rather_than_an_empty_ciphertext():
@@ -146,15 +147,20 @@ def test_no_text_stores_no_verdict_for_the_indexer_to_inherit():
     assert calls[-1]["share_block_reason"] is None
 
 
-def test_the_share_block_column_is_droppable_before_its_migration_runs():
-    def names(n):
-        if n == 1:
-            return Exception(
-                "{'code': 'PGRST204', 'message': \"Could not find the "
-                "'share_block_reason' column of 'documents' in the schema cache\"}"
-            )
-        return None
+def test_an_absent_share_block_column_fails_the_insert():
+    """`share_block_reason` (20261114192924) is on every environment; a
+    document saved without it would lose its hold on a re-index."""
+    import pytest
 
-    calls, _ = _persist(insert_side_effect=names)
-    assert len(calls) == 2
-    assert "share_block_reason" not in calls[-1]
+    attempts: list[int] = []
+
+    def names(n):
+        attempts.append(n)
+        return Exception(
+            "{'code': 'PGRST204', 'message': \"Could not find the "
+            "'share_block_reason' column of 'documents' in the schema cache\"}"
+        )
+
+    with pytest.raises(Exception, match="share_block_reason"):
+        _persist(insert_side_effect=names)
+    assert attempts == [1]

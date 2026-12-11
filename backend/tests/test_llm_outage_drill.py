@@ -233,28 +233,6 @@ def test_drill_on_a_streamed_turn_falls_back_too(monkeypatch):
     assert asyncio.run(run()) == "from gemini"
 
 
-def test_the_sse_tutor_shows_no_error_during_a_fallback_drill(monkeypatch):
-    from services.chat_stream import stream_agent_turn
-
-    monkeypatch.setenv("SAPLING_FLAG_LLM_FALLBACK", "on")
-    _gemini_fallback(monkeypatch)
-
-    async def stream(messages, info):
-        raise AssertionError("primary stream opened during the drill")
-        yield ""  # pragma: no cover
-
-    agent = Agent(_ResilientFn(_counting("x")[0], stream_function=stream))
-    deps = SimpleNamespace(graph_updates=[], mastery_changes=[])
-
-    async def collect():
-        return [ev async for ev in stream_agent_turn(
-            agent=agent, user_message="hi", run_kwargs={}, deps=deps,
-            on_complete=lambda *a: {}, request_id="rid",
-        )]
-
-    events = asyncio.run(collect())
-    assert [e.type for e in events if e.type == "error"] == []
-    assert events[-1].type == "done" and events[-1].data["reply"] == "from gemini"
 
 
 def test_a_google_drill_leaves_claude_alone(monkeypatch):
@@ -284,25 +262,6 @@ def test_drill_on_fallback_off_the_tutor_route_answers_its_mapped_502(monkeypatc
     assert exc.value.status_code == 502 and exc.value.detail == _MODEL_TROUBLE_DETAIL
 
 
-def test_drill_on_fallback_off_the_sse_tutor_ends_in_a_retryable_error(monkeypatch):
-    from services.chat_stream import stream_agent_turn
-
-    async def stream(messages, info):
-        raise AssertionError("primary stream opened during the drill")
-        yield ""  # pragma: no cover
-
-    agent = Agent(_ResilientFn(_counting("x")[0], stream_function=stream))
-    deps = SimpleNamespace(graph_updates=[], mastery_changes=[])
-
-    async def collect():
-        return [ev async for ev in stream_agent_turn(
-            agent=agent, user_message="hi", run_kwargs={}, deps=deps,
-            on_complete=lambda *a: {}, request_id="rid",
-        )]
-
-    last = asyncio.run(collect())[-1]
-    assert last.type == "error" and last.data["retryable"] is True
-    assert last.message == "The tutor is unavailable. Please retry."
 
 
 def test_both_providers_down_surfaces_the_primary_error(monkeypatch, no_sdk):

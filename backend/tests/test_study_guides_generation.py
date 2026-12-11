@@ -25,6 +25,9 @@ from agents.study_guide import (
 )
 from models.study_guide import (
     QUIZ_HISTORY_SOURCE,
+    ChartBlock,
+    ChartPoint,
+    ChartSeries,
     CheckBlock,
     CheckOption,
     GuideContent,
@@ -37,7 +40,7 @@ from models.study_guide import (
 from services import academics, events_service, request_limits
 from services.encryption import bind, decrypt_json, encrypt_json
 from services.llm_budget import LLMBudgetExceeded
-from services.study_guides import cards, generation, limits, materials, signals, store, writer
+from services.study_guides import cards, generation, limits, materials, plan, scopes, signals, store, writer
 from services.study_guides.errors import (
     GuideBusy,
     GuideGenerationFailed,
@@ -49,6 +52,7 @@ from services.study_guides.legacy import content_from_topics
 from services.study_guides.materials import SourceText
 from services.study_guides.signals import QuizMistake
 from tests.db_fakes import TWINS
+from services.grounding import documents as grounding_documents
 from tests.test_study_guides_materials import _Documents
 from tests.test_study_guides_store import ME, OFFERING, FakeGuides
 
@@ -94,7 +98,7 @@ class World:
             "doc-1": ("recursion.pdf", "A recursive function calls itself.", CONCEPTS),
         }
         self.lectures: list[dict] = []
-        self.scores = {"Recursion": 0.2, "Control Flow": 0.5, "Variables and Types": 0.9}
+        self.scores = {"Recursion": 0.2, "Control Flow": 0.5, "Variables and Types": 0.98}
         self.mistakes: list[QuizMistake] = []
         self.logged: list[dict] = []
 
@@ -120,7 +124,7 @@ class World:
             for doc_id, (name, _, _) in self.documents.items()
         ]
 
-    async def amastery(self, user_id, course_id):
+    async def askills(self, user_id, course_id):
         assert course_id == COURSE
         return dict(self.scores)
 
@@ -155,11 +159,31 @@ def world(monkeypatch):
     monkeypatch.setattr(materials, "aload_sources", world.aload_sources)
     monkeypatch.setattr(materials, "alist_lecture_docs", world.alist_lecture_docs)
     monkeypatch.setattr(materials, "alist_materials", world.alist_materials)
-    monkeypatch.setattr(signals, "amastery", world.amastery)
+    monkeypatch.setattr(signals, "askills", world.askills)
     monkeypatch.setattr(signals, "amistakes", world.amistakes)
+    # The plan an Update or a Regenerate makes again reads the materials'
+    # concepts: none here unless a test names them (`world.plan_concepts`),
+    # so these runs outline as a guide with no plan does.
+    world.plan_concepts = False
+
+    async def aload_concepts(user_id, offering_id, material_ids):
+        assert offering_id == OFFERING
+        if not world.plan_concepts:
+            return []
+        return [name for doc_id in world.documents if doc_id in material_ids
+                for name in world.documents[doc_id][2]]
+
+    monkeypatch.setattr(plan, "aload_concepts", aload_concepts)
+    monkeypatch.setattr(plan, "askills", world.askills)
     # The real lookup (cached per process), reading one offering row.
     offerings = SimpleNamespace(select=lambda *args, **kwargs: [{"course_id": COURSE}])
     monkeypatch.setattr(academics, "table", lambda name: {"course_offerings": offerings}[name])
+
+    async def guide_scope(user_id, offering_id, kind, assignment_id):
+        return scopes.Scope(kind=kind, id=assignment_id, title="Midterm 1", due_date=world.due_date)
+
+    world.due_date = None
+    monkeypatch.setattr(scopes, "ascope_of", guide_scope)
 
     async def abuild_detail(guide):
         # The real one is the serving side's; the run only forwards its dump.
@@ -280,7 +304,7 @@ def test_each_section_is_saved_before_its_event_and_checks_are_withheld(world, f
     events, rows = run(_follow(world))
 
     sent = [(Section.model_validate(e.data["section"]), row["content"])
-            for e, row in zip(events, rows) if (e.type, e.step) == ("progress", "section")]
+            for e, row in zip(events, rows, strict=True) if (e.type, e.step) == ("progress", "section")]
     assert [section.id for section, _ in sent] == ["s1", "s2", "s3"]
     for number, (section, saved) in enumerate(sent, start=1):
         stored = saved.sections[number - 1]
@@ -361,7 +385,7 @@ def test_without_history_every_section_is_unexplored_and_equal(world, function_m
 
 def test_concepts_the_tree_does_not_have_are_cleared(world, function_mode):
     world.guide()
-    world.scores = {"recursion": 0.9}
+    world.scores = {"recursion": 0.98}
 
     run(_follow(world))
 
@@ -506,6 +530,8 @@ class Script:
         self.written: list[str] = []
         #: The source ids each section's writer was offered.
         self.offered: list[list[str]] = []
+        #: The passages each section's writer was offered.
+        self.passages: list[list] = []
         monkeypatch.setattr(writer, "awrite_outline", self.awrite_outline)
         monkeypatch.setattr(writer, "awrite_section", self.awrite_section)
 
@@ -515,9 +541,10 @@ class Script:
             raise self.outline
         return self.outline
 
-    async def awrite_section(self, brief, content, section, *, deps, beat):
+    async def awrite_section(self, brief, content, section, *, deps, beat, passages=()):
         self.written.append(section.title)
         self.offered.append([source.source.id for source in brief.sources])
+        self.passages.append(list(passages))
         result = self.sections.get(section.title, "prose")
         if isinstance(result, BaseException):
             raise result
@@ -529,6 +556,56 @@ class Script:
 def _budget_refusal() -> LLMBudgetExceeded:
     return LLMBudgetExceeded(limit=10, used=11,
                              reset_at=datetime.now(timezone.utc) + timedelta(hours=3))
+
+
+# ── Passages for each section ─────────────────────────────────────────────────
+
+
+def _plotted(section) -> list:
+    """A chart citing S1 whose numbers only a passage holds."""
+    chart = ChartBlock(
+        id=f"{section.id}-i2", title="Calls", x_label="n", y_label="Calls", alt="Calls grow.",
+        series=[ChartSeries(label="Calls", points=[ChartPoint(x=4, y=17), ChartPoint(x=5, y=31)])],
+        source_id="document:doc-1",
+    )
+    return [_prose(section.id), chart]
+
+
+def test_each_section_is_written_with_passages_of_its_sources_for_its_concept(world, monkeypatch):
+    """The later parts of a long lecture reach the section that needs them,
+    and a chart may plot numbers that only a passage of its source holds."""
+    world.guide()
+    asked: list[tuple] = []
+
+    async def aload_passages(user_id, sources, query):
+        asked.append((user_id, [s.source.id for s in sources], query))
+        return [materials.SourcePassage(label="S1", source_id="document:doc-1",
+                                        text="fib(4) makes 17 calls and fib(5) makes 31.")]
+
+    monkeypatch.setattr(materials, "aload_passages", aload_passages)
+    script = Script(monkeypatch, outline=_outline(_planned("One", "Recursion")),
+                    sections={"One": _plotted})
+
+    run(_follow(world))
+
+    assert asked == [(ME, ["document:doc-1"], "Recursion: One in one line.")]
+    assert [[p.text for p in got] for got in script.passages] == [
+        ["fib(4) makes 17 calls and fib(5) makes 31."]]
+    chart = world.content().sections[0].items[1]
+    assert chart.type == "chart" and chart.illustrative is False
+
+
+def test_a_section_without_passages_is_written_from_its_sources_alone(world, monkeypatch):
+    """Retrieval off (function mode, tests) or failed: no passages, and a
+    chart whose numbers the sources do not hold stays illustrative."""
+    world.guide()
+    script = Script(monkeypatch, outline=_outline(_planned("One", "Recursion")),
+                    sections={"One": _plotted})
+
+    run(_follow(world))
+
+    assert script.passages == [[]]
+    assert world.content().sections[0].items[1].illustrative is True
 
 
 # ── Failures ──────────────────────────────────────────────────────────────────
@@ -915,7 +992,7 @@ def test_a_failed_first_section_is_not_saved_until_a_later_one_is_written(world,
 
     events, rows = run(_follow(world, "regenerate"))
 
-    sections = [(e, row) for e, row in zip(events, rows) if (e.type, e.step) == ("progress", "section")]
+    sections = [(e, row) for e, row in zip(events, rows, strict=True) if (e.type, e.step) == ("progress", "section")]
     (failed, held), (written, saved) = sections
     # The reader is told about the failed section, and the row still holds
     # the old guide.
@@ -1168,7 +1245,7 @@ def test_an_update_that_keeps_everything_writes_nothing(world, monkeypatch):
 
 def test_an_update_gives_its_new_lectures_last_so_the_budget_never_cuts_them(world, monkeypatch):
     """Past the source budget the last ids given are read
-    (`materials._arows`): the guide's own, oldest first, then the new."""
+    (`grounding.aread_documents`): the guide's own, oldest first, then the new."""
     _updatable(world, material_ids=["doc-1", "doc-0"])
     asked: list[list[str]] = []
     loaded = world.aload_sources
@@ -1196,7 +1273,7 @@ def test_an_update_reads_a_new_lecture_on_a_guide_already_at_the_source_budget(w
                       created_at=f"2026-09-{n:02d}T09:00:00+00:00")
     documents.add("doc-new", user_id=ME, offering_id=OFFERING, text="New.",
                   created_at="2026-11-05T00:00:00+00:00")
-    monkeypatch.setattr(materials, "table", lambda name: {"documents": documents}[name])
+    monkeypatch.setattr(grounding_documents, "table", lambda name: {"documents": documents}[name])
     monkeypatch.setattr(materials, "aload_sources", LOAD_SOURCES)
     world.lectures = [{"id": "doc-new", "offering_id": OFFERING,
                        "created_at": "2026-11-05T00:00:00+00:00"}]
@@ -1709,7 +1786,7 @@ def test_the_claim_is_released_when_the_request_is_cancelled_mid_section(world, 
     world.guide()
     script = Script(monkeypatch, outline=_outline(_planned("One"), _planned("Two")))
 
-    async def never_returns(brief, content, section, *, deps, beat):
+    async def never_returns(brief, content, section, *, deps, beat, passages=()):
         script.written.append(section.title)
         await anyio.sleep_forever()
 
@@ -1801,7 +1878,7 @@ def test_an_overtaken_run_stops_without_writing_or_releasing(world, monkeypatch)
     script = Script(monkeypatch, outline=_outline(_planned("One"), _planned("Two")))
     taken_over = "2026-11-12T12:00:00+00:00"
 
-    async def overtaken_while_writing(brief, content, section, *, deps, beat):
+    async def overtaken_while_writing(brief, content, section, *, deps, beat, passages=()):
         script.written.append(section.title)
         if section.title == "Two":
             world.stored()["generating_at"] = taken_over
@@ -1827,7 +1904,7 @@ def test_the_claim_is_kept_fresh_before_each_block_rescue(world, monkeypatch):
     Script(monkeypatch, outline=_outline(_planned("One")))
     tokens: list[str] = []
 
-    async def rescuing(brief, content, section, *, deps, beat):
+    async def rescuing(brief, content, section, *, deps, beat, passages=()):
         for _ in range(2):
             tokens.append(world.stored()["generating_at"])
             await beat()
@@ -1893,7 +1970,7 @@ def test_a_run_overtaken_between_rescues_stops_there(world, monkeypatch):
     Script(monkeypatch, outline=_outline(_planned("One")))
     paid: list[str] = []
 
-    async def overtaken_mid_section(brief, content, section, *, deps, beat):
+    async def overtaken_mid_section(brief, content, section, *, deps, beat, passages=()):
         world.stored()["generating_at"] = "2026-11-12T12:00:00+00:00"
         await beat()
         paid.append(section.title)

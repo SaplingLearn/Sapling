@@ -299,13 +299,13 @@ def test_record_sources_is_best_effort(monkeypatch, caplog):
 def _migration() -> str:
     hits = sorted(MIG_DIR.glob("*_state_machines_audit.sql"))
     assert len(hits) == 1, hits
-    return hits[0].read_text()
+    return hits[0].read_text(encoding="utf-8")
 
 
 def _latest_match_course_chunks() -> str:
     """The body of the LAST migration that defines match_course_chunks."""
     for path in sorted(MIG_DIR.glob("*.sql"), reverse=True):
-        sql = path.read_text()
+        sql = path.read_text(encoding="utf-8")
         if "FUNCTION match_course_chunks(" in sql:
             return sql
     raise AssertionError("no match_course_chunks definition")
@@ -314,8 +314,11 @@ def _latest_match_course_chunks() -> str:
 def test_retrieval_refuses_a_chunk_whose_every_source_is_deleted():
     sql = _latest_match_course_chunks()
     assert "course_chunk_sources" in sql
-    assert re.search(r"JOIN documents d ON d\.id = s\.doc_id", sql)
+    # Since 20261203060408 the check lives in a SECURITY DEFINER helper (so it
+    # holds under db_user_scope=enforce), which names the schema.
+    assert re.search(r"JOIN (?:public\.)?documents d ON d\.id = s\.doc_id", sql)
     assert "d.deleted_at IS NULL" in sql
+    assert "app_auth.chunk_has_live_source(c.id)" in sql
     # …and keeps the #629 reader filter it replaced.
     assert "c.visibility = 'shared'" in sql
     assert "course_chunk_contributors k" in sql

@@ -322,7 +322,7 @@ def test_resolved_client_flags_only_client_visible(monkeypatch):
 def test_resolved_client_flags_reads_the_store_once_even_when_it_is_down(monkeypatch):
     """One outage = one store read for the whole map, not one per flag; every
     flag fails closed, and an env override still wins."""
-    monkeypatch.setenv("SAPLING_FLAG_HIDE_TREE", "on")
+    monkeypatch.setenv("SAPLING_FLAG_HIDE_LIBRARY", "on")
     factory = _tables(fail=True)
     calls = []
     with patch("services.feature_flags.table",
@@ -331,16 +331,16 @@ def test_resolved_client_flags_reads_the_store_once_even_when_it_is_down(monkeyp
     # One read: the cold load's version read finds the store down (#117) and
     # fails closed without reading the config too.
     assert calls == ["feature_flags_version"]
-    assert out["hide_tree"] == "on"
-    assert {v for k, v in out.items() if k != "hide_tree"} == {"off"}
+    assert out["hide_library"] == "on"
+    assert {v for k, v in out.items() if k != "hide_library"} == {"off"}
 
 
 def test_resolved_client_flags_matches_per_flag_resolution():
-    rows = [_row("on"), {**_row("off", 100, "on"), "key": "hide_tree"}]
+    rows = [_row("on"), {**_row("off", 100, "on"), "key": "hide_library"}]
     with patch("services.feature_flags.table", side_effect=_tables(flags=rows)):
         out = ff.resolved_client_flags("u1")
         assert out == {k: ff.flag_variant(k, "u1") for k in out}
-    assert out["hide_quiz"] == "on" and out["hide_tree"] == "on"
+    assert out["hide_quiz"] == "on" and out["hide_library"] == "on"
 
 
 def test_require_flag_404_when_off():
@@ -501,7 +501,7 @@ def test_nav_flags_match_the_frontend_nav_list():
     from pathlib import Path
 
     nav = Path(__file__).resolve().parents[2] / "frontend/src/lib/navFeatures.ts"
-    frontend = set(re.findall(r'flag: "(hide_[a-z_]+)"', nav.read_text()))
+    frontend = set(re.findall(r'flag: "(hide_[a-z_]+)"', nav.read_text(encoding="utf-8")))
     backend = {k for k in ff.REGISTRY if k.startswith("hide_")}
     assert frontend == backend == {f"hide_{slug}" for slug, _ in ff.NAV_FEATURES}
     assert all(ff.REGISTRY[k].client_visible and ff.REGISTRY[k].variants == ("off", "on")
@@ -524,6 +524,8 @@ def test_decision_router_resolves_like_any_flag(monkeypatch):
 def test_decision_router_is_server_only_and_off_first():
     fd = ff.REGISTRY["decision_router"]
     assert fd.variants == ("off", "jev", "jev_shadow") and not fd.client_visible
+
+
 
 
 # ── #117: cross-replica invalidation through feature_flags_version ─────────

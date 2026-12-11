@@ -30,7 +30,8 @@ class TestImportCommit:
             "dedup": False,
         }
         with _mock_self(), \
-             patch_flashcards("resolve_offering", return_value="off1") as ro, \
+             patch("services.academics.enrolled_offering_for_course",
+                   return_value="off1") as eo, \
              patch_flashcards("table") as t, \
              patch_flashcards("check_achievements"):
             t.return_value.insert.return_value = []
@@ -39,8 +40,9 @@ class TestImportCommit:
         assert r.status_code == 200, r.text
         assert r.json()["inserted"] == 2
         assert r.json()["skipped_duplicates"] == 0
-        # Abstract course id resolved to the offering; the row keys on it.
-        ro.assert_called_once_with("c1")
+        # Abstract course id resolved to the student's enrolled offering;
+        # the row keys on it.
+        eo.assert_called_once_with("u1", "c1")
         inserted_rows = t.return_value.insert.call_args[0][0]
         assert all(row["offering_id"] == "off1" for row in inserted_rows)
         assert all("course_id" not in row for row in inserted_rows)
@@ -62,6 +64,55 @@ class TestImportCommit:
         assert r.status_code == 200
         assert r.json()["inserted"] == 0
         assert r.json()["skipped_duplicates"] == 1
+
+    def test_unenrolled_course_is_404_and_writes_nothing(self):
+        """P1-06: the client picks ``course_id``. A course the student holds
+        no enrollment in is refused with the same 404 as generate and
+        saved sets, and no card is filed under it."""
+        from services.academics import COURSE_NOT_ENROLLED_DETAIL
+        body = {
+            "user_id": "u1",
+            "course_id": "someone-elses-course",
+            "topic": "Bio",
+            "cards": [{"front": "Mitosis", "back": "Cell division"}],
+            "dedup": True,
+        }
+        with _mock_self(), \
+             patch("services.academics.enrolled_offering_for_course",
+                   return_value=None) as eo, \
+             patch("services.academics.resolve_offering") as ro, \
+             patch_flashcards("dedup_against_existing") as ddp, \
+             patch_flashcards("table") as t, \
+             patch_flashcards("check_achievements") as ach:
+            r = client.post("/api/flashcards/import/commit", json=body)
+
+        assert r.status_code == 404, r.text
+        assert r.json()["detail"] == COURSE_NOT_ENROLLED_DETAIL
+        eo.assert_called_once_with("u1", "someone-elses-course")
+        ro.assert_not_called()  # never mints or picks a catalog offering
+        ddp.assert_not_called()
+        t.return_value.insert.assert_not_called()
+        ach.assert_not_called()
+
+    def test_no_course_files_cards_without_an_offering(self):
+        body = {
+            "user_id": "u1",
+            "topic": "Bio",
+            "cards": [{"front": "Mitosis", "back": "Cell division"}],
+            "dedup": False,
+        }
+        with _mock_self(), \
+             patch("services.academics.enrolled_offering_for_course") as eo, \
+             patch_flashcards("table") as t, \
+             patch_flashcards("check_achievements"):
+            t.return_value.insert.return_value = []
+            r = client.post("/api/flashcards/import/commit", json=body)
+
+        assert r.status_code == 200, r.text
+        assert r.json()["inserted"] == 1
+        eo.assert_not_called()
+        inserted_rows = t.return_value.insert.call_args[0][0]
+        assert [row["offering_id"] for row in inserted_rows] == [None]
 
     def test_rejects_other_users(self):
         from services.auth_guard import _real_require_self
@@ -279,6 +330,35 @@ class TestImportCleanup:
         with _mock_self(), patch_flashcards("check_rate_limit", return_value=10):
             r = client.post("/api/flashcards/import/cleanup", json=body)
         assert r.status_code == 429
+
+    def test_cleanup_over_the_text_cap_is_refused_before_the_guard(self):
+        """Audit Z01: a deck over the cleanup's text cap is a 413 before the
+        rate slot, the integrity guard's fold or a model call — the guard
+        used to fold and index a whole 12 MB body first."""
+        from services.flashcards import import_flow
+        side = "x" * 5_000
+        n = import_flow.CLEANUP_MAX_CHARS // (2 * len(side)) + 1
+        body = {"user_id": "u1", "cards": [{"front": side, "back": side}] * n}
+        with _mock_self(), \
+             patch("services.flashcards.import_flow.card_guard") as guard, \
+             patch_flashcards("gemini_cleanup_cards") as cln, \
+             patch_flashcards("check_rate_limit", return_value=None) as rl:
+            r = client.post("/api/flashcards/import/cleanup", json=body)
+        assert r.status_code == 413, r.text
+        guard.assert_not_called()
+        cln.assert_not_called()
+        rl.assert_not_called()
+
+    def test_cleanup_at_the_text_cap_runs(self):
+        from services.flashcards import import_flow
+        side = "x" * 5_000
+        n = import_flow.CLEANUP_MAX_CHARS // (2 * len(side))
+        body = {"user_id": "u1", "cards": [{"front": side, "back": side}] * n}
+        with _mock_self(), \
+             patch_flashcards("gemini_cleanup_cards", return_value=[{"front": "F", "back": "B"}]), \
+             patch_flashcards("check_rate_limit", return_value=None):
+            r = client.post("/api/flashcards/import/cleanup", json=body)
+        assert r.status_code == 200, r.text
 
 
 # ── /import/cloze ─────────────────────────────────────────────────────────────

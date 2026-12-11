@@ -5,6 +5,7 @@ All Supabase calls are mocked so no live DB connection is needed.
 """
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -23,6 +24,16 @@ from services.graph_service import (
 
 # #117: a sync PostgREST call reached on the event loop raises here.
 pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
+
+
+@pytest.fixture(autouse=True)
+def atomic_evidence_transport(monkeypatch):
+    from learning import evidence_transaction
+    from test_learning_evidence_apply import _AtomicEvidenceRPC
+
+    transport = _AtomicEvidenceRPC(lambda name: gs.table(name))
+    monkeypatch.setattr(evidence_transaction, "rpc", transport)
+    return transport
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -97,17 +108,60 @@ def _enrollment_row(course_id: str, code: str = "", name: str = "Course",
 
 class TestEnsureUserExists:
     def test_insert_payload_omits_name_after_identity_split(self):
-        """`name` moved to user_profiles (migration 0024); the users insert must
+        """`name` moved to user_profiles (migration 0024); the users write must
         not reference it or the real-DB write raises."""
         factory, mocks = _cached_mock_table({"users": []})  # no existing row
         with patch("services.graph_service.table", side_effect=factory):
             ensure_user_exists("u1")
 
         users = mocks["users"]
-        users.insert.assert_called_once()
-        payload = users.insert.call_args[0][0]
+        users.upsert.assert_called_once()
+        payload = users.upsert.call_args[0][0]
         assert "name" not in payload
         assert payload == {"id": "u1", "streak_count": 0}
+
+    def test_create_is_a_do_nothing_upsert_not_a_blind_insert(self):
+        """#678 item 1: the race is absorbed by ON CONFLICT DO NOTHING, not by
+        `except Exception: pass`. DO NOTHING (not a merge) so a race loser
+        does not fire `users`' update triggers for a no-op."""
+        factory, mocks = _cached_mock_table({"users": []})
+        with patch("services.graph_service.table", side_effect=factory):
+            ensure_user_exists("u1")
+        mocks["users"].insert.assert_not_called()
+        call = mocks["users"].upsert.call_args
+        assert call.kwargs["ignore_duplicates"] is True
+        assert call.kwargs["on_conflict"] == "id"
+
+    def test_a_write_failure_is_no_longer_swallowed(self):
+        """#678 item 1: the old blind `except` could not tell a duplicate from
+        a timeout or a 5xx — the caller carried on believing the row existed."""
+        factory, mocks = _cached_mock_table({"users": []})
+        request = httpx.Request("POST", "http://x")
+        factory("users").upsert.side_effect = httpx.HTTPStatusError(
+            "boom", request=request, response=httpx.Response(503, request=request),
+        )
+        with patch("services.graph_service.table", side_effect=factory):
+            with pytest.raises(httpx.HTTPStatusError):
+                ensure_user_exists("u1")
+        assert mocks["users"].upsert.called
+
+    def test_async_twin_is_the_same_do_nothing_upsert(self):
+        import asyncio
+
+        calls = {}
+
+        def factory(name):
+            mock = MagicMock()
+            mock.aselect = AsyncMock(return_value=[])
+            mock.aupsert = AsyncMock(return_value=[])
+            calls[name] = mock
+            return mock
+
+        with patch("services.graph_service.table", side_effect=factory):
+            asyncio.run(gs.aensure_user_exists("u1"))
+        calls["users"].ainsert.assert_not_called()
+        assert calls["users"].aupsert.call_args[0][0] == {"id": "u1", "streak_count": 0}
+        assert calls["users"].aupsert.call_args[1]["ignore_duplicates"] is True
 
     def test_does_not_create_profile_row(self):
         """A stub user has no display name yet; onboarding/oauth own user_profiles."""
@@ -347,8 +401,15 @@ def _days_ago_iso(days: float) -> str:
 
 
 def _event(node_id: str, delta: float, days_ago: float) -> dict:
+    """A graded answer (an evidence row) that moved the belief by `delta`."""
     return {"node_id": node_id, "delta": delta, "reason": "r",
-            "created_at": _days_ago_iso(days_ago)}
+            "created_at": _days_ago_iso(days_ago), "event_type": "evidence",
+            "p_before": 0.5, "p_after": 0.5 + delta}
+
+
+#: The keys a node's `mastery_events` carry on the wire (graph_service._WIRE_EVENT_KEYS).
+def _wire_events(rows: list) -> list:
+    return [{k: r.get(k) for k in ("node_id", "delta", "reason", "created_at")} for r in rows]
 
 
 class TestWeekDelta:
@@ -404,7 +465,8 @@ class TestWeekDelta:
         assert self._node(graph, "n1")["week_delta"] == pytest.approx(0.1)
 
     def test_is_the_net_change_and_never_negative_zero(self):
-        graph = self._graph([_event("n1", 0.2, 3), _event("n1", -0.05, 2),
+        graph = self._graph([_event("n1", 0.0, 30), _event("n2", 0.0, 30),
+                             _event("n1", 0.2, 3), _event("n1", -0.05, 2),
                              _event("n2", 0.1, 2), _event("n2", -0.1, 1)])
         assert self._node(graph, "n1")["week_delta"] == pytest.approx(0.15)
         assert str(self._node(graph, "n2")["week_delta"]) == "0.0"
@@ -412,13 +474,21 @@ class TestWeekDelta:
     def test_reads_naive_and_z_suffixed_timestamps_as_utc(self):
         now = datetime.now(timezone.utc)
         graph = self._graph([
-            {"node_id": "n1", "delta": 0.1,
-             "created_at": now.replace(tzinfo=None).isoformat()},
-            {"node_id": "n1", "delta": 0.2,
-             "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ")},
-            {"node_id": "n1", "delta": 9.0, "created_at": "not a timestamp"},
+            _event("n1", 0.0, 30),
+            {**_event("n1", 0.1, 0), "created_at": now.replace(tzinfo=None).isoformat()},
+            {**_event("n1", 0.2, 0), "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ")},
+            {**_event("n1", 9.0, 0), "created_at": "not a timestamp"},
         ])
         assert self._node(graph, "n1")["week_delta"] == pytest.approx(0.3)
+
+    def test_a_first_answer_moves_from_not_started_and_only_answers_count(self):
+        """Spec §13 A160: the change is what the screens showed move — a first
+        graded answer from 0, never from the prior — and a row that is not a
+        graded answer (legacy, seeded) moves nothing."""
+        seeded = {**_event("n2", 0.3, 1), "event_type": "legacy"}
+        graph = self._graph([seeded, _event("n2", 0.12, 0.5)])
+        assert self._node(graph, "n2")["week_delta"] == pytest.approx(0.62)  # 0 -> 0.62
+        assert self._node(self._graph([seeded]), "n2")["week_delta"] == 0.0
 
     def test_a_subject_root_carries_no_week_delta(self):
         root = self._node(self._graph([_event("n1", 0.2, 1)]), "subject_root__c1")
@@ -462,10 +532,12 @@ class TestWeekDelta:
         assert events_tbl.select_with_count.call_args.kwargs["offset"] == MAX_ROWS
         n1, n2 = self._node(graph, "n1"), self._node(graph, "n2")
         assert n1["week_delta"] == pytest.approx(0.09)
-        assert n2["week_delta"] == pytest.approx(0.03)
+        # n2's one answer is its first: it moved from Not started (0), not from
+        # its p_before (spec §13 A160)
+        assert n2["week_delta"] == pytest.approx(0.53)
         # The kept tail is the NEWEST five, not five 400-day-old rows.
-        assert n1["mastery_events"][-2:] == recent[:2]
-        assert n2["mastery_events"] == recent[2:]
+        assert n1["mastery_events"][-2:] == _wire_events(recent[:2])
+        assert n2["mastery_events"] == _wire_events(recent[2:])
         assert n1["learning_velocity"] > 0 and n2["learning_velocity"] > 0
 
     def test_a_failed_history_read_sends_no_week_delta_rather_than_zero(self):
@@ -533,6 +605,21 @@ class TestGetCourses:
         assert result[0]["course_name"] == "Math"
         assert result[0]["term"] == "Spring 2026"      # term surfaced
         assert result[0]["node_count"] == 2
+
+    def test_carries_the_catalog_description(self):
+        """The Tutor's course page shows the catalog blurb (courses.description)."""
+        row = _enrollment_row("c1", "CS112", "Intro CS")
+        row["course_offerings"]["courses"]["description"] = "  Data structures in Python.  "
+        bare = _enrollment_row("c2", "CS113", "More CS")
+
+        def factory(name):
+            mock = MagicMock()
+            mock.select.return_value = [row, bare] if name == "enrollments" else []
+            return mock
+
+        with patch("services.graph_service.table", side_effect=factory):
+            result = get_courses("u1")
+        assert [c["description"] for c in result] == ["Data structures in Python.", None]
 
     def test_collapses_duplicate_course_across_terms(self):
         """#449 (findings F1/F3): a user enrolled in the SAME abstract course in
@@ -699,39 +786,6 @@ class TestDeleteCourse:
 
 # ── apply_graph_update ────────────────────────────────────────────────────────
 
-#: Stand-in for graph_nodes as the ``apply_mastery_delta`` SQL function sees it
-#: (#766): id → stored row copy. ``_bulk_factory`` seeds it with the existing
-#: nodes and every upserted node; ``_fake_mastery_rpc`` applies deltas to it
-#: exactly as the migration's function does (clamp, tier, times_studied + 1).
-_FAKE_NODE_STORE: dict = {}
-
-
-def _fake_mastery_rpc(name, params):
-    assert name == "apply_mastery_delta"
-    node = _FAKE_NODE_STORE.get(params["p_node_id"])
-    if node is None:
-        return []
-    before = float(node.get("mastery_score") or 0.0)
-    after = max(0.0, min(1.0, before + params["p_delta"]))
-    tier = (
-        "mastered" if after >= params["p_mastered_min"]
-        else "learning" if after >= params["p_learning_min"]
-        else "struggling" if after >= params["p_struggling_min"]
-        else "unexplored"
-    )
-    node.update(mastery_score=after, mastery_tier=tier,
-                times_studied=(node.get("times_studied") or 0) + 1)
-    return [{"before_score": before, "after_score": after, "new_tier": tier}]
-
-
-@pytest.fixture(autouse=True)
-def _mastery_rpc():
-    _FAKE_NODE_STORE.clear()
-    with patch("services.graph_service.rpc", side_effect=_fake_mastery_rpc) as m:
-        yield m
-    _FAKE_NODE_STORE.clear()
-
-
 def _bulk_factory(existing_nodes=None, existing_edges=None):
     """Factory that returns a fresh mock per table; bulk-fetch returns the given rows.
 
@@ -742,20 +796,13 @@ def _bulk_factory(existing_nodes=None, existing_edges=None):
     nodes = list(existing_nodes or [])
     edges = list(existing_edges or [])
     mocks = {}
-    for n in nodes:
-        _FAKE_NODE_STORE[n["id"]] = dict(n)
-
-    def _upsert(data, **kw):
-        for d in [data] if isinstance(data, dict) else list(data):
-            _FAKE_NODE_STORE.setdefault(d["id"], dict(d))
-        return [data] if isinstance(data, dict) else list(data)
 
     def factory(name):
         if name not in mocks:
             m = MagicMock()
             if name == "graph_nodes":
                 m.select.return_value = nodes
-                m.upsert.side_effect = _upsert
+                m.upsert.side_effect = lambda data, **kw: [data] if isinstance(data, dict) else list(data)
             elif name == "graph_edges":
                 m.select.return_value = edges
                 m.upsert.return_value = []
@@ -779,7 +826,6 @@ class TestApplyGraphUpdate:
         factory, mocks = _bulk_factory(existing_nodes=[])
         graph_update = {
             "new_nodes": [{"concept_name": "Recursion", "initial_mastery": 0.0}],
-            "updated_nodes": [],
             "new_edges": [],
         }
         with patch("services.graph_service.table", side_effect=factory):
@@ -792,16 +838,20 @@ class TestApplyGraphUpdate:
         inserted, kwargs = mocks["graph_nodes"].upsert.call_args
         payload = inserted[0]
         assert payload["concept_name"] == "Recursion"
-        assert payload["mastery_score"] == 0.0
-        assert payload["mastery_tier"] == "unexplored"
+        # The create carries no mastery (audit L6): the columns' defaults are
+        # a new concept's starting state, and a student's token cannot write them.
+        assert "mastery_score" not in payload and "mastery_tier" not in payload
+        mocks["graph_nodes"].update.assert_not_called()
         # mastery_events column is gone (replaced by node_mastery_events).
         assert "mastery_events" not in payload
         assert kwargs["on_conflict"] == "user_id,course_id,concept_name"
 
     def test_course_context_refresh_runs_inline_by_default(self):
         factory, _ = _bulk_factory(existing_nodes=[])
+        # No `updated_nodes` key: PKG-14b refuses it outright (graded evidence is
+        # the only mastery writer), and a new node is enough to touch the course.
         update = {"new_nodes": [{"concept_name": "Recursion", "initial_mastery": 0.0}],
-                  "updated_nodes": [], "new_edges": []}
+                  "new_edges": []}
         with patch("services.graph_service.table", side_effect=factory), \
              patch("services.academics.user_offering_ids_for_course", return_value=["off-1"]), \
              patch("services.course_context_service.refresh_course_context") as refresh:
@@ -812,8 +862,10 @@ class TestApplyGraphUpdate:
         # The refresh can make an LLM call; a route that passes `defer` (the quiz
         # submit passes background_tasks.add_task) must not wait on it.
         factory, _ = _bulk_factory(existing_nodes=[])
+        # No `updated_nodes` key: PKG-14b refuses it outright (graded evidence is
+        # the only mastery writer), and a new node is enough to touch the course.
         update = {"new_nodes": [{"concept_name": "Recursion", "initial_mastery": 0.0}],
-                  "updated_nodes": [], "new_edges": []}
+                  "new_edges": []}
         deferred = []
         with patch("services.graph_service.table", side_effect=factory), \
              patch("services.academics.user_offering_ids_for_course", return_value=["off-1"]), \
@@ -833,7 +885,6 @@ class TestApplyGraphUpdate:
         # The LLM emits the same concept with different casing/whitespace
         graph_update = {
             "new_nodes": [{"concept_name": "  linear   regression ", "initial_mastery": 0.0}],
-            "updated_nodes": [],
             "new_edges": [],
         }
         with patch("services.graph_service.table", side_effect=factory):
@@ -850,7 +901,6 @@ class TestApplyGraphUpdate:
                 {"concept_name": "gradient descent", "initial_mastery": 0.0},
                 {"concept_name": "Gradient  Descent", "initial_mastery": 0.0},
             ],
-            "updated_nodes": [],
             "new_edges": [],
         }
         with patch("services.graph_service.table", side_effect=factory):
@@ -866,7 +916,6 @@ class TestApplyGraphUpdate:
                 {"concept_name": "   ", "initial_mastery": 0.0},
                 {"concept_name": None, "initial_mastery": 0.0},
             ],
-            "updated_nodes": [],
             "new_edges": [],
         }
         with patch("services.graph_service.table", side_effect=factory):
@@ -878,433 +927,79 @@ class TestApplyGraphUpdate:
         factory, mocks = _bulk_factory(existing_nodes=[])
         graph_update = {
             "new_nodes": [{"concept_name": "X", "initial_mastery": None}],
-            "updated_nodes": [],
             "new_edges": [],
         }
         with patch("services.graph_service.table", side_effect=factory):
             apply_graph_update("u1", graph_update, course_id="c1")
 
         payload = mocks["graph_nodes"].upsert.call_args[0][0]
-        assert payload["mastery_score"] == 0.0
+        assert "mastery_score" not in payload
+        # None coerces to 0.0, the column default: nothing more is written.
+        mocks["graph_nodes"].update.assert_not_called()
 
     def test_clamps_initial_mastery_above_one(self):
         factory, mocks = _bulk_factory(existing_nodes=[])
         graph_update = {
             "new_nodes": [{"concept_name": "X", "initial_mastery": 5.0}],
-            "updated_nodes": [],
             "new_edges": [],
         }
         with patch("services.graph_service.table", side_effect=factory):
             apply_graph_update("u1", graph_update, course_id="c1")
 
         payload = mocks["graph_nodes"].upsert.call_args[0][0]
-        assert payload["mastery_score"] == 1.0
-
-    def test_updates_mastery_score(self):
-        existing = [
-            {"id": "n1", "concept_name": "Algebra", "mastery_score": 0.4,
-             "times_studied": 2, "course_id": "c1"}
-        ]
-        factory, mocks = _bulk_factory(existing_nodes=existing)
-        graph_update = {
-            "new_nodes": [],
-            "updated_nodes": [{"concept_name": "Algebra", "mastery_delta": 0.2,
-                               "reason": "solved a problem"}],
-            "new_edges": [],
-        }
-        with patch("services.graph_service.table", side_effect=factory):
-            with patch("services.course_context_service.update_course_context"):
-                result = apply_graph_update("u1", graph_update, course_id="c1")
-
-        assert len(result) == 1
-        assert result[0]["before"] == pytest.approx(0.4)
-        assert result[0]["after"] == pytest.approx(0.6)
-        # Mastery change should reference the canonical stored name, not the LLM's
-        assert result[0]["concept"] == "Algebra"
-        # #766: the score is no longer written back by a Python
-        # read-modify-write; the atomic SQL function applies the DELTA.
-        mocks["graph_nodes"].update.assert_not_called()
-        assert _FAKE_NODE_STORE["n1"]["mastery_score"] == pytest.approx(0.6)
-        assert _FAKE_NODE_STORE["n1"]["mastery_tier"] == "learning"
-        assert _FAKE_NODE_STORE["n1"]["times_studied"] == 3
-
-    # ── #766: the mastery update is atomic ────────────────────────────────
-
-    def _update(self, existing, delta=0.2, user="u1"):
-        factory, mocks = _bulk_factory(existing_nodes=existing)
-        graph_update = {
-            "new_nodes": [],
-            "updated_nodes": [{"concept_name": "Algebra", "mastery_delta": delta}],
-            "new_edges": [],
-        }
-        with patch("services.graph_service.table", side_effect=factory), \
-             patch("services.course_context_service.update_course_context"):
-            return apply_graph_update(user, graph_update, course_id="c1"), mocks
-
-    def test_rpc_gets_the_delta_and_configs_thresholds(self, _mastery_rpc):
-        from config import (
-            MASTERY_LEARNING_MIN, MASTERY_MASTERED_MIN, MASTERY_STRUGGLING_MIN,
-        )
-        self._update([{"id": "n1", "concept_name": "Algebra", "mastery_score": 0.4,
-                       "times_studied": 2, "course_id": "c1"}])
-        _mastery_rpc.assert_called_once_with("apply_mastery_delta", {
-            "p_node_id": "n1",
-            "p_user_id": "u1",
-            "p_delta": pytest.approx(0.2),
-            "p_mastered_min": MASTERY_MASTERED_MIN,
-            "p_learning_min": MASTERY_LEARNING_MIN,
-            "p_struggling_min": MASTERY_STRUGGLING_MIN,
-        })
-
-    def test_concurrent_writers_compose_instead_of_losing_an_update(self):
-        # Two writers (a quiz submit and a tutor turn) both bulk-read the node
-        # at 0.4. The old Python read-modify-write had each write back
-        # 0.4 + 0.2, so the store ended at 0.6 with times_studied 3; deltas
-        # applied in SQL compose to 0.8 / 4.
-        stale = {"id": "n1", "concept_name": "Algebra", "mastery_score": 0.4,
-                 "times_studied": 2, "course_id": "c1"}
-        first, _ = self._update([dict(stale)])
-        # The second writer's bulk read predates the first commit: it still
-        # sees 0.4. (_bulk_factory would re-seed the store from that stale
-        # row, so restore the committed state the database actually holds.)
-        committed = dict(_FAKE_NODE_STORE["n1"])
-        factory2, _ = _bulk_factory(existing_nodes=[dict(stale)])
-        _FAKE_NODE_STORE["n1"] = committed
-        graph_update = {"new_nodes": [], "new_edges": [],
-                        "updated_nodes": [{"concept_name": "Algebra", "mastery_delta": 0.2}]}
-        with patch("services.graph_service.table", side_effect=factory2), \
-             patch("services.course_context_service.update_course_context"):
-            second = apply_graph_update("u1", graph_update, course_id="c1")
-
-        assert first[0]["after"] == pytest.approx(0.6)
-        # The second writer's before/after are what was actually applied.
-        assert second[0]["before"] == pytest.approx(0.6)
-        assert second[0]["after"] == pytest.approx(0.8)
-        assert _FAKE_NODE_STORE["n1"]["mastery_score"] == pytest.approx(0.8)
-        assert _FAKE_NODE_STORE["n1"]["times_studied"] == 4
-
-    def test_a_node_deleted_under_us_is_skipped(self, _mastery_rpc):
-        _mastery_rpc.side_effect = lambda *_a, **_k: []
-        result, mocks = self._update([{"id": "n1", "concept_name": "Algebra",
-                                       "mastery_score": 0.4, "course_id": "c1"}])
-        assert result == []
-        assert "node_mastery_events" not in mocks
-
-    def test_missing_function_falls_back_to_the_legacy_write(self, _mastery_rpc):
-        import httpx
-        req = httpx.Request("POST", "http://test/rpc/apply_mastery_delta")
-        _mastery_rpc.side_effect = httpx.HTTPStatusError(
-            "404", request=req, response=httpx.Response(404, request=req))
-        result, mocks = self._update([{"id": "n1", "concept_name": "Algebra",
-                                       "mastery_score": 0.4, "times_studied": 2,
-                                       "course_id": "c1"}])
-        assert result[0]["after"] == pytest.approx(0.6)
-        payload = mocks["graph_nodes"].update.call_args[0][0]
-        assert payload["mastery_score"] == pytest.approx(0.6)
-        assert payload["mastery_tier"] == "learning"
-        assert payload["times_studied"] == 3
-        assert mocks["graph_nodes"].update.call_args.kwargs["filters"] == {
-            "id": "eq.n1", "user_id": "eq.u1",
-        }
-
-    def test_other_rpc_errors_propagate(self, _mastery_rpc):
-        import httpx
-        req = httpx.Request("POST", "http://test/rpc/apply_mastery_delta")
-        _mastery_rpc.side_effect = httpx.HTTPStatusError(
-            "500", request=req, response=httpx.Response(500, request=req))
-        with pytest.raises(httpx.HTTPStatusError):
-            self._update([{"id": "n1", "concept_name": "Algebra",
-                           "mastery_score": 0.4, "course_id": "c1"}])
-
-    def test_mastery_change_appends_event_row(self):
-        """A mastery change appends exactly one append-only node_mastery_events row
-        (fixes the non-atomic JSON read-modify-write, #247)."""
-        existing = [
-            {"id": "n1", "concept_name": "Algebra", "mastery_score": 0.4,
-             "times_studied": 2, "course_id": "c1"}
-        ]
-        factory, mocks = _bulk_factory(existing_nodes=existing)
-        graph_update = {
-            "new_nodes": [],
-            "updated_nodes": [{"concept_name": "Algebra", "mastery_delta": 0.2,
-                               "reason": "aced the quiz"}],
-            "new_edges": [],
-        }
-        with patch("services.graph_service.table", side_effect=factory):
-            with patch("services.course_context_service.update_course_context"):
-                apply_graph_update("u1", graph_update, course_id="c1")
-
-        mocks["node_mastery_events"].insert.assert_called_once()
-        event = mocks["node_mastery_events"].insert.call_args[0][0]
-        assert event["node_id"] == "n1"
-        assert event["delta"] == pytest.approx(0.2)
-        assert event["reason"] == "aced the quiz"
-        # This caller classified nothing, so the (E7-added) event_type column
-        # stays absent rather than carrying an explicit null.
-        assert "event_type" not in event
-
-    def test_updates_existing_node_via_case_insensitive_name(self):
-        existing = [
-            {"id": "n1", "concept_name": "Linear Regression", "mastery_score": 0.3,
-             "times_studied": 1, "course_id": "c1"}
-        ]
-        factory, mocks = _bulk_factory(existing_nodes=existing)
-        graph_update = {
-            "new_nodes": [],
-            "updated_nodes": [{"concept_name": "linear regression", "mastery_delta": 0.1}],
-            "new_edges": [],
-        }
-        with patch("services.graph_service.table", side_effect=factory):
-            with patch("services.course_context_service.update_course_context"):
-                result = apply_graph_update("u1", graph_update, course_id="c1")
-
-        assert len(result) == 1
-        assert result[0]["concept"] == "Linear Regression"
-
-    def test_can_update_node_just_inserted_in_same_call(self):
-        factory, mocks = _bulk_factory(existing_nodes=[])
-        graph_update = {
-            "new_nodes": [{"concept_name": "Eigenvectors", "initial_mastery": 0.0}],
-            "updated_nodes": [{"concept_name": "Eigenvectors", "mastery_delta": 0.1}],
-            "new_edges": [],
-        }
-        with patch("services.graph_service.table", side_effect=factory):
-            with patch("services.course_context_service.update_course_context"):
-                result = apply_graph_update("u1", graph_update, course_id="c1")
-
-        assert len(result) == 1
-        assert result[0]["before"] == 0.0
-        assert result[0]["after"] == pytest.approx(0.1)
-
-    def test_mastery_clamped_at_1(self):
-        existing = [
-            {"id": "n1", "concept_name": "X", "mastery_score": 0.95,
-             "times_studied": 5, "course_id": "c1"}
-        ]
-        factory, _ = _bulk_factory(existing_nodes=existing)
-        graph_update = {"new_nodes": [], "updated_nodes": [{"concept_name": "X", "mastery_delta": 0.5}], "new_edges": []}
-        with patch("services.graph_service.table", side_effect=factory):
-            with patch("services.course_context_service.update_course_context"):
-                result = apply_graph_update("u1", graph_update, course_id="c1")
-        assert result[0]["after"] == 1.0
-
-    def test_mastery_clamped_at_0(self):
-        existing = [
-            {"id": "n1", "concept_name": "X", "mastery_score": 0.05,
-             "times_studied": 0, "course_id": "c1"}
-        ]
-        factory, _ = _bulk_factory(existing_nodes=existing)
-        graph_update = {"new_nodes": [], "updated_nodes": [{"concept_name": "X", "mastery_delta": -0.5}], "new_edges": []}
-        with patch("services.graph_service.table", side_effect=factory):
-            with patch("services.course_context_service.update_course_context"):
-                result = apply_graph_update("u1", graph_update, course_id="c1")
-        assert result[0]["after"] == 0.0
+        assert "mastery_score" not in payload
+        # The clamped value lands in the separate, service-role write.
+        fields = mocks["graph_nodes"].update.call_args[0][0]
+        assert fields == {"mastery_score": 1.0, "mastery_tier": "mastered"}
 
     def test_empty_update_returns_empty_list(self):
         factory, _ = _bulk_factory(existing_nodes=[])
         with patch("services.graph_service.table", side_effect=factory):
-            result = apply_graph_update("u1", {"new_nodes": [], "updated_nodes": [], "new_edges": []})
+            result = apply_graph_update("u1", {"new_nodes": [], "new_edges": []})
         assert result == []
 
-    # ── E7: event_type reaches the event row ──────────────────────────────
-
-    def _apply_with_event_type(self, upd_extra):
-        existing = [
-            {"id": "n1", "concept_name": "X", "mastery_score": 0.5,
-             "times_studied": 0, "course_id": "c1"}
-        ]
-        factory, mocks = _bulk_factory(existing_nodes=existing)
-        graph_update = {
-            "new_nodes": [],
-            "updated_nodes": [{"concept_name": "X", "mastery_delta": 0.1,
-                               "reason": "Quiz: 1/3 correct", **upd_extra}],
-            "new_edges": [],
-        }
-        with patch("services.graph_service.table", side_effect=factory):
-            with patch("services.course_context_service.update_course_context"):
-                apply_graph_update("u1", graph_update, course_id="c1")
-        mocks["node_mastery_events"].insert.assert_called_once()
-        return mocks["node_mastery_events"].insert.call_args[0][0]
-
-    def test_event_type_is_persisted_on_the_mastery_event(self):
-        """E7: submit computes a categorical reading from the score ratio and
-        used to DROP it at the write. It reaches the row now, namespaced."""
-        row = self._apply_with_event_type({"event_type": "quiz_confusion"})
-        assert row["event_type"] == "quiz_confusion"
-        # The rest of the append-only shape is untouched.
-        assert row["delta"] == pytest.approx(0.1)
-        assert row["reason"] == "Quiz: 1/3 correct"
-
-    def test_event_type_omitted_when_caller_supplies_none(self):
-        """The callers that classify NOTHING (the document pipeline, notes
-        extraction, manual adds via add_node) pass no event_type, and the key
-        must be ABSENT rather than an explicit null.
-
-        Note this is NOT "every non-quiz caller": the chat tutor's
-        `update_mastery_tool` has always supplied a category of its own, and
-        is in fact the highest-volume writer here. Its field is nullable, so
-        it lands in this branch only for a turn the model did not classify.
-
-        Absent, not null, on purpose: it keeps the non-classifying callers
-        working against a database where E7's migration hasn't been applied
-        yet — PostgREST rejects an insert naming a column the schema cache
-        doesn't have, so writing the key unconditionally would break those
-        paths on any environment that took the code before the DDL.
-        """
-        row = self._apply_with_event_type({})
-        assert "event_type" not in row
-
-    def test_explicit_none_event_type_is_treated_as_absent(self):
-        """A caller that passes the key with None is a DIFFERENT branch from
-        one that omits it — the implementation guards with `isinstance(...,
-        str)`, and a dict built unconditionally (which is what the tutor tool
-        used to do) hits exactly this. It must not write the key, or the
-        pre-migration 400 comes back for the unclassified turns too."""
-        row = self._apply_with_event_type({"event_type": None})
-        assert "event_type" not in row
-
-    def test_blank_event_type_is_treated_as_absent(self):
-        """An empty string is not a category — don't persist one."""
-        row = self._apply_with_event_type({"event_type": "  "})
-        assert "event_type" not in row
-
     def _apply_with_failing_events(self, fail_times):
-        """Run one mastery update whose node_mastery_events insert fails
-        `fail_times` times. Returns the payloads it attempted."""
-        existing = [
-            {"id": "n1", "concept_name": "X", "mastery_score": 0.5,
-             "times_studied": 0, "course_id": "c1"}
-        ]
+        """A journal rejection represents whole-transaction rollback."""
+        from learning.evidence import PlanningPersistenceUnavailable
+        existing = [{"id": "n1", "concept_name": "X", "mastery_score": 0.5,
+                     "times_studied": 0, "course_id": "c1"}]
         factory, mocks = _bulk_factory(existing_nodes=existing)
         attempts = []
-
-        def _insert(payload):
+        def insert(payload):
             attempts.append(payload)
             if len(attempts) <= fail_times:
                 raise RuntimeError("PGRST204 column event_type does not exist")
             return []
-
-        mocks_holder = {}
-
-        def wrapped(name):
-            m = factory(name)
-            if name == "node_mastery_events" and name not in mocks_holder:
-                m.insert.side_effect = _insert
-                mocks_holder[name] = m
-            return m
-
-        graph_update = {
-            "new_nodes": [],
-            "updated_nodes": [{"concept_name": "X", "mastery_delta": 0.1,
-                               "reason": "Quiz: 1/3",
-                               "event_type": "quiz_partial"}],
-            "new_edges": [],
-        }
-        with patch("services.graph_service.table", side_effect=wrapped):
-            with patch("services.course_context_service.update_course_context"):
+        factory("node_mastery_events").insert.side_effect = insert
+        graph_update = {"evidence": [{"node_id": "n1", "channel": "mc", "correct": True}]}
+        error, result = None, None
+        with patch("services.graph_service.table", side_effect=factory), \
+             patch("learning.learner_state.table", side_effect=factory), \
+             patch("services.graph_service.touch_streak_safe"), \
+             patch("services.course_context_service.update_course_context"):
+            try:
                 result = apply_graph_update("u1", graph_update, course_id="c1")
-        return attempts, result
+            except PlanningPersistenceUnavailable as exc:
+                error = exc
+        return attempts, result, mocks, error
 
-    def test_event_type_rejection_retries_without_it(self):
-        """The E7 ordering hazard: a deploy that takes this code before the
-        migration lands gets a 400 for the unknown column. Degrade to the
-        pre-E7 row rather than costing the student their graded quiz."""
-        attempts, result = self._apply_with_failing_events(fail_times=1)
-        assert len(attempts) == 2
-        assert attempts[0]["event_type"] == "quiz_partial"
-        assert "event_type" not in attempts[1]
-        # The mastery change is still reported, so submit writes its score.
-        assert result and result[0]["after"] == pytest.approx(0.6)
+    def test_transient_commit_failure_retries_identical_full_event(self):
+        attempts, result, mocks, error = self._apply_with_failing_events(fail_times=1)
+        assert error is None and result and result[0]["after"] > result[0]["before"]
+        assert len(attempts) == 2 and attempts[0] == attempts[1]
+        assert attempts[0]["event_type"] == "evidence"
+        assert "grader_backend" in attempts[0] and "evidence_seq" in attempts[0]
+        mocks["learner_state"].upsert.assert_called_once()
+        mocks["graph_nodes"].update.assert_called_once()
 
-    def test_a_dead_event_table_never_takes_the_caller_down(self):
-        """quiz submit calls this AFTER its atomic completed_at claim and
-        BEFORE writing score/answers_json, and does not wrap it — so raising
-        here permanently loses a graded attempt, and the retry 409s. The
-        journal is not worth the quiz."""
-        attempts, result = self._apply_with_failing_events(fail_times=2)
-        assert len(attempts) == 2
-        assert result and result[0]["after"] == pytest.approx(0.6)
-
-    # ── The tutor path: the OTHER producer of this column ─────────────────
-
-    def test_tutor_mastery_tool_persists_a_namespaced_event_type(self):
-        """The chat tutor's `update_mastery_tool` has ALWAYS supplied an
-        event_type (it used to default to "interaction"), so this column has
-        two producers from the day it exists — not "quiz only".
-
-        Both vocabularies therefore land in one unconstrained TEXT column, and
-        the tutor's bare `quiz` ("I quizzed the student mid-conversation")
-        would be unreadable beside submit_quiz's own labels. This drives the
-        real tool -> apply_graph_update path and pins the namespaced value
-        that reaches the row.
-        """
-        import asyncio
-        from types import SimpleNamespace
-
-        from agents.tools.graph import (
-            ConceptMasteryUpdate,
-            MasteryUpdateInput,
-            update_mastery_tool,
-        )
-
-        existing = [
-            {"id": "n1", "concept_name": "Recursion", "mastery_score": 0.5,
-             "times_studied": 0, "course_id": "c1"}
-        ]
-        factory, mocks = _bulk_factory(existing_nodes=existing)
-        ctx = SimpleNamespace(deps=SimpleNamespace(
-            user_id="u1", course_id="c1", graph_updates=[], mastery_changes=[],
-        ))
-        update = MasteryUpdateInput(updates=[
-            ConceptMasteryUpdate(
-                concept_name="Recursion", mastery_delta=0.1,
-                reason="answered correctly", event_type="quiz",
-            )
-        ])
-
-        with patch("services.graph_service.table", side_effect=factory):
-            with patch("services.course_context_service.update_course_context"):
-                asyncio.run(update_mastery_tool(ctx, update))
-
-        mocks["node_mastery_events"].insert.assert_called_once()
-        row = mocks["node_mastery_events"].insert.call_args[0][0]
-        # `tutor_quiz`, not `quiz`: the value names its producer, so it can
-        # never be read as one of submit_quiz's quiz_* labels.
-        assert row["event_type"] == "tutor_quiz"
-        assert row["node_id"] == "n1"
-
-    def test_tutor_mastery_tool_omits_an_unclassified_event_type(self):
-        """The tool's field is nullable and defaults to None now, so a turn
-        the model didn't classify writes NO key — an un-categorised event must
-        stay distinguishable from a confident one, which a default of
-        "interaction" made impossible."""
-        import asyncio
-        from types import SimpleNamespace
-
-        from agents.tools.graph import (
-            ConceptMasteryUpdate,
-            MasteryUpdateInput,
-            update_mastery_tool,
-        )
-
-        existing = [
-            {"id": "n1", "concept_name": "Recursion", "mastery_score": 0.5,
-             "times_studied": 0, "course_id": "c1"}
-        ]
-        factory, mocks = _bulk_factory(existing_nodes=existing)
-        ctx = SimpleNamespace(deps=SimpleNamespace(
-            user_id="u1", course_id="c1", graph_updates=[], mastery_changes=[],
-        ))
-        update = MasteryUpdateInput(updates=[
-            ConceptMasteryUpdate(concept_name="Recursion", mastery_delta=0.1)
-        ])
-
-        with patch("services.graph_service.table", side_effect=factory):
-            with patch("services.course_context_service.update_course_context"):
-                asyncio.run(update_mastery_tool(ctx, update))
-
-        row = mocks["node_mastery_events"].insert.call_args[0][0]
-        assert "event_type" not in row
+    def test_unavailable_journal_rejects_whole_evidence_batch(self):
+        from learning.evidence import PlanningPersistenceUnavailable
+        attempts, result, mocks, error = self._apply_with_failing_events(fail_times=99)
+        assert isinstance(error, PlanningPersistenceUnavailable) and result is None
+        assert len(attempts) == 2 and attempts[0] == attempts[1]
+        assert all(row["event_type"] == "evidence" for row in attempts)
+        mocks["learner_state"].upsert.assert_not_called()
+        mocks["graph_nodes"].update.assert_not_called()
 
     def test_edge_upsert_uses_unique_conflict(self):
         """A new edge is written via UNIQUE-backed upsert (no select-then-insert);
@@ -1318,7 +1013,6 @@ class TestApplyGraphUpdate:
         factory, mocks = _bulk_factory(existing_nodes=existing_nodes)
         graph_update = {
             "new_nodes": [],
-            "updated_nodes": [],
             "new_edges": [{"source": "A", "target": "B", "strength": 0.7,
                            "relationship_type": "prerequisite"}],
         }
@@ -1351,7 +1045,6 @@ class TestApplyGraphUpdate:
         )
         graph_update = {
             "new_nodes": [],
-            "updated_nodes": [],
             "new_edges": [{"source": "A", "target": "B", "strength": 0.7}],
         }
         with patch("services.graph_service.table", side_effect=factory):
@@ -1369,7 +1062,6 @@ class TestApplyGraphUpdate:
         factory, mocks = _bulk_factory(existing_nodes=existing_nodes)
         graph_update = {
             "new_nodes": [],
-            "updated_nodes": [],
             "new_edges": [{"source": "A", "target": "a", "strength": 0.7}],
         }
         with patch("services.graph_service.table", side_effect=factory):
@@ -1398,13 +1090,10 @@ class TestApplyGraphUpdate:
         mocks["users"].select.return_value = [
             {"last_active_date": yesterday_utc, "streak_count": 4, "longest_streak": 4}
         ]
-        graph_update = {
-            "new_nodes": [],
-            "updated_nodes": [{"concept_name": "Algebra", "mastery_delta": 0.2,
-                               "reason": "practice"}],
-            "new_edges": [],
-        }
+        # PKG-14b: graded evidence is the only mastery-moving payload left.
+        graph_update = {"evidence": [{"node_id": "n1", "channel": "mc", "correct": True}]}
         with patch("services.graph_service.table", side_effect=factory), \
+             patch("learning.learner_state.table", side_effect=factory), \
              patch("services.streak_service.table", side_effect=factory), \
              patch("services.course_context_service.update_course_context"):
             apply_graph_update("u1", graph_update, course_id="c1")
@@ -1459,14 +1148,11 @@ class TestStreakReconciliation:
         def factory(name):
             return users_table if name == "users" else node_factory(name)
 
-        graph_update = {
-            "new_nodes": [],
-            "updated_nodes": [{"concept_name": "Algebra", "mastery_delta": 0.2,
-                               "reason": "practice"}],
-            "new_edges": [],
-        }
+        # PKG-14b: graded evidence is the only mastery-moving payload left.
+        graph_update = {"evidence": [{"node_id": "n1", "channel": "mc", "correct": True}]}
 
         with patch("services.graph_service.table", side_effect=factory), \
+             patch("learning.learner_state.table", side_effect=factory), \
              patch("services.streak_service.table", side_effect=factory), \
              patch("services.course_context_service.update_course_context"):
             apply_graph_update("u1", graph_update, course_id="c1")   # mastery-driven touch
@@ -1505,6 +1191,17 @@ class TestGetRecommendations:
         with patch("services.graph_service.table", return_value=_simple_mock([])):
             result = get_recommendations("u1")
         assert result == []
+
+    def test_each_recommendation_names_its_concept_and_course(self):
+        """#866 K05: Learn next starts the learning loop's session on the
+        concept, so a recommendation carries its node id and course."""
+        rows = [{"id": "n7", "concept_name": "Loops", "mastery_score": 0.5,
+                 "mastery_tier": "learning", "course_id": "c1"}]
+        mock = _simple_mock(rows)
+        with patch("services.graph_service.table", return_value=mock):
+            result = get_recommendations("u1")
+        assert result[0]["node_id"] == "n7" and result[0]["course_id"] == "c1"
+        assert mock.select.call_args.args[0].split(",")[0] == "id"
 
 
 # ── get_graph semester scoping ─────────────────────────────────────────────────
@@ -1660,7 +1357,7 @@ def test_graph_route_passes_semester_through():
 
     captured = {}
 
-    async def fake_get_graph(user_id, semester=None):
+    async def fake_get_graph(user_id, semester=None, *, skill=False):
         captured["user_id"] = user_id
         captured["semester"] = semester
         return {"nodes": [], "edges": [], "stats": {}}
@@ -1851,12 +1548,35 @@ class TestAsyncReadTwins:
         assert asynced == sync
         assert {n["id"] for n in asynced["nodes"]} == {"n2", "subject_root__c2"}
 
+    def test_aget_graph_with_skill_matches_get_graph(self):
+        from learning.learner_state import LearnerState
+        states = {
+            "n1": LearnerState(user_id="u1", node_id="n1", p_known=0.81234, opps=3, n_strong_unassisted=1),
+            # moved only by a neighbour's propagation: a prior, not a measurement
+            "n2": LearnerState(user_id="u1", node_id="n2", p_known=0.6, opps=0),
+        }
+        patches = (lambda: patch("services.graph_service.read_states", return_value=states),)
+        (sync, _), (asynced, _) = self._both(
+            lambda *a: gs.get_graph(*a, skill=True), lambda *a: gs.aget_graph(*a, skill=True),
+            _PARITY_GRAPHS["full"], "u1", extra_patches=patches)
+        assert asynced == sync
+        by_id = {n["id"]: n for n in asynced["nodes"]}
+        assert (by_id["n1"]["skill"], by_id["n1"]["skill_mastered"]) == (0.8123, False)
+        assert (by_id["n2"]["skill"], by_id["n2"]["skill_mastered"]) == (None, False)
+        assert all("skill" not in n for n in asynced["nodes"] if n.get("is_subject_root"))
+        # the map's own score and tier stay beside it
+        assert (by_id["n1"]["mastery_score"], by_id["n1"]["mastery_tier"]) == (0.5, "learning")
+
     def test_aget_graph_inserts_a_missing_user_like_the_sync_one(self):
         data = {"users": [], "graph_nodes": [], "graph_edges": [], "enrollments": []}
         (_, sync_calls), (_, async_calls) = self._both(gs.get_graph, gs.aget_graph, data, "u1")
-        inserts = [c for c in async_calls["users"] if c[0] == "insert"]
-        assert inserts == [c for c in sync_calls["users"] if c[0] == "insert"]
-        assert inserts and inserts[0].args[0] == {"id": "u1", "streak_count": 0}
+        # #678 item 1: a DO NOTHING upsert on both seams, never a blind insert.
+        writes = [c for c in async_calls["users"] if c[0] == "aupsert"]
+        assert [c.args for c in writes] == [
+            c.args for c in sync_calls["users"] if c[0] == "upsert"
+        ]
+        assert writes and writes[0].args[0] == {"id": "u1", "streak_count": 0}
+        assert not [c for c in async_calls["users"] if c[0] in ("insert", "ainsert")]
 
     def test_aget_courses_matches_get_courses(self):
         data = {**_PARITY_GRAPHS["full"], "graph_nodes": [{"id": "n1"}, {"id": "n2"}]}
@@ -1955,3 +1675,18 @@ class TestAsyncReadTwins:
         async_reads = [c for c in async_calls.get("graph_nodes", []) if c[0] == "select"]
         assert async_reads == sync_reads
         assert bool(sync) == (semester is None or bool(allowed))
+
+
+def test_recommendation_percent_rounds_like_every_other_screen():
+    """K50 (#866 audit): the dashboard's "Learn next" reason prints the score
+    rounded half-up, as Tree and the quiz card do (Math.round), never
+    truncated: 0.8787 reads 88%, 0.29 reads 29%, 0.125 reads 13%."""
+    rows = [
+        {"concept_name": "A", "mastery_score": 0.8787, "mastery_tier": "learning"},
+        {"concept_name": "B", "mastery_score": 0.29, "mastery_tier": "struggling"},
+        {"concept_name": "C", "mastery_score": 0.125, "mastery_tier": "struggling"},
+    ]
+    reasons = [r["reason"] for r in gs._recommendations_from(rows)]
+    assert "(88%)" in reasons[0]
+    assert "(29%)" in reasons[1]
+    assert "(13%)" in reasons[2]

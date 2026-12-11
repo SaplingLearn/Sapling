@@ -31,6 +31,10 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => searchParamsValue,
 }));
 
+// The paths this student's flags hide (lib/useNavHidden.ts); none by default.
+const navHidden = vi.hoisted(() => ({ paths: new Set<string>() }));
+vi.mock("@/lib/useNavHidden", () => ({ useIsNavHidden: () => (path: string) => navHidden.paths.has(path.split(/[?#]/)[0]) }));
+
 vi.mock("@/context/UserContext", () => ({
   useUser: () => ({ userId: "u1", userReady: true }),
 }));
@@ -130,6 +134,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  navHidden.paths = new Set();
+  window.history.replaceState(null, "", "/");
 });
 
 describe("quizHrefForNote (pure)", () => {
@@ -192,5 +198,35 @@ describe("?note=<id> reopens a specific note on mount", () => {
       const title = await screen.findByPlaceholderText("Untitled note");
       expect((title as HTMLInputElement).value).toBe("Recursion");
     });
+  });
+});
+
+describe("a hidden section's actions, and the way back to the Tutor", () => {
+  it("offers no Generate quiz while Quiz is hidden, and no Send to tutor while the Tutor is", async () => {
+    navHidden.paths = new Set(["/quiz", "/learn"]);
+    render(<NotetakerPage />);
+    await screen.findByPlaceholderText("Untitled note");
+    expect(screen.queryByRole("button", { name: /generate quiz/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /send to tutor/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /summarize note/i })).toBeTruthy();
+  });
+
+  it("opened from the Tutor (`?return=`), its back link goes back there; otherwise there is none", async () => {
+    render(<NotetakerPage />);
+    await screen.findByPlaceholderText("Untitled note");
+    expect(screen.queryByTestId("back-link")).toBeNull();
+    cleanup();
+    window.history.replaceState(null, "", `/notetaker?note=n1&return=${encodeURIComponent("/learn?resume=s-1")}`);
+    render(<NotetakerPage />);
+    await screen.findByPlaceholderText("Untitled note");
+    const back = await screen.findByTestId("back-link");
+    expect([back.getAttribute("href"), back.textContent?.trim()]).toEqual(["/learn?resume=s-1", "Tutor"]);
+  });
+
+  it("ignores a return that is not a path on this site", async () => {
+    window.history.replaceState(null, "", `/notetaker?return=${encodeURIComponent("//evil.example/x")}`);
+    render(<NotetakerPage />);
+    await screen.findByPlaceholderText("Untitled note");
+    expect(screen.queryByTestId("back-link")).toBeNull();
   });
 });

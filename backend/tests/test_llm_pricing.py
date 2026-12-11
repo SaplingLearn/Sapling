@@ -170,16 +170,13 @@ def test_every_default_task_model_is_priced():
     """A configured model missing from MODEL_PRICING records `cost_usd = NULL`
     for every call on it — the per-task rollups in /api/admin/analytics then
     under-count spend with only a one-time warning to show for it. Covers the
-    per-task `_DEFAULTS`, the health probe, and the tutor/quiz fast/smart maps
+    per-task `_DEFAULTS` and the quiz fast/smart map
     (which bypass `_DEFAULTS`). It checks CONFIGURED names only: a served
     `model_version` that differs from the configured id is not covered here."""
-    from agents._providers import HEALTH_PROBE_MODEL, _DEFAULTS
-    from routes.learn import _PREF_MODEL_NAMES as learn_prefs
+    from agents._providers import _DEFAULTS
     from routes.quiz import _PREF_MODEL_NAMES as quiz_prefs
 
-    configured = {
-        *_DEFAULTS.values(), HEALTH_PROBE_MODEL, *learn_prefs.values(), *quiz_prefs.values(),
-    }
+    configured = {*_DEFAULTS.values(), *quiz_prefs.values()}
     unpriced = sorted(m for m in configured if m not in llm_pricing.MODEL_PRICING)
     assert not unpriced, f"default models with no MODEL_PRICING entry: {unpriced}"
 
@@ -280,9 +277,23 @@ def test_claude_cache_reads_and_writes_are_repriced():
     assert cost == pytest.approx(expected)
 
 
-def test_gemini_cache_tokens_keep_the_full_input_rate():
-    assert llm_pricing.cost_usd("gemini-2.5-flash", 1000, 0, cache_read_tokens=800) == (
-        llm_pricing.cost_usd("gemini-2.5-flash", 1000, 0)
+def test_gemini_cache_reads_bill_at_the_cached_input_rate():
+    """Spec §13 A21: Gemini's implicit-cache reads bill at CACHED_INPUT_PRICING
+    (10% of input), whichever report carries them — RunUsage's cache reads or
+    the run site's explicit `cached_tokens` — and the two are not double-counted."""
+    in_rate = llm_pricing.MODEL_PRICING["gemini-2.5-flash"][0]
+    cached_rate = llm_pricing.CACHED_INPUT_PRICING["gemini-2.5-flash"]
+    expected = round((200 * in_rate + 800 * cached_rate) / 1000, 10)
+    assert llm_pricing.cost_usd("gemini-2.5-flash", 1000, 0, cache_read_tokens=800) == expected
+    assert llm_pricing.cost_usd("gemini-2.5-flash", 1000, 0, cached_tokens=800) == expected
+    assert llm_pricing.cost_usd(
+        "gemini-2.5-flash", 1000, 0, cached_tokens=800, cache_read_tokens=800
+    ) == expected
+
+
+def test_a_model_without_a_cached_rate_bills_cached_input_at_full_rate():
+    assert llm_pricing.cost_usd("gemini-2.0-flash", 1000, 0, cache_read_tokens=800) == (
+        llm_pricing.cost_usd("gemini-2.0-flash", 1000, 0)
     )
 
 

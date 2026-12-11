@@ -1,0 +1,530 @@
+[
+ {
+  "file": "sim-01-simulation-study-hub-entry.jpg",
+  "group": "Journey screens inside the Simulation",
+  "label": "Simulation \u00b7 Study Hub (entry)",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-02-simulation-quiz-builder-loading-skeleton.jpg",
+  "group": "Journey screens inside the Simulation",
+  "label": "Simulation \u00b7 Quiz Builder loading skeleton",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-03-simulation-quiz-builder.jpg",
+  "group": "Journey screens inside the Simulation",
+  "label": "Simulation \u00b7 Quiz Builder",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-04-simulation-quiz-setup.jpg",
+  "group": "Journey screens inside the Simulation",
+  "label": "Simulation \u00b7 Quiz Setup",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-05-session-start.jpg",
+  "group": "Quiz session (Quiz Simulation.dc.html)",
+  "label": "Session start",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-06-building-your-quiz-step-1.jpg",
+  "group": "Quiz session (Quiz Simulation.dc.html)",
+  "label": "Building your quiz \u00b7 step 1",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-07-building-your-quiz-step-3.jpg",
+  "group": "Quiz session (Quiz Simulation.dc.html)",
+  "label": "Building your quiz \u00b7 step 3",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-08-question-1-choice.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 1 \u00b7 Choice",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-09-question-2-sequence.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 2 \u00b7 Sequence",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-10-question-3-true-false.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 3 \u00b7 True/false",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-11-question-4-design.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 4 \u00b7 Design",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-12-question-5-passage.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 5 \u00b7 Passage",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-13-question-6-worked.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 6 \u00b7 Worked",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-14-question-7-sort.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 7 \u00b7 Sort",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-15-question-8-connect.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 8 \u00b7 Connect",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-16-question-9-label.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 9 \u00b7 Label",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-17-question-10-predict.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 10 \u00b7 Predict",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-18-question-11-fill-gap.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 11 \u00b7 Fill gap",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-19-question-12-short.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 12 \u00b7 Short",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-20-question-13-build.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 13 \u00b7 Build",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-21-question-14-highlight.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 14 \u00b7 Highlight",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-22-question-15-flaw.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 15 \u00b7 Flaw",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-23-question-16-compare.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 16 \u00b7 Compare",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-24-question-17-position.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 17 \u00b7 Position",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-25-question-18-calculate.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 18 \u00b7 Calculate",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-26-question-19-manipulate.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 19 \u00b7 Manipulate",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-27-question-20-sketch.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 20 \u00b7 Sketch",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-28-question-21-sequence.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 21 \u00b7 Sequence",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-29-question-22-explain.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 22 \u00b7 Explain",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-30-question-23-dialogue.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 23 \u00b7 Dialogue",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-31-question-24-choice.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 24 \u00b7 Choice",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-32-question-25-reason.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 25 \u00b7 Reason",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-33-question-26-data.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 26 \u00b7 Data",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-34-question-27-scenario.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 27 \u00b7 Scenario",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-35-question-28-case.jpg",
+  "group": "Every question, answering state",
+  "label": "Question 28 \u00b7 Case",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-36-q1-option-selected-no-wager-yet-check-disabled.jpg",
+  "group": "Question states: wager, check, try again, reveal, hints, skip, error",
+  "label": "Q1 \u00b7 option selected, no wager yet (Check disabled)",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-37-q1-wager-certain-selected.jpg",
+  "group": "Question states: wager, check, try again, reveal, hints, skip, error",
+  "label": "Q1 \u00b7 wager Certain selected",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-38-q1-checking.jpg",
+  "group": "Question states: wager, check, try again, reveal, hints, skip, error",
+  "label": "Q1 \u00b7 checking",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-39-q1-attempt-1-wrong-try-again.jpg",
+  "group": "Question states: wager, check, try again, reveal, hints, skip, error",
+  "label": "Q1 \u00b7 attempt 1 wrong \u2192 Try again",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-40-q1-attempt-2-wrong-here-s-the-right-answer.jpg",
+  "group": "Question states: wager, check, try again, reveal, hints, skip, error",
+  "label": "Q1 \u00b7 attempt 2 wrong \u2192 Here's the right answer",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-41-q1-why-open.jpg",
+  "group": "Question states: wager, check, try again, reveal, hints, skip, error",
+  "label": "Q1 \u00b7 Why? open",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-42-q2-correct-first-try-nice-work-xp-float.jpg",
+  "group": "Question states: wager, check, try again, reveal, hints, skip, error",
+  "label": "Q2 \u00b7 correct first try (Nice work!, +XP float)",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-43-q3-attempt-1-partly-right-try-again.jpg",
+  "group": "Question states: wager, check, try again, reveal, hints, skip, error",
+  "label": "Q3 \u00b7 attempt 1 partly right \u2192 Try again",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-44-q7-hint-1-2-xp-wager-forced-to-unsure.jpg",
+  "group": "Question states: wager, check, try again, reveal, hints, skip, error",
+  "label": "Q7 \u00b7 hint 1 (\u22122 XP, wager forced to Unsure)",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-45-q7-3-hints-used-skip-unlocked.jpg",
+  "group": "Question states: wager, check, try again, reveal, hints, skip, error",
+  "label": "Q7 \u00b7 3 hints used, Skip unlocked",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-46-q1-couldn-t-check-this-answer.jpg",
+  "group": "Question states: wager, check, try again, reveal, hints, skip, error",
+  "label": "Q1 \u00b7 Couldn't check this answer",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-47-study-guide-drawer.jpg",
+  "group": "Quiz session (Quiz Simulation.dc.html)",
+  "label": "Study guide drawer",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-48-keyboard-shortcuts-popover.jpg",
+  "group": "Quiz session (Quiz Simulation.dc.html)",
+  "label": "Keyboard shortcuts popover",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-49-leave-session-dialog.jpg",
+  "group": "Quiz session (Quiz Simulation.dc.html)",
+  "label": "Leave session? dialog",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-50-recommended-time-reached-notification.jpg",
+  "group": "Quiz session (Quiz Simulation.dc.html)",
+  "label": "Recommended time reached notification",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-51-retry-round-intro.jpg",
+  "group": "Quiz session (Quiz Simulation.dc.html)",
+  "label": "Retry round intro",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-52-retry-question-gold-bar-retry-tag-no-wager.jpg",
+  "group": "Quiz session (Quiz Simulation.dc.html)",
+  "label": "Retry question (gold bar, Retry tag, no wager)",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-53-summary-animating.jpg",
+  "group": "Quiz session (Quiz Simulation.dc.html)",
+  "label": "Summary \u00b7 animating",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "sim-54-summary-settled.jpg",
+  "group": "Quiz session (Quiz Simulation.dc.html)",
+  "label": "Summary \u00b7 settled",
+  "source": "Quiz Simulation.dc.html"
+ },
+ {
+  "file": "quiz-setup-1-from-study-hub-start-quiz-on-one-concept.jpg",
+  "group": "Quiz Setup.dc.html",
+  "label": "1 \u2013 From Study Hub: Start quiz on one concept",
+  "source": "Quiz Setup.dc.html"
+ },
+ {
+  "file": "quiz-setup-2-related-concepts-added-one-tap-each.jpg",
+  "group": "Quiz Setup.dc.html",
+  "label": "2 \u2013 Related concepts added (one tap each)",
+  "source": "Quiz Setup.dc.html"
+ },
+ {
+  "file": "quiz-setup-4-from-quiz-launcher-three-concepts-ticked.jpg",
+  "group": "Quiz Setup.dc.html",
+  "label": "4 \u2013 From Quiz Launcher: three concepts ticked",
+  "source": "Quiz Setup.dc.html"
+ },
+ {
+  "file": "quiz-setup-5-question-types-menu-ai-preset-for-midterm-2.jpg",
+  "group": "Quiz Setup.dc.html",
+  "label": "5 \u2013 Question types menu: AI preset for Midterm 2",
+  "source": "Quiz Setup.dc.html"
+ },
+ {
+  "file": "quiz-setup-6-question-types-menu-no-exam-on-the-calendar.jpg",
+  "group": "Quiz Setup.dc.html",
+  "label": "6 \u2013 Question types menu: no exam on the calendar",
+  "source": "Quiz Setup.dc.html"
+ },
+ {
+  "file": "quiz-setup-picker-hover-preview.jpg",
+  "group": "Quiz Setup.dc.html",
+  "label": "Question-type picker \u2013 hover preview (Sketch)",
+  "source": "Quiz Setup.dc.html"
+ },
+ {
+  "file": "quiz-setup-3-from-the-study-basket-three-concepts.jpg",
+  "group": "Quiz Setup.dc.html",
+  "label": "3 \u2013 From the study basket: three concepts",
+  "source": "Quiz Setup.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-7-1-by-unit-16-concepts.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "7.1 \u2013 By unit \u2013 16 concepts",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-7-2-arrived-from-a-concept-meiosis-selected.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "7.2 \u2013 Arrived from a concept \u2013 Meiosis selected",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-7-3-by-unit-54-concepts.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "7.3 \u2013 By unit \u2013 54 concepts",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-7-4-selection-tray-three-selected.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "7.4 \u2013 Selection tray \u2013 Three selected",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-7-5-search-concept-name.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "7.5 \u2013 Search \u2013 Concept name",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-7-6-search-plain-language-request.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "7.6 \u2013 Search \u2013 Plain-language request",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-7-7-search-build-added.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "7.7 \u2013 Search \u2013 Build added",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-7-8-map-concept-detail.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "7.8 \u2013 Map \u2013 Concept detail",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-7-9-concept-detail-from-by-unit.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "7.9 \u2013 Concept detail \u2013 From By unit",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-7-10-new-course-math-151.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "7.10 \u2013 New course \u2013 MATH 151",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-7-11-course-menu-open.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "7.11 \u2013 Course menu open",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-7-12-focus-on-midterm-2-54-concepts.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "7.12 \u2013 Focus on Midterm 2, 54 concepts",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-7-13-focus-on-menu-open.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "7.13 \u2013 Focus on menu open",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-8-1-upload-empty.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "8.1 \u2013 Upload: empty",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-8-2-upload-an-exam-and-a-homework-set-added.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "8.2 \u2013 Upload: an exam and a homework set added",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-8-3-reading-the-files.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "8.3 \u2013 Reading the files",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-8-4-blueprint-and-twin-preview-switch-to-homework-4-with-the.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "8.4 \u2013 Blueprint and twin preview (switch to Homework 4 with the tabs)",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-8-5-set-up-practice.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "8.5 \u2013 Set up practice",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quiz-launcher-7-8-6-your-practice.jpg",
+  "group": "Quiz Launcher 7.dc.html",
+  "label": "8.6 \u2013 Your practice",
+  "source": "Quiz Launcher 7.dc.html"
+ },
+ {
+  "file": "quick-reviews-16-12-quick-review-question-answered.jpg",
+  "group": "Quick Reviews.dc.html",
+  "label": "16.12 \u2013 Quick review \u2013 Question answered",
+  "source": "Quick Reviews.dc.html"
+ },
+ {
+  "file": "quick-reviews-16-13-quick-review-done.jpg",
+  "group": "Quick Reviews.dc.html",
+  "label": "16.13 \u2013 Quick review \u2013 Done",
+  "source": "Quick Reviews.dc.html"
+ },
+ {
+  "file": "study-hub-v3-11-study-hub-with-resume-card.jpg",
+  "group": "Study Hub v3.dc.html",
+  "label": "11 \u2013 Study Hub \u2013 With Resume card",
+  "source": "Study Hub v3.dc.html"
+ },
+ {
+  "file": "study-hub-v3-11-study-hub-without-resume-card.jpg",
+  "group": "Study Hub v3.dc.html",
+  "label": "11 \u2013 Study Hub \u2013 Without Resume card",
+  "source": "Study Hub v3.dc.html"
+ },
+ {
+  "file": "study-guide-v2-10-study-guide-meiosis-with-quiz-additions.jpg",
+  "group": "Study Guide v2.dc.html",
+  "label": "10 \u2013 Study Guide \u2013 Meiosis with quiz additions",
+  "source": "Study Guide v2.dc.html"
+ },
+ {
+  "file": "knowledge-tree-knowledge-tree-concept-panel-with-quiz-this-concept.jpg",
+  "group": "Knowledge Tree.dc.html",
+  "label": "Knowledge Tree \u2013 concept panel with Quiz this concept",
+  "source": "Knowledge Tree.dc.html"
+ },
+ {
+  "file": "settings-v2-11-settings-quiz-section.jpg",
+  "group": "Settings v2.dc.html",
+  "label": "11 \u2013 Settings \u2013 Quiz section",
+  "source": "Settings v2.dc.html"
+ },
+ {
+  "file": "qtype-previews-all-26.jpg",
+  "group": "Quiz Setup.dc.html",
+  "label": "All 26 picker previews (qtype-previews.js), one moment of each 3.8s loop",
+  "source": "qtype-previews.js"
+ }
+]

@@ -1,14 +1,20 @@
 """Make a new guide from the New study guide modal's choices: check them
-against the student's own class and insert the row. Nothing is written yet;
-the reader starts the generation when it opens the guide.
+against the student's own class and insert the row, with the outline those
+choices plan (`plan.aplanned`, recomputed here from the request, never taken
+from the client). Nothing is written yet; the reader starts the generation
+when it opens the guide, and it writes exactly that outline.
 """
 from __future__ import annotations
 
-from models.study_guide import GuideContent, GuideRequest
-from services.study_guides import cards, limits, materials, scopes, store
+import logging
+
+from models.study_guide import GuideContent, GuideRequest, PlanSection
+from services.study_guides import cards, limits, materials, plan, scopes, store
 from services.study_guides.errors import GuideInvalid
 from services.study_guides.legacy import UNTITLED
 from services.study_guides.scopes import Scope
+
+logger = logging.getLogger(__name__)
 
 NO_MATERIALS_DETAIL = "Choose at least one of this class's materials."
 NOTHING_TO_READ_DETAIL = "None of these materials can be read yet."
@@ -43,6 +49,20 @@ async def _atitle(scope: Scope, course_id: str) -> str:
     return names.get(course_id) or UNTITLED
 
 
+async def _aplan(user_id: str, request: GuideRequest, offering_id: str, material_ids: list[str]) -> list[PlanSection] | None:
+    """The outline the modal showed for these choices. None when it cannot be
+    planned now: the modal then said so too, and the guide is outlined by the
+    agent, as one from before the plan was kept."""
+    try:
+        return await plan.aplanned(
+            user_id, request.course_id, offering_id, material_ids,
+            depth=request.depth, use_history=request.use_history,
+        )
+    except Exception:  # noqa: BLE001 — a guide is still made without its plan
+        logger.warning("study guide: the outline could not be planned at create", exc_info=True)
+        return None
+
+
 async def acreate_guide(user_id: str, request: GuideRequest) -> str:
     """Insert the guide and return its id. ``GuideNotFound`` when the class or
     the exam is not the student's, ``GuideInvalid`` when the scope's kind and
@@ -53,7 +73,10 @@ async def acreate_guide(user_id: str, request: GuideRequest) -> str:
     scope = await scopes.ascope_of(user_id, offering_id, request.scope_kind, request.scope_id)
     material_ids = await _aclass_material_ids(user_id, offering_id, request.material_ids)
     title = await _atitle(scope, request.course_id)
-    content = GuideContent(title=title[:_TITLE_MAX], scope_label=scope.title[:_LABEL_MAX])
+    content = GuideContent(
+        title=title[:_TITLE_MAX], scope_label=scope.title[:_LABEL_MAX],
+        plan=await _aplan(user_id, request, offering_id, material_ids),
+    )
     charge = await limits.acharge(user_id, action="create", limit=limits.STUDY_GUIDE_CREATE_LIMIT)
     try:
         return await store.ainsert_guide(

@@ -3,10 +3,12 @@ import React from "react";
 import { TopBar } from "../TopBar";
 import { FilterPills } from "@/components/ui";
 import { Icon } from "../Icon";
-import { AchievementsSkeleton } from "../Skeleton";
+import { AchievementsHeroSkeleton, AchievementsSkeleton } from "./achievements/AchievementsSkeleton";
 import { useToast } from "../ToastProvider";
 import { useUser } from "@/context/UserContext";
-import { fetchAchievements, fetchGamificationMe, setFeaturedAchievements } from "@/lib/api";
+import { setFeaturedAchievements } from "@/lib/api";
+import { useRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
 import type { Achievement as AchType, AchievementCategory, UserAchievement, RarityTier, GamificationMe } from "@/lib/types";
 import { HeroCard } from "./achievements/HeroCard";
 import { BadgeGrid, CAT_META, CAT_ORDER, type CategoryFilter } from "./achievements/BadgeGrid";
@@ -14,6 +16,8 @@ import { BadgeModal } from "./achievements/BadgeModal";
 import { LeaderboardTab } from "./achievements/LeaderboardTab";
 import { ActivityTab } from "./achievements/ActivityTab";
 import { humanizeError } from "@/lib/errorMessage";
+import { sentenceCase } from "@/lib/sentenceCase";
+import { cn } from "@/lib/cn";
 
 // Rarity colors come only from the canonical --rarity-* tokens (globals.css);
 // rarity text itself stays neutral (colored text fails 4.5:1 on several tiers).
@@ -31,7 +35,7 @@ const TABS: { value: Tab; label: string }[] = [
 
 function TabBar({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
   return (
-    <div role="tablist" style={{ display: "flex", gap: 4, padding: "0 32px", borderBottom: "1px solid var(--border)" }}>
+    <div role="tablist" className="flex gap-1 py-0 px-8 border-b border-b-border">
       {TABS.map((t) => (
         <button
           key={t.value}
@@ -39,12 +43,7 @@ function TabBar({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
           role="tab"
           aria-selected={tab === t.value}
           onClick={() => onChange(t.value)}
-          style={{
-            padding: "10px 16px", fontSize: 13, fontWeight: tab === t.value ? 600 : 500,
-            color: tab === t.value ? "var(--text)" : "var(--text-dim)",
-            borderBottom: `2px solid ${tab === t.value ? "var(--accent)" : "transparent"}`,
-            marginBottom: -1,
-          }}
+          className={cn("py-2.5 px-4 text-md -mb-px", tab === t.value ? "font-semibold" : "font-medium", tab === t.value ? "text-text" : "text-text-dim", tab === t.value ? "border-b-2 border-b-accent" : "border-b-2 border-b-transparent")}
         >
           {t.label}
         </button>
@@ -55,10 +54,10 @@ function TabBar({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
 
 function StatTile({ label, value, sub }: { label: string; value: React.ReactNode; sub?: string }) {
   return (
-    <div className="card" style={{ padding: "16px 18px" }}>
+    <div className="card py-4 px-4.5">
       <div className="label-micro">{label}</div>
-      <div style={{ fontSize: 22, fontWeight: 600, marginTop: 4 }}>{value}</div>
-      {sub && <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>{sub}</div>}
+      <div className="text-2xl font-semibold mt-1">{value}</div>
+      {sub && <div className="text-xs text-text-muted mt-0.5">{sub}</div>}
     </div>
   );
 }
@@ -68,7 +67,7 @@ function GoalRing({ value, max, size = 40 }: { value: number; max: number; size?
   const c = 2 * Math.PI * r;
   const pct = max > 0 ? Math.min(1, value / max) : 0;
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ flexShrink: 0, transform: "rotate(-90deg)" }}>
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="shrink-0 [transform:rotate(-90deg)]">
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--bg-soft)" strokeWidth={5} />
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--accent)" strokeWidth={5}
               strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - pct)} />
@@ -78,17 +77,17 @@ function GoalRing({ value, max, size = 40 }: { value: number; max: number; size?
 
 function StatRow({ me }: { me: GamificationMe }) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14, marginBottom: 30 }}>
+    <div className="grid grid-cols-[repeat(3,_1fr)] gap-3.5 mb-7.5">
       <StatTile
         label="Streak"
         value={`${me.streak} day${me.streak === 1 ? "" : "s"}`}
         sub={`longest ${me.longest_streak}`}
       />
-      <div className="card" style={{ padding: "16px 18px", display: "flex", alignItems: "center", gap: 12 }}>
+      <div className="card py-4 px-4.5 flex items-center gap-3">
         <GoalRing value={me.today_xp} max={me.daily_goal_xp} />
-        <div style={{ minWidth: 0 }}>
+        <div className="min-w-0">
           <div className="label-micro">Daily goal</div>
-          <div style={{ fontSize: 16, fontWeight: 600, marginTop: 2 }}>{me.today_xp} / {me.daily_goal_xp} XP</div>
+          <div className="text-lg font-semibold mt-0.5">{me.today_xp} / {me.daily_goal_xp} XP</div>
         </div>
       </div>
       <StatTile label="Badges" value={`${me.earned_count} / ${me.total_count}`} sub="earned" />
@@ -100,30 +99,49 @@ export function Achievements() {
   const toast = useToast();
   const { userId, userReady } = useUser();
   const [tab, setTab] = React.useState<Tab>("achievements");
-  const [earned, setEarned] = React.useState<UserAchievement[]>([]);
-  const [available, setAvailable] = React.useState<AchType[]>([]);
   const [filter, setFilter] = React.useState<CategoryFilter>("all");
-  const [me, setMe] = React.useState<GamificationMe | null>(null);
-  const [featuredIds, setFeaturedIds] = React.useState<string[]>([]);
   const [dragId, setDragId] = React.useState<string | null>(null);
-  const [loading, setLoading] = React.useState(true);
   const [openAchievement, setOpenAchievement] = React.useState<AchType | null>(null);
 
-  // Showcase edit state (#767). `featuredRef` is the list the user is looking
-  // at, readable synchronously so edits never compute from a stale closure;
-  // `savedRef` is the last list the server confirmed, which a failed save
-  // rolls back to. `editSeq` counts edits (a load that started before one
-  // must not overwrite it) and `savesInFlight` keeps a window-focus reload
-  // from clobbering an edit still being saved.
-  const featuredRef = React.useRef<string[]>([]);
-  const savedRef = React.useRef<string[]>([]);
+  // Through the read cache (lib/readCache.ts): a revisit shows the grid at
+  // once. The stats are read on their own: a failure (or a slow answer) must
+  // not hold the grids back or blank the page — the hero + stat row simply
+  // don't render while `me` is null.
+  const u = userReady && userId ? userId : null;
+  const achievementsRead = useRead(u ? reads.achievements(u) : null);
+  const meRead = useRead(u ? reads.gamificationMe(u) : null);
+  const me: GamificationMe | null = meRead.data ?? null;
+  // Whether the stats read has answered (or failed): until then the hero and
+  // stat row hold their skeleton, so they never push the page down on arrival.
+  const meSettled = meRead.data !== undefined || meRead.error !== undefined;
+  const earned = React.useMemo<UserAchievement[]>(() => achievementsRead.data?.earned ?? [], [achievementsRead.data]);
+  const available = React.useMemo<AchType[]>(() => achievementsRead.data?.available ?? [], [achievementsRead.data]);
+  const loading = achievementsRead.data === undefined && achievementsRead.error === undefined;
+  const serverFeatured = React.useMemo(
+    () => earned.filter(e => e.is_featured).map(e => e.achievement.id),
+    [earned],
+  );
+
+  // Showcase edit state (#767). The showcase is the server's until the
+  // student edits it; from then on it is their edit, so a window-focus reload
+  // (which may answer with the list from before a save landed) never
+  // clobbers it. `featuredRef` is the list on screen, readable synchronously
+  // so edits never compute from a stale closure; `savedRef` is the last list
+  // the server confirmed (null: the server's own), which a failed save rolls
+  // back to. `editSeq`/`savedSeq` order overlapping saves.
+  const [edit, setEdit] = React.useState<string[] | null>(null);
+  const featuredIds = edit ?? serverFeatured;
+  const featuredRef = React.useRef<string[]>(featuredIds);
+  React.useEffect(() => {
+    featuredRef.current = featuredIds;
+  }, [featuredIds]);
+  const savedRef = React.useRef<string[] | null>(null);
   const editSeq = React.useRef(0);
   const savedSeq = React.useRef(0);
-  const savesInFlight = React.useRef(0);
-  const showFeatured = React.useCallback((ids: string[]) => {
-    featuredRef.current = ids;
-    setFeaturedIds(ids);
-  }, []);
+  const showFeatured = React.useCallback((ids: string[] | null) => {
+    featuredRef.current = ids ?? serverFeatured;
+    setEdit(ids);
+  }, [serverFeatured]);
 
   /** The ids already announced, from localStorage. Never throws.
    *
@@ -161,50 +179,17 @@ export function Achievements() {
     }
   }, [toast, readSeenIds]);
 
-  const load = React.useCallback(async () => {
-    if (!userId) return;
-    const seqAtStart = editSeq.current;
-    try {
-      const d = await fetchAchievements(userId);
-      const e = d.earned || [];
-      setEarned(e);
-      setAvailable(d.available || []);
-      // Only adopt the server's showcase when no edit happened since this
-      // load started and none is still saving — otherwise the focus refetch
-      // would overwrite the user's unsaved reorder/removal.
-      if (editSeq.current === seqAtStart && savesInFlight.current === 0) {
-        const serverFeatured = e.filter(u => u.is_featured).map(u => u.achievement.id);
-        savedRef.current = serverFeatured;
-        showFeatured(serverFeatured);
-      }
-      detectUnlocks(e);
-    } catch (err) {
-      console.error("achievements load", err);
-    } finally {
-      setLoading(false);
-    }
-    // Fetched independently of the achievements list above: a failure here
-    // (or a slow response) must not block the earned/locked grids from
-    // loading, and must not blank the page — the hero + stat row simply
-    // don't render while `me` is null.
-    try {
-      const m = await fetchGamificationMe(userId);
-      setMe(m);
-    } catch (err) {
-      console.error("gamification me load", err);
-    }
-  }, [userId, detectUnlocks, showFeatured]);
-
   React.useEffect(() => {
-    if (userReady && userId) load();
-  }, [userReady, userId, load]);
+    if (achievementsRead.data) detectUnlocks(achievementsRead.data.earned || []);
+  }, [achievementsRead.data, detectUnlocks]);
 
   // Refetch on window focus to pick up unlocks from other tabs/sessions.
+  const { reload } = achievementsRead;
   React.useEffect(() => {
-    const onFocus = () => { if (userId) load(); };
+    const onFocus = () => { void reload(); };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [userId, load]);
+  }, [reload]);
 
   // Show the edit, then save it. Deliberately NOT inside a setState updater:
   // React may run an updater twice (StrictMode does), which sent the save
@@ -213,7 +198,6 @@ export function Achievements() {
     if (!userId) return;
     const seq = ++editSeq.current;
     showFeatured(next);
-    savesInFlight.current += 1;
     try {
       await setFeaturedAchievements(userId, next);
       // Each save sends the whole list, so the newest confirmed one is what
@@ -229,8 +213,6 @@ export function Achievements() {
         showFeatured(savedRef.current);
         toast.error(humanizeError(err, "Couldn't save your showcase. Try again."));
       }
-    } finally {
-      savesInFlight.current -= 1;
     }
   };
 
@@ -287,7 +269,7 @@ export function Achievements() {
 
       {tab === "achievements" && (
         <>
-          <div style={{ padding: "14px 32px", borderBottom: "1px solid var(--border)" }}>
+          <div className="py-3.5 px-8 border-b border-b-border">
             <FilterPills
               options={filterOptions}
               value={filter}
@@ -296,15 +278,16 @@ export function Achievements() {
           </div>
 
           {loading && <AchievementsSkeleton />}
-          {!loading && <div style={{ padding: "24px 32px" }}>
+          {!loading && <div className="py-6 px-8">
+            {!me && !meSettled && <AchievementsHeroSkeleton />}
             {me && <HeroCard me={me} />}
             {me && <StatRow me={me} />}
 
-            <div className="label-micro" style={{ marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div className="label-micro mb-3 flex justify-between items-center">
               <span>Showcase · featured on your profile</span>
-              <span style={{ color: "var(--text-muted)" }}>{featuredIds.length} / {MAX_FEATURED}</span>
+              <span className="text-text-muted">{featuredIds.length} / {MAX_FEATURED}</span>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: `repeat(${MAX_FEATURED}, 1fr)`, gap: 10, marginBottom: 30 }}>
+            <div className="grid gap-2.5 mb-7.5" style={{ gridTemplateColumns: `repeat(${MAX_FEATURED}, 1fr)` }}>
               {featuredIds.map((id, idx) => {
                 const ua = earnedById.get(id);
                 if (!ua) return null;
@@ -325,52 +308,38 @@ export function Achievements() {
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={() => { if (dragId && dragId !== id) reorder(dragId, id); setDragId(null); }}
                     onDragEnd={() => setDragId(null)}
-                    className="card"
-                    style={{
-                      padding: 12, textAlign: "center",
-                      borderTop: `3px solid ${c}`,
-                      opacity: dragId === id ? 0.5 : 1,
-                      cursor: "grab",
-                      position: "relative",
-                    }}
+                    className={cn("card", "p-3 text-center cursor-grab relative", dragId === id ? "opacity-50" : "opacity-100")}
+                    style={{ borderTop: `3px solid ${c}` }}
                   >
                     <button
                       data-testid={`achievements-showcase-remove-${id}`}
                       onClick={() => toggleFeature(id)}
                       aria-label="Remove from showcase"
-                      style={{
-                        position: "absolute", top: 4, right: 4,
-                        width: 18, height: 18, borderRadius: "50%",
-                        background: "var(--bg-soft)", color: "var(--text-muted)",
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                        fontSize: 10,
-                      }}
+                      className="absolute top-1 right-1 w-4.5 h-4.5 rounded-[50%] bg-bg-soft text-text-muted flex items-center justify-center text-2xs"
                     >
                       <Icon name="x" size={10} />
                     </button>
-                    <div style={{ fontSize: 26, marginBottom: 4 }}>{ua.achievement.icon || "★"}</div>
-                    <div style={{ fontSize: 11, fontWeight: 600 }}>{ua.achievement.name}</div>
-                    <div style={{ fontSize: 10, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.08em", marginTop: 2 }}>
-                      {ua.achievement.rarity}
+                    <div className="text-3xl mb-1">{ua.achievement.icon || "★"}</div>
+                    <div className="text-xs font-semibold">{ua.achievement.name}</div>
+                    <div className="text-sm text-text-muted mt-0.5">
+                      {sentenceCase(ua.achievement.rarity)}
                     </div>
-                    <div style={{ display: "flex", justifyContent: "center", gap: 4, marginTop: 6 }}>
+                    <div className="flex justify-center gap-1 mt-1.5">
                       <button
                         data-testid={`achievements-showcase-left-${id}`}
-                        className="btn btn--sm btn--ghost"
+                        className="btn btn--sm btn--ghost py-0 px-1.5 text-xs leading-[18px]"
                         aria-label={`Move ${ua.achievement.name} earlier in the showcase`}
                         disabled={idx === 0}
                         onClick={() => move(-1)}
-                        style={{ padding: "0 6px", fontSize: 11, lineHeight: "18px" }}
                       >
                         ←
                       </button>
                       <button
                         data-testid={`achievements-showcase-right-${id}`}
-                        className="btn btn--sm btn--ghost"
+                        className="btn btn--sm btn--ghost py-0 px-1.5 text-xs leading-[18px]"
                         aria-label={`Move ${ua.achievement.name} later in the showcase`}
                         disabled={idx === featuredIds.length - 1}
                         onClick={() => move(1)}
-                        style={{ padding: "0 6px", fontSize: 11, lineHeight: "18px" }}
                       >
                         →
                       </button>
@@ -381,12 +350,7 @@ export function Achievements() {
               {Array.from({ length: Math.max(0, MAX_FEATURED - featuredIds.length) }).map((_, i) => (
                 <div
                   key={`slot-${i}`}
-                  style={{
-                    border: "1.5px dashed var(--border-strong)",
-                    borderRadius: "var(--r-lg)", padding: 12, minHeight: 80,
-                    textAlign: "center", color: "var(--text-muted)", fontSize: 11,
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                  }}
+                  className="border-[1.5px] border-dashed border-border-strong rounded-lg p-3 min-h-20 text-center text-text-muted text-xs flex items-center justify-center"
                 >
                   + empty slot
                 </div>

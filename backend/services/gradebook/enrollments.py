@@ -50,8 +50,13 @@ def resolve_enrollment(user_id: str, course_id: str, semester: str | None) -> di
                 break
     # No term match (or no term resolvable): fall back to the only offering, so
     # single-section courses keep working without a semester param.
-    if chosen_offering is None and semester is None and len(offering_ids) == 1:
-        chosen_offering = offering_ids[0]
+    # Held in several terms, none of them current (after a rollover): the
+    # latest one, not a 404.
+    if chosen_offering is None and semester is None:
+        chosen_offering = (
+            offering_ids[0] if len(offering_ids) == 1
+            else academics.latest_term_offering(offering_ids)
+        )
     if chosen_offering is None:
         return None
 
@@ -96,7 +101,7 @@ def load_categories(enrollment_id: str, order: str | None = None) -> list[dict]:
 def load_assignments(enrollment_id: str, *, order: str | None = None, decrypt: bool = True) -> list[dict]:
     assigns = table("assignments").select(
         "id,enrollment_id,category_id,title,due_date,assignment_type,"
-        "points_possible,points_earned,notes,source,"
+        "points_possible,points_earned,notes,source,gradescope_assignment_path,"
         "curve_class_mean,curve_class_sd",
         filters={"enrollment_id": f"eq.{enrollment_id}"},
         order=order or "due_date.asc",

@@ -1,5 +1,7 @@
 node_modules
 .next
+# A sharded E2E run's per-slot copies of the build (scripts/e2e-shards.sh)
+.next-e2e-*
 out
 .env*.local
 *.log
@@ -13,6 +15,12 @@ tsconfig.tsbuildinfo
 # Playwright E2E artifacts (#385)
 test-results/
 playwright-report/
+blob-report/
 e2e/.auth/
 e2e/results/
 
+
+# Storybook build output
+storybook-static
+*storybook.log
+design-system-previews

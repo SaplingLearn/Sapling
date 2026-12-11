@@ -2,7 +2,7 @@
 
 This document describes the security controls currently implemented in Sapling. It is sourced directly from the code; every claim cites the file (and where useful, the line) that implements it.
 
-> **Verification date.** §4 (Secrets and Configuration), §7 (Logging), §8 (Dependency Surface) and the Related documents section were re-checked against the code on **2026-11-14**. Other sections carry their original sourcing and may lag the code; where they disagree, the code wins.
+> **Verification date.** §3 (Encryption at Rest) was re-checked against the code on **2026-12-06** (#561). §4 (Secrets and Configuration), §7 (Logging), §8 (Dependency Surface) and the Related documents section were re-checked on **2026-11-14**. Other sections carry their original sourcing and may lag the code; where they disagree, the code wins.
 
 ## Reporting a vulnerability
 
@@ -95,7 +95,7 @@ Three building blocks gate every authenticated route:
 
 - **`get_session_user_id(request)`** — verifies the HMAC token and returns the `user_id`; raises `401` on missing/invalid/expired tokens.
 - **`require_self(user_id, request)`** — confirms the session user matches the target resource owner; raises `403 "Forbidden: not your account"` otherwise.
-- **`require_admin(request)`** — joins `user_roles` to `roles` and checks for the `admin` slug; raises `403 "Admin access required"` otherwise. Step-up: the session must also have been issued within `ADMIN_REAUTH_WINDOW_SECONDS` (12 h), else `401` with `detail.code = "reauth_required"` and the admin console asks for a fresh Google sign-in. **`require_admin_recent(request)`** applies the stricter `ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS` (30 min) to account wipe/seed/copy, role assign/revoke, email broadcasts and feature-flag changes.
+- **`require_admin(request)`** — joins `user_roles` to `roles` and checks for the `admin` slug; raises `403 "Admin access required"` otherwise. Step-up: the session must also have been issued within `ADMIN_REAUTH_WINDOW_SECONDS` (12 h), else `401` with `detail.code = "reauth_required"` and the admin console asks for a fresh Google sign-in. **`require_admin_recent(request)`** applies the stricter `ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS` (30 min) to account wipe/seed/copy, role assign/revoke and role delete, email broadcasts, feature-flag changes, every change to who can use the platform (removing a user's access, allowlist approve / approve-bulk / revoke, and LLM budget set/delete), and the learning loop's check-item retire and holding audit verdicts (`wrong`/`ambiguous`).
 - **`require_role(role_slug)`** — generic factory that returns a checker for any role.
 
 Errors are surfaced as standard FastAPI `HTTPException` with deterministic status codes (`401` unauthenticated, `403` authorized-but-forbidden).
@@ -162,63 +162,124 @@ For each request it (1) reads the session cookie (`__Host-sapling_session`; `lib
 
 ## 3. Encryption at Rest
 
+*Re-checked against the code on **2026-12-06** (#561).* `backend/services/encryption.py::ENCRYPTED_COLUMNS` is the authoritative list of encrypted columns; this section is a reading of that registry and of the migrations that declare the columns. Per-table detail — including the plaintext columns that sit beside encrypted ones, and who reads each table — is in [`docs/security/data-inventory.md`](docs/security/data-inventory.md).
+
 ### 3.1 Primitive
 
 **File:** `backend/services/encryption.py`
 
-- **Cipher:** AES-256-GCM via `cryptography.hazmat.primitives.ciphers.aead.AESGCM`.
-- **Key:** 32 bytes loaded from `ENCRYPTION_KEY` at module import time. Validated as exactly 64 hex characters; any other shape raises `RuntimeError` and prevents the app from booting (`_load_key`, lines 43–60).
-- **Nonce:** 12 random bytes from `os.urandom()` per call. Never reused (verified in `tests/test_encryption.py`).
-- **Wire format:** `base64(nonce || ciphertext_with_tag)`. The 16-byte GCM authentication tag is included in the ciphertext blob, so any bit-flip is detected on decrypt.
+- **Cipher:** AES-256-GCM via `cryptography.hazmat.primitives.ciphers.aead.AESGCM`. One key for the whole database.
+- **Key:** 32 bytes loaded from `ENCRYPTION_KEY` at module import (`_load_key`). It must be exactly 64 hex characters; any other shape raises `RuntimeError` at import, so the process does not start.
+- **Nonce:** 12 random bytes from `os.urandom()` per seal, never reused. One consequence is load-bearing: the same plaintext seals to different bytes every time, so an encrypted column can never be a lookup key, a `UNIQUE` target or a dedupe key (ADR 0026, and the content-addressed chunk ids in ADR 0025).
+- **Two envelopes** (`docs/security/encryption-aad-plan.md`, finding M13):
 
-### 3.2 Helpers
+  | Version | Stored form | Associated data |
+  |---|---|---|
+  | v1 (legacy) | `base64(nonce ‖ ciphertext ‖ tag)` | none |
+  | v2 | `enc2:<kid>:base64(nonce ‖ ciphertext ‖ tag)` | `sapling/enc/v2\|<table>\|<column>\|<row key>` |
 
-| Helper                 | Purpose                                                                            |
-|------------------------|------------------------------------------------------------------------------------|
-| `encrypt(value)`       | Encrypts a string; mints a fresh nonce.                                            |
-| `decrypt(value)`       | Decrypts; raises on tamper / wrong key.                                            |
-| `encrypt_if_present`   | Returns `None` for `None`; otherwise stringifies and encrypts.                     |
-| `decrypt_if_present`   | Tries to decrypt; **falls back to the raw value with a warning** if it cannot.     |
-| `decrypt_numeric`      | Decrypts then casts to `float`; passes through native numerics.                    |
-| `encrypt_json`         | Compact-serializes JSON, then encrypts.                                            |
-| `decrypt_json`         | Decrypts then `json.loads`; falls back to parsing raw input.                       |
+  The 16-byte GCM tag is inside the blob either way, so any bit-flip fails decryption. The base64 alphabet has no `:`, so the `enc2:` prefix alone decides which reader runs.
+- **Per-cell binding (v2).** The AAD is not stored: writer and reader each rebuild it from the row they touch, through `encryption.bind(table, column, row)` and the registry. A v2 value therefore opens **only in the cell it was written for** — moved to another row or column, or read without a binding, it fails authentication. `decrypt`/`decrypt_json` raise `BindingMismatch`; the soft helpers return `None`. The raw value is never returned and never logged.
+- **Refusal signal.** Every refusal is counted in process (`encryption.security_counts()`) and logged as a content-free `encryption.binding_mismatch` / `encryption.legacy_refused` system event carrying table, column, reason and envelope version only — no user id, no value. A row key that is itself personal data (`newsletter_emails`, which binds to the email address) is logged as a truncated SHA-256 fingerprint.
+- **Key ids.** The envelope carries a `kid`; the only key id is `0` = `ENCRYPTION_KEY`, and an unknown kid is a hard failure. There is no keyring and no online key rotation (see §3.4).
 
-The `*_if_present` fallback is what lets a partially-backfilled table keep serving traffic: encrypted rows return plaintext, legacy plaintext rows return themselves, and an operator log warning surfaces every legacy read.
+**State of the v2 rollout, stated plainly.** Every seal and open in the code passes a binding, and the readers that open v2 shipped together with the writers that produce it, but *writing* v2 is a process-wide setting, `ENCRYPTION_WRITE_V2`, which **defaults to off**. The local E2E and security-range stacks turn it on (`scripts/e2e-up.sh`); production has not, and the per-environment rollout steps are still the open plan in `docs/security/encryption-aad-plan.md` ("Rollout (as built)"). So today's production values are v1: authenticated and unreadable without the key, but **not bound to their cell**, and `ENCRYPTION_LEGACY_READS` is still `allow`, which means a plaintext value written directly into an encrypted column would still be served (the fifth row of that plan's attack table). Nothing in this document should be read as claiming otherwise.
 
-### 3.3 Encrypted Columns
+### 3.2 Helpers and settings
 
-Verified by grepping for `encrypt_if_present` / `decrypt_if_present` / `encrypt_json` / `decrypt_json` in `backend/routes/`:
+Every seal and open passes `bind=encryption.bind(table, column, row)`; `bind` refuses a `(table, column)` pair the registry does not list (`UnknownColumn`) and a row key it cannot complete (`MissingRowKey`), so a writer and a reader cannot disagree about which columns make up the key. `backend/tests/test_encryption_aad_inventory.py` fails the build on an unbound call site outside its reviewed allowlist (offline tools only).
 
-| Table             | Column(s)                                                  | Notes                                  |
-|-------------------|------------------------------------------------------------|----------------------------------------|
-| `users`           | `name`, `first_name`, `last_name`, `email`, `bio`, `location` | Decrypted at every read boundary.    |
-| `user_settings`   | `bio`, `location`                                          | Profile-edit duplicates.               |
-| `oauth_tokens`    | `access_token`, `refresh_token`                            | Encrypted on insert; never read today. |
-| `documents`       | `summary`, `concept_notes`                                 | `concept_notes` was retyped JSONB→TEXT.|
-| `messages`        | `content`                                                  | Tutoring chat history.                 |
-| `room_messages`   | `text`                                                     | Study-room chat.                       |
-| `sessions`        | `summary_json`                                             | Retyped JSONB→TEXT; write-only today.  |
-| `assignments`     | `notes`, `points_possible`, `points_earned`                | Numeric columns retyped to TEXT.       |
-| `calendar_*`      | assignment `notes`                                         | Encrypted on every sync.               |
+| Helper                 | Purpose                                                                                     |
+|------------------------|---------------------------------------------------------------------------------------------|
+| `encrypt` / `decrypt`  | String round trip. `decrypt` raises on tamper, wrong key, or a value refused by the binding. |
+| `encrypt_bytes` / `decrypt_bytes` | Binary payloads (a staged upload's file) that `encrypt` would base64 twice. Strict: no plaintext fallback. |
+| `encrypt_if_present`   | `None` passes through; anything else is stringified and sealed.                              |
+| `decrypt_if_present`   | Returns `None` for a value the binding refuses; falls back to the raw value (with a WARNING) only for a non-encryption error, which is what lets a partially backfilled column keep serving. |
+| `decrypt_numeric`      | As above, then `float`. Native numerics pass through while legacy reads are allowed.         |
+| `encrypt_json` / `decrypt_json` | Compact JSON, then seal / open. `decrypt_json` re-raises an encryption refusal rather than falling back. |
+| `decrypt_json_column`  | Read guard for a JSON column that may still hold legacy JSONB (`dict`/`list`) rather than ciphertext. |
 
-### 3.4 Migration & Backfill
+Three settings control the format. They are environment variables rather than feature flags on purpose — every encrypt and decrypt reads them synchronously (async handlers, offline scripts, the worker, the boot key check), and the ciphertext format must not vary per student:
 
-- **`backend/db/migration_encryption_text_columns.sql`** retypes columns whose original types couldn't hold base64 (`NUMERIC` and `JSONB` → `TEXT`), preserving existing values via `USING column::TEXT`.
-- **`backend/db/backfill_encryption.py`** is idempotent: for each candidate row it tries to decrypt; if that fails, it encrypts and writes (only when `--apply` is passed). It supports `--table` for narrow runs and prints per-column counts on completion.
+| Variable | Default | Effect |
+|---|---|---|
+| `ENCRYPTION_WRITE_V2` | `off` | On: bound writes seal v2. Turned on per environment only once every instance runs the v2 readers; rollback is turning it off, since the readers keep opening v2. |
+| `ENCRYPTION_LEGACY_READS` | `allow` | `refuse`: a bound read of anything without the `enc2:` prefix (v1, plaintext, a legacy JSONB value, a bare number) is refused like a mismatch. Any value other than `allow` is read as `refuse`. |
+| `ENCRYPTION_STRICT_TABLES` | empty | Comma list of tables that refuse legacy values while the global setting is still `allow` — the one-table-at-a-time step before flipping it. |
 
-### 3.5 AI Prompt Boundary
+`refuse` is only safe once `python -m db.backfill_encryption_aad` exits 0 for that table (§3.5).
 
-All Gemini callers decrypt before constructing a prompt. None of `decrypt_if_present` / `decrypt_json`'s outputs leave the process before being assembled into a system or user message:
+### 3.3 Encrypted columns
 
-- **`routes/learn.py`** — student name (`get_user_name`), document summaries, and concept notes decrypted before `_make_system_prompt()` (`learn.py` ~lines 130, 133, 243, 286).
-- **`routes/quiz.py`** — student name decrypted before `quiz_context_update` and `quiz_generation` prompts (`quiz.py` ~lines 192, 198).
-- **`routes/study_guide.py`** — document summary and concept notes decrypted before the study-guide agent's context block is assembled (`study_guide.py` ~lines 43, 49, 54).
-- **`routes/flashcards.py`** — same decrypt pattern before flashcard extraction (~lines 130, 133, 424, 428).
-- **`routes/documents.py`** — concept extension and graph updates decrypt summaries first (~lines 237, 240, 454, 458).
+44 columns across 24 tables, as registered in `ENCRYPTED_COLUMNS`. "Row key" is what the v2 binding names; it is the primary key unless a reason is given.
 
-### 3.6 Tests
+| Table | Encrypted column(s) | Row key | Notes |
+|---|---|---|---|
+| `users` | `email` | `id` | The account's email address. |
+| `user_profiles` | `name`, `first_name`, `last_name`, `bio`, `location` | `user_id` | These moved off `users` in the 0024 identity split; read through `services/profiles.py`. |
+| `oauth_tokens` | `access_token`, `refresh_token` | `user_id` | Google OAuth tokens. |
+| `gradescope_credentials` | `email_encrypted`, `password_encrypted`, `cookies_encrypted` | `user_id` | Gradescope session cookies, plus the email/password of legacy rows still being retired. |
+| `newsletter_emails` | `first_name` | `email` | Upserted on the plaintext email (ADR 0026), which is the stable identity the name belongs to. |
+| `messages` | `content` | `session_id` | Tutoring chat. Bound to the session, not the row: `materialize_tutor_session` copies the pending greeting in by SQL, so the row id is unknown at seal time. Stops cross-user and cross-session moves, not reordering inside one session. |
+| `tutor_pending_sessions` | `assistant_reply` | `session_id` | Sealed *as* `messages.content`, because materialisation copies it unchanged. |
+| `room_messages` | `text` | `id` | Study-room chat. |
+| `sessions` | `summary_json` | `id` | Tutoring session summary. |
+| `documents` | `summary`, `concept_notes`, `extracted_text` | `id` | `extracted_text` is the full OCR/extraction text of an upload (migration 0030). |
+| `notes` | `title`, `body`, `last_summary` | `id` | Notetaker content. |
+| `document_uploads` | `file_data`, `result` | `id` | Queued-upload staging (#116). `file_data` is the raw file via `encrypt_bytes` and is cleared at a terminal stage. |
+| `course_chunks` | `chunk_text` | `id` | The RAG chunk store (ADR 0025 / #484), uniform across document *and* catalog rows. Ids are content hashes over the plaintext, and sealing happens after the embedding pass. |
+| `topic_checklists` | `content` | `enrollment_id` | The material-derived topic outline. |
+| `assignments` | `notes`, `points_possible`, `points_earned` | `id` | Gradebook; the points columns carry numeric semantics and are read with `decrypt_numeric`. Calendar sync writes through the same columns. |
+| `feedback` | `comment`, `topic` | `id` | Free-text user input (#520). |
+| `issue_reports` | `topic`, `description` | `id` | Bug reports (#520). |
+| `quiz_attempts` | `questions_json`, `answers_json` | `id` | The quiz payload and the student's answers (#521). |
+| `quiz_context` | `context_json` | `user_id`, `concept_node_id` | Upserted on that natural key; its id is never sent. |
+| `quiz_responses` | `answer_text` | `attempt_id`, `question_index` | Written quiz answers; one row per question of an attempt. |
+| `flashcards` | `front`, `back` | `id` | Derived study content (#518). |
+| `study_guides` | `content`, `previous_content`, `answers` | `id` | Derived study content (#518); the request path reads and writes them only through `services/study_guides/store.py`. |
+| `room_summaries` | `summary` | `room_id` | Derived room summary (#518). |
+| `encryption_key_check` | `canary` | `id` | Not data: the boot key check (§3.4). Kept as v1 on purpose and never backfilled. |
 
-`backend/tests/test_encryption.py` covers: round-trip ASCII / Unicode / 5000-char strings / empty strings, JSON helpers, numeric helpers, the `*_if_present` fallback path (including a warning assertion for legacy plaintext), nonce randomness on repeated encryption of the same plaintext, and tamper detection (a flipped bit on the auth tag must raise).
+Not a column, bound the same way: the pending sign-up link's claims (`services/auth/pending.py`) are sealed under the pseudo-table `auth_pending_token`, so the email claim cannot be swapped for the name claim.
+
+**Deliberately not encrypted.** Under-claiming is the safe direction, so these are named rather than implied:
+
+- **`newsletter_emails.email`** (ADR 0026). The table doubles as the beta allowlist: a `UNIQUE` constraint, a lookup index and two upserts key on the address, and AES-GCM's per-call nonce breaks value equality. Its `first_name` is encrypted.
+- **`course_chunks.embedding`** (ADR 0025). pgvector must compute distance over it. An embedding is a lossy but real representation of its source text, and embedding inversion recovers substantial content, so encrypting `chunk_text` is defense in depth and **not** chunk confidentiality. This is the largest residual exposure in this section.
+- **Scalar and structural columns beside encrypted payloads**, kept plaintext so the app can filter, sort, count and cache: quiz `score`/`total`/`difficulty`/`completed_at` and the non-text columns of `quiz_responses`; `assignments.title`/`due_date`; `room_summaries.member_hash` (the cache key); `documents.file_name` and `document_uploads.file_name`; `sessions.topic`/`name`; `notes.tags`; `flashcards.topic`; `graph_nodes.concept_name`; and `room_messages.user_name`, which duplicates a display name that *is* encrypted on `user_profiles`. `docs/security/data-inventory.md` §"Plaintext personal fields beside encrypted twins" is the full list.
+- **Job payloads** (`jobs.payload`) carry plaintext ids only; the content stays in the row the job names.
+- **Supabase Storage objects** — avatars, chat images, issue screenshots, résumés — are not application-encrypted. The `avatars` bucket is public.
+- **Telemetry.** `events` and `llm_usage` hold ids, counts, enums, model/token/cost; raw content reaches them only as a 16-hex `content_fp` fingerprint (`services/events_service.py`). PostHog receives the same content-free shapes (ADR 0028).
+- **Storage-layer encryption is Supabase's, not ours.** Disk-level encryption at the provider does not protect against a credential compromise, which is the threat column encryption is for.
+
+### 3.4 Key management
+
+- `ENCRYPTION_KEY` is required: unset or malformed, the process raises at import (§3.1). Each environment has its own key; see §4 for where it is set and `docs/security/incident-response.md` §4 for rotation.
+- **A backend boots only with the key its database was written under.** `backend/services/encryption_canary.py::verify_encryption_key` runs first in the lifespan: it opens the one-row `encryption_key_check` canary (seeded by the first boot against an empty table) and raises if the key cannot open it, so the process never serves a request. This exists because the read helpers fail soft — on 2026-10-21 a laptop pointed at production's `SUPABASE_URL` with its own key re-encrypted one account's email, name and OAuth tokens on a single sign-in. Only a definite mismatch is fatal; a missing table, an unreachable database or an empty read warn and continue.
+- **Scripts that write are stricter than the server.** `require_key_for_write` / `abort_unless_key_verified` abort a backfill, seeder or catalog ingest unless the canary positively opens, because a backfill treats anything it cannot decrypt as plaintext and would double-encrypt a whole environment under the wrong key. Only seeders building a fresh database may seed an empty canary.
+- **Rotation is a re-encryption, not a key swap.** There is no keyring, no `ENCRYPTION_KEYS`, and no online rotation: rotating means re-encrypting every column in §3.3 under the new key and then deleting the canary row so the next boot re-seeds it. The key lives in an environment variable; a KMS is an open decision, not a control that exists.
+
+### 3.5 Migrations and backfills
+
+- Encrypted columns are declared `TEXT` by the migration that creates them, because base64 does not fit a `NUMERIC` or a `JSONB`. Most are marked `🔒` in the migration source (`0021_gradebook.sql`, `0024_identity_split.sql`, `0025_study_integrity.sql`, `0027_gradescope.sql`, `20261023212748_newsletter_first_name.sql`, `20261108212226_document_uploads.sql`, `20261109024225_tutor_pending_sessions.sql`, `20261112094239_study_guides_durable.sql`); `documents.extracted_text` (`0030_documents_extracted_text.sql`) and `course_chunks.chunk_text` carry no marker, and the registry is what settles it.
+- **`backend/db/backfill_encryption.py`** seals legacy plaintext in place: for each candidate row it tries to decrypt and encrypts only on failure, writes only under `--apply`, supports `--table`, and is idempotent.
+- **`backend/db/backfill_encryption_aad.py`** re-seals v1 values as v2 bound to their cell. Its write is a compare-and-swap through the `encryption_aad_swap` SQL function (migration `20261116162200`), conditional on an md5 of the value it read, because a PostgREST equality filter cannot carry a multi-megabyte `documents.extracted_text` or a JSONB column holding a JSON string. The dry run is read-only, also opens every v2 value under its binding, and exits 0 only when nothing but v2-in-place remains — which is the gate for `ENCRYPTION_LEGACY_READS=refuse`.
+- **`backend/scripts/backfill_encrypt_chunk_text.py`** is the one-time ADR 0025 / #484 backfill for `course_chunks.chunk_text`. It must run *after* the code is deployed, never before: backfilling under old code would serve base64 into tutor and quiz prompts.
+
+### 3.6 AI prompt boundary
+
+Decryption happens at the read boundary of the service that owns the table, so a prompt builder is handed plaintext and never ciphertext: `services/profiles.py` (names), `services/documents_read.py` and `services/documents/library.py` (summaries, concept notes, extracted text), `services/notes_service.py`, `services/flashcards/`, `services/study_guides/store.py`, `services/gradebook/enrollments.py` (`decrypt_numeric`), `services/rag_service.py::retrieve_chunks_detailed` and `services/tutor/course.py::_get_catalog_chunk` (retrieved chunks, decrypted once so every consumer downstream is unchanged). All model calls go through the Pydantic AI agents in `backend/agents/` (ADR 0030); there is no other LLM seam, so there is one place where decrypted text can reach a provider.
+
+The guard against a new call site reading ciphertext is not a grep of `routes/`: it is `tests/test_encryption_aad_inventory.py` (no unbound seal or open) plus the `ciphertext` E2E oracle (§3.7).
+
+### 3.7 Tests and lanes
+
+- `backend/tests/test_encryption.py` — round trips (ASCII, Unicode, long and empty strings), the JSON and numeric helpers, the `*_if_present` fallback path, nonce randomness, tamper detection.
+- `backend/tests/test_encryption_aad.py`, `test_encryption_aad_inventory.py`, `test_encryption_json_column.py` — the binding: a v2 value fails under another table, column or row key and without a binding; soft helpers return `None` rather than ciphertext; no unbound call site outside the allowlist.
+- `backend/tests/test_encryption_canary.py` — the boot check and the stricter script guard.
+- `backend/tests/test_chunk_text_encryption.py` (+ `tests/integration/test_chunk_text_encryption_db.py`) — `chunk_text` is stored as ciphertext, the embedding is computed from the **plaintext**, ids stay plaintext content hashes, and the catalog and dedupe read paths decrypt before comparing.
+- `backend/tests/test_backfill_encryption.py`, `test_backfill_encryption_aad.py`, `test_assignment_notes_encryption.py`.
+- The `ciphertext` E2E oracle (`cd backend && python -m e2e_oracles`) samples every registered column, opens each value under its own row's binding, and reports a moved value or a legacy v1 value as a finding. Its manifest is derived from `ENCRYPTED_COLUMNS`, less the two exclusions named with reasons in `e2e_oracles/gather.py::CIPHERTEXT_EXCLUDED` (`document_uploads.file_data`, binary and cleared when an upload finishes; `encryption_key_check.canary`, deliberately v1).
 
 ---
 
@@ -299,7 +360,7 @@ All Gemini callers decrypt before constructing a prompt. None of `decrypt_if_pre
 
 ### 6.1 Documents (`backend/routes/documents.py`)
 
-- **Allowed types:** `.pdf`, `.docx`, `.pptx`. Both extension and MIME type are validated.
+- **Allowed types:** `.pdf`, `.docx`, `.pptx`, `.xlsx`. Both extension and MIME type are validated.
 - **Max size:** 15 MB.
 - **No raw file persistence.** Files are extracted in-memory; only the metadata (name, category) and AI-generated summary/concept_notes (encrypted) are written to Supabase.
 - **Prompt sizing.** Extracted text is truncated to 12,000 characters before being passed to Gemini.
@@ -382,8 +443,9 @@ Security-relevant packages currently in use:
 | Frontend gate         | Next.js middleware → `/api/auth/me`    | `frontend/src/middleware.ts`                           |
 | Backend gate          | `require_self` / `require_admin`       | `backend/services/auth_guard.py`                       |
 | Approval              | `users.is_approved` + `/pending`       | `backend/routes/auth.py`, `frontend/src/middleware.ts` |
-| Encryption at rest    | AES-256-GCM, random nonce, base64      | `backend/services/encryption.py`                       |
-| Backfill              | Idempotent re-encrypt walker           | `backend/db/backfill_encryption.py`                    |
+| Encryption at rest    | AES-256-GCM, random nonce, 44 columns in 24 tables; v2 envelope binds each value to its cell (`ENCRYPTION_WRITE_V2`, default off) | `backend/services/encryption.py` (`ENCRYPTED_COLUMNS`) |
+| Encryption key        | `ENCRYPTION_KEY` required at import; boot canary refuses a key the database was not written under; rotation = re-encrypt | `backend/services/encryption_canary.py`                |
+| Backfill              | Idempotent re-encrypt walker; AAD re-seal via `encryption_aad_swap` CAS | `backend/db/backfill_encryption.py`, `backend/db/backfill_encryption_aad.py` |
 | Supabase key split    | Service (backend) vs anon (frontend)   | `backend/db/connection.py`, `frontend/src/lib/supabase.ts` |
 | CORS                  | Configured frontend origin + localhost | `backend/main.py`                                      |
 | TLS                   | Cloudflare Workers edge termination    | `frontend/wrangler.toml`                               |
@@ -398,3 +460,4 @@ Security-relevant packages currently in use:
 
 - [`docs/security/incident-response.md`](docs/security/incident-response.md) — incident roles, severity levels, kill switches and shutdown steps, key and secret rotation, breach-notification orientation (not legal advice), evidence preservation.
 - [`docs/security/data-inventory.md`](docs/security/data-inventory.md) — what personal data Sapling holds, where, and which columns are encrypted.
+- [`docs/security/sec-range.md`](docs/security/sec-range.md) — the security range: a disposable, hardened local stack with trust-boundary personas to attack instead of staging or production, its access matrix, and how to run it in a Daytona sandbox.

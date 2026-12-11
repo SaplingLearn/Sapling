@@ -22,8 +22,10 @@ Rows go in over raw psycopg (the lane's rule: never assert through the layer
 under test); the read goes through the app, exactly as Canopy's poll does.
 
 The lane re-seeds the rich baseline before every test, so the row-backed tables
-are NOT empty: those assertions are deltas (after minus before). `events` and
-`llm_usage` are not seeded, which the tests that rely on it assert first.
+are NOT empty: those assertions are deltas (after minus before). Since PKG-13 the
+seed also writes an `llm_usage` row (the budget-cap journey's spend), so this
+module clears `events` and `llm_usage` before each test (`_empty_sources`) —
+the tests that rely on empty sources still assert it first.
 """
 import re
 import time
@@ -32,6 +34,17 @@ import uuid
 import pytest
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _empty_sources(db_conn):
+    """Start every test with no `events` / `llm_usage` rows: the reseeded
+    baseline carries the budget-cap journey's `llm_usage` row (PKG-13), which
+    would otherwise read as a measured source here. Runs after the lane's
+    truncate + reseed (db_conn is the lane's local-only connection)."""
+    db_conn.execute("DELETE FROM llm_usage")
+    db_conn.execute("DELETE FROM events")
+    yield
 
 URL = "/api/internal/metrics"
 TOKEN = "itest-canopy-metrics-token-5b1f0c7e9a3d4f68"
@@ -85,22 +98,25 @@ def _enabled(monkeypatch):
 
 
 @pytest.fixture(scope="module", autouse=True)
-def _function_is_in_the_schema_cache(db_conn):
+def _function_is_in_the_schema_cache(db_conn, _hermetic_egress_floor):
     """PostgREST serves /rpc/<name> from a schema cache; a function created
     after it booted is a 404 until it reloads. The migration NOTIFYs, but the
-    reload is asynchronous — ask again and wait for it rather than flake."""
+    reload is asynchronous — ask again and wait for it rather than flake.
+    A module fixture runs before any test's own lift, so it lifts the session
+    egress floor for its own wait only."""
     from db.connection import rpc
 
     db_conn.execute("NOTIFY pgrst, 'reload schema'")
     deadline = time.monotonic() + 15
-    while True:
-        try:
-            rpc("canopy_metrics", {})
-            return
-        except Exception:
-            if time.monotonic() > deadline:
-                raise
-            time.sleep(0.5)
+    with _hermetic_egress_floor.supabase():
+        while True:
+            try:
+                rpc("canopy_metrics", {})
+                return
+            except Exception:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.5)
 
 
 def _event(db_conn, user_id, age, event_type="chat.message_sent", category="usage"):
@@ -368,7 +384,7 @@ def test_row_backed_counts_and_totals_move_by_exactly_what_landed(client, db_con
         ).fetchall()
     ]
     assert len(achievement_ids) == 4
-    for achievement_id, age in zip(achievement_ids, ages):
+    for achievement_id, age in zip(achievement_ids, ages, strict=True):
         db_conn.execute(
             "INSERT INTO user_achievements (user_id, achievement_id, earned_at)"
             " VALUES (%s, %s, now() - %s::interval)",
@@ -463,29 +479,21 @@ def test_only_the_backend_role_may_execute_the_function(db_conn):
     assert row == {"service": True, "anon": False, "authed": False}
 
 
-def test_the_v1_function_is_kept_and_still_locked_down(db_conn):
-    """20260921055024 deliberately does NOT drop #654's canopy_active_users():
-    the previous image calls it, and nothing orders Railway's deploy against the
-    migration run. It must stay what v1 left — backend-only — and agree with the
-    document's `active_users`, since both read the same rows the same way."""
+def test_the_v1_function_is_gone(db_conn):
+    """20260921055024 kept #654's canopy_active_users() for the image that
+    still called it mid-deploy, and said a later migration could drop it once
+    no deployed image did. 20261203*_schema_hardening_drop_dead_schema.sql is
+    that migration: the route has called canopy_metrics() only since #654."""
     row = db_conn.execute(
-        """
-        SELECT has_function_privilege('service_role',  'canopy_active_users()', 'EXECUTE') AS service,
-               has_function_privilege('anon',          'canopy_active_users()', 'EXECUTE') AS anon,
-               has_function_privilege('authenticated', 'canopy_active_users()', 'EXECUTE') AS authed
-        """
+        "SELECT to_regprocedure('public.canopy_active_users()') IS NULL AS gone"
     ).fetchone()
-    assert row == {"service": True, "anon": False, "authed": False}
+    assert row == {"gone": True}
 
     _event(db_conn, "it-u-today", "1 hour")
     _event(db_conn, "it-u-week", "3 days")
     _event(db_conn, None, "1 hour", "error.4xx", "error")
-    both = db_conn.execute(
-        "SELECT (SELECT to_jsonb(v) FROM canopy_active_users() v) AS v1,"
-        "       canopy_metrics() -> 'active_users' AS v2"
-    ).fetchone()
-    assert both["v1"] == {"d1": 1, "d7": 2, "d30": 2}
-    assert both["v2"] == {"24h": 1, "7d": 2, "30d": 2}
+    got = db_conn.execute("SELECT canopy_metrics() -> 'active_users' AS v2").fetchone()
+    assert got["v2"] == {"24h": 1, "7d": 2, "30d": 2}
 
 
 def test_wrong_token_is_a_401_with_no_numbers(client, db_conn):

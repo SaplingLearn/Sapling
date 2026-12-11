@@ -1,16 +1,28 @@
 "use client";
+import { Button } from "@/components/ui/Button";
+import { PanelModal } from "@/components/ui/PanelModal";
+import { Toggle } from "@/components/ui/Toggle";
 import React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { TopBar } from "../TopBar";
 import { FullHeightScreen } from "../FullHeightScreen";
 import { Icon } from "../Icon";
-import { useScrollLock } from "@/lib/useScrollLock";
 import { Avatar } from "../Avatar";
-import { CustomSelect } from "../CustomSelect";
 import { ProfileView } from "../ProfileView";
-import { SettingsFormSkeleton } from "../Skeleton";
+import { SettingsSkeleton } from "./SettingsSkeleton";
 import { useToast } from "../ToastProvider";
+import { SettingsNav, isSettingsTab, type SettingsTab } from "../settings/SettingsNav";
+import { SettingSwitch } from "../settings/SettingSwitch";
+import { AnalyticsPreference } from "../settings/AnalyticsPreference";
+import { CosmeticsManager } from "../settings/CosmeticsManager";
+import { DeleteAccountDialog } from "../settings/DeleteAccountDialog";
+import { QuizV2PrefsSection } from "./QuizV2PrefsSection";
+import { AiPlanSection } from "../settings/AiPlanSection";
+import { SectionHeader } from "../settings/SectionHeader";
 import { useUser } from "@/context/UserContext";
+import { useFlag } from "@/context/FlagsContext";
+import { showGettingStartedAgain } from "../dashboard/GettingStarted";
 import {
   updateSettings,
   deleteAccount,
@@ -18,23 +30,13 @@ import {
   checkUsername,
   fetchPublicProfile,
   uploadAvatar,
-  fetchCosmetics,
-  fetchCosmeticsCatalog,
-  equipCosmetic,
   exportData,
-  type CatalogCosmetic,
 } from "@/lib/api";
-import type { UserSettings, UserProfile, UserCosmetic, CosmeticType, EquippedCosmetics } from "@/lib/types";
+import type { UserSettings, UserProfile } from "@/lib/types";
 import { useLayoutPref, type LayoutPref } from "@/lib/useLayoutPref";
 import { useLatestRequest } from "@/lib/useLatestRequest";
 import { readAccountSettings } from "@/lib/accountSettings";
-import {
-  getAnalyticsState,
-  getServerAnalyticsState,
-  chooseAnalytics,
-  subscribeAnalytics,
-  type AnalyticsState,
-} from "@/lib/analytics";
+import { chooseAnalytics } from "@/lib/analytics";
 import {
   usernameBorderColor,
   usernameMessageColor,
@@ -42,72 +44,19 @@ import {
   type UsernameState,
 } from "./settingsUsername";
 import { humanizeError } from "@/lib/errorMessage";
-
-type Tab = "profile" | "cosmetics" | "preferences" | "notifications" | "data";
-
-/**
- * The settings on/off switch: a real `<button role="switch">`, so it is
- * focusable, keyboard-operable and announces its state. Name it with
- * `ariaLabelledBy` (the id of its visible label).
- */
-function Toggle({
-  on,
-  onChange,
-  disabled = false,
-  ariaLabelledBy,
-  testId,
-}: {
-  on: boolean;
-  onChange: (v: boolean) => void;
-  disabled?: boolean;
-  ariaLabelledBy?: string;
-  testId?: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-labelledby={ariaLabelledBy}
-      data-testid={testId}
-      disabled={disabled}
-      onClick={() => onChange(!on)}
-      style={{
-        flexShrink: 0,
-        width: 36,
-        height: 20,
-        padding: 0,
-        border: "none",
-        borderRadius: "var(--r-full)",
-        background: on ? "var(--accent)" : "var(--bg-soft)",
-        position: "relative",
-        cursor: disabled ? "not-allowed" : "pointer",
-        opacity: disabled ? 0.5 : 1,
-        transition: "all var(--dur) var(--ease)",
-      }}
-    >
-      <span
-        aria-hidden
-        style={{
-          position: "absolute",
-          top: 2,
-          left: on ? 18 : 2,
-          width: 16,
-          height: 16,
-          borderRadius: "50%",
-          background: "#fff",
-          boxShadow: "var(--shadow-sm)",
-          transition: "all var(--dur) var(--ease)",
-        }}
-      />
-    </button>
-  );
-}
+import { sentenceCase } from "@/lib/sentenceCase";
+import { cn } from "@/lib/cn";
 
 export function Settings() {
   const toast = useToast();
-  const { userId, userName, avatarUrl, userReady, signOut, setAvatarUrl } = useUser();
-  const [tab, setTab] = React.useState<Tab>("profile");
+  const { userId, userName, avatarUrl, userReady, signOut, setAvatarUrl, refreshProfile } = useUser();
+  const [tab, setTab] = React.useState<SettingsTab>("profile");
+  // `/settings?tab=data` opens on that section: the section list on
+  // /settings/connections links back here this way.
+  React.useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("tab");
+    if (isSettingsTab(wanted)) setTab(wanted);
+  }, []);
   const [settings, setSettings] = React.useState<UserSettings | null>(null);
   const [layoutPref, setLayoutPref] = useLayoutPref();
   // Per-field in-flight saves (#769): a count per settings key, so the
@@ -285,6 +234,9 @@ export function Settings() {
     }
   };
 
+  // The display name most recently sent to the server, saved or still saving.
+  const nameSentRef = React.useRef<string | null>(null);
+
   const patchProfile = async (updates: { username?: string; display_name?: string; bio?: string; location?: string; website?: string }) => {
     if (!userId || !settings) return;
     const keys = Object.keys(updates);
@@ -293,7 +245,11 @@ export function Settings() {
       await updateProfile(userId, updates);
       setSettings(prev => prev ? { ...prev, ...updates } : prev);
       Object.assign(confirmedRef.current, updates);
+      // The name is shown outside this page too (the nav, the avatar's initial).
+      if (updates.display_name) void refreshProfile();
     } catch (err) {
+      // A name that did not save is no longer the one to go back to.
+      if (updates.display_name && nameSentRef.current === updates.display_name) nameSentRef.current = null;
       toast.error(humanizeError(err, "Couldn't save your settings. Try again."));
     } finally {
       trackSaving(keys, -1);
@@ -340,76 +296,92 @@ export function Settings() {
     }
   };
 
-  const handleDelete = async () => {
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const handleDelete = async (word: string) => {
     if (!userId) return;
-    const conf = window.prompt(
-      'Type "DELETE" to delete your account. It is hidden now and its personal data is erased in 30 days.',
-    );
-    if (conf !== "DELETE") return;
     try {
-      await deleteAccount(userId, conf);
+      await deleteAccount(userId, word);
       await signOut();
       window.location.href = "/";
     } catch (err) {
-      // Was a bare `alert(String(err))`: a browser dialog showing the raw
-      // response body. This screen has a toaster like every other one.
       toast.error(humanizeError(err, "Couldn't delete your account. Try again."));
     }
   };
 
-  const tabs: Tab[] = ["profile", "cosmetics", "preferences", "notifications", "data"];
+  const handleSignOut = async () => {
+    await signOut();
+    window.location.href = "/";
+  };
+
+  const handleExport = async () => {
+    if (!userId) return;
+    try {
+      const data = await exportData(userId);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `sapling-export.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("Data exported.");
+    } catch (err) {
+      toast.error(humanizeError(err, "Couldn't export your data. Try again."));
+    }
+  };
 
   return (
     <FullHeightScreen>
       <TopBar
         title="Settings"
-        subtitle="Profile, preferences, and account"
         actions={
-          <>
-            {saving && <span className="chip chip--accent">saving…</span>}
-            <button className="btn btn--sm" onClick={openPreview} disabled={!userId}>
-              <Icon name="search" size={12} /> Preview profile
-            </button>
-          </>
+          <span className="text-sm text-text-muted" role="status" data-testid="settings-save-status">
+            {saving ? "Saving…" : "Changes save automatically"}
+          </span>
         }
       />
       {/* Fills whatever `<main>` leaves below TopBar. `minHeight: 0` lets this
-          shrink past its content so the panes below scroll internally rather
-          than pushing the screen taller than `<main>`. */}
-      <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
-        <div style={{ flex: 1, minWidth: 0, padding: "24px 32px", overflowY: "auto" }}>
-          {!settings && tab !== "cosmetics" && <SettingsFormSkeleton />}
+          shrink past its content so the pane below scrolls internally rather
+          than pushing the screen taller than `<main>`. The section list is on
+          the left; on a phone it becomes a scrolling row above the form. */}
+      <div className="flex flex-col md:flex-row flex-1 min-h-0">
+        <SettingsNav active={tab} onSelect={setTab} onSignOut={handleSignOut} />
+        <div className="flex-1 min-w-0 py-6 px-5 md:px-8 overflow-y-auto">
+          {!settings && !OWN_DATA_TABS.has(tab) && <SettingsSkeleton />}
           {tab === "profile" && settings && (
-            <div style={{ maxWidth: 640, margin: "0 auto" }}>
-              <div className="h-serif" style={{ fontSize: 22, marginBottom: 20 }}>Profile</div>
-              <div
-                className="card"
-                style={{ padding: "var(--pad-lg)", display: "flex", gap: 20, alignItems: "center", marginBottom: 16 }}
-              >
+            <div className="max-w-150">
+              <SectionHeader
+                title="Profile"
+                lead="What classmates see when they open your profile."
+                action={
+                  <button type="button" className="btn btn--sm" onClick={openPreview} disabled={!userId}>
+                    Preview profile
+                  </button>
+                }
+              />
+              <div className="flex gap-4.5 items-center mb-5">
                 <Avatar name={userName || "?"} size={72} img={avatarUrl || undefined} />
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 18, fontWeight: 600, fontFamily: "var(--font-display)" }}>
-                    {userName}
-                  </div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>PNG or JPG, up to 5 MB.</div>
+                <div className="flex flex-col items-start gap-1.5">
+                  <input
+                    ref={avatarFileRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={e => handleAvatarFile(e.target.files?.[0] ?? null)}
+                  />
+                  <button type="button" className="btn btn--sm" onClick={() => avatarFileRef.current?.click()} disabled={uploadingAvatar}>
+                    <Icon name="pencil" size={12} /> {uploadingAvatar ? "Uploading…" : "Change avatar"}
+                  </button>
+                  <div className="text-sm text-text-muted">PNG or JPG, up to 5 MB.</div>
                 </div>
-                <input
-                  ref={avatarFileRef}
-                  type="file"
-                  accept="image/*"
-                  style={{ display: "none" }}
-                  onChange={e => handleAvatarFile(e.target.files?.[0] ?? null)}
-                />
-                <button className="btn btn--sm" onClick={() => avatarFileRef.current?.click()} disabled={uploadingAvatar}>
-                  <Icon name="pencil" size={12} /> {uploadingAvatar ? "Uploading…" : "Change avatar"}
-                </button>
               </div>
               <div className="settings-field-row">
-                <div className="label-micro">Username</div>
+                <label className="label-micro" htmlFor="settings-username">Username</label>
                 <div>
-                  <div style={{ position: "relative" }}>
-                    <span style={{ position: "absolute", left: 10, top: 9, fontSize: 13, color: "var(--text-muted)" }}>@</span>
+                  <div className="relative">
+                    <span className="absolute left-2.5 top-[9px] text-md text-text-muted">@</span>
                     <input
+                      id="settings-username"
                       value={usernameDraft}
                       onChange={e => setUsernameDraft(e.target.value)}
                       onBlur={async () => {
@@ -425,22 +397,14 @@ export function Settings() {
                         }
                       }}
                       placeholder="your-handle"
-                      style={{
-                        padding: "8px 12px 8px 26px",
-                        background: "var(--bg-input)",
-                        border: `1px solid ${usernameBorderColor(usernameState.status)}`,
-                        borderRadius: "var(--r-sm)",
-                        fontSize: 13,
-                        width: "100%",
-                      }}
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      className="pt-2 pr-3 pb-2 pl-6.5 bg-bg-input border border-solid rounded-sm text-md w-full" style={{ borderColor: usernameBorderColor(usernameState.status) }}
                     />
                   </div>
                   {usernameState.message && (
-                    <div style={{
-                      fontSize: 11,
-                      marginTop: 4,
-                      color: usernameMessageColor(usernameState.status),
-                    }}>
+                    <div className="text-xs mt-1" style={{ color: usernameMessageColor(usernameState.status) }}>
                       {usernameMessageText(usernameState)}
                     </div>
                   )}
@@ -454,51 +418,41 @@ export function Settings() {
                   ["Location", "location"],
                   ["Website", "website"],
                 ] as const
-              ).map(([label, key]) => (
-                <div key={key} className="settings-field-row">
-                  <div className="label-micro">{label}</div>
-                  <input
-                    defaultValue={settings[key] ?? ""}
-                    onBlur={(e) => {
-                      const v = e.target.value.trim();
-                      if (v !== (settings[key] ?? "")) {
-                        patchProfile({ [key]: v || undefined });
-                      }
-                    }}
-                    style={{
-                      padding: "8px 12px",
-                      background: "var(--bg-input)",
-                      border: "1px solid var(--border)",
-                      borderRadius: "var(--r-sm)",
-                      fontSize: 13,
-                    }}
-                  />
-                </div>
-              ))}
-
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  padding: "16px 0",
-                  gap: 20,
-                  marginTop: 8,
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 500 }}>Sign out</div>
-                  <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 2 }}>
-                    End your session on this device.
+              ).map(([label, key]) => {
+                const field = {
+                  id: `settings-${key}`,
+                  defaultValue: settings[key] ?? "",
+                  onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+                    const v = e.target.value.trim();
+                    if (v === (settings[key] ?? "")) return;
+                    // A name is required: an emptied field goes back to the name
+                    // last sent, which may still be saving (the saved one would be
+                    // stale once that save lands, and this field is uncontrolled).
+                    if (key === "display_name" && !v) {
+                      e.target.value = nameSentRef.current ?? settings.display_name ?? "";
+                      return;
+                    }
+                    if (key === "display_name") nameSentRef.current = v;
+                    // "" is sent as it is: that is how a bio, location or website is cleared.
+                    patchProfile({ [key]: v });
+                  },
+                };
+                return (
+                  <div key={key} className="settings-field-row">
+                    <label className="label-micro" htmlFor={field.id}>{label}</label>
+                    {key === "bio" ? (
+                      <textarea {...field} rows={3} className={cn(FIELD, "resize-y leading-normal")} />
+                    ) : (
+                      <input {...field} maxLength={key === "display_name" ? DISPLAY_NAME_MAX : undefined} className={FIELD} />
+                    )}
                   </div>
-                </div>
-                <button
-                  className="btn btn--sm"
-                  onClick={async () => {
-                    await signOut();
-                    window.location.href = "/";
-                  }}
-                >
+                );
+              })}
+
+              {/* A phone shows the section list as a scrolling row, where a
+                  Sign out at its end would be easy to miss. */}
+              <div className="md:hidden mt-6 pt-5 border-t border-t-border">
+                <button type="button" className="btn" onClick={handleSignOut}>
                   <Icon name="logout" size={12} /> Sign out
                 </button>
               </div>
@@ -510,200 +464,118 @@ export function Settings() {
           )}
 
           {tab === "preferences" && settings && (
-            <div style={{ maxWidth: 640, margin: "0 auto" }}>
-              <div className="h-serif" style={{ fontSize: 22, marginBottom: 20 }}>Preferences</div>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  padding: "16px 0",
-                  borderBottom: "1px solid var(--border)",
-                  gap: 20,
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 500 }}>Layout</div>
-                  <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 2 }}>
-                    Choose between a top navigation bar or a full-height sidebar.
-                    Falls back to top nav on small screens.
-                  </div>
-                </div>
-                <div style={{ minWidth: 180 }}>
-                  <CustomSelect
-                    size="sm"
-                    value={layoutPref}
-                    onChange={(v) => setLayoutPref(v as LayoutPref)}
-                    options={[
-                      { value: "sidebar", label: "Sidebar (default)" },
-                      { value: "topnav",  label: "Top nav" },
-                    ]}
-                  />
-                </div>
-              </div>
-              {(
-                [
-                  ["Theme", "theme", ["light"]],
-                  ["Font size", "font_size", ["small", "medium", "large"]],
-                  ["Profile visibility", "profile_visibility", ["public", "school", "private"]],
-                ] as const
-              ).map(([label, key, options]) => (
-                <div
-                  key={key}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "16px 0",
-                    borderBottom: "1px solid var(--border)",
-                    gap: 20,
-                  }}
-                >
-                  <div style={{ fontSize: 13, fontWeight: 500 }}>{label}</div>
-                  <div style={{ minWidth: 180 }}>
-                    <CustomSelect
-                      size="sm"
-                      value={(settings[key] as string) ?? options[0]}
-                      onChange={(v) => patch({ [key]: v } as Partial<UserSettings>)}
-                      options={options.map(o => ({ value: o, label: o[0].toUpperCase() + o.slice(1) }))}
-                    />
-                  </div>
-                </div>
-              ))}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  padding: "16px 0",
-                  borderBottom: "1px solid var(--border)",
-                  gap: 20,
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 500 }}>Accent color</div>
-                  <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 2 }}>
-                    Hue used for highlights and active states.
-                  </div>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  {["#2b5221", "#2b8c96", "#e8a33a", "#8a63d2", "#dc2626"].map(c => {
-                    const active = (settings.accent_color ?? "#2b5221") === c;
+            <div className="max-w-150">
+              <SectionHeader title="Preferences" lead="How Sapling looks, and who can find you." />
+              <SettingRow id="settings-layout-label" label="Layout" help="Small screens always use the top bar." first>
+                <Toggle
+                  size="sm"
+                  labelledBy="settings-layout-label"
+                  testid="settings-layout"
+                  value={layoutPref}
+                  onChange={(v) => setLayoutPref(v as LayoutPref)}
+                  options={[
+                    { value: "sidebar", label: "Sidebar" },
+                    { value: "topnav", label: "Top bar" },
+                  ]}
+                />
+              </SettingRow>
+              <SettingRow id="settings-font-size-label" label="Text size">
+                <Toggle
+                  size="sm"
+                  labelledBy="settings-font-size-label"
+                  testid="settings-font-size"
+                  value={settings.font_size ?? "medium"}
+                  onChange={(v) => patch({ font_size: v })}
+                  options={FONT_SIZES.map(o => ({ value: o, label: sentenceCase(o) }))}
+                />
+              </SettingRow>
+              <SettingRow id="settings-accent-label" label="Accent color" help="Used for highlights and selected items.">
+                <div className="flex items-center gap-2">
+                  {ACCENT_SWATCHES.map(c => {
+                    const active = (settings.accent_color ?? DEFAULT_ACCENT) === c;
                     return (
                       <button
                         key={c}
+                        type="button"
                         onClick={() => {
                           document.documentElement.style.setProperty("--accent", c);
                           patch({ accent_color: c });
                         }}
                         aria-label={`Accent ${c}`}
-                        style={{
-                          width: 24,
-                          height: 24,
-                          borderRadius: "50%",
-                          background: c,
-                          border: active ? "2px solid var(--text)" : "2px solid transparent",
-                          outline: active ? `2px solid ${c}` : "none",
-                          outlineOffset: 2,
-                          cursor: "pointer",
-                          padding: 0,
-                          transition: "transform var(--dur) var(--ease)",
-                        }}
+                        aria-pressed={active}
+                        className={cn("w-6 h-6 rounded-[50%] cursor-pointer p-0 [transition:transform_var(--dur)_var(--ease)]", active ? "border-2 border-text outline-2 outline-offset-2" : "border-2 border-transparent outline-none")} style={{ background: c, outlineColor: c }}
                       />
                     );
                   })}
                   <label
-                    style={{
-                      position: "relative",
-                      width: 24,
-                      height: 24,
-                      borderRadius: "50%",
-                      background:
-                        "conic-gradient(from 0deg, #ff6b6b, #f9d423, #6bcf7f, #4dabf7, #b197fc, #ff6b6b)",
-                      cursor: "pointer",
-                      border: "2px solid transparent",
-                    }}
+                    className="relative w-6 h-6 rounded-[50%] [background:conic-gradient(from_0deg,_#ff6b6b,_#f9d423,_#6bcf7f,_#4dabf7,_#b197fc,_#ff6b6b)] cursor-pointer border-2 border-transparent"
                     title="Custom color"
                   >
                     <input
                       type="color"
-                      value={settings.accent_color ?? "#2b5221"}
+                      aria-label="Custom accent color"
+                      value={settings.accent_color ?? DEFAULT_ACCENT}
                       onChange={e => {
                         document.documentElement.style.setProperty("--accent", e.target.value);
                         patch({ accent_color: e.target.value });
                       }}
-                      style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}
+                      className="absolute inset-0 opacity-0 cursor-pointer"
                     />
                   </label>
                 </div>
-              </div>
+              </SettingRow>
+              <SettingRow
+                id="settings-visibility-label"
+                label="Profile visibility"
+                help={visibilityHelp(settings.profile_visibility)}
+              >
+                <Toggle
+                  size="sm"
+                  labelledBy="settings-visibility-label"
+                  testid="settings-visibility"
+                  value={settings.profile_visibility ?? "public"}
+                  onChange={(v) => patch({ profile_visibility: v })}
+                  options={VISIBILITIES.map(o => ({ value: o, label: sentenceCase(o) }))}
+                />
+              </SettingRow>
+              <GettingStartedSetting />
+              {/* Quiz defaults (hidden under hide_quiz): its own titled block. */}
+              <QuizV2PrefsSection />
             </div>
           )}
 
           {tab === "notifications" && settings && (
-            <div style={{ maxWidth: 640, margin: "0 auto" }}>
-              <div className="h-serif" style={{ fontSize: 22, marginBottom: 20 }}>Notifications</div>
-              {(
-                [
-                  ["Email", "notification_email"],
-                  ["Push", "notification_push"],
-                  ["In-app", "notification_in_app"],
-                  ["Activity status visible", "activity_status_visible"],
-                ] as const
-              ).map(([label, key]) => (
-                <div
-                  key={key}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "14px 0",
-                    borderBottom: "1px solid var(--border)",
-                  }}
-                >
-                  <div style={{ fontSize: 13 }} id={`settings-toggle-${key}-label`}>{label}</div>
-                  <Toggle
+            <div className="max-w-150">
+              <SectionHeader title="Notifications" lead="Where Sapling can reach you." />
+              {NOTIFICATION_ROWS.map(([label, key, help], i) => (
+                <SettingRow key={key} id={`settings-toggle-${key}-label`} label={label} help={help} first={i === 0}>
+                  <SettingSwitch
                     on={Boolean(settings[key])}
                     onChange={(v) => patch({ [key]: v } as Partial<UserSettings>)}
                     disabled={Boolean(savingFields[key])}
                     ariaLabelledBy={`settings-toggle-${key}-label`}
                     testId={`settings-toggle-${key}`}
                   />
-                </div>
+                </SettingRow>
               ))}
             </div>
           )}
 
+          {tab === "plan" && userId && <AiPlanSection userId={userId} />}
+
           {tab === "data" && (
-            <div style={{ maxWidth: 640, margin: "0 auto" }}>
-              <div className="h-serif" style={{ fontSize: 22, marginBottom: 20 }}>Your Data</div>
-              <div className="card" style={{ padding: "var(--pad-lg)" }}>
-                <div style={{ fontWeight: 600, marginBottom: 4 }}>Export your data</div>
-                <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 12 }}>
-                  Download a JSON bundle of your sessions, notes, and knowledge graph.
-                </div>
-                <button
-                  className="btn btn--sm"
-                  onClick={async () => {
-                    if (!userId) return;
-                    try {
-                      const data = await exportData(userId);
-                      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement("a");
-                      a.href = url;
-                      a.download = `sapling-export.json`;
-                      a.click();
-                      URL.revokeObjectURL(url);
-                      toast.success("Data exported.");
-                    } catch (err) {
-                      toast.error(humanizeError(err, "Couldn't export your data. Try again."));
-                    }
-                  }}
-                >
+            <div className="max-w-150">
+              <SectionHeader title="Your data" lead="Take a copy, choose what you share, or close your account." />
+              <SettingRow
+                id="settings-export-label"
+                label="Export your data"
+                help="A JSON file of your sessions, notes and knowledge graph."
+                first
+              >
+                <button type="button" className="btn btn--sm" onClick={handleExport}>
                   Export
                 </button>
-              </div>
+              </SettingRow>
 
               <AnalyticsPreference
                 onChange={(enabled) => void setAnalyticsPreference(enabled)}
@@ -716,520 +588,130 @@ export function Settings() {
                 saving={analyticsSaving}
               />
 
-              <div
-                className="h-serif"
-                style={{ fontSize: 18, margin: "28px 0 12px", color: "var(--err)" }}
-              >
-                Danger Zone
-              </div>
-              <div className="card" style={{ padding: "var(--pad-lg)", borderColor: "var(--err)" }}>
-                <div style={{ fontWeight: 600, marginBottom: 4 }}>Delete account</div>
-                <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 12 }}>
+              <div className="mt-7 pt-6 border-t border-t-border">
+                <h3 className="text-md font-semibold m-0 mb-1">Delete account</h3>
+                <div className="text-sm text-text-dim mb-3">
                   Your account is hidden and you are signed out right away, and your Google and
                   Gradescope connections are removed. Your personal data is permanently erased
                   30 days later. Records without your content (AI usage and cost, usage
                   telemetry) are kept; see section 5 of the{" "}
-                  <Link href="/privacy" style={{ color: "var(--accent)" }}>
+                  <Link href="/privacy" className="text-accent underline">
                     Privacy Policy
                   </Link>
                   .
                 </div>
-                <button className="btn btn--sm btn--danger" onClick={handleDelete}>Delete my account</button>
+                <button type="button" className="btn btn--sm btn--danger" data-testid="settings-delete-open" onClick={() => setDeleteOpen(true)}>
+                  Delete my account…
+                </button>
               </div>
             </div>
           )}
-        </div>
-        <div
-          style={{
-            width: 200,
-            flexShrink: 0,
-            borderLeft: "1px solid var(--border)",
-            padding: "18px 12px",
-            background: "var(--bg-subtle)",
-            overflowY: "auto",
-          }}
-        >
-          {tabs.map((t) => (
-            <button
-              key={t}
-              data-testid={`settings-tab-${t}`}
-              onClick={() => setTab(t)}
-              style={{
-                display: "block",
-                width: "100%",
-                textAlign: "left",
-                padding: "8px 12px",
-                fontSize: 13,
-                background: tab === t ? "var(--bg-soft)" : "transparent",
-                color: tab === t ? "var(--text)" : "var(--text-dim)",
-                borderRadius: "var(--r-sm)",
-                marginBottom: 2,
-                fontWeight: tab === t ? 600 : 400,
-                textTransform: "capitalize",
-                transition: "background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease)",
-              }}
-            >
-              {t}
-            </button>
-          ))}
-          {/* Connected accounts lives at its own route so we can list providers
-              independently of the in-page tab state. Styled like a tab button
-              for visual continuity with the rest of the sidebar. */}
-          <Link
-            href="/settings/connections"
-            style={{
-              display: "block",
-              width: "100%",
-              textAlign: "left",
-              padding: "8px 12px",
-              fontSize: 13,
-              color: "var(--text-dim)",
-              borderRadius: "var(--r-sm)",
-              marginTop: 6,
-              textDecoration: "none",
-              borderTop: "1px solid var(--border)",
-              paddingTop: 14,
-              transition: "background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease)",
-            }}
-          >
-            Connected accounts ↗
-          </Link>
         </div>
       </div>
 
       {previewOpen && preview && (
         <PreviewModal profile={preview} onClose={() => setPreviewOpen(false)} />
       )}
+      <DeleteAccountDialog open={deleteOpen} onCancel={() => setDeleteOpen(false)} onConfirm={handleDelete} />
     </FullHeightScreen>
   );
 }
 
-/** The status line under the analytics switch, per state — what is actually true. */
-const ANALYTICS_NOTES: Record<AnalyticsState, string> = {
-  unknown: "Loading your saved setting…",
-  unreadable: "We couldn't load your saved setting, so we can't show it yet.",
-  unset:
-    "No choice is saved to your account yet, so this browser sends no page views. Switch it on to share usage data.",
-  on: "On — saved to your account, so it applies wherever you sign in. Nothing about it is stored in your browser.",
-  on_browser_blocked:
-    "On — saved to your account. Your browser's Do Not Track or Global Privacy Control signal is on, so this browser sends no page views and we share no actions from its requests, but some background processing on your documents can still be shared; switch this off to opt out of everything, wherever you sign in.",
-  on_not_running:
-    "On — saved to your account. Page views couldn't start in this browser (a blocker may have stopped them).",
-  off: "Off — saved to your account, so none of this is shared, wherever you sign in.",
-  off_unsaved:
-    "Off in this browser for this visit only — we couldn't save it to your account, so our servers may still share usage data, and it will be back on next visit.",
+const FIELD = "py-2 px-3 bg-bg-input border border-border rounded-sm text-md w-full";
+// The accent colours a student can pick; the first is the default.
+const ACCENT_SWATCHES = ["#2b5221", "#2b8c96", "#e8a33a", "#8a63d2", "#dc2626"] as const;
+const DEFAULT_ACCENT = ACCENT_SWATCHES[0];
+// The server's bound on a name (backend `DISPLAY_NAME_MAX`).
+const DISPLAY_NAME_MAX = 161;
+const FONT_SIZES = ["small", "medium", "large"] as const;
+const VISIBILITIES = ["public", "school", "private"] as const;
+/** What each visibility choice means, said under the row for the one picked. */
+const VISIBILITY_HELP: Record<string, string> = {
+  public: "Anyone on Sapling can find you and open your profile.",
+  school: "Only people at your school can find you and open your profile.",
+  private: "You are left out of the directory and of matching.",
 };
+
+const visibilityHelp = (value: string | null | undefined) => VISIBILITY_HELP[value ?? "public"] ?? VISIBILITY_HELP.public;
+
+/** The tabs that load their own data, not the settings row: no page
+ *  skeleton while that row loads. */
+const OWN_DATA_TABS: ReadonlySet<SettingsTab> = new Set<SettingsTab>(["cosmetics", "plan"]);
+
+const NOTIFICATION_ROWS = [
+  ["Email", "notification_email", "Sent to the address you sign in with."],
+  ["Push", "notification_push", "On this device, even when Sapling is closed."],
+  ["In-app", "notification_in_app", "Shown inside Sapling while you use it."],
+  ["Show when I'm active", "activity_status_visible", "Other people can see that you are on Sapling right now."],
+] as const;
 
 /**
- * Product-analytics opt-out (PostHog). It follows the signed-in student's
- * ACCOUNT (`analytics_opt_out`), which governs both this browser's pageviews
- * and the backend's own PostHog mirror (#677) — so the switch is usable as
- * soon as the account has answered, whether or not this build sends
- * pageviews, the admin `product_analytics` flag is on, or DNT/GPC is set
- * (src/lib/analytics.ts). It is disabled only until that answer arrives (with
- * a "Try again" after a failed read) and while a save is in flight. After a
- * failed opt-out save it shows "off in this browser for this visit only"
- * with a retry, never "saved".
+ * One setting: its name and a line of help on the left, its control on the
+ * right. `id` lands on the name, so the control can be labelled by it alone
+ * (the help line is not part of the control's name).
  */
-function AnalyticsPreference({
-  onChange,
-  onRetry,
-  onReload,
-  saving,
+function SettingRow({
+  id,
+  label,
+  help,
+  first = false,
+  children,
 }: {
-  onChange: (enabled: boolean) => void;
-  onRetry: () => void;
-  onReload: () => void;
-  saving: boolean;
+  id: string;
+  label: string;
+  help?: string;
+  first?: boolean;
+  children: React.ReactNode;
 }) {
-  const state = React.useSyncExternalStore(
-    subscribeAnalytics,
-    getAnalyticsState,
-    getServerAnalyticsState,
-  );
-  const on = state === "on" || state === "on_browser_blocked" || state === "on_not_running";
-  const loaded = state !== "unknown" && state !== "unreadable";
-
   return (
-    <div className="card" data-testid="settings-analytics" style={{ padding: "var(--pad-lg)", marginTop: 16 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 20 }}>
-        <div>
-          <div style={{ fontWeight: 600, marginBottom: 4 }} id="settings-analytics-label">
-            Product analytics
-          </div>
-          <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
-            Share how you use Sapling with PostHog, our analytics provider, so we can see what to
-            improve: the app pages you view (with basic browser and device details, but not your IP
-            address), actions you take (like starting a quiz, messaging the
-            tutor or uploading a document), the AI model, token counts and cost behind each AI
-            response, and error reports from our servers. It&apos;s tied to your Sapling account ID —
-            never your name or email, and never what you type or the text of your notes, documents,
-            messages or AI replies. Turning it off stops all of this within about a minute.{" "}
-            <Link href="/privacy" style={{ color: "var(--accent)" }}>Privacy Policy</Link>
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 6 }} data-testid="settings-analytics-note">
-            {ANALYTICS_NOTES[state]}
-            {state === "unreadable" && (
-              <>
-                {" "}
-                <button
-                  type="button"
-                  className="btn btn--sm"
-                  data-testid="settings-analytics-reload"
-                  onClick={onReload}
-                  style={{ marginLeft: 4 }}
-                >
-                  Try again
-                </button>
-              </>
-            )}
-            {state === "off_unsaved" && (
-              <>
-                {" "}
-                <button
-                  type="button"
-                  className="btn btn--sm"
-                  data-testid="settings-analytics-retry"
-                  disabled={saving}
-                  onClick={onRetry}
-                  style={{ marginLeft: 4 }}
-                >
-                  Retry saving
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-        <Toggle
-          on={on}
-          onChange={onChange}
-          disabled={!loaded || saving}
-          ariaLabelledBy="settings-analytics-label"
-          testId="settings-analytics-toggle"
-        />
+    <div className={cn("flex justify-between items-center gap-x-5 gap-y-2.5 flex-wrap py-3.5", !first && "border-t border-t-border")}>
+      <div className="flex-[1_1_200px] min-w-0">
+        <div className="text-md font-medium" id={id}>{label}</div>
+        {help && <div className="text-xs text-text-dim mt-0.5">{help}</div>}
       </div>
+      {children}
     </div>
   );
 }
 
-const COSMETIC_TAB_LABELS: Record<CosmeticType, string> = {
-  avatar_frame: "Frames",
-  banner: "Banners",
-  name_color: "Name colors",
-  title: "Titles",
-};
-
-type CosmeticView = "owned" | "catalog";
-
-function CosmeticsManager({ userId }: { userId: string }) {
-  const toast = useToast();
-  const { userName, avatarUrl, refreshProfile } = useUser();
-  const [subTab, setSubTab] = React.useState<CosmeticType>("avatar_frame");
-  const [view, setView] = React.useState<CosmeticView>("owned");
-  const [owned, setOwned] = React.useState<Record<CosmeticType, UserCosmetic[]>>({
-    avatar_frame: [], banner: [], name_color: [], title: [],
-  });
-  const [catalog, setCatalog] = React.useState<Record<CosmeticType, CatalogCosmetic[]>>({
-    avatar_frame: [], banner: [], name_color: [], title: [],
-  });
-  const [equipped, setEquipped] = React.useState<EquippedCosmetics>({});
-  const [busy, setBusy] = React.useState(false);
-
-  const load = React.useCallback(async () => {
-    try {
-      const [r, c] = await Promise.all([
-        fetchCosmetics(userId),
-        fetchCosmeticsCatalog(userId),
-      ]);
-      setOwned(r.cosmetics);
-      setEquipped(r.equipped as EquippedCosmetics);
-      setCatalog(c.catalog);
-    } catch (err) {
-      console.error("cosmetics load", err);
-    }
-  }, [userId]);
-
-  React.useEffect(() => { load(); }, [load]);
-
-  const equippedId = equipped[subTab]?.id ?? null;
-
-  const equip = async (cosmeticId: string | null) => {
-    setBusy(true);
-    try {
-      await equipCosmetic(userId, subTab, cosmeticId);
-      await load();
-      await refreshProfile();
-      toast.success(cosmeticId ? "Equipped" : "Unequipped");
-    } catch (err) {
-      toast.error(humanizeError(err, "Couldn't update that. Try again."));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const ownedList = owned[subTab] || [];
-  const catalogList = catalog[subTab] || [];
-  const lockedCount = catalogList.filter(c => !c.owned).length;
-
-  return (
-    <div style={{ maxWidth: 720, margin: "0 auto" }}>
-      <div className="h-serif" style={{ fontSize: 22, marginBottom: 12 }}>Cosmetics</div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid var(--border)", marginBottom: 16 }}>
-        <div style={{ display: "flex", gap: 4 }}>
-          {(Object.keys(COSMETIC_TAB_LABELS) as CosmeticType[]).map(t => (
-            <button
-              key={t}
-              onClick={() => setSubTab(t)}
-              style={{
-                padding: "8px 14px", fontSize: 13,
-                fontWeight: subTab === t ? 600 : 400,
-                color: subTab === t ? "var(--text)" : "var(--text-dim)",
-                borderBottom: subTab === t ? "2px solid var(--text)" : "2px solid transparent",
-              }}
-            >
-              {COSMETIC_TAB_LABELS[t]}
-            </button>
-          ))}
-        </div>
-        <div style={{ display: "flex", gap: 4, padding: "4px 0" }}>
-          {(["owned", "catalog"] as const).map(v => (
-            <button
-              key={v}
-              onClick={() => setView(v)}
-              style={{
-                padding: "4px 10px", fontSize: 11, borderRadius: "var(--r-full)",
-                background: view === v ? "var(--bg-soft)" : "transparent",
-                color: view === v ? "var(--text)" : "var(--text-dim)",
-                border: `1px solid var(--border)`,
-                textTransform: "capitalize",
-              }}
-            >
-              {v === "catalog" ? `Catalog · ${catalogList.length}` : `Owned · ${ownedList.length}`}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {view === "owned" ? (
-        ownedList.length === 0 ? (
-          <div className="card" style={{ padding: 28, textAlign: "center", color: "var(--text-muted)" }}>
-            No {COSMETIC_TAB_LABELS[subTab].toLowerCase()} unlocked yet.
-            {catalogList.length > 0 && (
-              <div style={{ marginTop: 8 }}>
-                <button className="btn btn--sm" onClick={() => setView("catalog")}>
-                  Browse catalog ({catalogList.length})
-                </button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12 }}>
-            {ownedList.map(uc => {
-              const c = uc.cosmetic;
-              const isEquipped = equippedId === c.id;
-              return (
-                <CosmeticCard
-                  key={c.id}
-                  cosmetic={c}
-                  userName={userName}
-                  avatarUrl={avatarUrl}
-                  isEquipped={isEquipped}
-                  locked={false}
-                  disabled={busy}
-                  onClick={() => equip(isEquipped ? null : c.id)}
-                />
-              );
-            })}
-          </div>
-        )
-      ) : (
-        <>
-          {catalogList.length === 0 ? (
-            <div className="card" style={{ padding: 28, textAlign: "center", color: "var(--text-muted)" }}>
-              Nothing in the catalog yet.
-            </div>
-          ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12 }}>
-              {catalogList.map(c => {
-                const isEquipped = equippedId === c.id;
-                return (
-                  <CosmeticCard
-                    key={c.id}
-                    cosmetic={c}
-                    userName={userName}
-                    avatarUrl={avatarUrl}
-                    isEquipped={isEquipped}
-                    locked={!c.owned}
-                    unlockSource={c.unlock_source}
-                    disabled={busy}
-                    onClick={c.owned ? () => equip(isEquipped ? null : c.id) : undefined}
-                  />
-                );
-              })}
-            </div>
-          )}
-          {lockedCount > 0 && (
-            <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 12, textAlign: "center" }}>
-              {lockedCount} locked · earn achievements or unlock via the ways shown on each card.
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  );
+/**
+ * Preferences' last row (flag `guided_onboarding`): the dashboard's Getting
+ * started card and its tours again, for a student who closed the card or
+ * wants the walk-through back. Nothing is rendered with the flag off.
+ */
+function GettingStartedSetting() {
+  const { userId } = useUser();
+  const guided = useFlag("guided_onboarding") === "on";
+  return guided && userId ? <GettingStartedRow userId={userId} /> : null;
 }
 
-function CosmeticCard({
-  cosmetic, userName, avatarUrl, isEquipped, locked, unlockSource, disabled, onClick,
-}: {
-  cosmetic: UserCosmetic["cosmetic"];
-  userName: string;
-  avatarUrl: string;
-  isEquipped: boolean;
-  locked: boolean;
-  unlockSource?: string | null;
-  disabled: boolean;
-  onClick?: () => void;
-}) {
+function GettingStartedRow({ userId }: { userId: string }) {
+  const router = useRouter();
   return (
-    <div
-      className="card"
-      style={{
-        padding: 12,
-        display: "flex", flexDirection: "column", alignItems: "center", gap: 8,
-        borderTop: `3px solid var(--rarity-${cosmetic.rarity}, var(--border))`,
-        outline: isEquipped ? "2px solid var(--accent)" : "none",
-        outlineOffset: -1,
-        opacity: locked ? 0.6 : 1,
-        position: "relative",
-      }}
-    >
-      {locked && (
-        <span
-          className="chip"
-          style={{ position: "absolute", top: 8, right: 8, fontSize: 9, textTransform: "uppercase" }}
-          title={unlockSource || "Locked"}
-        >
-          🔒 locked
-        </span>
-      )}
-      <CosmeticPreview cosmetic={cosmetic} userName={userName} avatarUrl={avatarUrl} />
-      <div style={{ fontSize: 12, fontWeight: 600, textAlign: "center" }}>{cosmetic.name}</div>
-      <div style={{ fontSize: 10, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
-        {cosmetic.rarity}
-      </div>
-      {locked ? (
-        <div style={{ fontSize: 10, color: "var(--text-muted)", textAlign: "center", minHeight: 14 }}>
-          {unlockSource ? `Unlock: ${unlockSource}` : "Locked"}
-        </div>
-      ) : (
-        <button
-          className={`btn btn--sm ${isEquipped ? "" : "btn--primary"}`}
-          onClick={onClick}
-          disabled={disabled || !onClick}
-          style={{ width: "100%" }}
-        >
-          {isEquipped ? "Unequip" : "Equip"}
-        </button>
-      )}
-    </div>
+    <SettingRow id="settings-getting-started-label" label="Getting started" help="Bring back the checklist and the page tours.">
+      <Button
+        size="sm"
+        aria-describedby="settings-getting-started-label"
+        data-testid="settings-getting-started-show"
+        onClick={() => {
+          // What this device remembers for this student: the card closed, the
+          // steps celebrated, the Calendar seen, the pointer shown.
+          showGettingStartedAgain(userId);
+          router.push("/dashboard");
+        }}
+      >
+        Show again
+      </Button>
+    </SettingRow>
   );
-}
-
-function CosmeticPreview({
-  cosmetic, userName, avatarUrl,
-}: {
-  cosmetic: UserCosmetic["cosmetic"];
-  userName: string;
-  avatarUrl: string;
-}) {
-  if (cosmetic.type === "avatar_frame") {
-    return (
-      <div style={{ position: "relative", width: 64, height: 64 }}>
-        <Avatar name={userName || "?"} size={52} img={avatarUrl || undefined} />
-        {cosmetic.asset_url && (
-          <img
-            src={cosmetic.asset_url}
-            alt=""
-            width={64}
-            height={64}
-            loading="lazy"
-            decoding="async"
-            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", objectFit: "contain" }}
-          />
-        )}
-      </div>
-    );
-  }
-  if (cosmetic.type === "banner" && cosmetic.asset_url) {
-    return (
-      <div style={{ width: "100%", height: 48, borderRadius: "var(--r-sm)", overflow: "hidden", border: "1px solid var(--border)" }}>
-        <img src={cosmetic.asset_url} alt="" width={180} height={48} loading="lazy" decoding="async" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-      </div>
-    );
-  }
-  if (cosmetic.type === "name_color") {
-    const css = cosmetic.css_value || "var(--text)";
-    const isGradient = /gradient\(/i.test(css);
-    const style: React.CSSProperties = isGradient
-      ? { backgroundImage: css, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }
-      : { color: css };
-    return <div className="h-serif" style={{ fontSize: 18, fontWeight: 600, ...style }}>{userName || "Preview"}</div>;
-  }
-  if (cosmetic.type === "title") {
-    return (
-      <span className="chip" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.1em" }}>
-        {cosmetic.css_value || cosmetic.name}
-      </span>
-    );
-  }
-  return null;
 }
 
 function PreviewModal({ profile, onClose }: { profile: UserProfile; onClose: () => void }) {
-  // This modal only exists while it's open, so the lock is unconditional.
-  useScrollLock(true);
-
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [onClose]);
-
   return (
-    <div
-      onClick={onClose}
-      style={{
-        position: "fixed", inset: 0, zIndex: 120,
-        background: "rgba(25, 37, 11,0.45)",
-        display: "flex", alignItems: "center", justifyContent: "center",
-        padding: 24,
-      }}
-    >
-      <div
-        onClick={e => e.stopPropagation()}
-        style={{
-          background: "var(--bg)", borderRadius: "var(--r-lg)",
-          border: "1px solid var(--border)",
-          maxWidth: 920, width: "100%", maxHeight: "88vh", overflow: "auto",
-        }}
-      >
-        <div style={{
-          display: "flex", justifyContent: "space-between", alignItems: "center",
-          padding: "14px 20px", borderBottom: "1px solid var(--border)",
-          position: "sticky", top: 0, background: "var(--bg)", zIndex: 1,
-        }}>
-          <div className="label-micro">Profile preview</div>
-          <button className="btn btn--sm btn--ghost" onClick={onClose} aria-label="Close">
-            <Icon name="x" size={12} /> Close
-          </button>
-        </div>
-        <div style={{ padding: 20 }}>
+    <PanelModal label="Profile preview" onClose={onClose} maxWidth="max-w-230" maxHeight="max-h-[88vh]">
+        <div className="p-5">
           <ProfileView profile={profile} embedded />
         </div>
-      </div>
-    </div>
+    </PanelModal>
   );
 }

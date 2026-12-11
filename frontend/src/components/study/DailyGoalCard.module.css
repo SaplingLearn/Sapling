@@ -1,3 +1,4 @@
+@layer components {
 /* Daily Goal card (Study hub rail). Token sizes only: the card matches the
    side cards on Dashboard / Calendar (.card, 16px 18px, label-micro). */
 
@@ -82,15 +83,14 @@
   color: var(--text);
   text-decoration: underline solid var(--sap-400);
 }
+/* Quieter than the figure in a muted ink, not an opacity (3.67:1 on the panel). */
 .pencil {
   display: inline-flex;
-  color: var(--text-muted);
-  opacity: 0.55;
-  transition: opacity var(--dur-fast, 120ms) ease;
+  color: var(--ink-400);
+  transition: color var(--dur-fast, 120ms) ease;
 }
 .target:hover .pencil,
 .target:focus-visible .pencil {
-  opacity: 1;
   color: var(--brand-forest);
 }
 
@@ -115,13 +115,16 @@
   transition: background-color var(--dur-fast, 120ms) ease, border-color var(--dur-fast, 120ms) ease, color var(--dur-fast, 120ms) ease;
 }
 .preset:hover:not(:disabled) { border-color: var(--border-strong); background: var(--bg-subtle); color: var(--text); }
-.preset:disabled { cursor: default; opacity: 0.6; }
 .preset[aria-checked="true"],
 .preset[aria-pressed="true"] {
   border-color: var(--brand-forest);
   background: var(--brand-forest);
   color: var(--accent-fg, #fff);
 }
+/* While a choice saves: muted inks, never an opacity (owner, 2026-12-06). */
+.preset:disabled { cursor: default; color: var(--ink-400); }
+.preset[aria-checked="true"]:disabled,
+.preset[aria-pressed="true"]:disabled { border-color: var(--border-strong); background: var(--bg-subtle); color: var(--text-muted); }
 
 /* Any other number. */
 .customInput {
@@ -271,4 +274,6 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
 }

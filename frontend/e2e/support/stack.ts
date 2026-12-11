@@ -4,10 +4,9 @@
  * Which stack, in order: the env (E2E_FRONTEND_URL / E2E_BACKEND_URL —
  * scripts/e2e-cycle.sh exports them for its slot), else the manifest the last
  * `make e2e-up` in this checkout wrote (.e2e/stack.json,
- * scripts/lib/e2e-slot.sh), else — in CI only — the classic slot-0 contract:
- * frontend :3000, backend :5000. Locally those classic ports are the DEV app,
- * whose database the per-test reset truncates, so with no slot booted the
- * harness refuses (requireStackUp) rather than fall back to them.
+ * scripts/lib/e2e-slot.sh). There is no fallback to the classic :3000/:5000:
+ * those are the DEV app, whose database the per-test reset truncates, so with
+ * no slot booted the harness refuses (requireStackUp).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -30,13 +29,16 @@ function readManifest(): StackManifest {
 }
 
 const manifest = readManifest();
-const IN_CI = process.env.CI === "true";
 
-export const FRONTEND_URL =
-  process.env.E2E_FRONTEND_URL?.trim() || manifest.frontendUrl || (IN_CI ? "http://localhost:3000" : "");
+export const FRONTEND_URL = process.env.E2E_FRONTEND_URL?.trim() || manifest.frontendUrl || "";
 
-export const BACKEND_URL =
-  process.env.E2E_BACKEND_URL?.trim() || manifest.backendUrl || (IN_CI ? "http://localhost:5000" : "");
+export const BACKEND_URL = process.env.E2E_BACKEND_URL?.trim() || manifest.backendUrl || "";
+
+/** Which shard this run is ("2" of E2E_SHARD=2/3), or "" for an ordinary run.
+ * `make e2e SHARDS=N` (scripts/e2e-shards.sh) runs N of these at once from this
+ * one directory, each against its own slot, so a file a run writes for itself
+ * is named for its shard. */
+export const SHARD = (process.env.E2E_SHARD ?? "").split("/")[0].trim();
 
 /** The primary seeded user (db/seed_local_rich.py); mirrors the #397 pytest
  * integration fixtures' USER_ACTIVE. */
@@ -59,6 +61,15 @@ export const USER_SECOND = "rich-user-second";
  * is finished. */
 export const USER_NEW = "rich-user-new";
 
+/** The seeded loop users (db/seed_local_rich.py::seed_learning_loop). After
+ * PKG-14b they are ordinary students — the loop is everyone's default and the
+ * build-phase staff/QA toggle is retired (nothing reads it). "Lou Loop" walks
+ * the loop and resume journeys; "Casey Cap" carries today's spend past the
+ * novice budget allowance and one due flashcard (spec §13 A26, the budget-cap
+ * journey). */
+export const USER_LOOP = "rich-user-loop";
+export const USER_CAPPED = "rich-user-capped";
+
 async function isUp(url: string): Promise<boolean> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(3_000) });
@@ -78,7 +89,7 @@ export async function requireStackUp(): Promise<void> {
   if (!FRONTEND_URL || !BACKEND_URL) {
     throw new Error(
       "No E2E stack to target: E2E_FRONTEND_URL / E2E_BACKEND_URL are unset and there is " +
-        "no .e2e/stack.json. Outside CI the classic :3000/:5000 are the DEV app, whose " +
+        "no .e2e/stack.json. The classic :3000/:5000 are the DEV app, whose " +
         "database every test would truncate — refusing. Boot a slot first: " +
         "`scripts/e2e-cycle.sh -- <command>`, or `make e2e-up` (docs/local-supabase.md).",
     );

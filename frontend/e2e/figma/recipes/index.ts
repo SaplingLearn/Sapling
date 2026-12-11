@@ -1,7 +1,7 @@
 /** All capture recipes, keyed by inventory state id (docs/figma/inventory/). */
 import type { RecipeBook } from "../types";
-import { RECIPES_CORE } from "./core"; // 01 dashboard / learn / tree / graph
-import { RECIPES_STUDY } from "./study"; // 02 quiz / study / flashcards / notetaker / library
+import { RECIPES_CORE } from "./core"; // 01 dashboard / learn / graph
+import { RECIPES_STUDY } from "./study"; // 02 study / flashcards / notetaker / library
 import { RECIPES_GRADES } from "./grades"; // 03 gradebook / calendar / planner / achievements / social / profile
 import { RECIPES_SETTINGS } from "./settings"; // 04 settings / admin / pre-shell / chrome
 import { RECIPES_PUBLIC } from "./public"; // 05 landing + public pages

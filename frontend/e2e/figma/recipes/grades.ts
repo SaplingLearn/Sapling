@@ -320,9 +320,23 @@ const GOOGLE_EVENTS = {
   ],
 };
 
+/** The calendar with CAL_ITEMS on it, open on its Agenda (the default view). */
 async function calendarReady(page: Page, url = "/calendar"): Promise<void> {
+  await mockJson(page, "/api/calendar/all/", { assignments: CAL_ITEMS });
   await page.goto(url);
-  await expect(page.getByText("Mon", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+  await visible(page, "calendar-v2");
+}
+
+async function calendarView(page: Page, view: "month" | "week" | "semester"): Promise<void> {
+  await calendarReady(page);
+  await page.getByTestId(`calendar-view-${view}`).click();
+  await visible(page, `calendar-${view}`);
+}
+
+/** The More menu, open. */
+async function calendarMore(page: Page): Promise<void> {
+  await page.getByTestId("calendar-more").click();
+  await visible(page, "calendar-more-menu");
 }
 
 async function googleConnected(page: Page): Promise<void> {
@@ -1259,7 +1273,7 @@ const calendar: RecipeBook = {
     run: async (page) => {
       await hold(page, "/api/calendar/all/");
       await page.goto("/calendar");
-      await text(page, /0 assignments/);
+      await visible(page, "calendar-skeleton");
     },
   },
 
@@ -1283,71 +1297,76 @@ const calendar: RecipeBook = {
         },
       );
       await mockJson(page, "/api/calendar/assignments/", { updated: true }, { method: "PATCH" });
-      await calendarReady(page);
-      await page.getByRole("button", { name: "Table", exact: true }).click();
-      await page.getByTitle("Edit").first().click();
-      failing = true; // the post-save reload is the one that fails
-      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await page.goto("/calendar");
+      await visible(page, "calendar-v2");
+      // edit an Agenda item in its row; the reload after the save is the one that fails
+      await page.getByTestId("calendar-item-fig-cal-4").getByRole("button", { name: /Midterm Exam/ }).click();
+      await page.getByTestId("calendar-card-edit").click();
+      failing = true;
+      await page.getByTestId("calendar-card-save").click();
       await text(page, /Couldn't refresh the calendar/);
+    },
+  },
+
+  "calendar/agenda": {
+    run: async (page) => {
+      await calendarReady(page);
+      await visible(page, "calendar-agenda");
+      await visible(page, "calendar-undated");
+    },
+  },
+
+  "calendar/empty": {
+    run: async (page) => {
+      await mockJson(page, "/api/calendar/all/", { assignments: [] });
+      await page.goto("/calendar");
+      await visible(page, "calendar-empty");
     },
   },
 
   "calendar/month": {
     run: async (page) => {
-      await calendarReady(page);
+      await calendarView(page, "month");
       await text(page, /March 2026/);
-    },
-  },
-
-  "calendar/month-empty": {
-    run: async (page) => {
-      await mockJson(page, "/api/calendar/all/", { assignments: [] });
-      await calendarReady(page);
-      await text(page, /0 assignments/);
     },
   },
 
   "calendar/week": {
     run: async (page) => {
-      await calendarReady(page);
-      await page.getByRole("button", { name: "Week", exact: true }).click();
-      await text(page, /Mar 9 – Mar 15/);
+      await calendarView(page, "week");
+      await text(page, /Mar 9 – 15/);
     },
   },
 
-  "calendar/day": {
+  "calendar/semester": {
     run: async (page) => {
-      await calendarReady(page);
-      await page.getByRole("button", { name: "Day", exact: true }).click();
-      await text(page, /Mar 11, 2026/);
+      await calendarView(page, "semester");
     },
   },
 
-  "calendar/table": {
+  "calendar/item-card": {
     run: async (page) => {
-      await mockJson(page, "/api/calendar/all/", { assignments: CAL_ITEMS });
-      await calendarReady(page);
-      await page.getByRole("button", { name: "Table", exact: true }).click();
-      await text(page, /0 of 6 selected/);
+      await calendarView(page, "month");
+      await page.getByTestId("calendar-pill-fig-cal-4").click();
+      await visible(page, "calendar-popover");
     },
   },
 
-  "calendar/table-empty": {
+  "calendar/item-editing": {
     run: async (page) => {
-      await mockJson(page, "/api/calendar/all/", { assignments: [] });
-      await calendarReady(page);
-      await page.getByRole("button", { name: "Table", exact: true }).click();
-      await text(page, "No assignments yet.");
+      await calendarView(page, "month");
+      await page.getByTestId("calendar-pill-fig-cal-4").click();
+      await page.getByTestId("calendar-card-edit").click();
+      await visible(page, "calendar-card-save");
     },
   },
 
-  "calendar/table-row-editing": {
+  "calendar/add-date": {
     run: async (page) => {
-      await mockJson(page, "/api/calendar/all/", { assignments: CAL_ITEMS });
       await calendarReady(page);
-      await page.getByRole("button", { name: "Table", exact: true }).click();
-      await page.getByTitle("Edit").first().click();
-      await expect(page.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+      await calendarMore(page);
+      await page.getByTestId("calendar-add-date").click();
+      await visible(page, "calendar-panel");
     },
   },
 
@@ -1355,7 +1374,7 @@ const calendar: RecipeBook = {
     run: async (page) => {
       await mockJson(page, "/api/calendar/status/", { connected: false });
       await calendarReady(page);
-      await expect(page.getByRole("button", { name: /Connect Google/ })).toBeVisible();
+      await visible(page, "calendar-google-connect");
     },
   },
 
@@ -1363,8 +1382,10 @@ const calendar: RecipeBook = {
     run: async (page) => {
       await googleConnected(page);
       await calendarReady(page);
-      await expect(page.getByRole("button", { name: /View Google events/ })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Disconnect" })).toBeVisible();
+      await visible(page, "calendar-google-status");
+      await calendarMore(page);
+      await visible(page, "calendar-view-google");
+      await visible(page, "calendar-disconnect-google");
     },
   },
 
@@ -1373,8 +1394,9 @@ const calendar: RecipeBook = {
       await pinTimers(page, ARMED);
       await googleConnected(page);
       await calendarReady(page);
-      await page.getByRole("button", { name: "Disconnect" }).click();
-      await expect(page.getByRole("button", { name: "Click again" })).toBeVisible();
+      await calendarMore(page);
+      await page.getByTestId("calendar-disconnect-google").click();
+      await text(page, "Click again to disconnect");
     },
   },
 
@@ -1383,8 +1405,11 @@ const calendar: RecipeBook = {
       await googleConnected(page);
       await hold(page, "/api/calendar/import/");
       await calendarReady(page);
-      await page.getByRole("button", { name: /View Google events/ }).click();
-      await expect(page.getByRole("button", { name: /Loading…/ })).toBeVisible();
+      await calendarMore(page);
+      await page.getByTestId("calendar-view-google").click();
+      // the read is in flight: the item is disabled until it settles
+      await calendarMore(page);
+      await expect(page.getByTestId("calendar-view-google")).toBeDisabled();
     },
   },
 
@@ -1393,7 +1418,8 @@ const calendar: RecipeBook = {
       await googleConnected(page);
       await mockJson(page, "/api/calendar/import/", GOOGLE_EVENTS);
       await calendarReady(page);
-      await page.getByRole("button", { name: /View Google events/ }).click();
+      await calendarMore(page);
+      await page.getByTestId("calendar-view-google").click();
       await text(page, "Upcoming Google Calendar events");
       await text(page, "CS101 Office Hours");
     },
@@ -1404,7 +1430,8 @@ const calendar: RecipeBook = {
       await googleConnected(page);
       await mockJson(page, "/api/calendar/import/", { events: [], count: 0 });
       await calendarReady(page);
-      await page.getByRole("button", { name: /View Google events/ }).click();
+      await calendarMore(page);
+      await page.getByTestId("calendar-view-google").click();
       await text(page, "No upcoming events in the next 60 days.");
     },
   },
@@ -1421,7 +1448,7 @@ const calendar: RecipeBook = {
   "calendar/upload-modal": {
     run: async (page) => {
       await calendarReady(page);
-      await page.getByRole("button", { name: /Import syllabus/ }).click();
+      await page.getByTestId("calendar-import-syllabus").click();
       await visible(page, "upload-modal");
       await visible(page, "upload-modal-dropzone");
     },
@@ -1433,7 +1460,8 @@ const calendar: RecipeBook = {
       await googleConnected(page);
       await mockJson(page, "/api/calendar/sync", { synced_count: 4 }, { method: "POST" });
       await calendarReady(page);
-      await page.getByRole("button", { name: "Sync", exact: true }).click();
+      await calendarMore(page);
+      await page.getByTestId("calendar-sync-google").click();
       await text(page, "Synced 4 events to Google.");
     },
   },
@@ -1703,7 +1731,8 @@ const social: RecipeBook = {
       await hold(page, MY_ROOMS, "GET");
       await hold(page, MY_FRIENDS, "GET");
       await page.goto("/social");
-      await text(page, "Select or create a room to begin.");
+      await visible(page, "social-room-skeleton");
+      await visible(page, "social-rooms-skeleton");
       await visible(page, "social-create-room");
     },
   },
@@ -2055,7 +2084,7 @@ const profile: RecipeBook = {
     run: async (page) => {
       await hold(page, SECOND_PROFILE, "GET");
       await page.goto(`/profile/${SECOND}`);
-      await text(page, "Loading…");
+      await visible(page, "profile-skeleton");
     },
   },
 

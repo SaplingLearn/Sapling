@@ -32,8 +32,10 @@ def _every_recipient_is_live():
     (services/profiles.live_user_ids, its own `users` read); these tests are
     about the request rows, so every id is live. A dead or unknown recipient
     is tests/test_id_bounds_and_friend_fk.py's. Tests that patch
-    live_user_ids themselves override this."""
-    with patch_social("live_user_ids", side_effect=lambda ids: set(ids)):
+    live_user_ids themselves override this. The recipient is also one the
+    sender can see (P1-04's gate, tests/test_friend_request_privacy.py)."""
+    with patch_social("live_user_ids", side_effect=lambda ids: set(ids)), \
+         patch("services.social.friends._can_see", return_value=True):
         yield
 
 

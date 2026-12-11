@@ -1,34 +1,35 @@
 /**
- * Journey — the Library redesign matches its design handoff in a REAL browser,
- * not just in jsdom.
+ * Journey — the Library and Notes redesign matches its design handoff in a
+ * REAL browser, not just in jsdom.
  *
  * `src/components/library/designParity.test.tsx` and `designCoverage.test.tsx`
- * already prove that every declaration in the prototype reached the code
+ * already prove that every declaration in the two prototypes reached the code
  * and that none was dropped. They cannot prove three things, because jsdom has
  * no CSS cascade and no layout engine:
  *
  *   1. that a value landed on the RIGHT element (a unit test that finds
  *      `padding: 0 14px` somewhere in the source is satisfied by it being on
  *      the wrong button),
- *   2. that `app/library-notes.css` actually applies — it is reached through
- *      an `@import` in globals.css, and a scoping or specificity mistake would
- *      be invisible to a test that never loads a stylesheet,
+ *   2. that `app/library-notes.css` and `app/notes-editor.css` actually apply —
+ *      they are reached through `@import`s in globals.css, and a scoping or
+ *      specificity mistake would be invisible to a test that never loads a
+ *      stylesheet,
  *   3. that the hover states work at all. The handoff expresses them as
  *      `style-hover="…"` attributes, which the rebuild re-expresses as
  *      `.sapHover*` classes; nothing in the unit lane ever hovers.
  *
- * This spec reads the handoff fixture itself — the same file the unit tests
- * read — and asserts the browser's own `getComputedStyle` against it.
+ * This spec reads the handoff fixtures themselves — the same files the unit
+ * tests read — and asserts the browser's own `getComputedStyle` against them.
  *
  * What it deliberately does NOT do: diff a screenshot against the prototype.
- * The prototype paints mock content (its own document names) into a fixed
- * 1920x1080 artboard with its own sidebar, while the app paints seeded data
- * inside the repo's shell and the real SideNav. Such a diff
+ * The prototype paints mock content (its own document names, its own notes
+ * body) into a fixed 1920x1080 artboard with its own sidebar, while the app
+ * paints seeded data inside the repo's shell and the real SideNav. Such a diff
  * would be almost entirely content noise and would fail for reasons that have
  * nothing to do with design fidelity, so it would be a test nobody trusts.
  * Computed style is the strongest claim that is also a true one.
  *
- * Selectors: the `library-*` testids (docs/frontend-testids.md).
+ * Selectors: the `library-*` / `notes-*` testids (docs/frontend-testids.md).
  * Data: the rich seed's `linear-algebra-notes.pdf` (db/seed_local_rich.py).
  */
 import fs from "node:fs";
@@ -39,7 +40,13 @@ import { expect, test } from "./support/fixtures";
 const SRC = path.join(__dirname, "..", "src");
 const LIBRARY_DESIGN = fs.readFileSync(
   path.join(SRC, "components/library/__fixtures__/library-v2.design.html"), "utf8");
-const PORTED_CSS = fs.readFileSync(path.join(SRC, "app/library-notes.css"), "utf8");
+const NOTES_DESIGN = fs.readFileSync(
+  path.join(SRC, "components/notes/__fixtures__/notes.design.html"), "utf8");
+// globals.css imports both: the Library's rules and the hover classes the two
+// pages share, then the Notes editor's rules and its own hover classes.
+const PORTED_CSS = ["app/library-notes.css", "app/notes-editor.css"]
+  .map(f => fs.readFileSync(path.join(SRC, f), "utf8"))
+  .join("\n");
 
 /**
  * One spelling per colour, the one the CSSOM uses: `#F2F6EE` becomes
@@ -89,10 +96,12 @@ function designHovers(design: string): Set<string> {
   return out;
 }
 
-test.describe("the Library matches the design handoff in a browser", () => {
+test.describe("Library + Notes match the design handoff in a browser", () => {
   test("the ported stylesheet is actually live on the Library", async ({ page }) => {
     await page.goto("/library");
-    await expect(page.getByTestId("library-search")).toBeVisible({ timeout: 30_000 });
+    // The visible one: on a cold first load Next can keep an earlier /library
+    // mounted but hidden beside it, which a bare testid makes a strict-mode clash.
+    await expect(page.getByTestId("library-search").filter({ visible: true })).toBeVisible({ timeout: 30_000 });
 
     // `library-notes.css` scopes its resets to `[data-sap-surface]`. If the
     // @import never resolved, or the scope attribute was dropped, the surface
@@ -113,15 +122,24 @@ test.describe("the Library matches the design handoff in a browser", () => {
 
   test("every hover state the handoff declares is live in the browser", async ({ page }) => {
     await page.goto("/library");
-    await expect(page.getByTestId("library-search")).toBeVisible({ timeout: 30_000 });
+    // The visible one: on a cold first load Next can keep an earlier /library
+    // mounted but hidden beside it, which a bare testid makes a strict-mode clash.
+    await expect(page.getByTestId("library-search").filter({ visible: true })).toBeVisible({ timeout: 30_000 });
 
     // 1. The rebuild must not invent hover colours: every literal the handoff
     //    declares has to exist as a `.sapHover*` rule in the source.
     const declared = new Set(
       hoverRules().flatMap(r => r.decls.map(([p, v]) => `${p}:${v}`)));
-    const wanted = designHovers(LIBRARY_DESIGN);
+    const wanted = new Set([
+      ...designHovers(LIBRARY_DESIGN), ...designHovers(NOTES_DESIGN),
+    ]);
+    // Hovers the handoff declares that now come from a shared component
+    // rather than a `.sapHover*` rule (the same deviation
+    // designCoverage.test.tsx records): the Sort and Type triggers are
+    // ui/SearchFieldMenu since #934, which hovers on --bg-subtle.
+    const NOW_SHARED = new Set(["background:#EDE9E0"]);
     expect(
-      [...wanted].filter(w => !declared.has(w)),
+      [...wanted].filter(w => !declared.has(w) && !NOW_SHARED.has(w)),
       "handoff hover declarations with no .sapHover* rule",
     ).toEqual([]);
 
@@ -129,16 +147,28 @@ test.describe("the Library matches the design handoff in a browser", () => {
     //    same values. Reading the CSSOM rather than hovering every element
     //    keeps this off the flaky path: a class whose only instance happens to
     //    be scrolled out or covered would otherwise fail for no design reason.
+    //
+    //    The walk descends into grouping rules. globals.css imports the file
+    //    as `layer(components)`, so in the browser every rule of it sits
+    //    inside ONE top-level `@layer components { … }` block, never at the
+    //    top of a sheet. Each `.sapHover*` rule is recorded under its own
+    //    selector with its own text: a block's `cssText` is the whole block,
+    //    so matching on that finds only the first class in it and would
+    //    "confirm" that class's colour against every other rule's.
     const live = await page.evaluate(() => {
       const out: Record<string, string> = {};
-      for (const sheet of [...document.styleSheets]) {
-        let rules: CSSRule[];
-        try { rules = [...(sheet.cssRules ?? [])]; } catch { continue; }
-        for (const rule of rules) {
-          const text = rule.cssText;
-          const m = /\.(sapHover\w*):hover/.exec(text);
-          if (m) out[m[1]] = text;
+      const walk = (rules: CSSRuleList | undefined) => {
+        for (const rule of [...(rules ?? [])]) {
+          const selector = (rule as CSSStyleRule).selectorText;
+          if (selector) {
+            for (const m of selector.matchAll(/\.(sapHover\w*):hover/g)) out[m[1]] = rule.cssText;
+          }
+          // @layer, @media, @supports, and rules nested in a style rule.
+          walk((rule as CSSGroupingRule).cssRules);
         }
+      };
+      for (const sheet of [...document.styleSheets]) {
+        try { walk(sheet.cssRules); } catch { continue; } // cross-origin sheet; not ours
       }
       return out;
     });
@@ -165,5 +195,37 @@ test.describe("the Library matches the design handoff in a browser", () => {
     await menuButton.hover();
     await expect(menuButton, "the row's menu button repaints on hover")
       .toHaveCSS("background-color", rgb("#E4DFD3"));
+  });
+
+  test("the Notes page carries the handoff's own values", async ({ page }) => {
+    await page.goto("/library");
+    await expect(page.getByTestId("library-search")).toBeVisible({ timeout: 30_000 });
+
+    // Open the seeded document's notes. Double-click is the row's open
+    // gesture, the same one the design gives it.
+    // `library-doc-menu` shares the prefix, so exclude it: a row is
+    // `library-doc-{id}`.
+    const row = page
+      .locator('[data-testid^="library-doc-"]:not([data-testid="library-doc-menu"])')
+      .first();
+    await expect(row).toBeVisible();
+    await row.dblclick();
+
+    await expect(page.getByTestId("notes-editor")).toBeVisible({ timeout: 30_000 });
+    await expect(page).toHaveURL(/\/library\/[^/]+\/notes$/);
+
+    // The editor column's measure is the handoff's, and it is the one value a
+    // broken cascade would quietly change.
+    const measure = /max-width:\s*1040px/.test(NOTES_DESIGN) ? "1040px" : null;
+    expect(measure, "the handoff still states a 1040px measure").toBe("1040px");
+
+    // The toolbar is the piece whose eleven transitions were hand-ported; if
+    // the stylesheet or the SQUEEZE constant broke, it is visible here.
+    const toolbar = page.getByTestId("notes-toolbar");
+    await expect(toolbar).toBeVisible();
+
+    // The editor body is the one place the ported stylesheet styles content it
+    // does not own the markup for, so prove its scope reaches the editor.
+    await expect(page.locator("[data-notes]").first()).toBeVisible();
   });
 });

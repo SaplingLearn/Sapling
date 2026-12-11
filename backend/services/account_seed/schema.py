@@ -12,7 +12,7 @@ admin's click on prod.
 """
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -24,7 +24,8 @@ SessionMode = Literal["socratic", "expository"]
 
 class Concept(BaseModel):
     name: str = Field(min_length=2, max_length=80)
-    #: 0..1 — the seeder derives the tier with config.get_mastery_tier.
+    #: 0..1 — the seeder derives the tier with learning.bkt.tier_for (the one
+    #: score -> tier map, spec §3.1).
     mastery: float = Field(ge=0.0, le=1.0)
     description: str = Field(min_length=10, max_length=300)
 
@@ -138,6 +139,165 @@ class TutorSession(BaseModel):
     messages: list[ChatMessage] = Field(min_length=4, max_length=8)
 
 
+# ── Quiz v2 state (docs/design/quiz-v2.md §3) ───────────────────────────────
+#
+# Static, no-LLM content for the new quiz: finished / half-done / retry-round
+# sessions with their items, answers and the learner state that makes
+# concepts "due". `account_seed/quiz_v2_rows.py` turns it into the exact rows
+# `services/quiz_v2/store.py` writes. The payloads are the types' own wire
+# shapes WITHOUT the two facts the server stamps on every written item
+# (`concept`, `source`): those need ids that only exist at seed time.
+
+QuizV2Status = Literal["ready", "in_progress", "retry", "completed"]
+QuizV2Entry = Literal["hub_up_next", "builder", "quick_review"]
+QuizV2Preset = Literal["ai_next_exam", "exam_style", "learn", "concept", "calc", "recall", "custom"]
+QuizV2Length = Literal["quick", "standard", "deep"]
+Difficulty = Literal["easy", "medium", "hard"]
+
+
+class QuizV2Answer(BaseModel):
+    """One `quiz_v2_item_responses` row. `feedback` is the stored
+    `feedback_json` (`items._feedback_json`'s shape)."""
+
+    round: Literal["main", "retry"] = "main"
+    attempt: Literal[1, 2] = 1
+    answer: dict[str, Any]
+    outcome: Literal["correct", "partial", "wrong", "ungraded"]
+    credit: float = Field(ge=0.0, le=1.0)
+    wager: Literal["unsure", "fairly", "certain"] | None = None
+    hints_used: int = Field(default=0, ge=0, le=3)
+    time_s: int = Field(ge=0, le=1800)
+    grader: Literal["deterministic", "ai", "self"] = "deterministic"
+    grader_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    feedback: dict[str, Any]
+
+    @model_validator(mode="after")
+    def _consistent(self):
+        # The one rule `grading.result.outcome_for` states: the outcome is the
+        # credit's, never set by hand (ungraded is the grader's own "unable").
+        if self.outcome == "correct" and self.credit < 0.999:
+            raise ValueError("a correct answer has credit 1")
+        if self.outcome == "partial" and not 0.0 < self.credit < 0.999:
+            raise ValueError("a partial answer has credit strictly between 0 and 1")
+        if self.outcome in ("wrong", "ungraded") and self.credit != 0.0 and self.grader != "self":
+            raise ValueError(f"a {self.outcome} answer has no credit")
+        if self.round == "retry" and self.wager is not None:
+            raise ValueError("the retry round asks for no wager (spec §9.2)")
+        if self.round == "main" and self.grader != "self" and self.wager is None:
+            raise ValueError("a main-round answer carries its wager (spec §9.2)")
+        return self
+
+
+class QuizV2Item(BaseModel):
+    type: str  # one of the 26 catalog keys
+    concept: str  # Concept.name — the mastery target
+    secondary: list[str] = Field(default_factory=list)
+    difficulty: Difficulty
+    variant: str | None = None
+    #: What the student sees, minus `concept` and `source` (stamped at seed).
+    payload: dict[str, Any]
+    key: dict[str, Any]
+    #: The three ladder rungs (spec §19.3), last one near the solution.
+    hints: list[str] = Field(min_length=3, max_length=3)
+    #: A seeded Document.file_name this item is built from; None = general.
+    source_doc: str | None = None
+    source_locator: str | None = None
+
+
+class QuizV2SeedItem(BaseModel):
+    item: QuizV2Item
+    responses: list[QuizV2Answer] = Field(default_factory=list)
+    #: Skipped (spec §9.2): re-served at the END of the main round, once.
+    returning: bool = False
+    #: Written with the main batch for the retry round (spec §9.3).
+    spare: bool = False
+
+
+class QuizV2SeedSession(BaseModel):
+    key: str = Field(pattern=r"^[a-z_0-9]+$")
+    status: QuizV2Status
+    entry: QuizV2Entry
+    preset: QuizV2Preset
+    length: QuizV2Length
+    stopwatch_on: bool = True
+    #: Whole days before the seed day; a session is never dated in the future.
+    days_ago: int = Field(ge=1, le=6)
+    #: Where each concept stood when the quiz was BUILT (plan_json.mastery).
+    mastery_before: dict[str, float] = Field(default_factory=dict)
+    #: Main-round items in SERVED order (a skipped item is already at the end),
+    #: then the spares.
+    items: list[QuizV2SeedItem] = Field(min_length=3)
+
+
+class QuizV2Review(BaseModel):
+    """When a concept was last reviewed and how durable the memory is.
+
+    The seed's way to say "due" or "not due": a concept is due once the days
+    since its last review pass its FSRS stability (retrievability 0.9 at
+    exactly S days, `learning/fsrs.py`). A concept with no entry has no
+    learner state, which the quiz reads as "not started".
+    """
+
+    concept: str
+    days_since_review: int = Field(ge=0, le=60)
+    stability_days: float = Field(gt=0.0, le=365.0)
+
+
+class QuizV2Seed(BaseModel):
+    sessions: list[QuizV2SeedSession] = Field(min_length=1)
+    reviews: list[QuizV2Review] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _sessions_are_coherent(self):
+        problems: list[str] = []
+        if len({s.key for s in self.sessions}) != len(self.sessions):
+            problems.append("duplicate session keys")
+        open_days = [s.days_ago for s in self.sessions if s.status != "completed"]
+        if len(set(open_days)) != len(open_days):
+            # Resume offers the NEWEST open session; two on one day would make
+            # which one the hub shows depend on the clock.
+            problems.append("open sessions must be created on different days")
+        for session in self.sessions:
+            problems += _session_problems(session)
+        if problems:
+            raise ValueError("quiz_v2: " + "; ".join(sorted(set(problems))))
+        return self
+
+
+def _session_problems(s: QuizV2SeedSession) -> list[str]:
+    """What is incoherent about one seeded session (the states §9 allows)."""
+    problems: list[str] = []
+    main = [i for i in s.items if not i.spare]
+    spares = [i for i in s.items if i.spare]
+    flags = [i.spare for i in s.items]
+    if flags != sorted(flags):
+        problems.append(f"{s.key}: spares come after the main round")
+    settled = [i for i in main if not i.returning]
+    if main[: len(settled)] != settled:
+        problems.append(f"{s.key}: returning items sit at the end of the main round")
+    if any(sp.responses and sp.responses[0].round != "retry" for sp in spares):
+        problems.append(f"{s.key}: a spare is only ever answered in the retry round")
+    if any(r.round == "retry" for i in main for r in i.responses):
+        problems.append(f"{s.key}: the main round has no retry answers")
+    if s.status == "ready" and any(i.responses for i in s.items):
+        problems.append(f"{s.key}: a ready session has no answers yet")
+    if s.status == "completed" and any(not i.responses for i in settled):
+        problems.append(f"{s.key}: a completed session answered every item it served")
+    if s.status == "retry" and not spares:
+        problems.append(f"{s.key}: a retry session needs its spares")
+    for i in s.items:
+        rounds = [(r.round, r.attempt) for r in i.responses]
+        if len(set(rounds)) != len(rounds):
+            problems.append(f"{s.key}: duplicate (round, attempt)")
+        for r in i.responses:
+            first = i.responses[0]
+            if r.attempt == 2 and not (
+                r.grader == "self" or (first.outcome == "wrong" and first.round == r.round)
+            ):
+                problems.append(f"{s.key}: attempt 2 only follows a wrong or ungraded attempt 1")
+    return problems
+
+
 class Course(BaseModel):
     code: str  # catalog course_code, e.g. "CAS CS 111"
     name: str  # fallback course_name if the catalog lacks the code
@@ -156,6 +316,8 @@ class Course(BaseModel):
     study_guide: StudyGuide
     quizzes: list[QuizAttempt] = Field(min_length=2, max_length=3)
     session: TutorSession
+    #: Optional: only the pack that needs Quiz v2 frames declares it.
+    quiz_v2: QuizV2Seed | None = None
 
     @model_validator(mode="after")
     def _references_resolve(self):
@@ -172,6 +334,17 @@ class Course(BaseModel):
         problems += [f"quiz concept {q.concept}" for q in self.quizzes if q.concept not in names]
         problems += [f"quiz correct index {i}" for q in self.quizzes for i in q.correct
                      if not 0 <= i < len(q.questions)]
+        if self.quiz_v2 is not None:
+            docs = {d.file_name for d in self.documents}
+            items = [i.item for s in self.quiz_v2.sessions for i in s.items]
+            problems += [f"quiz_v2 concept {c}" for it in items
+                         for c in (it.concept, *it.secondary) if c not in names]
+            problems += [f"quiz_v2 source_doc {it.source_doc}" for it in items
+                         if it.source_doc is not None and it.source_doc not in docs]
+            problems += [f"quiz_v2 review {r.concept}" for r in self.quiz_v2.reviews
+                         if r.concept not in names]
+            problems += [f"quiz_v2 mastery_before {c}" for s in self.quiz_v2.sessions
+                         for c in s.mastery_before if c not in names]
         if sum(1 for a in self.assignments if a.is_midterm) != 1:
             problems.append("exactly one assignment must be is_midterm")
         if abs(sum(c.weight for c in self.categories) - 1.0) > 1e-6:
@@ -188,7 +361,12 @@ class MajorPack(BaseModel):
     key: str = Field(pattern=r"^[a-z_]+$")  # "cs", "business", ...
     label: str  # "Computer Science" — written to user_profiles.majors
     year: str = "Sophomore"
-    courses: list[Course] = Field(min_length=4, max_length=4)
+    #: Four courses is the house semester; five is allowed because a real
+    #: schedule can pair four-credit courses with two-credit ones (the
+    #: computer_engineering pack does exactly that). The seeder is
+    #: count-agnostic — it zips courses with resolved offerings — so the
+    #: only ceiling is how much a seeded account should hold.
+    courses: list[Course] = Field(min_length=4, max_length=5)
     #: Account-level gamification.
     total_xp: int = Field(default=1250, ge=0)
     streak_days: int = Field(default=6, ge=0)
@@ -204,6 +382,6 @@ class MajorPack(BaseModel):
 def _tier(score: float) -> str:
     # The seeder writes mastery_tier with this same function, so "spans all
     # four tiers" is checked against exactly what the graph will show.
-    from config import get_mastery_tier
+    from learning.bkt import tier_for
 
-    return get_mastery_tier(score)
+    return tier_for(score)
