@@ -243,6 +243,8 @@ export interface SectionBar {
   title: string;
   tier: Tier;
   weight: number;
+  /** The student marked this section read (the guide's `read_sections`). */
+  read: boolean;
 }
 
 export interface GuideCounts {

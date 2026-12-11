@@ -25,13 +25,13 @@ function SideRow() {
   );
 }
 
-/** The course picker and "Add an exam or quiz", "All concepts", one list of
- *  dated rows, and the daily goal (../StudySidebar.tsx). */
+/** The course picker (two lines: code over name), "All concepts", one list
+ *  of dated rows, "Add an exam or quiz" under it, and the daily goal
+ *  (../StudySidebar.tsx). */
 const renderSkeletonSide: RenderSide = (_placement, layout) => (
   <div data-testid="study-sidebar-skeleton" className={SIDEBAR_PANEL}>
     <SidebarHead titleAs="div" onHide={layout.hide}>
-      <B className="h-9 w-full rounded-sm" />
-      <B className="h-8 w-full rounded-sm" />
+      <B className="h-14 w-full rounded-sm" />
     </SidebarHead>
     <div className={SIDEBAR_LISTS}>
       <SideRow />
@@ -40,6 +40,7 @@ const renderSkeletonSide: RenderSide = (_placement, layout) => (
         <SideRow />
         <SideRow />
       </div>
+      <B className="h-8 w-full rounded-sm" />
     </div>
     <div className="shrink-0 border-t border-border px-5 pt-3.5 pb-4.5">
       <B className="h-3 w-full rounded-xs" />

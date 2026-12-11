@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The Study guide box: the guide on the left, its tinted panel on the right,
- * the parts that only draw when there is something to draw, and the empty
- * state in the same box.
+ * The Study guide box as somewhere to carry on reading: the guide's title and
+ * one plain line (no chips), a segment per section, the section to read next
+ * and one button that goes on; the empty state in the same box.
  */
 import React from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -23,13 +23,13 @@ type Guide = NonNullable<GuideTileProps["guide"]>;
 const GUIDE: Guide = {
   title: "Midterm exam 1",
   madeLabel: "Made Jul 6",
-  statusLabel: "Not started",
-  saved: false,
+  statusLabel: "",
   tags: ["Midterm exam 1", "Exam prep"],
   sectionsDone: 1,
   sectionsTotal: 3,
-  mostRoom: "Tracing functions and slices",
-  counts: { sections: 3, blocks: 4, practice: 2, minutes: 1 },
+  next: "Tracing functions and slices",
+  minutes: 14,
+  action: "Continue",
 };
 const LINKS = { openHref: "/study/guide/g1", newHref: "/study/guide?course=c1&assignment=e1", allHref: "/study/guide" };
 
@@ -37,110 +37,62 @@ function renderTile(guide: Partial<Guide> | null = {}, over: Partial<GuideTilePr
   render(<GuideTile guide={guide && { ...GUIDE, ...guide }} {...LINKS} onNavigate={() => {}} {...over} />);
   return screen.getByRole("region", { name: "Study guide" });
 }
-const figure = (key: string) => {
-  const cell = screen.getByTestId(`guide-tile-${key}`);
-  return `${cell.querySelector("dd")?.textContent} ${cell.querySelector("dt")?.textContent}`;
-};
 
 describe("GuideTile with a guide", () => {
   it("is a box headed Study guide, with New guide and All guides on the right", () => {
     const box = renderTile();
     expect(within(box).getByRole("heading", { level: 2, name: "Study guide" })).toBeTruthy();
-    expect(within(box).getByRole("link", { name: "New guide" }).getAttribute("href")).toBe(LINKS.newHref);
-    expect(within(box).getByRole("link", { name: "All guides" }).getAttribute("href")).toBe(LINKS.allHref);
-    expect(box).toHaveTwStyle({ padding: "18px", borderRadius: "16px", minHeight: "290px" });
+    expect(within(box).getByRole("heading", { level: 3, name: "Midterm exam 1" })).toBeTruthy();
+    expect(within(box).getAllByRole("link").map(a => a.textContent)).toEqual(["New guide", "All guides", "Continue"]);
   });
 
-  it("shows the guide's title as the next heading down, in the sans", () => {
-    renderTile();
-    const title = screen.getByRole("heading", { level: 3, name: "Midterm exam 1" });
-    expect(title.className).toContain("h-sans");
-    expect(title).toHaveTwStyle({ fontSize: "22px" });
-  });
-
-  it("says when it was made, where it stands and whether it is in the Library", () => {
-    renderTile();
-    expect(screen.getByTestId("guide-tile-made").textContent).toBe("Made Jul 6 · Not started · Not saved to Library");
+  it("says what it is for, when it was made and how long it reads on one plain line, with no chips", () => {
+    const box = renderTile();
+    expect(screen.getByTestId("guide-tile-about").textContent).toBe("Midterm exam 1 · Exam prep · Made Jul 6 · 14 min read");
+    expect(box.querySelector(".chip")).toBeNull();
     cleanup();
-    renderTile({ saved: true, statusLabel: "" });
-    expect(screen.getByTestId("guide-tile-made").textContent).toBe("Made Jul 6 · Saved to Library");
-    cleanup();
-    renderTile({ madeLabel: "", statusLabel: "Could not finish" });
-    expect(screen.getByTestId("guide-tile-made").textContent).toBe("Could not finish · Not saved to Library");
+    renderTile({ tags: [], madeLabel: "", minutes: 0, statusLabel: "Could not finish" });
+    expect(screen.getByTestId("guide-tile-about").textContent).toBe("Could not finish");
   });
 
-  it("lists its tags as chips, and no list when it has none", () => {
-    renderTile();
-    const tags = screen.getByRole("list", { name: "Guide tags" });
-    expect(within(tags).getAllByRole("listitem").map(li => li.textContent)).toEqual(["Midterm exam 1", "Exam prep"]);
-    expect(within(tags).getByText("Exam prep").className).toBe("chip");
-    cleanup();
-    renderTile({ tags: [] });
-    expect(screen.queryByRole("list", { name: "Guide tags" })).toBeNull();
-  });
-
-  it("opens the guide from a primary link, pinned low", () => {
-    renderTile();
-    const open = screen.getByRole("link", { name: "Open guide" });
-    expect(open.getAttribute("href")).toBe("/study/guide/g1");
-    expect(open.className).toContain("btn btn--primary");
-    expect(open.parentElement!).toHaveTwStyle({ marginTop: "auto" });
-  });
-
-  it("has a tinted panel with the section given the most room", () => {
-    renderTile();
-    const panel = screen.getByTestId("guide-tile-panel");
-    expect(panel).toHaveTwStyle({ backgroundColor: "var(--bg-subtle)", borderRadius: "10px" });
-    expect(within(panel).getByText("Most room")).toBeTruthy();
-    expect(within(panel).getByText("Tracing functions and slices")).toBeTruthy();
-  });
-
-  it("draws one progress segment per section, the read ones filled, and says the count", () => {
+  it("draws one segment per section, the read ones filled, and says the count", () => {
     renderTile();
     const progress = screen.getByTestId("guide-tile-progress");
-    expect(progress.textContent).toBe("Progress1 of 3 sections");
-    const bar = within(progress).getByRole("img", { name: "1 of 3 sections done" });
-    expect([...bar.children].map(seg => seg.getAttribute("data-done"))).toEqual(["true", "false", "false"]);
-    expect(bar.children[0]).toHaveTwStyle({ backgroundColor: "var(--state-mastery)", height: "6px" });
-    expect(bar.children[1]).toHaveTwStyle({ backgroundColor: "var(--state-neutral)" });
+    expect(within(progress).getByRole("img", { name: "1 of 3 sections read" })).toBeTruthy();
+    expect([...progress.querySelectorAll("[data-done]")].map(seg => seg.getAttribute("data-done"))).toEqual(["true", "false", "false"]);
   });
 
   it("never fills more segments than there are sections, and words one section in the singular", () => {
     renderTile({ sectionsDone: 5, sectionsTotal: 1 });
-    expect(screen.getByRole("img", { name: "1 of 1 section done" }).children).toHaveLength(1);
+    expect(screen.getByRole("img", { name: "1 of 1 section read" })).toBeTruthy();
   });
 
-  it("draws no progress bar when the total is 0 (how far it is read is not known)", () => {
-    renderTile({ sectionsDone: 0, sectionsTotal: 0 });
-    expect(screen.queryByTestId("guide-tile-progress")).toBeNull();
-    expect(screen.queryByText("Progress")).toBeNull();
-  });
-
-  it("leaves out Most room for a guide with no section yet", () => {
-    renderTile({ mostRoom: null });
-    expect(screen.queryByText("Most room")).toBeNull();
-  });
-
-  it("shows the four counts in the sans, each worded for its number", () => {
+  it("names the section to read next, or that every one is read", () => {
     renderTile();
-    expect(["sections", "blocks", "practice", "minutes"].map(figure)).toEqual(["3 Sections", "4 Blocks", "2 Practice", "1 Minute"]);
-    const number = screen.getByTestId("guide-tile-minutes").querySelector("dd")!;
-    expect(number.className).toContain("h-sans");
-    expect(number).toHaveTwStyle({ fontSize: "22px" });
+    expect(screen.getByTestId("guide-tile-next").textContent).toBe("Up nextTracing functions and slices");
     cleanup();
-    renderTile({ counts: { sections: 1, blocks: 1, practice: 1, minutes: 12 } });
-    expect(["sections", "blocks", "practice", "minutes"].map(figure)).toEqual(["1 Section", "1 Block", "1 Practice", "12 Minutes"]);
+    renderTile({ sectionsDone: 3, next: null, action: "Read again" });
+    expect(screen.getByTestId("guide-tile-next").textContent).toBe("Read throughEvery section is read");
+    expect(screen.getByRole("link", { name: "Read again" })).toBeTruthy();
   });
 
-  it("shows no Open guide without somewhere to open it", () => {
-    renderTile({}, { openHref: null });
-    expect(screen.queryByRole("link", { name: "Open guide" })).toBeNull();
+  it("draws no bar and no next section for a guide with no sections yet", () => {
+    renderTile({ sectionsDone: 0, sectionsTotal: 0, next: null, statusLabel: "Not finished" });
+    expect(screen.queryByTestId("guide-tile-progress")).toBeNull();
+    expect(screen.queryByTestId("guide-tile-next")).toBeNull();
+  });
+
+  it("goes on from a primary link to the guide", () => {
+    renderTile();
+    const go = screen.getByRole("link", { name: "Continue" });
+    expect(go.getAttribute("href")).toBe(LINKS.openHref);
+    expect(go.className).toContain("btn btn--primary");
   });
 
   it("hands a plain click on each link to onNavigate", () => {
     const onNavigate = vi.fn();
     renderTile({}, { onNavigate });
-    for (const name of ["New guide", "All guides", "Open guide"]) {
+    for (const name of ["New guide", "All guides", "Continue"]) {
       const link = screen.getByRole("link", { name });
       expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
       expect(fireEvent.click(link)).toBe(false);
@@ -167,6 +119,5 @@ describe("GuideTile with no guide", () => {
   it("has one way to make a guide, and still lists All guides", () => {
     const box = renderTile(null, { openHref: null });
     expect(within(box).getAllByRole("link").map(a => a.textContent)).toEqual(["All guides", "New study guide"]);
-    expect(screen.queryByTestId("guide-tile-panel")).toBeNull();
   });
 });

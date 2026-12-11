@@ -1,11 +1,11 @@
 "use client";
 /**
- * The hub's "Pick up where you left off" card (`Study Hub v3`, frame
+ * The "Pick up where you left off" card (`Study Hub v3`, frame
  * `11-hub-resume`): a quiz icon, "<scope> quiz", "Question 5 of 12 · Paused 2
  * hours ago", a progress bar and a Resume quiz button, in one compact row. The frame
  * has no dismiss control, so this has none: a half-finished quiz is offered
- * until it is finished or expires (frame `11-hub-no-resume` is the hub with
- * the card absent).
+ * until it is finished or expires. It sits on the Quizzes page; the Study hub
+ * itself no longer shows it (owner, 2026-12-10).
  */
 
 import React from "react";

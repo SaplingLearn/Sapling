@@ -6,6 +6,8 @@ up, counting them: the list must not read once per guide.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import asyncio
 import pytest
 
@@ -137,10 +139,19 @@ def test_card_carries_the_row_the_class_and_the_bars():
         "saved_at": "2026-10-02T08:00:00+00:00", "new_materials": 0,
     }
     assert [bar.model_dump() for bar in out.bars] == [
-        {"title": "Loops", "tier": "struggling", "weight": 70},
-        {"title": "Branches", "tier": "mastered", "weight": 30},
+        {"title": "Loops", "tier": "struggling", "weight": 70, "read": False},
+        {"title": "Branches", "tier": "mastered", "weight": 30, "read": False},
     ]
     assert out.counts.sections == 2
+
+
+def test_each_bar_says_whether_its_section_is_read():
+    # The card is how the Study page's guide box knows how far the student
+    # got and which section to read next.
+    guide = _guide()
+    first = guide.content.sections[0].id
+    out = cards.card(replace(guide, read_sections=[first]), CS, [])
+    assert [bar.read for bar in out.bars] == [True, False]
 
 
 def test_new_materials_counts_lectures_added_since_the_guide_was_made():

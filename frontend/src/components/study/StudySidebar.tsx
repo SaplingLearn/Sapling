@@ -149,12 +149,7 @@ export function StudySidebar({ chrome, ...props }: StudySidebarProps & { chrome:
   return (
     <nav aria-label="Study" data-testid="study-sidebar" className={SIDEBAR_PANEL}>
       <SidebarHead titleAs={chrome.placement === "inline" ? "h1" : "h2"} onHide={chrome.onHide}>
-        <CoursePicker courses={courses} value={courseId} onChange={onPickCourse} meta={courseNote} allLabel={allLabel} fullWidth />
-        {onAdd && (
-          <Button data-testid="study-side-add" size="sm" className="justify-center" onClick={onAdd}>
-            <Icon name="plus" size={13} /> Add an exam or quiz
-          </Button>
-        )}
+        <CoursePicker courses={courses} value={courseId} onChange={onPickCourse} meta={courseNote} allLabel={allLabel} stacked />
       </SidebarHead>
       <div className={SIDEBAR_LISTS}>
         {/* Re-keyed on the course, so a course change turns the list over with the page. */}
@@ -167,6 +162,12 @@ export function StudySidebar({ chrome, ...props }: StudySidebarProps & { chrome:
           <Group label="Exams" rows={groups.exams} selectedId={on} onSelect={onSelect} action={examsFirst ? edit : undefined} />
           <Group label="Quizzes and homework" rows={groups.other} selectedId={on} onSelect={onSelect} action={examsFirst ? undefined : edit} />
         </nav>
+        {/* Under every list (owner, 2026-12-10), where a new row will land. */}
+        {onAdd && (
+          <Button data-testid="study-side-add" size="sm" className="justify-center" onClick={onAdd}>
+            <Icon name="plus" size={13} /> Add an exam or quiz
+          </Button>
+        )}
       </div>
       <SidebarGoal daily={daily} onOpen={chrome.onOpenGoal} />
     </nav>

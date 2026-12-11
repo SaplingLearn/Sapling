@@ -48,6 +48,9 @@ export interface StartCardProps {
   /** Open the Advanced panel on copying an exam's format. */
   onCopy: () => void;
   className?: string;
+  /** Straight on the dialog (the Study page's Adjust): no box, and "Start a
+   *  quiz" for assistive tech only, as the dialog's own title says what it is. */
+  plain?: boolean;
 }
 
 export function StartCard(props: StartCardProps) {
@@ -56,7 +59,7 @@ export function StartCard(props: StartCardProps) {
   const lengthId = React.useId();
   const subjects = props.options.map((o) => ({ key: o.key, label: o.label, sub: o.sub, icon: subjectIcon(o.key) }));
   return (
-    <HomeCard title="Start a quiz" className={props.className} bodyClassName="gap-5" testid="quiz-v2-setup-card">
+    <HomeCard title="Start a quiz" hideTitle={props.plain} bare={props.plain} className={props.className} bodyClassName="gap-5" testid="quiz-v2-setup-card">
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_--spacing(64)]">
         <Field label="Studying for" labelId={subjectId}>
           <ChoiceTiles
@@ -65,6 +68,9 @@ export function StartCard(props: StartCardProps) {
             onChange={props.onSubject}
             labelledBy={subjectId}
             testid="quiz-v2-subject"
+            // Plain, the field is wider by the box's inset: a wider tile keeps
+            // it at two columns, each line whole ("Weakest concepts first").
+            className={props.plain ? "grid-cols-[repeat(auto-fit,minmax(--spacing(56),1fr))]" : undefined}
           />
         </Field>
         <Field label="Length" labelId={lengthId}>

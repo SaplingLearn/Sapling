@@ -6,7 +6,7 @@
  * the session through the hub's fade, with its way back to this page.
  */
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
@@ -110,13 +110,32 @@ describe("the Quiz box's Adjust", () => {
     const setup = await screen.findByTestId("quiz-v2-setup");
     expect(screen.getByRole("dialog")).toHaveAccessibleName("Adjust your quiz");
     expect(api.setup).toHaveBeenCalledWith("u1", { courseId: "c1" });
-    // Every choice of the Quizzes page's setup.
-    for (const id of ["quiz-v2-subject", "quiz-v2-length", "quiz-v2-style", "quiz-v2-advanced-open", "quiz-v2-twin-open", "quiz-v2-setup-start", "quiz-v2-due-card"]) {
+    // Every choice of the Quizzes page's Start card.
+    for (const id of ["quiz-v2-subject", "quiz-v2-length", "quiz-v2-style", "quiz-v2-advanced-open", "quiz-v2-twin-open", "quiz-v2-setup-start"]) {
       expect(within(setup).getByTestId(id)).toBeInTheDocument();
     }
+    // The card alone (owner, 2026-12-10): no Due for review, and "Start a
+    // quiz" names the card for assistive tech only, never read for it.
+    expect(within(setup).queryByTestId("quiz-v2-due-card")).toBeNull();
+    expect(within(setup).getByRole("heading", { name: "Start a quiz" })).toHaveClass("sr-only");
+    expect(api.reviews).not.toHaveBeenCalled();
     // Still the hub: nothing navigated.
     expect(leaveTo).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("starts reading its setup as the pointer reaches it, so the press finds it ready", async () => {
+    renderTools();
+    const button = screen.getByTestId("study-quiz-adjust");
+    fireEvent.pointerEnter(button);
+    // Read, but nothing opened.
+    await waitFor(() => expect(api.setup).toHaveBeenCalledWith("u1", { courseId: "c1" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => {});
+    fireEvent.click(button);
+    // Straight to the setup: no stand-in in between.
+    expect(screen.queryByTestId("quiz-v2-setup-loading")).toBeNull();
+    expect(screen.getByTestId("quiz-v2-setup")).toBeInTheDocument();
   });
 
   it("opens on the exam the hub has selected, its title matched spaces and case aside", async () => {

@@ -30,7 +30,7 @@ import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@
 import { historyTitle } from "@/lib/quizV2/history";
 import type { QuizV2HistoryRow, QuizV2Resumable } from "@/lib/quizV2/types";
 
-import { pausedAt, pausedLabel } from "../QuizV2ResumeRail";
+import { pausedAt, pausedLabel } from "@/lib/quizV2/paused";
 import {
   SORTS,
   changeLabel,
@@ -82,7 +82,7 @@ export function ResumeQuiz({ found, readAt, hrefFor }: {
     <div data-testid="quiz-v2-history-resume">
       <HubResumeCard
         // The quiz's own title as it is; else "<scope> quiz", and with no
-        // named concept, "Your quiz" (as the Study hub's card names it).
+        // named concept, "Your quiz".
         title={own || (scope === "Your quiz" ? scope : `${scope} quiz`)}
         done={found?.progress?.answered ?? 0}
         total={total}

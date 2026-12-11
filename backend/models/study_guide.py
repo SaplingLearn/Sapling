@@ -410,6 +410,9 @@ class SectionBar(BaseModel):
     title: str
     tier: Tier
     weight: int
+    #: The student marked this section read (the guide's ``read_sections``),
+    #: so a card can say how far they got and what to read next.
+    read: bool = False
 
 
 class GuideCounts(BaseModel):

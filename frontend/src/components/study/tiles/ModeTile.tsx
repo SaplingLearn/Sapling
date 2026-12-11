@@ -11,7 +11,6 @@
  * handed to `onNavigate` (the hub's `nav.leaveTo`).
  */
 import React from "react";
-import { Chip } from "@/components/ui/Chip";
 import { HandoffLink } from "@/components/ui/HandoffLink";
 import { TOOL } from "../hubUi";
 import { TileAction, TileBox, TileHeader, TileLink, type TileActionSpec } from "./tileParts";
@@ -60,8 +59,8 @@ export function ModeTile({ tool, title, meta, tag, row, primary, secondary, all,
       </TileHeader>
       {/* The sans reads larger than the old serif at the same size, so one step down. */}
       <p className="h-sans m-0 mt-1 text-xl text-text">{title}</p>
-      <p className="m-0 text-sm text-text-muted">{meta}</p>
-      {tag && <div><Chip variant={tag.tone}>{tag.label}</Chip></div>}
+      {/* The tag is words on the line, not a chip (owner, 2026-12-10). */}
+      <p className="m-0 text-sm text-text-muted">{tag ? `${meta} · ${tag.label}` : meta}</p>
       {row && <TileRow row={row} onNavigate={onNavigate} />}
       <div className="mt-auto flex flex-wrap gap-2 pt-1.5">
         <TileAction link={primary} primary onNavigate={onNavigate} />

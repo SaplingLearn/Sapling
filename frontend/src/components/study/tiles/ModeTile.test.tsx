@@ -54,14 +54,13 @@ describe("ModeTile", () => {
     expect(within(box).getByRole("link", { name: "All sets" })).toBeTruthy();
   });
 
-  it("reads top to bottom: header, title, meta, tag, row, actions", () => {
+  it("reads top to bottom: header, title, meta and tag on one line, row, actions", () => {
     const box = renderTile();
     const text = [...box.children].map(row => row.textContent?.replace(/\s+/g, " ").trim());
     expect(text).toEqual([
       "QuizAll quizzes",
       "Practice quiz",
-      "7 concepts",
-      "Moves mastery",
+      "7 concepts · Moves mastery",
       "Last quiz · Nov 26Higher-order functionsMastery change +6%Score 50%",
       "Start quizAdjust",
     ]);
@@ -73,12 +72,10 @@ describe("ModeTile", () => {
     expect(screen.getByText("Practice quiz")).toHaveTwStyle({ fontSize: "18px" });
   });
 
-  it("tags in the accent or the info chip", () => {
-    renderTile();
-    expect(screen.getByText("Moves mastery").className).toBe("chip chip--accent");
-    cleanup();
-    renderTile({ tag: { label: "1 due · about 2 min", tone: "info" } });
-    expect(screen.getByText("1 due · about 2 min").className).toBe("chip chip--info");
+  it("words its tag on the meta line, never as a chip", () => {
+    const box = renderTile();
+    expect(screen.getByText("7 concepts · Moves mastery").tagName).toBe("P");
+    expect(box.querySelector(".chip")).toBeNull();
   });
 
   it("the row is a link when it leads somewhere, with the mastery change and score at its end", () => {

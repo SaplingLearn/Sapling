@@ -15,10 +15,10 @@
   "saved_at": null,
   "new_materials": 2,
   "bars": [
-    {"title": "Loops", "tier": "struggling", "weight": 50},
-    {"title": "Functions", "tier": "learning", "weight": 25},
-    {"title": "Scope", "tier": "unexplored", "weight": 15},
-    {"title": "Variables", "tier": "mastered", "weight": 10}
+    {"title": "Loops", "tier": "struggling", "weight": 50, "read": false},
+    {"title": "Functions", "tier": "learning", "weight": 25, "read": true},
+    {"title": "Scope", "tier": "unexplored", "weight": 15, "read": false},
+    {"title": "Variables", "tier": "mastered", "weight": 10, "read": false}
   ],
   "counts": {"sections": 4, "blocks": 8, "practice": 1, "minutes": 12},
   "content": {

@@ -34,12 +34,15 @@ export interface HomeCardProps extends Omit<React.HTMLAttributes<HTMLElement>, "
   bare?: boolean;
   /** Classes for the box (or, when bare, the content). */
   bodyClassName?: string;
+  /** The title names the section for assistive tech only (a dialog whose
+   *  own title already says what the card is). */
+  hideTitle?: boolean;
 }
 
 /** One tile of the quiz home: a section named by its title, which sits
  *  above the tile's box rather than inside it. */
 export const HomeCard = React.forwardRef<HTMLElement, HomeCardProps>(function HomeCard(
-  { title, aside, testid, bare = false, bodyClassName, className, children, ...rest },
+  { title, aside, testid, bare = false, bodyClassName, hideTitle = false, className, children, ...rest },
   ref,
 ) {
   const headingId = React.useId();
@@ -52,12 +55,18 @@ export const HomeCard = React.forwardRef<HTMLElement, HomeCardProps>(function Ho
       data-testid={testid}
       {...rest}
     >
-      <div className="flex min-h-8 items-baseline justify-between gap-3">
-        <h2 id={headingId} className={CARD_TITLE}>
+      {hideTitle ? (
+        <h2 id={headingId} className="sr-only">
           {title}
         </h2>
-        {aside}
-      </div>
+      ) : (
+        <div className="flex min-h-8 items-baseline justify-between gap-3">
+          <h2 id={headingId} className={CARD_TITLE}>
+            {title}
+          </h2>
+          {aside}
+        </div>
+      )}
       <div className={cn(body, bodyClassName)}>{children}</div>
     </section>
   );

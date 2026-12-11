@@ -30,13 +30,13 @@ import React from "react";
 import { useFlagMap } from "@/context/FlagsContext";
 import { useUser } from "@/context/UserContext";
 import type { EnrolledCourse } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import type { StudyNext } from "@/lib/studyApi";
 import type { AssessmentConcepts, ChecklistTopic } from "@/lib/topicChecklistApi";
 import { ConceptList } from "./ConceptList";
 import { DatesEditorModal } from "./DatesEditorModal";
 import { FocusCard, FocusEmpty } from "./FocusCard";
 import { assessmentsForCourse, cardsFor, readinessMeta, upcomingOf, type FlashcardRow } from "./hubModel";
-import { QuizV2ResumeRail } from "../quizV2/QuizV2ResumeRail";
 import { QuickReviews } from "./QuickReviews";
 import { ReadinessHero } from "./ReadinessHero";
 import s from "./StudyHub.module.css";
@@ -212,30 +212,29 @@ function MainColumn(props: React.ComponentProps<typeof HubPage> & { view: Return
               cardCount={cardsFor(view.cardCount, focus.name)} quizShown={quizShown} tutorShown={tutorShown} nav={nav} />
           : <FocusEmpty hasConcepts={view.topics.length > 0} pending={view.scopePending} />}
       </ReadinessHero>
-      <div className="grid gap-6 pt-3 @3xl/main:min-h-0 @3xl/main:flex-1 @3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] @3xl/main:grid-rows-[minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-4 @3xl/main:min-h-0">
+      {/* The tools on the left, the concepts on the right (owner, 2026-12-10). */}
+      <div className="grid gap-6 pt-3 @3xl/main:min-h-0 @3xl/main:flex-1 @3xl/main:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] @3xl/main:grid-rows-[minmax(0,1fr)]">
+        <div className={cn(s.noScrollbar, "min-w-0 @3xl/main:-mr-2 @3xl/main:min-h-0 @3xl/main:overflow-y-auto @3xl/main:pr-2")}>
+          {/* Review is a box among the tools (owner, 2026-12-10): the
+              learning loop's Review box when the page passes it, else Quick
+              Reviews (owner, 2026-12-01: one review entry). */}
+          <StudyTools nav={nav} quizShown={quizShown} courseId={cid} courseLabel={view.label} topics={view.topics} scope={view.scope}
+            exam={view.exam} records={props.records} cardCount={view.cardCount} learnerNext={props.learnerNext} today={today}
+            review={props.railReviews ?? (
+              <QuickReviews reviews={view.reviews} courseLabel={view.label} fsrsDue={view.reviewsFsrsDue}
+                reviewHref={reviewsHref} quizHref={dueQuizHref} onNavigate={nav.leaveTo} />
+            )} />
+        </div>
+        <div className={cn(s.scaled, "flex min-w-0 flex-col gap-4 @3xl/main:min-h-0")}>
           {/* No groups until the outline is the SELECTED course's. The graph is
               loaded per semester and survives a course switch, so the list
               had concepts but no categories for a moment and drew every one
               of them under the layer fallback before the real categories
               replaced it. */}
-          <div className="min-w-0 @3xl/main:-mr-2 @3xl/main:min-h-0 @3xl/main:flex-1 @3xl/main:overflow-y-auto @3xl/main:pr-2" data-testid="concept-list-scroll">
+          <div className={cn(s.noScrollbar, s.scrollFade, "min-w-0 @3xl/main:-mr-2 @3xl/main:min-h-0 @3xl/main:flex-1 @3xl/main:overflow-y-auto @3xl/main:pr-2")} data-testid="concept-list-scroll">
             <ConceptList key={`concepts:${cid}`} groups={props.outlineReady ? view.columns : []} pending={!props.outlineReady} scopeId={view.scope?.id ?? null}
               cards={view.cardCount} tileMenu={st.tileMenu} openCols={st.openCols} quizShown={quizShown} nav={nav} set={set} closeTileMenu={props.closeTileMenu} />
           </div>
-          {/* §9.6: a quiz left half-finished, offered back. Renders nothing
-              unless the student has one. */}
-          {quizShown && <QuizV2ResumeRail courseId={cid} />}
-          {/* One review row (owner, 2026-12-01): the learning loop's Review,
-              when the page passes it, takes Quick Reviews' place. */}
-          {props.railReviews ?? (
-            <QuickReviews reviews={view.reviews} courseLabel={view.label} fsrsDue={view.reviewsFsrsDue}
-              reviewHref={reviewsHref} quizHref={dueQuizHref} onNavigate={nav.leaveTo} />
-          )}
-        </div>
-        <div className="min-w-0 @3xl/main:-mr-2 @3xl/main:min-h-0 @3xl/main:overflow-y-auto @3xl/main:pr-2">
-          <StudyTools nav={nav} quizShown={quizShown} courseId={cid} courseLabel={view.label} topics={view.topics} scope={view.scope}
-            exam={view.exam} records={props.records} cardCount={view.cardCount} learnerNext={props.learnerNext} today={today} />
         </div>
       </div>
     </div>

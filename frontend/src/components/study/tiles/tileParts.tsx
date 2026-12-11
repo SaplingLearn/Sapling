@@ -12,7 +12,7 @@ import React from "react";
 import { Button } from "@/components/ui/Button";
 import { HandoffLink } from "@/components/ui/HandoffLink";
 import { cn } from "@/lib/cn";
-import { Glyph, TOOL } from "../hubUi";
+import { Glyph, TOOL, type GlyphName } from "../hubUi";
 import { scoreColor } from "../studyModel";
 import type { ToolKey } from "../useToolNav";
 
@@ -20,19 +20,26 @@ import type { ToolKey } from "../useToolNav";
 export type TileLinkSpec = { label: string; href: string };
 /** An action of a box that opens something over the page (the Quiz box's
  *  Adjust): a button, not a link. */
-export type TileButtonSpec = { label: string; onClick: () => void; testId?: string };
+export type TileButtonSpec = {
+  label: string;
+  onClick: () => void;
+  /** As the pointer or focus reaches it: get ready for the press (Adjust reads its setup). */
+  onPrepare?: () => void;
+  testId?: string;
+};
 export type TileActionSpec = TileLinkSpec | TileButtonSpec;
 export type Navigate = (href: string) => void;
 
 /** The box: panel, hairline border, large radius, the full height of its grid cell. */
-export function TileBox({ labelledBy, className, children }: {
+export function TileBox({ labelledBy, className, testId, children }: {
   /** The id of the heading that names the box. */
   labelledBy: string;
   className?: string;
+  testId?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section aria-labelledby={labelledBy}
+    <section aria-labelledby={labelledBy} data-testid={testId}
       className={cn("flex h-full min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-bg-panel p-4.5 shadow-sm", className)}>
       {children}
     </section>
@@ -40,13 +47,15 @@ export function TileBox({ labelledBy, className, children }: {
 }
 
 /** The header row. `children` are its links, pushed to the right. */
-export function TileHeader({ tool, title, headingId, children }: {
-  tool: ToolKey;
+export function TileHeader({ tool, look: own, title, headingId, children }: {
+  /** A tool's look (hubUi TOOL), or `look` for a box that is not a tool (Review). */
+  tool?: ToolKey;
+  look?: { icon: GlyphName; bg: string; fg: string };
   title: string;
   headingId: string;
   children?: React.ReactNode;
 }) {
-  const look = TOOL[tool];
+  const look = own ?? TOOL[tool ?? "quiz"];
   return (
     <div className="flex items-center gap-3">
       {/* The tool's own tint (hubUi TOOL): a value read at runtime, so a style.
@@ -75,7 +84,8 @@ export function TileLink({ link, onNavigate }: { link: TileLinkSpec; onNavigate:
 export function TileAction({ link, primary = false, onNavigate }: { link: TileActionSpec; primary?: boolean; onNavigate: Navigate }) {
   if (!("href" in link)) {
     return (
-      <Button variant={primary ? "primary" : "secondary"} onClick={link.onClick} data-testid={link.testId} className="whitespace-nowrap">
+      <Button variant={primary ? "primary" : "secondary"} onClick={link.onClick} onPointerEnter={link.onPrepare} onFocus={link.onPrepare}
+        data-testid={link.testId} className="whitespace-nowrap">
         {link.label}
       </Button>
     );

@@ -55,9 +55,21 @@ export function ConceptList({ groups, pending = false, scopeId, cards, tileMenu,
   const list = React.useRef<HTMLDivElement | null>(null);
   const headId = React.useId();
   useFlip(list, scopeId ?? "");
+  const all = groups.flatMap(g => [...g.shown, ...g.hidden]);
+  const total = all.length;
+  const mastered = all.filter(x => x.t.st === "mastered").length;
   return (
     <section aria-labelledby={headId} data-testid="concept-list" className={cn(s.paneEnter, "relative px-1 pt-1", lift(!!tileMenu))}>
-      <h2 id={headId} className="m-0 px-0.5 pb-3 text-sm font-semibold text-text-muted">{scopeId ? "On this exam" : "Concepts"}</h2>
+      {/* A title like the tool boxes' ("Quiz", "Flashcards"), with its label:
+          how many of the list's concepts are mastered (owner, 2026-12-10). */}
+      <div className="flex items-baseline justify-between gap-3 px-0.5 pb-3">
+        <h2 id={headId} className="m-0 min-w-0 truncate font-sans text-xl font-semibold text-text">{scopeId ? "On this exam" : "Concepts"}</h2>
+        {total > 0 && (
+          <span className="shrink-0 text-sm font-semibold text-text-muted" data-testid="concept-list-label">
+            {mastered} of {total} mastered
+          </span>
+        )}
+      </div>
       {/* Positioned, and packed to the top, for useFlip: it reads each
           group's place against this box and tweens this box's height. */}
       <div ref={list} className="relative flex flex-col gap-4">

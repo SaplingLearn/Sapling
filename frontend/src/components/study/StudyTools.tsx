@@ -52,30 +52,36 @@ export interface StudyToolsProps {
   cardCount: Map<string, number>;
   learnerNext: StudyNext | null;
   today: Date;
+  /** The Review box (learn/review/RailReviews.tsx), beside Quiz and
+   *  Flashcards: one row of three once the tools are wide enough. */
+  review?: React.ReactNode;
 }
 
 export function StudyTools(props: StudyToolsProps) {
-  const { nav, quizShown, courseId, courseLabel, topics, scope, exam, records, cardCount, learnerNext, today } = props;
+  const { nav, quizShown, courseId, courseLabel, topics, scope, exam, records, cardCount, learnerNext, today, review } = props;
   const links = React.useMemo(() => tileLinks(nav, courseId), [nav, courseId]);
   const adjust = useQuizAdjust(courseId);
   const quiz = quizShown
-    ? quizTile({ topics, scope, courseId, attempts: records.attempts, sessions: records.quizSessions, today, links, onAdjust: adjust.open })
+    ? quizTile({ topics, scope, courseId, attempts: records.attempts, sessions: records.quizSessions, today, links, onAdjust: adjust.open, onPrepareAdjust: adjust.prepare })
     : null;
   const cards = cardsTile({ topics, scope, courseLabel, cardCount, learnerNext, links });
   const guide = guideTile({ guides: records.guides, courseId, exam, now: today, links });
   return (
-    // Its own container: the two boxes sit side by side once IT is wide enough,
-    // and so do the Study guide box's two halves (GuideTile).
-    // `self-start`: as tall as the three boxes, not stretched to the concept
-    // list beside it (the guide box would take up the stretch, its panel a tall
-    // empty box with "Open guide" and the counts pushed below the fold).
+    // Its own container: the boxes sit side by side once IT is wide enough.
+    // On a computer it fills the column to the foot of the screen (owner,
+    // 2026-12-10), the row of boxes and the guide box sharing the height, so
+    // its foot lines up with the concepts' beside it; it grows past that and
+    // scrolls when its content needs more.
     // data-testid: the Study tour points at it (components/tour/tours.ts).
-    <section aria-label="Study tools" data-testid="study-tools" className="@container/tools flex min-w-0 flex-col gap-3 self-start">
-      <div className={cn("grid gap-3", quiz && "@lg/tools:grid-cols-2")}>
+    <section aria-label="Study tools" data-testid="study-tools" className="@container/tools flex min-w-0 flex-col gap-3 @3xl/main:min-h-full">
+      <div className={cn("grid gap-3 @3xl/main:flex-1", (quiz || review) && "@lg/tools:grid-cols-2", quiz && review && "@3xl/tools:grid-cols-3")}>
         {quiz && <ModeTile {...quiz} onNavigate={nav.leaveTo} />}
         <ModeTile {...cards} onNavigate={nav.leaveTo} />
+        {review}
       </div>
-      <GuideTile {...guide} onNavigate={nav.leaveTo} />
+      <div className="flex min-w-0 flex-col @3xl/main:flex-1 [&>section]:flex-1">
+        <GuideTile {...guide} onNavigate={nav.leaveTo} />
+      </div>
       {quiz && adjust.mounted && (
         <QuizSetupModal userId={adjust.userId} courseId={courseId} examTitle={exam?.title ?? null} open={adjust.isOpen}
           returnTo={studyHref(courseId, { exam: exam?.id })} onNavigate={nav.leaveTo} onClose={adjust.close} />
@@ -86,7 +92,8 @@ export function StudyTools(props: StudyToolsProps) {
 
 /**
  * The Quiz box's Adjust dialog: open or not, and whether it is mounted. It is
- * mounted from the first Adjust on a course, and kept while the hub stays on
+ * mounted (closed, reading its setup) as the pointer or focus first reaches
+ * Adjust on a course, so the press usually finds it ready, and kept while the hub stays on
  * that course, so a second Adjust reads nothing again. Another course drops
  * it: coming back reads nothing until that course's next Adjust.
  */
@@ -105,6 +112,7 @@ function useQuizAdjust(courseId: string) {
     setIsOpen(true);
   }, []);
   const close = React.useCallback(() => setIsOpen(false), []);
+  const prepare = React.useCallback(() => setOpened(true), []);
   const mounted = Boolean(userId) && opened;
-  return { userId, mounted, isOpen: mounted && isOpen, open, close };
+  return { userId, mounted, isOpen: mounted && isOpen, open, close, prepare };
 }

@@ -283,9 +283,9 @@ const guide = (id: string, over: Partial<GuideCard> = {}): GuideCard => ({
   scope_kind: "exam", scope_label: "Midterm 2", goal: "exam_prep", depth: "standard", status: "ready",
   generated_at: "2026-11-10T12:00:00Z", created_at: "2026-11-10T11:58:00Z", saved_at: null, new_materials: 0,
   bars: [
-    { title: "Loops", tier: "learning", weight: 30 },
-    { title: "Recursion", tier: "struggling", weight: 50 },
-    { title: "Variables", tier: "mastered", weight: 20 },
+    { title: "Loops", tier: "learning", weight: 30, read: false },
+    { title: "Recursion", tier: "struggling", weight: 50, read: false },
+    { title: "Variables", tier: "mastered", weight: 20, read: false },
   ],
   counts: { sections: 3, blocks: 7, practice: 2, minutes: 14 },
   ...over,
@@ -322,18 +322,18 @@ describe("pickGuide", () => {
 describe("guideTile", () => {
   const base = { guides: [guide("g1")], courseId: "c1", exam: null, now: NOW, links: LINKS };
 
-  it("reads the guide as a card of the Study Guides home does", () => {
+  it("reads the guide as somewhere to carry on reading", () => {
     expect(guideTile(base)).toEqual({
       guide: {
         title: "Guide g1",
         madeLabel: "Made Nov 10",
         statusLabel: "",
-        saved: false,
         tags: ["Midterm 2", "Exam prep"],
         sectionsDone: 0,
-        sectionsTotal: 0,
-        mostRoom: "Recursion",
-        counts: { sections: 3, blocks: 7, practice: 2, minutes: 14 },
+        sectionsTotal: 3,
+        next: "Loops",
+        minutes: 14,
+        action: "Start reading",
       },
       openHref: "guide:g1",
       newHref: "guide-new:course",
@@ -341,14 +341,14 @@ describe("guideTile", () => {
     });
   });
 
-  it("says a guide is saved, made today, and names its depth when that is not the usual one", () => {
-    const tile = guideTile({ ...base, guides: [guide("g1", { saved_at: "2026-11-11T09:00:00Z", generated_at: "2026-11-12T09:00:00Z", depth: "cram" })] });
-    expect(tile.guide).toMatchObject({ saved: true, madeLabel: "Made today", tags: ["Midterm 2", "Cram sheet"] });
+  it("made today, and names its depth when that is not the usual one", () => {
+    const tile = guideTile({ ...base, guides: [guide("g1", { generated_at: "2026-11-12T09:00:00Z", depth: "cram" })] });
+    expect(tile.guide).toMatchObject({ madeLabel: "Made today", tags: ["Midterm 2", "Cram sheet"] });
   });
 
   it("dates a guide still being written by its row, and says it is not finished", () => {
     const tile = guideTile({ ...base, guides: [guide("g1", { status: "generating", generated_at: null, bars: [], counts: { sections: 0, blocks: 0, practice: 0, minutes: 0 } })] });
-    expect(tile.guide).toMatchObject({ madeLabel: "Made Nov 10", statusLabel: "Not finished", mostRoom: null });
+    expect(tile.guide).toMatchObject({ madeLabel: "Made Nov 10", statusLabel: "Not finished", sectionsTotal: 0, next: null });
     expect(guideTile({ ...base, guides: [guide("g1", { status: "failed" })] }).guide?.statusLabel).toBe("Could not finish");
   });
 
@@ -358,19 +358,20 @@ describe("guideTile", () => {
     expect(guideTile({ ...base, guides: [guide("g1", { scope_label: "Exam prep" })] }).guide?.tags).toEqual(["Exam prep"]);
   });
 
-  it("draws progress only when told how many sections are read", () => {
-    const read = (n: number | null) => guideTile({ ...base, readSections: n }).guide;
-    expect(read(null)).toMatchObject({ sectionsDone: 0, sectionsTotal: 0, statusLabel: "" });
-    expect(read(0)).toMatchObject({ sectionsDone: 0, sectionsTotal: 3, statusLabel: "Not started" });
-    expect(read(2)).toMatchObject({ sectionsDone: 2, sectionsTotal: 3, statusLabel: "In progress" });
-    expect(read(3)).toMatchObject({ sectionsDone: 3, sectionsTotal: 3, statusLabel: "Finished" });
-    // A count from before a rewrite dropped a section never passes the total.
-    expect(read(7)).toMatchObject({ sectionsDone: 3, sectionsTotal: 3 });
+  it("counts the read sections off the bars, offers the first unread one next, and words the button for where they are", () => {
+    const readOnly = (...read: boolean[]) => guideTile({ ...base, guides: [guide("g1", {
+      bars: ["Loops", "Recursion", "Variables"].map((title, i) => ({ title, tier: "learning" as const, weight: 30, read: read[i] ?? false })),
+    })] }).guide;
+    expect(readOnly(true)).toMatchObject({ sectionsDone: 1, sectionsTotal: 3, next: "Recursion", action: "Continue" });
+    // Read out of order: the first one still unread is next.
+    expect(readOnly(false, true)).toMatchObject({ sectionsDone: 1, next: "Loops", action: "Continue" });
+    expect(readOnly(true, true, true)).toMatchObject({ sectionsDone: 3, next: null, action: "Read again" });
   });
 
   it("an unfinished guide says so whatever has been read", () => {
-    const tile = guideTile({ ...base, guides: [guide("g1", { status: "generating" })], readSections: 1 });
-    expect(tile.guide).toMatchObject({ statusLabel: "Not finished", sectionsDone: 1, sectionsTotal: 3 });
+    const bars = [{ title: "Loops", tier: "learning" as const, weight: 30, read: true }];
+    const tile = guideTile({ ...base, guides: [guide("g1", { status: "generating", bars })] });
+    expect(tile.guide).toMatchObject({ statusLabel: "Not finished", sectionsDone: 1, sectionsTotal: 1 });
   });
 
   it("shows the selected exam's guide, and makes a new one for that exam", () => {

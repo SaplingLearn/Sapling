@@ -49,9 +49,9 @@ export const guide = (over: Partial<GuideCard> = {}): GuideCard => ({
   saved_at: null,
   new_materials: 0,
   bars: [
-    { title: "Loops", tier: "learning", weight: 30 },
-    { title: "Recursion", tier: "struggling", weight: 50 },
-    { title: "Variables", tier: "mastered", weight: 20 },
+    { title: "Loops", tier: "learning", weight: 30, read: false },
+    { title: "Recursion", tier: "struggling", weight: 50, read: false },
+    { title: "Variables", tier: "mastered", weight: 20, read: false },
   ],
   counts: { sections: 3, blocks: 7, practice: 2, minutes: 14 },
   ...over,

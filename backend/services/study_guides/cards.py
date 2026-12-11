@@ -86,6 +86,7 @@ def card(guide: GuideRow, guide_class: GuideClass, lecture_docs: list[dict]) -> 
     """One guide's card. ``lecture_docs`` is ``materials.alist_lecture_docs``
     for the guide's owner."""
     content = guide.content
+    read = set(guide.read_sections)
     new = materials.new_material_ids(
         lecture_docs,
         offering_id=guide.offering_id,
@@ -108,7 +109,10 @@ def card(guide: GuideRow, guide_class: GuideClass, lecture_docs: list[dict]) -> 
         created_at=guide.created_at,
         saved_at=guide.saved_at,
         new_materials=len(new),
-        bars=[SectionBar(title=s.title, tier=s.tier, weight=s.weight) for s in content.sections],
+        bars=[
+            SectionBar(title=s.title, tier=s.tier, weight=s.weight, read=s.id in read)
+            for s in content.sections
+        ],
         counts=counts(content),
     )
 

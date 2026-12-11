@@ -1,29 +1,33 @@
 "use client";
 /**
- * The Study guide box of the Study tools: the larger one, under Quiz and
- * Flashcards.
+ * The Study guide box of the Study tools, under Quiz, Flashcards and Review:
+ * somewhere to carry on reading (owner, 2026-12-10).
  *
- * Left: the guide's title, when it was made and where it stands, its tags and
- * "Open guide", pinned low. Right: a tinted panel the full height of the box
- * with the section the guide gives the most room, how many sections are read
- * and the guide's four counts. With no guide, the same box offers a new one.
+ * The guide's title and one plain line about it (what it is for, when it was
+ * made, how long it reads; no chips), a bar with a segment per section, the
+ * read ones filled, the section to read next, and one button that goes on
+ * ("Start reading", "Continue", "Read again"). With no guide, the same box
+ * offers a new one.
  *
- * Presentational: ./tilesModel.ts picks the guide and words it. Three parts
- * draw only when there is something to draw: the status in the "Made" line
- * (an empty `statusLabel`), "Most room" (a guide with no section yet) and
- * the progress bar (`sectionsTotal` 0: how far the student has read is not
- * known, so no bar is drawn rather than an empty one).
+ * Presentational: ./tilesModel.ts picks the guide and words it.
  */
 import React from "react";
-import { Chip } from "@/components/ui/Chip";
 import { cn } from "@/lib/cn";
 import { TileAction, TileBox, TileHeader, TileLink, type Navigate } from "./tileParts";
 
 export type GuideTileProps = {
   guide: {
-    title: string; madeLabel: string; statusLabel: string; saved: boolean; tags: string[];
-    sectionsDone: number; sectionsTotal: number; mostRoom: string | null;
-    counts: { sections: number; blocks: number; practice: number; minutes: number };
+    title: string; madeLabel: string;
+    /** "Not finished" while the guide is written, "Could not finish"; else "". */
+    statusLabel: string;
+    /** What it is for ("Midterm 2", "Exam prep"). */
+    tags: string[];
+    sectionsDone: number; sectionsTotal: number;
+    /** The first section not read yet; null when every one is. */
+    next: string | null;
+    minutes: number;
+    /** "Start reading", "Continue" or "Read again". */
+    action: string;
   } | null;
   /** The guide in the reader; null with no guide. */
   openHref: string | null;
@@ -35,89 +39,53 @@ export type GuideTileProps = {
 
 type Guide = NonNullable<GuideTileProps["guide"]>;
 
-/** The four counts, worded as a card of the Study Guides home words them. */
-const FIGURES: { key: keyof Guide["counts"]; one: string; many: string }[] = [
-  { key: "sections", one: "Section", many: "Sections" },
-  { key: "blocks", one: "Block", many: "Blocks" },
-  { key: "practice", one: "Practice", many: "Practice" },
-  { key: "minutes", one: "Minute", many: "Minutes" },
-];
-
-/** "Made Jul 6 · Not finished · Not saved to Library", less the parts that are blank. */
-const madeLine = (guide: Guide): string =>
-  [guide.madeLabel, guide.statusLabel, guide.saved ? "Saved to Library" : "Not saved to Library"].filter(Boolean).join(" · ");
+/** "Midterm 2 · Exam prep · Made Jul 6 · 14 min read · Not finished", less the blank parts. */
+const aboutLine = (guide: Guide): string =>
+  [...guide.tags, guide.madeLabel, guide.minutes > 0 ? `${guide.minutes} min read` : "", guide.statusLabel].filter(Boolean).join(" · ");
 
 /** One segment per section, the read ones filled. */
 function Progress({ done, total }: { done: number; total: number }) {
   const read = Math.max(0, Math.min(done, total));
-  const text = `${read} of ${total} ${total === 1 ? "section" : "sections"}`;
+  const text = `${read} of ${total} ${total === 1 ? "section" : "sections"} read`;
   return (
-    <div data-testid="guide-tile-progress">
-      <div className="mb-1.5 flex justify-between gap-2 text-xs text-text-muted">
-        <span>Progress</span>
-        <span>{text}</span>
-      </div>
-      <div role="img" aria-label={`${text} done`} className="flex gap-1">
+    <div data-testid="guide-tile-progress" className="flex flex-col gap-1.5">
+      <div role="img" aria-label={text} className="flex gap-1">
         {Array.from({ length: total }, (_, i) => (
-          <span key={i} data-done={i < read} className={cn("h-1.5 flex-1 rounded-full", i < read ? "bg-state-mastery" : "bg-state-neutral")} />
+          <span key={i} data-done={i < read} className={cn("h-2 flex-1 rounded-full", i < read ? "bg-state-mastery" : "bg-state-neutral")} />
         ))}
       </div>
+      <span aria-hidden="true" className="text-sm text-text-muted">{text}</span>
     </div>
   );
 }
 
-/** Four numbers over their labels, a hairline between each. */
-function Figures({ counts }: { counts: Guide["counts"] }) {
+/** The section to read next, or that the guide is read through. */
+function Next({ guide }: { guide: Guide }) {
+  if (guide.sectionsTotal === 0) return null;
   return (
-    <dl className="m-0 flex gap-3 border-t border-border pt-3.5">
-      {FIGURES.map((figure, i) => (
-        // The label is the term, so it comes first for a reader; it is drawn under its number.
-        <div key={figure.key} data-testid={`guide-tile-${figure.key}`} className={cn("flex min-w-0 flex-1 flex-col-reverse", i > 0 && "border-l border-border pl-3")}>
-          <dt className="text-xs text-text-muted">{counts[figure.key] === 1 ? figure.one : figure.many}</dt>
-          <dd className="h-sans m-0 text-2xl text-text tabular-nums">{counts[figure.key]}</dd>
-        </div>
-      ))}
-    </dl>
+    <div data-testid="guide-tile-next" className="flex flex-col gap-0.5 border-t border-border pt-3">
+      <span className="text-xs text-text-muted">{guide.next ? "Up next" : "Read through"}</span>
+      <span className="truncate text-lg leading-snug font-semibold text-text" title={guide.next ?? undefined}>
+        {guide.next ?? "Every section is read"}
+      </span>
+    </div>
   );
 }
 
-/**
- * The two sides share the width 1 to 1.25 (near the mock's 1 to 1.4), the
- * panel under the guide when narrow. Side by side once the Study tools column
- * (StudyTools' `@container/tools`, the box's enclosing container) is 32rem:
- * the box cannot query its own width, and a flex-wrap with fixed bases
- * stacked it at a 1280px window, where the column is ~560px.
- */
 function GuideBody({ guide, openHref, onNavigate }: { guide: Guide; openHref: string | null; onNavigate: Navigate }) {
   return (
-    <div className="grid flex-1 gap-x-6 gap-y-4.5 @lg/tools:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
-      <div className="flex min-w-0 flex-col gap-2.5">
+    <div className="flex flex-1 flex-col gap-3.5">
+      <div className="flex flex-col gap-1.5">
         <h3 className="h-sans m-0 text-2xl tracking-[-0.01em] text-text wrap-anywhere">{guide.title}</h3>
-        <p data-testid="guide-tile-made" className="m-0 text-sm text-text-muted">{madeLine(guide)}</p>
-        {guide.tags.length > 0 && (
-          <ul aria-label="Guide tags" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
-            {guide.tags.map((tag, i) => <li key={`${i}-${tag}`}><Chip>{tag}</Chip></li>)}
-          </ul>
-        )}
-        {openHref && (
-          <div className="mt-auto pt-2">
-            <TileAction link={{ label: "Open guide", href: openHref }} primary onNavigate={onNavigate} />
-          </div>
-        )}
+        <p data-testid="guide-tile-about" className="m-0 text-sm text-text-muted">{aboutLine(guide)}</p>
       </div>
-      <div data-testid="guide-tile-panel" className="flex min-w-0 flex-col justify-between gap-3.5 rounded-md bg-bg-subtle p-4">
-        {/* Kept even when blank, so the counts stay at the foot of the panel. */}
-        <div>
-          {guide.mostRoom && (
-            <>
-              <div className="text-xs text-text-muted">Most room</div>
-              <div className="text-lg leading-snug font-semibold text-text">{guide.mostRoom}</div>
-            </>
-          )}
+      {guide.sectionsTotal > 0 && <Progress done={guide.sectionsDone} total={guide.sectionsTotal} />}
+      <Next guide={guide} />
+      {openHref && (
+        <div className="mt-auto pt-1.5">
+          <TileAction link={{ label: guide.action, href: openHref }} primary onNavigate={onNavigate} />
         </div>
-        {guide.sectionsTotal > 0 && <Progress done={guide.sectionsDone} total={guide.sectionsTotal} />}
-        <Figures counts={guide.counts} />
-      </div>
+      )}
     </div>
   );
 }
@@ -136,7 +104,7 @@ function GuideEmpty({ newHref, onNavigate }: { newHref: string; onNavigate: Navi
 export function GuideTile({ guide, openHref, newHref, allHref, onNavigate }: GuideTileProps) {
   const headingId = React.useId();
   return (
-    <TileBox labelledBy={headingId} className="min-h-72.5 gap-3.5">
+    <TileBox labelledBy={headingId} className="gap-3.5">
       <TileHeader tool="guide" title="Study guide" headingId={headingId}>
         {/* With no guide the body's own "New study guide" is the way in. */}
         {guide && <TileLink link={{ label: "New guide", href: newHref }} onNavigate={onNavigate} />}

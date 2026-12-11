@@ -125,15 +125,15 @@
    Every size on the band (ReadinessHero.tsx, HeroKey.tsx, FocusCard.tsx and
    the skeleton's outline) is a number of --band-px, so the whole band scales
    as one with the main column it sits in, not the viewport: the reference
-   design is drawn for a 1440px window (a ~1052px column); the band is drawn
-   30% larger than it, so --band-px is 1.3px there. A 1280 laptop is ~1.15
-   (its Up Next buttons still on one row), a 1920 desktop is capped at 1.6, so a wider screen never makes it cartoonish;
-   a phone gets the 0.9 floor. Registered (the @property under this layer), so the cqi resolves
+   design is drawn for a 1440px window (a ~1052px column), where --band-px is
+   1px. A 1280 laptop is a little smaller (~0.92), a wider window grows it to
+   a 1.15 cap (owner, 2026-12-10: the 1.3x-1.6x band took over a quarter of the
+   screen), and a phone gets the 0.9 floor. Registered (the @property under this layer), so the cqi resolves
    against the MAIN column here and descendants inherit a plain length: the
    Up Next block is a container of its own and would otherwise re-resolve it
    against itself. The role sizes below are the only place a size is set. */
 .band {
-  --band-px: clamp(0.9px, 0.125cqi + 0.035px, 1.6px);
+  --band-px: clamp(0.9px, 0.0521cqi + 0.452px, 1.15px);
   --band-pad-y: calc(18 * var(--band-px));
   --band-pad-x: calc(24 * var(--band-px));
   /* Either side of the hairline between the two halves. */
@@ -294,6 +294,28 @@
 /* The hub's own title: a step past --fs-5xl, the one place it is this large. */
 .emptyTitle { margin: 0; font-size: calc(var(--fs-5xl) + var(--sp-5)); letter-spacing: -0.02em; }
 .emptyLead { font-size: var(--fs-base); color: var(--text-dim); }
+
+/* No visible scrollbar on the hub's two scrolling columns (owner,
+   2026-12-10): they still scroll by wheel, touch and keyboard. */
+.noScrollbar { scrollbar-width: none; }
+.noScrollbar::-webkit-scrollbar { display: none; }
+/* The concept list says there is more below by fading out at its foot, as
+   the sidebar's lists do, in place of the bar. */
+.scrollFade { mask-image: linear-gradient(to bottom, black calc(100% - var(--sp-16)), transparent); }
+/* Room under the last row as deep as the fade, so a list scrolled to its end
+   shows that row whole rather than fading it out as if it were cut off. */
+.scrollFade > :last-child { padding-bottom: var(--sp-16); }
+
+/* The concepts' column grows with the
+   window on the band's curve (.band's --band-px), so it keeps pace with the
+   band and the tools beside it instead of staying at its 1440 size (owner,
+   2026-12-10). One zoom, so every size inside (rows, rings, type, icons)
+   scales as one. A length over 1px makes the number; a browser that cannot
+   divide lengths keeps the column at its drawn size. */
+.scaled { --scaled-px: clamp(0.9px, 0.0521cqi + 0.452px, 1.15px); }
+@supports (zoom: calc(1px / 1px)) {
+  .scaled { zoom: calc(var(--scaled-px) / 1px); }
+}
 
 }
 

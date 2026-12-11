@@ -24,7 +24,6 @@ import type { GuideCard } from "@/lib/studyGuide/types";
 import { flashcardsHref, studyGuideHref, studyGuideReaderHref, studyHref } from "@/lib/toolHrefs";
 import { dateText, sortGuides, statusText } from "../../studyGuide/home/guidesModel";
 import { focusLabel } from "../../studyGuide/shared/labels";
-import { widestBar } from "../../studyGuide/shared/SpaceBar";
 import { cardsFor, quickReviewEstimate } from "../hubModel";
 import { fmtWhen, type Assessment, type Concept, type ExamScope } from "../studyModel";
 import type { ToolNav } from "../useToolNav";
@@ -194,6 +193,8 @@ export function quizTile(input: {
   links: Pick<TileLinks, "quizStart" | "quizHome">;
   /** Adjust: the quiz's setup, opened over the hub (the Quizzes page's own). */
   onAdjust: () => void;
+  /** Adjust is about to be pressed: read its setup now. */
+  onPrepareAdjust?: () => void;
 }): ModeTileModel {
   const { scope, links } = input;
   const concepts = conceptsInScope(input.topics, scope);
@@ -204,7 +205,7 @@ export function quizTile(input: {
     tag: { label: "Moves mastery", tone: "accent" },
     row: quizRow(lastQuiz(input)),
     primary: { label: "Start quiz", href: links.quizStart(scope ? concepts.map(t => t.id) : null) },
-    secondary: { label: "Adjust", onClick: input.onAdjust, testId: "study-quiz-adjust" },
+    secondary: { label: "Adjust", onClick: input.onAdjust, ...(input.onPrepareAdjust && { onPrepare: input.onPrepareAdjust }), testId: "study-quiz-adjust" },
     all: { label: "All quizzes", href: links.quizHome },
   };
 }
@@ -285,18 +286,16 @@ function madeLabel(guide: GuideCard, now: Date): string {
   return `Made ${when === "Today" ? "today" : when}`;
 }
 
-/** Where the guide stands: unfinished writing first, else how far it is read (when known). */
-function guideStatus(guide: GuideCard, read: number | null): string {
-  const writing = statusText(guide.status);
-  if (writing || read === null) return writing;
-  if (read <= 0) return "Not started";
-  return read >= guide.counts.sections ? "Finished" : "In progress";
+/** What the guide's button says: where the student is in it. */
+function readAction(done: number, total: number): string {
+  if (total > 0 && done >= total) return "Read again";
+  return done > 0 ? "Continue" : "Start reading";
 }
 
 /**
- * The Study guide box. Its fields are read off the guide as a card of the
- * Study Guides home reads them: the date, the unfinished note, the scope and
- * focus labels, the section given the most room, the four counts.
+ * The Study guide box, as somewhere to carry on reading (owner, 2026-12-10):
+ * how far the student got, the section to read next and the button that goes
+ * on. Read off the guide's card: each section bar says whether it is read.
  */
 export function guideTile(input: {
   /** Every guide the student has (the hub's records). */
@@ -305,32 +304,27 @@ export function guideTile(input: {
   /** The selected exam (the hub's `exam`); null: all concepts. */
   exam: Pick<Assessment, "id" | "title"> | null;
   now: Date;
-  /**
-   * How many of the picked guide's sections are marked read. The guides list
-   * does not carry it (it is the reader's `GuideDetail.read_sections`), so
-   * the hub has none to pass today: left out, the box draws no progress bar
-   * and its status is only whether the guide finished writing.
-   */
-  readSections?: number | null;
   links: Pick<TileLinks, "guideOpen" | "guideNew" | "guideHome">;
 }): GuideTileModel {
   const { exam, links } = input;
   const guide = pickGuide(input.guides, input.courseId, exam);
   const base = { newHref: links.guideNew(exam?.id ?? null), allHref: links.guideHome };
   if (!guide) return { guide: null, openHref: null, ...base };
-  const read = input.readSections ?? null;
-  const total = guide.counts.sections;
+  const total = guide.bars.length;
+  const done = guide.bars.filter(bar => bar.read).length;
   return {
     guide: {
       title: guide.title,
       madeLabel: madeLabel(guide, input.now),
-      statusLabel: guideStatus(guide, read),
-      saved: guide.saved_at !== null,
+      // Only a guide still being written (or that failed) says so: the bar
+      // already says how far it is read.
+      statusLabel: statusText(guide.status),
       tags: [...new Set([guide.scope_label, focusLabel(guide.goal, guide.depth)].filter(Boolean))],
-      sectionsDone: read === null ? 0 : Math.max(0, Math.min(read, total)),
-      sectionsTotal: read === null ? 0 : total,
-      mostRoom: widestBar(guide.bars)?.title ?? null,
-      counts: guide.counts,
+      sectionsDone: done,
+      sectionsTotal: total,
+      next: guide.bars.find(bar => !bar.read)?.title ?? null,
+      minutes: guide.counts.minutes,
+      action: readAction(done, total),
     },
     openHref: links.guideOpen(guide.id),
     ...base,

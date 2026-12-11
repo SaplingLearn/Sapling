@@ -136,7 +136,7 @@ test.describe("quiz v2", () => {
     await expect(page.getByTestId("quiz-v2-unmoved")).toBeVisible();
   });
 
-  test("leaving keeps the session, and the hub offers it back (§9.6)", async ({ page }) => {
+  test("leaving keeps the session, and the Quizzes page offers it back (§9.6)", async ({ page }) => {
     // The link every "Quiz me on this" button sends: the home opens on it.
     await page.goto(
       `${FRONTEND_URL}/quiz?course=${COURSE_ID}&concept=rich-node-cs-recursion&from=hub`,
@@ -175,8 +175,9 @@ test.describe("quiz v2", () => {
       })
       .toBe("abandoned");
 
-    // The hub's rail offers it back, and says how far in they got.
-    await page.goto(`${FRONTEND_URL}/study`);
+    // The Quizzes page offers it back, and says how far in they got (the
+    // Study hub itself no longer does, owner 2026-12-10).
+    await page.goto(`${FRONTEND_URL}/quiz?course=${COURSE_ID}&from=hub`);
     const card = page.getByTestId("quiz-v2-resume-card");
     await expect(card).toBeVisible();
     await expect(page.getByTestId("quiz-v2-resume-progress")).toContainText("Question 2 of");

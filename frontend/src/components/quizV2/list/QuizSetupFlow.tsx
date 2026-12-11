@@ -21,13 +21,17 @@ import { SetupDialog } from "./SetupDialog";
 import type { QuizSetupFlow as Flow } from "./useQuizSetupFlow";
 import type { QuizStart } from "./useQuizStart";
 
-export function QuizSetupFlow({ flow, config, tiles, courseId, reviews, start }: {
+export function QuizSetupFlow({ flow, config, tiles, courseId, reviews, start, startOnly, appear }: {
   flow: Flow;
   config: QuizV2Config;
   tiles: QuizV2ConceptTile[];
   courseId: string | null;
   reviews: Loaded<QuizV2ReviewPlan | null>;
   start: QuizStart;
+  /** The Study page's Adjust: SetupDialog's `startOnly`. */
+  startOnly?: boolean;
+  /** SetupDialog's `appear`. */
+  appear?: boolean;
 }) {
   const { plan } = flow;
   if (start.failure) return null;
@@ -40,6 +44,8 @@ export function QuizSetupFlow({ flow, config, tiles, courseId, reviews, start }:
         reviews={reviews}
         start={start}
         focusDue={flow.focusDue}
+        startOnly={startOnly}
+        appear={appear}
         onAdvanced={(mode) => flow.openAdvanced(mode, true)}
         onClose={flow.closeSetup}
       />

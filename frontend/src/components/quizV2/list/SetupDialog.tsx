@@ -29,7 +29,7 @@ import type { QuizStart } from "./useQuizStart";
 export const SETUP_TITLE = "Adjust your quiz";
 export const SETUP_WIDTH = "min(880px, calc(100vw - 32px))";
 
-export function SetupDialog({ plan, config, courseId, reviews, start, focusDue, onAdvanced, onClose }: {
+export function SetupDialog({ plan, config, courseId, reviews, start, focusDue, startOnly = false, appear = true, onAdvanced, onClose }: {
   plan: QuizPlan;
   config: QuizV2Config;
   courseId: string | null;
@@ -37,6 +37,11 @@ export function SetupDialog({ plan, config, courseId, reviews, start, focusDue, 
   start: QuizStart;
   /** `?reviews=1`: the page was opened for the review, so its card takes focus. */
   focusDue: boolean;
+  /** The Study page's Adjust: the Start card's choices alone, straight on the
+   *  dialog (no box, no "Start a quiz" title) and no Due for review under it. */
+  startOnly?: boolean;
+  /** False: it takes the place of a stand-in already open (Dialog's `appear`). */
+  appear?: boolean;
   /** Pick concepts / Copy an exam: the Advanced panel, on that job. */
   onAdvanced: (mode: AdvancedMode) => void;
   onClose: () => void;
@@ -44,7 +49,7 @@ export function SetupDialog({ plan, config, courseId, reviews, start, focusDue, 
   const busy = start.starting !== null;
   const due = reviews.value;
   return (
-    <Dialog open onClose={onClose} title={SETUP_TITLE} width={SETUP_WIDTH}>
+    <Dialog open onClose={onClose} title={SETUP_TITLE} width={SETUP_WIDTH} appear={appear}>
       <div className="flex flex-col gap-6 text-md text-text" data-testid="quiz-v2-setup">
         <StartCard
           options={plan.options}
@@ -63,8 +68,9 @@ export function SetupDialog({ plan, config, courseId, reviews, start, focusDue, 
           onStart={() => start.open("simple", plan.request())}
           onPick={() => onAdvanced("pick")}
           onCopy={() => onAdvanced("twin")}
+          plain={startOnly}
         />
-        <DueCard
+        {!startOnly && <DueCard
           plan={due}
           loading={!reviews.ready}
           busy={busy}
@@ -73,7 +79,7 @@ export function SetupDialog({ plan, config, courseId, reviews, start, focusDue, 
             if (due) start.open("review", reviewRequest(config, due, courseId, plan.defaultPreset));
           }}
           focused={focusDue}
-        />
+        />}
       </div>
     </Dialog>
   );

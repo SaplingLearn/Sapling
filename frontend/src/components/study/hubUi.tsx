@@ -41,7 +41,11 @@ export const TOOL: Record<ToolKey, { title: string; icon: GlyphName; bg: string;
 export const shownTools = <T extends { key: string }>(items: T[], quizShown: boolean): T[] =>
   items.filter(item => item.key !== "quiz" || quizShown);
 
-export type GlyphName = "bulb" | "cards" | "file";
+export type GlyphName = "bulb" | "cards" | "file" | "clock";
+
+/** The Review box's look (learn/review/RailReviews.tsx): the info tint the
+ *  review rows had, beside the tools' own. */
+export const REVIEW_LOOK = { title: "Review", icon: "clock", bg: "var(--info-soft)", fg: "var(--info)" } as const satisfies { title: string; icon: GlyphName; bg: string; fg: string };
 
 export function CardsIcon({ size }: { size: number }) {
   return (

@@ -20,9 +20,9 @@ export function StudyHubSkeleton() {
       <StudyShellSkeleton>
         <div className="@container/main flex min-w-0 flex-1 flex-col gap-3">
           <Hero />
-          <div className="grid gap-6 pt-3 @3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-            <Concepts />
+          <div className="grid gap-6 pt-3 @3xl/main:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <Tools />
+            <Concepts />
           </div>
         </div>
       </StudyShellSkeleton>
@@ -80,7 +80,7 @@ function Hero() {
 function Concepts() {
   return (
     <div className="flex min-w-0 flex-col gap-4 px-1 pt-1">
-      <B className="h-3 w-20 rounded-xs" />
+      <B className="h-5 w-28 rounded-xs" />
       {[2, 3].map((rows, g) => (
         <div key={g} className="flex flex-col gap-1.5">
           <B className="h-3.5 w-1/2 rounded-xs" />
@@ -92,11 +92,12 @@ function Concepts() {
   );
 }
 
-/** The study tools: two boxes side by side, the guide's under them. */
+/** The study tools: Quiz, Flashcards and Review in a row, the guide's under them. */
 function Tools() {
   return (
     <div className="@container/tools flex min-w-0 flex-col gap-3">
-      <div className="grid gap-3 @lg/tools:grid-cols-2">
+      <div className="grid gap-3 @lg/tools:grid-cols-2 @3xl/tools:grid-cols-3">
+        <B className="h-24 rounded-lg" />
         <B className="h-24 rounded-lg" />
         <B className="h-24 rounded-lg" />
       </div>
