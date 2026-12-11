@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CS112, MIDTERM_CONCEPTS, planNodes, planOptions } from "@/lib/plans/__fixtures__/plans";
 import {
   draftOf, dueByToday, initialForm, levelLine, moveSessionDay, oneSessionNote, pickColumns, pickConcepts, scopeIds, toggleConcept,
-  pickMax, sessionHead, sessionTopic, shownDays, stripDays, targetSub, targetTestId, unlinkedNote,
+  capNote, overNote, pickMax, sessionHead, sessionTopic, shownDays, stripDays, targetSub, targetTestId, unlinkedNote,
 } from "./model";
 
 const MON_DEC_1 = new Date(2025, 11, 1);
@@ -37,6 +37,28 @@ describe("New plan's concepts", () => {
     expect(scopeIds(final, concepts)).toEqual([]);
     expect(scopeIds(course, concepts)).toHaveLength(6);
     expect(scopeIds(custom, concepts)).toEqual([]);
+  });
+
+  it("a target covering more than a plan holds picks the ones least ready, in course order, and says so", () => {
+    // c-bigo and c-arrays are Proficient: a cap of 4 keeps the four that are not.
+    const ids = concepts.map((c) => c.id);
+    const notReady = ids.filter((id) => concepts.find((c) => c.id === id)!.level !== "profic");
+    expect(scopeIds(course, concepts, 4)).toEqual(notReady);
+    // Room left over goes to the Proficient ones, still in course order.
+    expect(scopeIds(course, concepts, 5)).toHaveLength(5);
+    expect(scopeIds(course, concepts, 5).filter((id) => !notReady.includes(id))).toHaveLength(1);
+    expect(scopeIds(course, concepts, 6)).toEqual(scopeIds(course, concepts));
+    expect(capNote(course, concepts, 4, "CS 112")).toBe(
+      "CS 112 has 6 concepts. A plan holds up to 4, so this one starts with the 4 you're least ready on. Swap any, or make another plan for the rest.");
+    expect(capNote(midterm, concepts, 4)).toMatch(/^Midterm.* covers 6 concepts\./);
+    expect(capNote(course, concepts, 6)).toBeNull();
+    expect(capNote(custom, concepts, 1)).toBeNull();
+  });
+
+  it("says when more are picked than a plan holds", () => {
+    expect(overNote(40, 40)).toBeNull();
+    expect(overNote(41, 40)).toBe("A plan holds up to 40 concepts. Drop 1 concept to make it.");
+    expect(overNote(63, 40)).toBe("A plan holds up to 40 concepts. Drop 23 concepts to make it.");
   });
 
   it("says so for an exam or assignment the syllabus links nothing to, and for no other", () => {
