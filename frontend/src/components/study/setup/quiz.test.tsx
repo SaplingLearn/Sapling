@@ -65,11 +65,21 @@ describe("quizSetup", () => {
     expect(quizSetup.Dialog).not.toBeNull();
   });
 
-  it("chips name the exam, then the config's count and style once read", async () => {
+  it("the bar: the exam alone and placeholder rows, then the config's styles and lengths once read", async () => {
     const settings = quizSetup.defaults(ctx);
-    expect(quizSetup.chips(settings, ctx).map((c) => c.label)).toEqual(["Midterm 1"]);
+    expect(quizSetup.summary(settings, ctx)).toBe("Midterm 1");
+    const before = quizSetup.rows(settings, ctx);
+    expect(before.first.kind === "choice" && before.first.choices).toBeNull();
     const { result } = renderHook(() => quizSetup.useStart(settings, ctx));
-    await waitFor(() => expect(quizSetup.chips(settings, ctx).map((c) => c.label)).toEqual(["Midterm 1", "12 questions", "Best for next exam"]));
+    await waitFor(() => expect(quizSetup.summary(settings, ctx)).toMatch(/^Midterm 1 · \d+ concepts? · about \d+ min$/));
+    const rows = quizSetup.rows(settings, ctx);
+    const style = rows.first;
+    expect(style.kind === "choice" && style.value).toBe("ai_next_exam");
+    expect(style.kind === "choice" && style.choices?.find((c) => c.key === style.value)?.label).toBe("Best for next exam");
+    expect(style.kind === "choice" && style.choices?.every((c) => c.icon)).toBe(true);
+    const length = rows.second[0];
+    expect(length.kind === "choice" && length.choices?.find((c) => c.key === length.value)?.label).toBe("12");
+    expect(length.kind === "choice" && length.pick(settings, "quick").length).toBe("quick");
     expect(result.current.error).toBeNull();
   });
 

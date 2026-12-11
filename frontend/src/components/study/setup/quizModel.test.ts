@@ -5,7 +5,7 @@ import { NO_CONCEPTS } from "../../quizV2/list/useQuizPlan";
 import {
   normalizeQuiz,
   quizBody,
-  quizChips,
+  quizSummary,
   quizDefaults,
   resolveQuiz,
   stylePresets,
@@ -95,13 +95,13 @@ describe("quizBody", () => {
   });
 });
 
-describe("chips and options", () => {
-  it("names the subject alone until the config is read, then its count and style", () => {
-    expect(quizChips(base(), null)).toEqual([{ key: "subject", label: "Midterm 1" }]);
-    expect(quizChips(base(), { config: CONFIG, tiles: TILES }).map((c) => c.label)).toEqual(["Midterm 1", "12 questions", "Best for next exam"]);
-    expect(quizChips(base({ subject: { kind: "own", concepts: ["n1", "n2", "n3"] }, length: "quick", preset: "custom" }), { config: CONFIG, tiles: TILES }).map((c) => c.label))
-      .toEqual(["3 concepts", "5 questions", "Custom mix"]);
-    expect(quizChips(base({ subject: { kind: "course" } }), null)[0].label).toBe("Whole course");
+describe("the bar's line and options", () => {
+  it("names the subject alone until the config is read, then its concepts and minutes", () => {
+    expect(quizSummary(base(), ctx, null)).toBe("Midterm 1");
+    expect(quizSummary(base(), ctx, { config: CONFIG, tiles: TILES })).toMatch(/^Midterm 1 · 2 concepts · about \d+ min$/);
+    expect(quizSummary(base({ subject: { kind: "own", concepts: ["n1", "n2", "n3"] }, length: "quick", preset: "custom", types: ["mc", "short"] }), ctx, { config: CONFIG, tiles: TILES }))
+      .toMatch(/^Your pick · 3 concepts · about \d+ min · Custom mix$/);
+    expect(quizSummary(base({ subject: { kind: "course" } }), ctx, null)).toBe("Whole course");
   });
 
   it("Studying for: the hub's exam first, the other exams, the course, a hand pick", () => {

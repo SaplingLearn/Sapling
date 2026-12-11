@@ -13,18 +13,20 @@
  *     Chats list holds the ones before. A chat needs that first message, so
  *     the hub cannot start one for them.
  *
- * Change always opens New plan for the exam: Clov's settings are the Tutor's
- * own form. The default follows the hub: a plan when an exam is selected (a
+ * The bar offers a plan or a chat, and says what it is for (the hub's exam,
+ * or the course: a chat is never for one exam). More options always opens
+ * New plan for the exam: Clov's settings are the Tutor's own form. The default follows the hub: a plan when an exam is selected (a
  * plan records the exam it is for), a chat for the whole course.
  *
  * Hidden with the Tutor: under `hide_tutor` the hub leaves Ask Clov out
  * (`clovShown`), as every hub link into the Tutor already is.
  */
 import React from "react";
+import { MessageCircle, Route } from "lucide-react";
 import { handoffLearnHref } from "@/lib/learningHandoffs";
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import { tutorCourseHref, tutorNewPlanHref } from "@/lib/returnTarget";
-import type { SetupChip, StudyToolSetup, ToolContext, ToolStart } from "./types";
+import type { StudyToolSetup, ToolContext, ToolRows, ToolStart } from "./types";
 
 export type ClovMode = "plan" | "chat";
 
@@ -77,13 +79,30 @@ function normalize(saved: unknown): ClovSettings | null {
   return MODES.includes(mode as ClovMode) ? { mode: mode as ClovMode } : null;
 }
 
-function chips(settings: ClovSettings, ctx: ToolContext): SetupChip[] {
-  // A chat belongs to the course, never to an exam: only a plan names one.
-  const target = settings.mode === "plan" && ctx.exam ? ctx.exam.title : ctx.courseLabel;
-  return [
-    { key: "mode", label: settings.mode === "plan" ? "New plan" : "New chat" },
-    { key: "target", label: target },
-  ];
+export function clovRows(settings: ClovSettings, ctx: Pick<ToolContext, "exam" | "courseLabel">): ToolRows<ClovSettings> {
+  const forNote = settings.mode === "chat"
+    ? `${ctx.courseLabel}: a chat is for the whole course`
+    : ctx.exam ? ctx.exam.title : `${ctx.courseLabel}: pick an exam on the plan page`;
+  return {
+    first: {
+      kind: "choice",
+      key: "mode",
+      label: "Start",
+      choices: [
+        { key: "plan", label: "New plan", sub: "Sessions toward it", icon: Route },
+        { key: "chat", label: "New chat", sub: "Ask anything, no plan", icon: MessageCircle },
+      ],
+      value: settings.mode,
+      pick: (s, mode) => ({ ...s, mode: mode as ClovMode }),
+    },
+    second: [{ kind: "note", key: "for", label: "For", note: forNote }],
+  };
+}
+
+/** A chat belongs to the course, never to an exam: only a plan names one. */
+export function clovSummary(settings: ClovSettings, ctx: Pick<ToolContext, "exam" | "courseLabel">): string {
+  if (settings.mode === "chat") return `Opens ${ctx.courseLabel} in the Tutor`;
+  return `A plan for ${ctx.exam?.title ?? ctx.courseLabel}, in the Tutor`;
 }
 
 function useStart(settings: ClovSettings, ctx: ToolContext): ToolStart {
@@ -99,7 +118,8 @@ export const clovSetup: StudyToolSetup<ClovSettings> = {
   purpose: "Work it through with Clov",
   defaults: (ctx) => ({ mode: ctx.exam ? "plan" : "chat" }),
   normalize,
-  chips,
+  rows: clovRows,
+  summary: clovSummary,
   startLabel: (settings) => (settings.mode === "plan" ? LEARNING_COPY.startNewPlan : LEARNING_COPY.startChat),
   useStart,
   Dialog: null,

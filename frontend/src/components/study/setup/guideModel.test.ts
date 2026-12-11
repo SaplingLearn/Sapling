@@ -10,7 +10,7 @@ import { reads } from "@/lib/screenReads";
 import type { GuideCard } from "@/lib/studyGuide/types";
 
 import { guide } from "../../studyGuide/home/testKit";
-import { cachedGuides, examGuide, guideChips, guideDefaults, guideStartLabel, normalizeGuide } from "./guideModel";
+import { cachedGuides, examGuide, guideDefaults, guideRows, guideStartLabel, guideSummary, normalizeGuide } from "./guideModel";
 import { guideSetup } from "./guide";
 import type { ToolContext } from "./types";
 
@@ -57,36 +57,48 @@ describe("the exam's guide", () => {
   });
 });
 
-describe("chips and Start", () => {
+/** The bar's rows as words: a note's text, or a row's choices with the picked one starred. */
+const rowWords = (rows: ReturnType<typeof guideRows>) =>
+  [rows.first, ...rows.second].map(f => (f.kind === "note" ? f.note : f.choices!.map(c => (c.key === f.value ? `*${c.label}` : c.label)).join("|")));
+
+describe("the bar and Start", () => {
   it("with a guide: which guide and the section to read next, labelled Continue reading", () => {
     const guides = [examGuideCard()];
-    expect(guideChips(guideDefaults(), ctx(), guides).map(c => c.label)).toEqual(["Midterm 2 guide", "Section 2 of 3"]);
+    expect(guideSummary(guideDefaults(), ctx(), guides)).toBe("Midterm 2 guide · Section 2 of 3");
+    // Start carries on reading, so the rows say where, not settings it would not use.
+    expect(rowWords(guideRows(guideDefaults(), ctx(), guides))).toEqual(["Midterm 2 guide · Section 2 of 3", "Carries on reading where you left off"]);
     expect(guideStartLabel(ctx(), guides)).toBe("Continue reading");
   });
 
   it("says what a guide still needs: not finished, could not finish, new lectures", () => {
-    expect(guideChips(guideDefaults(), ctx(), [examGuideCard({ status: "generating", bars: [] })]).map(c => c.label))
-      .toEqual(["Midterm 2 guide", "Not finished"]);
-    expect(guideChips(guideDefaults(), ctx(), [examGuideCard({ status: "failed", new_materials: 1 })]).map(c => c.label))
-      .toEqual(["Midterm 2 guide", "Section 2 of 3", "Could not finish", "1 new lecture"]);
+    expect(rowWords(guideRows(guideDefaults(), ctx(), [examGuideCard({ status: "generating", bars: [] })])))
+      .toEqual(["Midterm 2 guide", "Carries on reading · Not finished"]);
+    expect(rowWords(guideRows(guideDefaults(), ctx(), [examGuideCard({ status: "failed", new_materials: 1 })])))
+      .toEqual(["Midterm 2 guide · Section 2 of 3", "Carries on reading · Could not finish · 1 new lecture"]);
   });
 
   it("Start reading before any section is read, Read again after the last", () => {
     expect(guideStartLabel(ctx(), [examGuideCard({ bars: bars(false, false) })])).toBe("Start reading");
     const done = [examGuideCard({ bars: bars(true, true) })];
     expect(guideStartLabel(ctx(), done)).toBe("Read again");
-    expect(guideChips(guideDefaults(), ctx(), done).map(c => c.label)).toContain("Read through");
+    expect(guideSummary(guideDefaults(), ctx(), done)).toBe("Midterm 2 guide · Read through");
   });
 
   it("a course guide is the Whole course guide", () => {
     const course = guide({ scope_kind: "course", scope_label: "Whole course", scope_id: null });
-    expect(guideChips(guideDefaults(), ctx(null), [course])[0].label).toBe("Whole course guide");
+    expect(guideSummary(guideDefaults(), ctx(null), [course])).toMatch(/^Whole course guide/);
   });
 
-  it("with no guide: how the new one will be made, and Generate guide", () => {
-    expect(guideChips(guideDefaults(), ctx(), []).map(c => c.label)).toEqual(["Exam prep", "Standard depth"]);
-    expect(guideChips({ ...guideDefaults(), goal: "review", depth: "cram", materials: { mode: "all" } }, ctx(), []).map(c => c.label))
-      .toEqual(["Review", "Cram sheet", "All materials"]);
+  it("with no guide: the goal, the depth and what it is written from, and Generate guide", () => {
+    expect(rowWords(guideRows(guideDefaults(), ctx(), []))).toEqual(["*Exam prep|Review|Practice", "Cram|*Standard|Deep", "*Suggested|All files"]);
+    const picked = { ...guideDefaults(), goal: "review" as const, depth: "cram" as const, materials: { mode: "all" as const } };
+    expect(rowWords(guideRows(picked, ctx(), []))).toEqual(["Exam prep|*Review|Practice", "*Cram|Standard|Deep", "Suggested|*All files"]);
+    expect(guideSummary(picked, ctx(), [])).toBe("Midterm 2 · from all your materials");
+    // A hand pick of materials is More options': no tile is picked, and a tile replaces it.
+    const custom = { ...guideDefaults(), materials: { mode: "custom" as const, scope: "s", ids: ["d1"] } };
+    const written = guideRows(custom, ctx(), []).second[1];
+    expect(written.kind === "choice" && written.value).toBeNull();
+    expect(written.kind === "choice" && written.pick(custom, "suggested").materials).toEqual({ mode: "suggested" });
     expect(guideStartLabel(ctx(), [])).toBe("Generate guide");
   });
 
@@ -95,10 +107,11 @@ describe("chips and Start", () => {
     expect(guideSetup.startLabel(guideDefaults(), ctx())).toBe("Generate guide");
     setCached(reads.guides("u1").key, () => ({ guides: [examGuideCard()] }));
     expect(guideSetup.startLabel(guideDefaults(), ctx())).toBe("Continue reading");
-    expect(guideSetup.chips(guideDefaults(), ctx()).map(c => c.label)).toEqual(["Midterm 2 guide", "Section 2 of 3"]);
+    expect(guideSetup.summary(guideDefaults(), ctx())).toBe("Midterm 2 guide · Section 2 of 3");
+    expect(guideSetup.changeLabel?.(guideDefaults(), ctx())).toBe("New guide");
   });
 
-  it("is the guide tool, with a Change dialog", () => {
+  it("is the guide tool, with a More options dialog", () => {
     expect(guideSetup.id).toBe("guide");
     expect(guideSetup.title).toBe("Study guide");
     expect(guideSetup.Dialog).not.toBeNull();

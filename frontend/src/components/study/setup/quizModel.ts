@@ -32,7 +32,7 @@ import {
   wholeCourseConcepts,
 } from "../../quizV2/launcher/launcherModel";
 import { NO_CONCEPTS } from "../../quizV2/list/useQuizPlan";
-import type { SetupChip, ToolContext } from "./types";
+import type { ToolContext } from "./types";
 
 /** The style a student builds from question types (catalog.py's `custom`). */
 export const CUSTOM_PRESET = "custom";
@@ -124,13 +124,13 @@ export function stylePresets(config: QuizV2Config, tiles: QuizV2ConceptTile[]): 
   return [...offeredPresets(config, tiles), ...(custom ? [custom] : [])];
 }
 
-function presetOf(settings: QuizSettings, config: QuizV2Config, tiles: QuizV2ConceptTile[]): string {
+export function presetOf(settings: QuizSettings, config: QuizV2Config, tiles: QuizV2ConceptTile[]): string {
   const offered = stylePresets(config, tiles);
   const wanted = settings.preset;
   return wanted && offered.some((p) => p.key === wanted) ? wanted : defaultPreset(config, tiles);
 }
 
-function lengthOf(settings: QuizSettings, config: QuizV2Config): string {
+export function lengthOf(settings: QuizSettings, config: QuizV2Config): string {
   const wanted = settings.length;
   return wanted && config.lengths.some((l) => l.key === wanted) ? wanted : defaultLength(config);
 }
@@ -262,23 +262,24 @@ export function subjectChip(subject: QuizSubject): string {
 }
 
 /**
- * The hub bar's chips: what the quiz is on, then (once the quiz config has
- * been read) its length and its style. A count is never made up: before the
- * config arrives the bar names the subject alone.
+ * The line under the hub bar's title: what the quiz is on, then (once the
+ * quiz config has been read) how many concepts and about how long. A count is
+ * never made up: before the config arrives it names the subject alone.
  */
-export function quizChips(
+export function quizSummary(
   settings: QuizSettings,
+  ctx: Pick<ToolContext, "exam" | "scopeConceptIds">,
   data: { config: QuizV2Config | null; tiles: QuizV2ConceptTile[] } | null,
-): SetupChip[] {
-  const chips: SetupChip[] = [{ key: "subject", label: subjectChip(settings.subject) }];
+): string {
+  const subject = subjectChip(settings.subject);
   const config = data?.config;
-  if (!config) return chips;
-  const tiles = data?.tiles ?? [];
-  const questions = questionsIn(config, lengthOf(settings, config));
-  if (questions > 0) chips.push({ key: "length", label: plural(questions, "question") });
-  const name = config.presets.find((p) => p.key === presetOf(settings, config, tiles))?.name;
-  if (name) chips.push({ key: "style", label: name });
-  return chips;
+  if (!config) return subject;
+  const resolved = resolveQuiz(settings, ctx, config, data?.tiles ?? []);
+  if (resolved.blocked) return subject;
+  // A hand pick's name is its count; with the count beside it, it is "Your pick".
+  const parts = [settings.subject.kind === "own" ? "Your pick" : subject, plural(resolved.concepts.length, "concept"), `about ${resolved.minutes} min`];
+  if (resolved.preset === CUSTOM_PRESET) parts.push("Custom mix");
+  return parts.join(" · ");
 }
 
 /** "Multiple choice, short answer, explain": a mix's types by the config's

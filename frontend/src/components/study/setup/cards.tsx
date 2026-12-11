@@ -3,25 +3,28 @@
  * Flashcards on the Study hub's "Or study your own way" picker (setup/types.ts
  * is the contract; the rules are setup/cardsModel.ts).
  *
- * The bar's chips and Start read the course's concepts and cards from the
+ * The bar's line and Start read the course's concepts and cards from the
  * hub's own reads (the read cache: the graph and the term's flashcards, which
  * the hub loads anyway), so the bar adds no request. Start leaves for the
  * Flashcards page's starting link, which generates what is missing and opens
  * the review (flashcards/home/useStart.ts: progress, the crisis screen, the
- * integrity notice, a 429 that stops). Change opens CardsSetupDialog.
+ * integrity notice, a 429 that stops). The bar offers the order and how many
+ * new cards a concept with none gets; a hand pick, a saved set and reviewing
+ * only the cards waiting are More options' (CardsSetupDialog).
  */
 import React from "react";
+import { ListOrdered, Shuffle } from "lucide-react";
 import type { EnrolledCourse } from "@/lib/api";
 import { peekCached } from "@/lib/readCache";
 import { reads } from "@/lib/screenReads";
 import type { ChecklistTopic } from "@/lib/topicChecklistApi";
 import { readActiveSemester } from "@/lib/useActiveSemester";
 import { categoriesFromChecklist } from "../studyModel";
-import type { Card } from "../../flashcards/home/flashcardsModel";
+import { PER_CONCEPT, type Card, type PerConcept } from "../../flashcards/home/flashcardsModel";
 import { CardsSetupDialog } from "./CardsSetupDialog";
 import {
   CARDS_DEFAULTS,
-  cardsChips,
+  cardsSummary,
   cardsData,
   cardsStartFor,
   cardsStartLabel,
@@ -29,7 +32,7 @@ import {
   type CardsData,
   type CardsSettings,
 } from "./cardsModel";
-import type { StudyToolSetup, ToolContext, ToolStart } from "./types";
+import type { StudyToolSetup, ToolContext, ToolRows, ToolStart } from "./types";
 
 export type { CardsSettings } from "./cardsModel";
 
@@ -82,13 +85,39 @@ function useCardsStart(settings: CardsSettings, ctx: ToolContext): ToolStart {
   return { start, busy: false, error: error && error.key === pickKey ? error.text : null };
 }
 
+/** Order over New cards. Neither needs a read, so they are always there. */
+export function cardsRows(settings: CardsSettings): ToolRows<CardsSettings> {
+  return {
+    first: {
+      kind: "choice",
+      key: "order",
+      label: "Order",
+      choices: [
+        { key: "shuffled", label: "Shuffled", sub: "Mixed across concepts", icon: Shuffle },
+        { key: "ordered", label: "In order", sub: "One concept at a time", icon: ListOrdered },
+      ],
+      value: settings.shuffle ? "shuffled" : "ordered",
+      pick: (s, choice) => ({ ...s, shuffle: choice === "shuffled" }),
+    },
+    second: [{
+      kind: "choice",
+      key: "new",
+      label: "New cards for a concept with none",
+      choices: PER_CONCEPT.map(n => ({ key: String(n), label: String(n), sub: "cards" })),
+      value: String(settings.perConcept),
+      pick: (s, choice) => ({ ...s, perConcept: Number(choice) as PerConcept }),
+    }],
+  };
+}
+
 export const cardsSetup: StudyToolSetup<CardsSettings> = {
   id: "cards",
   title: "Flashcards",
   purpose: "Quick recall, spaced out",
   defaults: () => ({ ...CARDS_DEFAULTS }),
   normalize: saved => normalizeCards(saved),
-  chips: (settings, ctx) => cardsChips(settings, ctx, peekCardsData(ctx, settings.custom)),
+  rows: settings => cardsRows(settings),
+  summary: (settings, ctx) => cardsSummary(settings, ctx, peekCardsData(ctx, settings.custom)),
   startLabel: () => cardsStartLabel(),
   useStart: useCardsStart,
   Dialog: CardsSetupDialog,

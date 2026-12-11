@@ -42,7 +42,7 @@ import {
   type MapColumn,
   type PerConcept,
 } from "../../flashcards/home/flashcardsModel";
-import type { SetupChip, ToolContext } from "./types";
+import type { ToolContext } from "./types";
 
 export interface CardsSettings {
   /** Concept names, in the map's order; null: the hub's scope. */
@@ -212,21 +212,16 @@ export function cardsStartHref(courseId: string, settings: CardsSettings, summar
 
 // ── the bar ──────────────────────────────────────────────────────────────────
 
-/** The bar's chips. `data` null (the hub's reads are not in yet): the chips
- *  say what the settings are, without counts. */
-export function cardsChips(settings: CardsSettings, ctx: Pick<ToolContext, "exam" | "courseLabel" | "scopeConceptIds">, data: CardsData | null): SetupChip[] {
-  const chips: SetupChip[] = [];
+/** The line under the bar's title: what the cards are on (the hub's scope, a
+ *  set's name, or how many concepts) and how many cards that is. `data` null
+ *  (the hub's reads are not in yet): what they are on, without a count. */
+export function cardsSummary(settings: CardsSettings, ctx: Pick<ToolContext, "exam" | "courseLabel" | "scopeConceptIds">, data: CardsData | null): string {
   const scope = ctx.exam?.title || (ctx.courseLabel ? `All of ${ctx.courseLabel}` : "All concepts");
   const picked = data ? pickNames(settings, ctx, data) : settings.concepts;
   const what = settings.name.trim() || (settings.concepts === null ? scope : plural(picked?.length ?? 0, "concept"));
-  chips.push({ key: "concepts", label: what });
   const summary = data && picked ? summarizePick(picked, settings, data.model) : null;
-  if (summary) chips.push({ key: "count", label: summary.onlyDue ? `${summary.cards} to review` : plural(summary.cards, "card") });
-  else if (settings.onlyDue) chips.push({ key: "count", label: "Reviews only" });
-  chips.push({ key: "order", label: settings.shuffle ? "Shuffled" : "In order" });
-  const generates = summary ? summary.fresh > 0 : !settings.onlyDue;
-  if (generates) chips.push({ key: "new", label: `${settings.perConcept} new per concept` });
-  return chips;
+  if (summary) return `${what} · ${summary.onlyDue ? `${summary.cards} to review` : plural(summary.cards, "card")}`;
+  return settings.onlyDue ? `${what} · Reviews only` : what;
 }
 
 /** The design's one label, whatever the options. */

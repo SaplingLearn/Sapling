@@ -56,10 +56,17 @@ describe("clovSetup", () => {
     expect(clovSetup.normalize(null, ctx())).toBeNull();
   });
 
-  it("chips: the mode, then the exam for a plan; a chat names only the course", () => {
-    expect(clovSetup.chips({ mode: "plan" }, ctx()).map((c) => c.label)).toEqual(["New plan", "Midterm Exam 1"]);
-    expect(clovSetup.chips({ mode: "plan" }, ctx({ exam: null })).map((c) => c.label)).toEqual(["New plan", "CS101"]);
-    expect(clovSetup.chips({ mode: "chat" }, ctx()).map((c) => c.label)).toEqual(["New chat", "CS101"]);
+  it("the bar: plan or chat, then what it is for; a chat names only the course", () => {
+    const plan = clovSetup.rows({ mode: "plan" }, ctx());
+    expect(plan.first.kind === "choice" && plan.first.choices?.map((c) => c.label)).toEqual(["New plan", "New chat"]);
+    expect(plan.first.kind === "choice" && plan.first.value).toBe("plan");
+    expect(plan.first.kind === "choice" && plan.first.pick({ mode: "plan" }, "chat")).toEqual({ mode: "chat" });
+    expect(plan.second[0].kind === "note" && plan.second[0].note).toBe("Midterm Exam 1");
+    const chat = clovSetup.rows({ mode: "chat" }, ctx()).second[0];
+    expect(chat.kind === "note" && chat.note).toBe("CS101: a chat is for the whole course");
+    expect(clovSetup.summary({ mode: "plan" }, ctx())).toBe("A plan for Midterm Exam 1, in the Tutor");
+    expect(clovSetup.summary({ mode: "plan" }, ctx({ exam: null }))).toBe("A plan for CS101, in the Tutor");
+    expect(clovSetup.summary({ mode: "chat" }, ctx())).toBe("Opens CS101 in the Tutor");
   });
 
   it("Start's label follows the mode", () => {

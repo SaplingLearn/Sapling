@@ -211,10 +211,16 @@ describe("cardsSetup on the hub's bar", () => {
     await act(() => new Promise(resolve => setTimeout(resolve, 0)));
   }
 
-  it("chips and Start read the hub's reads", async () => {
+  it("the bar's line and Start read the hub's reads", async () => {
     await hubReads();
     const c = ctx();
-    expect(cardsSetup.chips(CARDS_DEFAULTS, c).map(chip => chip.label)).toEqual(["Midterm 1", "3 cards", "Shuffled"]);
+    expect(cardsSetup.summary(CARDS_DEFAULTS, c)).toBe("Midterm 1 · 3 cards");
+    const rows = cardsSetup.rows(CARDS_DEFAULTS, c);
+    expect(rows.first.kind === "choice" && rows.first.value).toBe("shuffled");
+    const perConcept = rows.second[0];
+    expect(perConcept.kind === "choice" && perConcept.choices?.map(x => x.label)).toEqual(["3", "5", "10"]);
+    expect(perConcept.kind === "choice" && perConcept.pick(CARDS_DEFAULTS, "10").perConcept).toBe(10);
+    expect(rows.first.kind === "choice" && rows.first.pick(CARDS_DEFAULTS, "ordered").shuffle).toBe(false);
     expect(cardsSetup.startLabel(CARDS_DEFAULTS, c)).toBe("Start flashcards");
     const { result } = renderHook(() => cardsSetup.useStart(CARDS_DEFAULTS, c));
     act(() => result.current.start());

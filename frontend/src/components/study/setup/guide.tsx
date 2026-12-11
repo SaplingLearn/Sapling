@@ -1,13 +1,15 @@
 "use client";
 /**
  * The Study hub's Study guide tool (setup board "ModalGuide"): the card, the
- * bar's chips and Start, and the Change dialog.
+ * bar's rows and Start, and the More options dialog.
  *
  * With a guide for the selected exam (or, with none selected, a guide for the
  * whole course), Start carries on reading it. Otherwise Start makes a new one
  * from the settings: the New study guide dialog's last choices (goal, depth,
- * quiz history, which materials). Change opens that dialog over the hub, on
- * the hub's course and exam; its banner offers the existing guide.
+ * quiz history, which materials); the bar offers the goal, the depth and
+ * what it is written from. More options opens that dialog over the hub, on
+ * the hub's course and exam ("New guide" when one exists: its banner offers
+ * the existing guide).
  */
 import React from "react";
 
@@ -18,7 +20,7 @@ import { studyGuideReaderHref } from "@/lib/toolHrefs";
 import { NewGuideModal } from "../../studyGuide/home/NewGuideModal";
 import { useEnrolled } from "../../studyGuide/home/useGuides";
 import {
-  cachedGuides, guideChips, guideDefaults, guideStartLabel, normalizeGuide, type GuideSettings,
+  cachedGuides, examGuide, guideDefaults, guideRows, guideStartLabel, guideSummary, normalizeGuide, type GuideSettings,
 } from "./guideModel";
 import type { StudyToolSetup, ToolSetupDialogProps } from "./types";
 import { useGuideStart } from "./useGuideStart";
@@ -72,7 +74,9 @@ export const guideSetup: StudyToolSetup<GuideSettings> = {
   normalize: saved => normalizeGuide(saved),
   // The hub reads the guides list (the read cache's `reads.guides`), and paints
   // again when it lands, so the cache is the list as the hub has it.
-  chips: (settings, ctx) => guideChips(settings, ctx, cachedGuides(ctx.userId)),
+  rows: (settings, ctx) => guideRows(settings, ctx, cachedGuides(ctx.userId)),
+  summary: (settings, ctx) => guideSummary(settings, ctx, cachedGuides(ctx.userId)),
+  changeLabel: (_settings, ctx) => (examGuide(cachedGuides(ctx.userId), ctx) ? "New guide" : "More options"),
   startLabel: (_settings, ctx) => guideStartLabel(ctx, cachedGuides(ctx.userId)),
   useStart: useGuideStart,
   Dialog: GuideSetupDialog,

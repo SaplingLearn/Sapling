@@ -9,6 +9,7 @@
  * else its label), the rule the Study Guides page and the New study guide
  * dialog's banner use too.
  */
+import { PenLine, RefreshCw, Target } from "lucide-react";
 import type { Depth, Goal, GuideCard } from "@/lib/studyGuide/types";
 import { peekCached } from "@/lib/readCache";
 import { reads } from "@/lib/screenReads";
@@ -16,9 +17,9 @@ import { reads } from "@/lib/screenReads";
 import { guideFor, readingSpot } from "../../studyGuide/home/guideMatch";
 import { DEFAULT_DEPTH, DEFAULT_GOAL, type MaterialPick } from "../../studyGuide/home/newGuideModel";
 import type { GuideChoices } from "../../studyGuide/home/NewGuideModal";
-import { DEPTH_LABEL, GOAL_LABEL, newLecturesText } from "../../studyGuide/shared/labels";
+import { GOAL_LABEL, newLecturesText } from "../../studyGuide/shared/labels";
 import { statusText } from "../../studyGuide/home/guidesModel";
-import type { SetupChip, ToolContext } from "./types";
+import type { ToolContext, ToolRows } from "./types";
 
 /** What a new guide is made with: the New study guide dialog's last choices. */
 export type GuideSettings = GuideChoices;
@@ -77,36 +78,79 @@ function progressChip(guide: GuideCard): string {
   return spot.next === null ? "Read through" : `Section ${spot.next + 1} of ${spot.total}`;
 }
 
-/** "Standard depth", "Cram sheet", "Deep review". */
-const depthChip = (depth: Depth) => (depth === "standard" ? "Standard depth" : DEPTH_LABEL[depth]);
+/** The guide's name on the bar: "Midterm 2 guide", "Whole course guide". */
+function guideName(guide: GuideCard, ctx: Pick<ToolContext, "exam">): string {
+  return guide.scope_kind === "course" ? "Whole course guide" : `${guide.scope_label || ctx.exam?.title || "Exam"} guide`;
+}
 
-const MATERIALS_CHIP: Record<MaterialPick["mode"], string> = {
-  suggested: "",
-  all: "All materials",
-  custom: "Your materials",
-};
+/** What the hub's pick is called: the exam, else the course. */
+const scopeLabel = (ctx: Pick<ToolContext, "exam" | "courseLabel">): string =>
+  ctx.exam?.title || (ctx.courseLabel ? `All of ${ctx.courseLabel}` : "Whole course");
+
+/** The goals as the bar orders them: the exam first. */
+const BAR_GOALS: readonly Goal[] = ["exam_prep", "review", "practice"];
+const GOAL_ICON = { exam_prep: Target, review: RefreshCw, practice: PenLine } as const;
+/** The depths in a word each (the bar's tiles are small). */
+const DEPTH_SHORT: Record<Depth, string> = { cram: "Cram", standard: "Standard", deep: "Deep" };
 
 /**
- * The bar's chips. With a guide: which guide, where the student is in it, and
- * what it still needs (not finished, could not finish, new lectures). Without:
- * how the new guide will be made.
+ * The bar's rows. With a guide for the hub's pick, Start carries on reading
+ * it, so the rows say where the student is in it rather than offer settings
+ * Start would not use (More options, "New guide", makes another). Without
+ * one: the goal, then the depth beside what it is written from. A hand pick
+ * of materials is More options' (no tile is picked then).
  */
-export function guideChips(settings: GuideSettings, ctx: Pick<ToolContext, "courseId" | "exam">, guides: GuideCard[]): SetupChip[] {
+export function guideRows(settings: GuideSettings, ctx: Pick<ToolContext, "courseId" | "exam">, guides: GuideCard[]): ToolRows<GuideSettings> {
   const guide = examGuide(guides, ctx);
   if (guide) {
-    const name = guide.scope_kind === "course" ? "Whole course guide" : `${guide.scope_label || ctx.exam?.title || "Exam"} guide`;
-    return [
-      { key: "guide", label: name },
-      { key: "progress", label: progressChip(guide) },
-      { key: "status", label: statusText(guide.status) },
-      { key: "new", label: newLecturesText(guide.new_materials) },
-    ].filter(chip => chip.label);
+    const state = [statusText(guide.status), newLecturesText(guide.new_materials)].filter(Boolean).join(" · ");
+    return {
+      first: { kind: "note", key: "guide", label: "Your guide", note: [guideName(guide, ctx), progressChip(guide)].filter(Boolean).join(" · ") },
+      second: [{ kind: "note", key: "state", label: "Start", note: state ? `Carries on reading · ${state}` : "Carries on reading where you left off" }],
+    };
   }
-  return [
-    { key: "goal", label: GOAL_LABEL[settings.goal] },
-    { key: "depth", label: depthChip(settings.depth) },
-    { key: "materials", label: MATERIALS_CHIP[settings.materials.mode] },
-  ].filter(chip => chip.label);
+  return {
+    first: {
+      kind: "choice",
+      key: "goal",
+      label: "Goal",
+      choices: BAR_GOALS.map(goal => ({ key: goal, label: GOAL_LABEL[goal], icon: GOAL_ICON[goal] })),
+      value: settings.goal,
+      pick: (s, goal) => ({ ...s, goal: goal as Goal }),
+    },
+    second: [
+      {
+        kind: "choice",
+        key: "depth",
+        label: "Depth",
+        choices: DEPTHS.map(depth => ({ key: depth, label: DEPTH_SHORT[depth] })),
+        value: settings.depth,
+        pick: (s, depth) => ({ ...s, depth: depth as Depth }),
+      },
+      {
+        kind: "choice",
+        key: "materials",
+        label: "Written from",
+        choices: [{ key: "suggested", label: "Suggested" }, { key: "all", label: "All files" }],
+        value: settings.materials.mode === "custom" ? null : settings.materials.mode,
+        pick: (s, mode) => ({ ...s, materials: mode === "all" ? { mode: "all" } : { mode: "suggested" } }),
+      },
+    ],
+  };
+}
+
+const MATERIALS_PHRASE: Record<MaterialPick["mode"], string> = {
+  suggested: "from the suggested materials",
+  all: "from all your materials",
+  custom: "from the materials you picked",
+};
+
+/** The line under the bar's title: the guide and where the student is in it,
+ *  or what a new one is for and what it is written from. */
+export function guideSummary(settings: GuideSettings, ctx: Pick<ToolContext, "courseId" | "exam" | "courseLabel">, guides: GuideCard[]): string {
+  const guide = examGuide(guides, ctx);
+  if (guide) return [guideName(guide, ctx), progressChip(guide)].filter(Boolean).join(" · ");
+  return `${scopeLabel(ctx)} · ${MATERIALS_PHRASE[settings.materials.mode]}`;
 }
 
 /** "Continue reading", "Start reading", "Read again"; "Generate guide" with no guide yet. */

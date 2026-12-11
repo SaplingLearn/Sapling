@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { emptyDraft } from "../../flashcards/home/flashcardsModel";
 import {
   CARDS_DEFAULTS,
-  cardsChips,
+  cardsSummary,
   cardsData,
   cardsStartFor,
   draftFromSettings,
@@ -115,18 +115,17 @@ describe("Start", () => {
   });
 });
 
-describe("the bar's chips", () => {
-  it("say the pick, its size, the order and what gets written (never 'due')", () => {
-    const chips = cardsChips(settings({ onlyDue: true }), ctx(["n1", "n2"], { id: "e1", title: "Midterm 1" }), data());
-    expect(chips.map(c => c.label)).toEqual(["Midterm 1", "2 to review", "Shuffled"]);
-    const made = cardsChips(settings({ concepts: ["Sorting", "Variables"], perConcept: 3, shuffle: false }), ctx(), data());
-    expect(made.map(c => c.label)).toEqual(["2 concepts", "2 cards", "In order", "3 new per concept"]);
-    expect(made.map(c => c.label).join(" ")).not.toMatch(/due/i);
+describe("the bar's line", () => {
+  it("says what the cards are on and how many (never 'due')", () => {
+    expect(cardsSummary(settings({ onlyDue: true }), ctx(["n1", "n2"], { id: "e1", title: "Midterm 1" }), data())).toBe("Midterm 1 · 2 to review");
+    const made = cardsSummary(settings({ concepts: ["Sorting", "Variables"], perConcept: 3, shuffle: false }), ctx(), data());
+    expect(made).toBe("2 concepts · 2 cards");
+    expect(made).not.toMatch(/due/i);
   });
 
-  it("without the hub's reads, say the settings alone", () => {
-    expect(cardsChips(settings({ name: "Mix", onlyDue: true }), ctx(), null).map(c => c.label)).toEqual(["Mix", "Reviews only", "Shuffled"]);
-    expect(cardsChips(settings(), ctx(), null).map(c => c.label)).toEqual(["All of CS101", "Shuffled", "5 new per concept"]);
+  it("without the hub's reads, says what they are on alone", () => {
+    expect(cardsSummary(settings({ name: "Mix", onlyDue: true }), ctx(), null)).toBe("Mix · Reviews only");
+    expect(cardsSummary(settings(), ctx(), null)).toBe("All of CS101");
   });
 });
 

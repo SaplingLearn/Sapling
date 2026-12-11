@@ -34,7 +34,15 @@ function fake(id: StudyToolId, over: Partial<StudyToolSetup<Len>> = {}): AnyTool
     purpose: `Purpose of ${id}`,
     defaults: () => ({ n: 10 }),
     normalize: saved => (saved && typeof saved === "object" && "n" in saved ? (saved as Len) : null),
-    chips: (s, ctx) => [{ key: "scope", label: ctx.exam?.title ?? "Whole course" }, { key: "n", label: `${s.n} questions` }],
+    rows: s => ({
+      first: {
+        kind: "choice", key: "length", label: "Length",
+        choices: [10, 11, 12].map(n => ({ key: String(n), label: String(n), sub: "questions" })),
+        value: String(s.n), pick: (cur, choice) => ({ ...cur, n: Number(choice) }),
+      },
+      second: [{ kind: "note", key: "about", label: "About", note: `Note for ${id}` }],
+    }),
+    summary: (s, ctx) => `${ctx.exam?.title ?? "Whole course"} · ${s.n} questions`,
     startLabel: () => `Start ${id}`,
     useStart: () => ({ start: () => start(id), busy: false, error: null }),
     Dialog: null,
@@ -63,48 +71,44 @@ beforeEach(() => { start.mockReset(); navigate.mockReset(); });
 afterEach(() => { cleanup(); window.sessionStorage.clear(); window.localStorage.clear(); });
 
 describe("StudyToolPicker", () => {
-  it("draws a radio card per tool, with its title, purpose and status, the first picked", () => {
+  it("draws a one-line radio card per tool, its purpose and status its description, the first picked", () => {
     renderPicker();
     expect(screen.getByTestId("study-tools")).toBe(screen.getByRole("region", { name: "Or study your own way" }));
     expect(radios().map(r => r.dataset.testid)).toEqual(["study-tool-quiz", "study-tool-cards", "study-tool-guide", "study-tool-clov"]);
     expect(radios().map(r => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false", "false"]);
     // Only the picked card is in the tab order.
     expect(radios().map(r => r.tabIndex)).toEqual([0, -1, -1, -1]);
-    // The radio is named by its title and purpose and described by its status.
-    expect(screen.getByTestId("study-tool-cards").textContent).toBe("CARDSPurpose of cards");
+    // The radio is named by its title and described by its purpose and status.
+    expect(screen.getByTestId("study-tool-cards").textContent).toBe("CARDS");
     const cards = screen.getByTestId("study-tool-cards");
-    expect(document.getElementById(cards.getAttribute("aria-describedby")!)!.textContent).toBe("5 to review · 24 cards");
+    expect(document.getElementById(cards.getAttribute("aria-describedby")!)!.textContent).toBe("Purpose of cards · 5 to review · 24 cards");
+    expect(cards.getAttribute("title")).toBe("Purpose of cards · 5 to review · 24 cards");
   });
 
-  it("puts each tool's own page in its card, beside the radio, never inside it", () => {
+  it("puts the picked tool's own page in the bar's header, never inside a radio", () => {
     renderPicker();
-    expect(screen.queryByRole("navigation")).toBeNull();
-    const quizCard = screen.getByTestId("study-tool-quiz").parentElement!;
-    const link = within(quizCard).getByRole("link", { name: "All quizzes" });
+    const link = within(bar()).getByRole("link", { name: "All quizzes" });
     expect(link).toBe(screen.getByTestId("study-tool-home-quiz"));
     expect(link.getAttribute("href")).toBe("/quiz?course=c1");
-    expect(within(screen.getByTestId("study-tool-cards").parentElement!).getByRole("link", { name: "All sets" })).toBeTruthy();
-    // No radio holds a link (axe nested-interactive), and a tool with no page has none.
     for (const radio of radios()) expect(within(radio).queryByRole("link")).toBeNull();
-    expect(within(screen.getByTestId("study-tool-clov").parentElement!).queryByRole("link")).toBeNull();
-    // Following it goes through the hub's fade and leaves the pick alone.
+    // Following it goes through the hub's fade.
     fireEvent.click(link);
     expect(navigate).toHaveBeenCalledWith("/quiz?course=c1");
     fireEvent.click(screen.getByTestId("study-tool-cards"));
-    fireEvent.click(screen.getByTestId("study-tool-home-quiz"));
-    expect(screen.getByTestId("study-tool-cards").getAttribute("aria-checked")).toBe("true");
+    expect(within(bar()).getByRole("link", { name: "All sets" })).toBeTruthy();
+    // A tool with no page of its own has none.
+    fireEvent.click(screen.getByTestId("study-tool-clov"));
+    expect(screen.queryByTestId("study-tool-home-clov")).toBeNull();
   });
 
-  it("a press anywhere on a card picks it, its status line too", () => {
-    renderPicker();
-    fireEvent.click(screen.getByTestId("study-tool-status-guide"));
-    expect(screen.getByTestId("study-tool-guide").getAttribute("aria-checked")).toBe("true");
-  });
-
-  it("the bar follows the pick: its title, chips, Start label and Change", () => {
+  it("the bar follows the pick: its title, its line, its rows, Start and More options", () => {
     renderPicker();
     expect(within(bar()).getByText("QUIZ")).toBeTruthy();
-    expect(within(bar()).getByRole("list", { name: "QUIZ settings" }).textContent).toBe("Exam 210 questions");
+    expect(screen.getByTestId("study-tool-summary").textContent).toBe("Exam 2 · 10 questions");
+    expect(screen.getByTestId("study-tool-change").textContent).toBe("More options");
+    const length = within(bar()).getByRole("radiogroup", { name: "Length" });
+    expect(within(length).getAllByRole("radio").map(r => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    expect(screen.getByTestId("study-tool-note-about").textContent).toBe("Note for quiz");
     expect(screen.getByTestId("study-tool-start").textContent).toBe("Start quiz");
     fireEvent.click(screen.getByTestId("study-tool-start"));
     expect(start).toHaveBeenCalledWith("quiz");
@@ -117,8 +121,9 @@ describe("StudyToolPicker", () => {
     expect(screen.getByTestId("study-tool-error").textContent).toBe("That guide could not open.");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByTestId("study-tool-start")).toHaveProperty("disabled", true);
-    // The bar is a live region, so the change of pick is announced.
-    expect(bar().getAttribute("aria-live")).toBe("polite");
+    // What Start runs and the note are live regions, so a change is announced.
+    expect(screen.getByTestId("study-tool-summary").getAttribute("aria-live")).toBe("polite");
+    expect(screen.getByTestId("study-tool-error").getAttribute("aria-live")).toBe("polite");
   });
 
   it("an error a press brings back is a note too, and Start stays pressable", () => {
@@ -161,7 +166,30 @@ describe("StudyToolPicker", () => {
     expect(screen.getByTestId("study-tool-quiz").getAttribute("aria-checked")).toBe("true");
   });
 
-  it("Change opens the tool's dialog (mounted once Change is reached), and a save carries into the chips", () => {
+  it("a tile saves the setting at once, for this student, course and tool", () => {
+    renderPicker();
+    const length = within(bar()).getByRole("radiogroup", { name: "Length" });
+    fireEvent.click(within(length).getByRole("radio", { name: "12 questions" }));
+    expect(screen.getByTestId("study-tool-summary").textContent).toBe("Exam 2 · 12 questions");
+    expect(JSON.parse(window.localStorage.getItem("sapling.study.tool.v1:u1:c1:quiz")!)).toEqual({ n: 12 });
+    // Arrow keys move the choice and the focus, wrapping.
+    const radiosIn = within(length).getAllByRole("radio");
+    radiosIn[2].focus();
+    fireEvent.keyDown(radiosIn[2], { key: "ArrowRight" });
+    expect(document.activeElement).toBe(within(length).getAllByRole("radio")[0]);
+    expect(screen.getByTestId("study-tool-summary").textContent).toBe("Exam 2 · 10 questions");
+  });
+
+  it("every tool's bar has the same two rows, so switching never changes its shape", () => {
+    renderPicker();
+    for (const id of ["quiz", "cards", "guide", "clov"] as const) {
+      fireEvent.click(screen.getByTestId(`study-tool-${id}`));
+      expect(within(bar()).getAllByRole("radiogroup")).toHaveLength(1);
+      expect(screen.getByTestId("study-tool-note-about").textContent).toBe(`Note for ${id}`);
+    }
+  });
+
+  it("More options opens the tool's dialog (mounted once it is reached), and a save carries into the bar", () => {
     renderPicker();
     const change = screen.getByTestId("study-tool-change");
     expect(screen.queryByTestId("fake-dialog-mounted")).toBeNull();
@@ -169,12 +197,12 @@ describe("StudyToolPicker", () => {
     expect(screen.getByTestId("fake-dialog-mounted")).toBeTruthy();
     fireEvent.click(change);
     fireEvent.click(within(screen.getByTestId("study-setup-quiz")).getByRole("button", { name: "Save for next time" }));
-    expect(within(bar()).getByText("11 questions")).toBeTruthy();
+    expect(screen.getByTestId("study-tool-summary").textContent).toBe("Exam 2 · 11 questions");
     // Saved per student, course and tool.
     expect(JSON.parse(window.localStorage.getItem("sapling.study.tool.v1:u1:c1:quiz")!)).toEqual({ n: 11 });
   });
 
-  it("a tool with no dialog changes through its link, through the hub's fade", () => {
+  it("a tool with no dialog opens More options through its link, through the hub's fade", () => {
     renderPicker();
     fireEvent.click(screen.getByTestId("study-tool-clov"));
     const change = screen.getByTestId("study-tool-change");
