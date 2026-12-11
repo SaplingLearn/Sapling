@@ -81,9 +81,21 @@ from agents.concept_extraction import (
 from agents.syllabus_extraction import syllabus_extraction_agent, SyllabusAssignments
 from agents.tools.graph import apply_concepts_to_graph
 from agents.usage import record_agent_usage
+from services.concept_dedupe import MAX_NEW_CONCEPTS_PER_DOCUMENT, course_concept_names_all, plan_concepts
 from services.concept_prereqs import course_concept_names, write_document_prerequisites
 from services.durable import is_durable, workflow as durable_workflow, step as durable_step
 from services.prompt_safety import wrap_document_input
+
+
+class ConceptsCapped(BaseModel):
+    """An upload's note to the student: `kept` new concepts of the `found`
+    it named were added (`limit` is the most one upload adds); `similar`
+    names matched concepts the course already had."""
+
+    kept: int
+    found: int
+    limit: int
+    similar: int = 0
 
 
 class DocumentProcessingResult(BaseModel):
@@ -101,6 +113,10 @@ class DocumentProcessingResult(BaseModel):
     graph_updated: bool = Field(
         default=False,
         description="True if any concepts were merged into the graph.",
+    )
+    concepts_capped: ConceptsCapped | None = Field(
+        default=None,
+        description="Set when the per-upload cap left new concepts out (services/concept_dedupe.py).",
     )
 
 
@@ -214,6 +230,21 @@ async def _step_syllabus(text: str, deps: SaplingDeps) -> SyllabusAssignments:
 
 
 @durable_step
+async def _step_cap_report(
+    user_id: str, course_id: str | None, concept_names: list[str],
+) -> ConceptsCapped | None:
+    """Whether the merge will leave new concepts out (the per-upload cap,
+    services/concept_dedupe.py), for the student's note. Read before the
+    merge, and durable, so a resume replays it instead of reading a graph the
+    merge already grew."""
+    def plan():
+        existing = course_concept_names_all(user_id, course_id)
+        return plan_concepts(concept_names, existing, limit=MAX_NEW_CONCEPTS_PER_DOCUMENT).capped()
+    capped = await asyncio.to_thread(plan)
+    return ConceptsCapped(**capped) if capped else None
+
+
+@durable_step
 async def _step_apply_graph(
     user_id: str, course_id: str | None, concept_names: list[str],
 ) -> int:
@@ -292,9 +323,10 @@ async def run_document_agents(
             classification=classification, summary=summary, concepts=concepts,
             syllabus=syllabus, graph_updated=False,
         ))
-    merged = await _step_apply_graph(
-        deps.user_id, deps.course_id, [c.name for c in concepts.concepts],
-    )
+    names = [c.name for c in concepts.concepts]
+    # Read before the merge: after it, every kept concept is an existing one.
+    capped = await _step_cap_report(deps.user_id, deps.course_id, names)
+    merged = await _step_apply_graph(deps.user_id, deps.course_id, names)
     await _step_apply_prereqs(deps.user_id, deps.course_id, concepts)
     yield PipelineStep(MERGED, merged=merged)
     yield PipelineStep(DONE, merged=merged, result=DocumentProcessingResult(
@@ -303,6 +335,7 @@ async def run_document_agents(
         concepts=concepts,
         syllabus=syllabus,
         graph_updated=merged > 0,
+        concepts_capped=capped,
     ))
 
 

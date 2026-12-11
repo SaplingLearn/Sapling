@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   UPLOAD_STAGES,
+  cappedNoteOf,
   conceptNamesOf,
   doingFor,
   isUploadStep,
@@ -77,5 +78,21 @@ describe("upload stages", () => {
       .toEqual(["Limits"]);
     expect(conceptNamesOf({})).toEqual([]);
     expect(conceptNamesOf(null)).toEqual([]);
+  });
+});
+
+describe("cappedNoteOf", () => {
+  it("says how many new concepts were added and how many were left out", () => {
+    expect(cappedNoteOf({ concepts_capped: { kept: 6, found: 10, limit: 6, similar: 2 } }))
+      .toBe("Added 6 new concepts, the most one upload adds. 4 more were left out.");
+    expect(cappedNoteOf({ concepts_capped: { kept: 6, found: 7, limit: 6 } }))
+      .toBe("Added 6 new concepts, the most one upload adds. 1 more was left out.");
+  });
+
+  it("says nothing when the cap left nothing out or the field is missing", () => {
+    expect(cappedNoteOf({ concepts_capped: { kept: 3, found: 3, limit: 6 } })).toBeNull();
+    expect(cappedNoteOf({ concepts_capped: null })).toBeNull();
+    expect(cappedNoteOf({})).toBeNull();
+    expect(cappedNoteOf(null)).toBeNull();
   });
 });

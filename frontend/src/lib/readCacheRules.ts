@@ -80,6 +80,13 @@ export const WRITE_RULES: readonly WriteRule[] = [
   rule(`POST /api/profile/${ID}/export`, [], "a data export"),
   rule(`POST /api/(?:feedback|issue-reports(?:/screenshot)?|careers/apply|newsletter/subscribe)`, [], "a message to the team"),
   rule(`POST /api/auth/pending/(?:status|join)`, [], "the waitlist, before any account"),
+  rule(
+    `(?:POST /api/auth/passkeys/(?:register|verify)(?:/options)?|DELETE /api/auth/passkeys/.+)`,
+    [],
+    "an admin passkey ceremony or removal: no cached screen reads passkeys",
+  ),
+  rule(`POST /api/card/preview`, [], "a promo card's preview: reads only"),
+  rule(`POST /api/card/claim`, [PROFILE], "a promo card claim can change the account's AI plan"),
 
   // ── The whole cache: who the student is or what they take changed. ──
   rule(`${W} ${GRAPH}${ID}/courses(?:/.+)?`, "all", "an enrolment, drop or course colour"),

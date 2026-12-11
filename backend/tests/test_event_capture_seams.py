@@ -96,6 +96,7 @@ def test_event_taxonomy_is_pinned():
         "error.5xx",
         "auth.login",
         "auth.permission_denied",
+        "promo_card.claimed",
         "document.upload",
         "document.processed",
         "quiz.started",

@@ -243,6 +243,27 @@ describe("StudyHub", () => {
     expect(within(roadmap).queryByText("Core Methods")).toBeNull();
   });
 
+  it("a course over the concept cap shows 20 tiles, says so, and shows all on a tap", async () => {
+    vi.mocked(api.getGraph).mockResolvedValue({
+      nodes: Array.from({ length: 30 }, (_, i) => node(`k${i}`, `Concept ${i}`, "learning", 0.5)), edges: [], stats: {},
+    });
+    renderHub();
+    const roadmap = await screen.findByLabelText("Roadmap");
+    const note = await within(roadmap).findByTestId("roadmap-cap");
+    expect(note.textContent).toMatch(/Showing 20 of 30 concepts/);
+    expect(within(roadmap).getAllByTestId(/^tile-k/)).toHaveLength(20);
+    fireEvent.click(within(roadmap).getByTestId("roadmap-cap-toggle"));
+    await waitFor(() => expect(within(roadmap).getAllByTestId(/^tile-k/)).toHaveLength(30));
+    expect(within(roadmap).getByTestId("roadmap-cap").textContent).toMatch(/Showing all 30 concepts.*Show fewer/);
+  });
+
+  it("says nothing about a cap for a course under it", async () => {
+    renderHub();
+    const roadmap = await screen.findByLabelText("Roadmap");
+    await waitFor(() => expect(within(roadmap).getByText("Foundations")).toBeTruthy());
+    expect(within(roadmap).queryByTestId("roadmap-cap")).toBeNull();
+  });
+
   it("keeps the fallback labels when the course has no checklist", async () => {
     renderHub(); // beforeEach mocks an empty outline
     const roadmap = await screen.findByLabelText("Roadmap");

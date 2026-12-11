@@ -47,6 +47,7 @@ error.4xx / error.5xx         error     path, method, status_code, duration_ms, 
                                         (an ANONYMOUS 404 that matched no route is not
                                         recorded, #690)
 auth.login                    audit     method ("google" / "test_login")
+promo_card.claimed            audit     premium (bool), tier (/card launch cards)
 auth.permission_denied        audit     reason, route
 document.upload               usage     course_id, offering_id, char_count
 document.processed            usage     document_id, category, course_id, char_count
@@ -329,6 +330,7 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "error.5xx",
     "auth.login",
     "auth.permission_denied",
+    "promo_card.claimed",
     "document.upload",
     "document.processed",
     "quiz.started",

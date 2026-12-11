@@ -1,5 +1,5 @@
 import { ApiError, apiErrorOf, errorFieldsFrom, parseErrorBody } from '@/lib/apiError';
-import { isReauthRequired, notifyReauthRequired, REAUTH_REQUIRED } from '@/lib/reauth';
+import { notifyReauthRequired, reauthWindowOf, stepUpCodeOf } from '@/lib/reauth';
 import { invalidateForWrite } from '@/lib/readCacheRules';
 
 // The shared request plumbing every api/<domain> module calls: the base URL,
@@ -45,7 +45,8 @@ function notifySessionExpired(): void {
   }
 }
 
-// Admin step-up 401s (`reauth_required`) go to lib/reauth.ts, not to the
+// Admin step-up 401s (`reauth_required`, `passkey_required`,
+// `passkey_setup_required`) go to lib/reauth.ts, not to the
 // session-expired listeners above: the session is alive, it is just too old
 // for an admin route.
 
@@ -64,9 +65,10 @@ export async function fetchJSON<T>(path: string, options?: RequestInit): Promise
   if (!res.ok) {
     const err = await res.text();
     const body = parseErrorBody(err);
-    if (res.status === 401 && isReauthRequired(body)) {
-      notifyReauthRequired();
-      throw new ApiError(err, res.status, { ...errorFieldsFrom(body), code: REAUTH_REQUIRED, body });
+    const stepUp = res.status === 401 ? stepUpCodeOf(body) : null;
+    if (stepUp) {
+      notifyReauthRequired({ code: stepUp, maxAgeSeconds: reauthWindowOf(body), method: options?.method ?? 'GET' });
+      throw new ApiError(err, res.status, { ...errorFieldsFrom(body), code: stepUp, body });
     }
     if (res.status === 401 && isSessionAuthenticated(path)) notifySessionExpired();
     throw apiErrorOf(res, err);

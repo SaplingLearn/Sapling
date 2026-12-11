@@ -202,7 +202,17 @@ export function Calendar() {
   return (
     // `data-google` is for the deadlines tour (components/tour/tours.ts),
     // which has a Google Calendar step only for a student yet to connect it.
-    <div data-testid="calendar-screen" data-google={googleMark(googleKnown, googleConnected)}>
+    // Wider than 900px, pinned to <main>'s height (as FullHeightScreen) while
+    // the Agenda fills it (CalendarV2's data-fill), so its list scrolls instead
+    // of the page. The breakpoint matches CalendarV2.module.css: narrower, the
+    // Agenda flows, and a pinned root would carry the sticky TopBar away with
+    // its bottom edge. The other views keep their natural height, and the page
+    // scrolls under the sticky TopBar as before.
+    <div
+      data-testid="calendar-screen"
+      data-google={googleMark(googleKnown, googleConnected)}
+      className="flex flex-col min-h-full min-[901px]:has-[[data-fill]]:h-full"
+    >
       {loading ? (
         <CalendarLoading />
       ) : loadError ? (

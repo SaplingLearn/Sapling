@@ -2792,6 +2792,13 @@ html.ld-noscrollbar::-webkit-scrollbar { display: none; }
   .landing-v5 .ld-footer         { padding: 36px 20px 40px !important; }
   .landing-v5 .ld-footer-row     { flex-direction: column; align-items: flex-start !important; gap: 18px !important; }
   .landing-v5 .ld-footer-links   { gap: 12px 18px !important; }
+  /* On a touch screen each link's target reaches 12px above and below its
+     words (kit/typography TOUCH_LINK). With the rows 12px apart two rows
+     claimed the whole gap, and a tap just under a link opened the one
+     below it: there the rows stand a full reach apart each. */
+  @media (pointer: coarse) {
+    .landing-v5 .ld-footer-links { row-gap: 24px !important; }
+  }
 
   /* beta dialog: its phone layout (panel hidden, the drawing small above the
      form) is in BetaModal's own responsive classes. */

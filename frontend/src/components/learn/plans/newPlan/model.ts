@@ -44,14 +44,42 @@ export const levelLine = (c: Pick<PickConcept, "level" | "m">): string =>
 /** Whether a target names concepts of this course (an exam the syllabus links). */
 const linkedIds = (target: PlanTarget, ids: ReadonlySet<string>) => target.concept_ids.filter((id) => ids.has(id));
 
-/** The concepts a target picks: the whole course for "Whole course"; an exam
- *  or assignment's linked ones (none while the syllabus links none: the
- *  student picks them, `unlinkedNote`, as the backend asks); none for "My own
- *  pick". */
-export function scopeIds(target: PlanTarget, concepts: readonly { id: string }[]): string[] {
+/** A target's own concepts: the whole course for "Whole course"; an exam or
+ *  assignment's linked ones (none while nothing links any: the student picks
+ *  them, `unlinkedNote`); none for "My own pick". */
+function ownIds(target: PlanTarget, concepts: readonly { id: string }[]): string[] {
   if (target.kind === "custom") return [];
   if (target.kind === "course") return concepts.map((c) => c.id);
   return linkedIds(target, new Set(concepts.map((c) => c.id)));
+}
+
+/** The concepts a target picks, at most `max` (a plan's bound): its own
+ *  (`ownIds`), and when those are more than a plan holds, the first `max` in
+ *  course order the student is not yet Proficient in, then Proficient ones
+ *  if room is left, kept in course order (`capNote` says so). */
+export function scopeIds(target: PlanTarget, concepts: readonly { id: string; level?: SkillLevel }[], max = Infinity): string[] {
+  const own = ownIds(target, concepts);
+  if (own.length <= max) return own;
+  const level = new Map(concepts.map((c) => [c.id, c.level]));
+  const weakFirst = [...own.filter((id) => level.get(id) !== "profic"), ...own.filter((id) => level.get(id) === "profic")];
+  const kept = new Set(weakFirst.slice(0, Math.max(0, max)));
+  return own.filter((id) => kept.has(id));
+}
+
+/** What the Concepts step says when the target covers more concepts than a
+ *  plan holds, so `scopeIds` started it with fewer; null otherwise. */
+export function capNote(target: PlanTarget, concepts: readonly { id: string }[], max: number, code = ""): string | null {
+  const n = ownIds(target, concepts).length;
+  if (n <= max) return null;
+  const who = target.kind === "course" ? `${code || "This course"} has` : `${target.title} covers`;
+  return `${who} ${n} concepts. A plan holds up to ${max}, so this one starts with the ${max} you're least ready on. Swap any, or make another plan for the rest.`;
+}
+
+/** What the Concepts step says while more are picked than a plan holds; null otherwise. */
+export function overNote(picked: number, max: number): string | null {
+  if (picked <= max) return null;
+  const drop = picked - max;
+  return `A plan holds up to ${max} concepts. Drop ${drop} ${drop === 1 ? "concept" : "concepts"} to make it.`;
 }
 
 /** What the Concepts step says for an exam or assignment the syllabus links

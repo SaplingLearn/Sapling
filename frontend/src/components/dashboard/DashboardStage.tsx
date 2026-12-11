@@ -20,6 +20,7 @@ import { useRouter } from "next/navigation";
 import { useFlag } from "@/context/FlagsContext";
 import { MASTERY_PALETTE, TIER_OPACITY, type MasteryTier } from "@/lib/graph/nodeStyle";
 import { graphUsesSkill, tierWord } from "@/lib/levels";
+import { ConceptCapNote } from "../concepts/ConceptCapNote";
 
 /** Whether the panels are showing, remembered on this device. */
 export const PANELS_STORAGE_KEY = "sapling_dashboard_panels";
@@ -353,6 +354,10 @@ export function DashboardStage({
             ))}
           </span>
         </button>
+        {/* Under the key, so the frosted ovals keep their places over the
+            two lines above. A course over the cap draws only some of its
+            concepts (./stageCap): this says so, and Show all draws the rest. */}
+        <ConceptCapNote {...concepts.cap} className="pointer-events-auto" testId="dashboard-stage-cap" />
       </section>
 
       {/* Top-right: the actions, then the cards. The column ends above the

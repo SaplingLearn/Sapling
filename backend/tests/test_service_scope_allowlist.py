@@ -37,12 +37,21 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("main.py", "/api/admin/email admin_email_router", "admin_service_route"): "email_* tables are service-only",
     ("main.py", "/api/admin/jobs admin_jobs_router", "admin_service_route"):
         "#116 queue depth + dead letters (jobs is service-only)",
+    ("main.py", "/api/admin/passkeys admin_passkeys_router", "admin_service_route"):
+        "Admin → Passkeys: every admin's passkeys (admin_passkeys is service-only)",
+    ("main.py", "/api/auth/passkeys auth_passkeys_router", "service_route"):
+        "the admin passkey step-up itself: each handler checks the admin role; admin_passkeys / "
+        "admin_passkey_challenges are service-only",
     ("main.py", "/api/admin/llm admin_llm_router", "admin_service_route"):
         "#119 ai_tiers / user_ai_plans / llm_usage are service-only",
+    ("main.py", "/api/admin/promos admin_promos_router", "admin_service_route"):
+        "Admin → Promos: promo_cards / promo_card_claims are service-only",
     ("main.py", "/api/admin/flags admin_flags_router", "admin_service_route"): "feature_flags is service-only",
     ("main.py", "/api/auth auth_handoff_router", "service_route"):
         "sec2 M2 handoff exchange: before a session exists; auth_handoff_consumptions is service-only",
     ("main.py", "/api/careers careers.router", "service_route"): "public; job_applications is service-only",
+    ("main.py", "/api/card promo_card.router", "service_route"):
+        "/card launch QR: public preview + claim; promo_cards / promo_card_claims are service-only",
     ("main.py", "/api/email email_router", "service_route"): "public unsubscribe; email_suppressions is service-only",
     ("main.py", "/api/internal internal_metrics_router", "service_route"):
         "server-to-server bearer; canopy_metrics() is service_role-only",
@@ -218,7 +227,21 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/admin_audit.py", "log_admin_action", "runs_as_service"): "admin_audit_log is service-only",
     ("services/auth_guard.py", "_read_account_state", "service_scope"):
         "decides whether the subject is a live account; runs before identity is trusted",
-    ("services/auth_guard.py", "require_admin", "service_scope"): "authorization read of user_roles",
+    ("services/auth_guard.py", "require_admin_role", "service_scope"): "authorization read of user_roles",
+    ("services/admin_passkeys/store.py", "passkey_ids", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "list_passkeys", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "ceremony_rows", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "find_by_credential", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "insert_passkey", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "record_use", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "delete_passkey", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "delete_all_passkeys", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "open_challenge", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "consume_challenge", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "account_email", "runs_as_service"):
+        "the admin's own email, the passkey's account label (users is SELECT-only, own row)",
+    ("services/admin_passkeys/store.py", "admins_overview", "runs_as_service"):
+        "Admin → Passkeys: every admin's roles, email and passkey count (cross-user)",
     ("services/auth_guard.py", "_checker", "service_scope"): "require_role: authorization read of user_roles",
     ("services/chunk_visibility.py", "record_contributors", "runs_as_service"): "course_chunk_contributors ledger",
     ("services/chunk_visibility.py", "record_sources", "runs_as_service"): "course_chunk_sources ledger",

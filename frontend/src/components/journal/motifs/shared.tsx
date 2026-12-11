@@ -10,6 +10,11 @@ import { type Look, useLook } from '../styles';
 
 type Anchor = 'start' | 'middle' | 'end';
 
+/** A computed coordinate, to three decimals: the server and the browser
+ *  must write the same attribute, and their trigonometry differs in the
+ *  last digit of a double. */
+export const fixed = (v: number) => Math.round(v * 1000) / 1000;
+
 /** In-drawing text. `size` is the card-size px; `ls` shrinks it for the hero. */
 export function Label({
   x,

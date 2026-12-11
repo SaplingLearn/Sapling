@@ -69,6 +69,7 @@ export interface UploadWhereModalProps {
 
 /** What a saved row says: where it went, and how many concepts came with it. */
 function savedNote(row: UploadRow): string {
+  if (row.cappedNote) return row.cappedNote;
   const n = row.concepts?.length ?? 0;
   if (!n) return "Added to your library";
   return `Added to your library · ${n} ${n === 1 ? "concept" : "concepts"}`;
@@ -85,7 +86,9 @@ function FileRow({
 }) {
   const note = row.status === "uploading" ? (row.step ? doingFor(row.step) : row.progress)
     : row.status === "error" ? row.error
-      : row.status === "done" ? savedNote(row) : null;
+      : row.status === "done" ? savedNote(row)
+        // Started but not yet sent: waiting behind the files ahead of it.
+        : started ? "Waiting to upload" : null;
   // A row that failed before it was sent (no course) has no bar to show.
   const bar = row.status === "uploading" || row.status === "done"
     || (row.status === "error" && !!row.step);
