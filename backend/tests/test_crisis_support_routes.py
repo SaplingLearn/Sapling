@@ -604,7 +604,7 @@ def note_actions():
         patch("routes.notes.note_concepts_agent.run", mocks["concepts"]),
         patch("routes.notes.note_chat_agent.run", mocks["chat"]),
         patch("routes.notes.save_summary", mocks["save_summary"]),
-        patch("routes.notes.apply_concepts_to_graph", AsyncMock(return_value=None)),
+        patch("routes.notes.merge_concepts_to_graph", AsyncMock(return_value=["Hash tables"])),
         patch("routes.notes._lookup_concept_nodes_by_name",
               AsyncMock(return_value=[{"id": "g1", "concept_name": "Hash tables"}])),
         patch("routes.notes.link_prechecked_concepts", AsyncMock(return_value=1)),

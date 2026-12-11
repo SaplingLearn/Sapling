@@ -500,6 +500,7 @@ def test_extract_concepts_drops_a_name_stating_an_unseen_key_and_keeps_the_notes
 
     async def apply(*, user_id, course_id, concept_names):
         applied["names"] = list(concept_names)
+        return list(concept_names)
 
     async def lookup(*, user_id, course_id, names):
         return []
@@ -518,7 +519,7 @@ def test_extract_concepts_drops_a_name_stating_an_unseen_key_and_keeps_the_notes
             ),
             patch("routes.notes.offering_course_id", return_value="c1"),
             patch("routes.notes.get_note", side_effect=fake_get_note(body=body)),
-            patch("routes.notes.apply_concepts_to_graph", side_effect=apply),
+            patch("routes.notes.merge_concepts_to_graph", side_effect=apply),
             patch("routes.notes._lookup_concept_nodes_by_name", side_effect=lookup),
         ):
             r = client.post("/api/notes/n1/extract-concepts", json={"user_id": "u2"})

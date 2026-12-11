@@ -24,7 +24,7 @@ from agents.deps import SaplingDeps
 from agents.note_chat import integrity_run_args, note_chat_agent
 from agents.note_concepts import note_concepts_agent
 from agents.note_summary import note_summary_agent
-from agents.tools.graph import apply_concepts_to_graph
+from agents.tools.graph import merge_concepts_to_graph
 from agents.usage import record_agent_usage
 from db.connection import pg_quote_value, table
 from models import CHAT_MESSAGE_MAX, Id
@@ -467,7 +467,8 @@ async def extract_concepts(
         keep = await asyncio.to_thread(guard.screen_each, names, own=guard.own_text)
         withheld = keep.count(False)
         names = [n for n, ok in zip(names, keep, strict=True) if ok]
-        await apply_concepts_to_graph(user_id=body.user_id, course_id=course_id, concept_names=names)
+        # A near-duplicate of a course concept links that concept (services/concept_dedupe.py)
+        names = await merge_concepts_to_graph(user_id=body.user_id, course_id=course_id, concept_names=names)
         nodes = await _lookup_concept_nodes_by_name(user_id=body.user_id, course_id=course_id, names=names)
         # Both sides are already proven the student's: get_note above is
         # user-scoped and the lookup filters graph_nodes by user_id, so one bulk

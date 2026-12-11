@@ -50,6 +50,7 @@ from pydantic_ai import RunContext
 
 from agents.deps import SaplingDeps
 from services.graph_service import apply_graph_update
+from services.concept_dedupe import MAX_NEW_CONCEPTS_PER_DOCUMENT, canonical_concepts, course_concept_names_all
 
 logger = logging.getLogger(__name__)
 
@@ -106,31 +107,49 @@ class GraphUpdateInput(BaseModel):
         return [_bounded_name(c) for c in concepts]
 
 
+def _merge_concepts_sync(
+    user_id: str, course_id: str | None, concept_names: list[str], limit: int | None,
+) -> list[str]:
+    names = canonical_concepts(
+        concept_names, course_concept_names_all(user_id, course_id), limit=limit,
+    )
+    if names:
+        apply_graph_update(
+            user_id,
+            {"new_nodes": [{"concept_name": name, "initial_mastery": 0.0} for name in names]},
+            course_id,
+        )
+    return names
+
+
+async def merge_concepts_to_graph(
+    user_id: str,
+    course_id: str | None,
+    concept_names: list[str],
+    *,
+    limit: int | None = MAX_NEW_CONCEPTS_PER_DOCUMENT,
+) -> list[str]:
+    """Merge a document's (or note's) concepts into the user's course graph;
+    returns the names written, each near-duplicate replaced by the course
+    concept it repeats (services/concept_dedupe.py), at most `limit` of them
+    new. A caller that links the concepts afterwards looks up these names.
+
+    Pure async — no Pydantic AI dependency, callable from routes directly.
+    The read and `apply_graph_update` are sync, so they run in a thread to
+    avoid blocking the event loop.
+    """
+    if not any(name and name.strip() for name in concept_names):
+        return []
+    return await asyncio.to_thread(_merge_concepts_sync, user_id, course_id, concept_names, limit)
+
+
 async def apply_concepts_to_graph(
     user_id: str,
     course_id: str | None,
     concept_names: list[str],
 ) -> int:
-    """Merge concepts into the user's course graph. Returns the count merged.
-
-    Pure async — no Pydantic AI dependency, callable from routes directly.
-    `apply_graph_update` is sync, so we run it in a thread to avoid
-    blocking the event loop.
-    """
-    new_nodes = [
-        {"concept_name": name, "initial_mastery": 0.0}
-        for name in concept_names
-        if name and name.strip()
-    ]
-    if not new_nodes:
-        return 0
-    await asyncio.to_thread(
-        apply_graph_update,
-        user_id,
-        {"new_nodes": new_nodes},
-        course_id,
-    )
-    return len(new_nodes)
+    """`merge_concepts_to_graph`, returning how many names were merged."""
+    return len(await merge_concepts_to_graph(user_id, course_id, concept_names))
 
 
 _NON_WORD = re.compile(r"[\W_]+", re.UNICODE)
