@@ -41,7 +41,7 @@ function folderNames(stem: string) {
  *   week2/d.pdf
  *   diagram.png         (unsupported: counted in the toast)
  *   .DS_Store           (system clutter: skipped silently)
- *   .git/old.pdf        (under a dot-folder: skipped silently)
+ *   .git/stale-copy.pdf (under a dot-folder: skipped silently)
  */
 function makeFolder(stem: string): string {
   const root = mkdtempSync(path.join(os.tmpdir(), "sapling-folder-"));
@@ -54,7 +54,7 @@ function makeFolder(stem: string): string {
     writeFileSync(path.join(dir, rel), Buffer.concat([pdf, Buffer.from(`\n% ${stem} ${i}\n`)]));
   names.top.forEach((n, i) => write(n, i));
   write(path.join("week2", names.nested), 9);
-  write(path.join(".git", "old.pdf"), 10);
+  write(path.join(".git", "stale-copy.pdf"), 10);
   writeFileSync(path.join(dir, "diagram.png"), "not a png");
   writeFileSync(path.join(dir, ".DS_Store"), "junk");
   return dir;
@@ -92,7 +92,8 @@ test("Upload Folder adds every supported file in the folder, a few at a time", a
   const where = page.getByTestId("library-upload-where");
   await expect(where).toBeVisible();
   for (const n of all) await expect(where).toContainText(n.replace(/\.pdf$/, ""));
-  await expect(where).not.toContainText("old");
+  await expect(where).toContainText(`these ${all.length} documents`);
+  await expect(where).not.toContainText("stale-copy");
   await expect(where).not.toContainText("diagram");
 
   const courses = where.getByRole("radiogroup", { name: "Course" });

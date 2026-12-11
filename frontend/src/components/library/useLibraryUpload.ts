@@ -10,7 +10,7 @@
 import React from "react";
 
 import type { EnrolledCourse } from "@/lib/api";
-import { skippedMessage, sortUploadable } from "@/lib/upload/folderFiles";
+import { skippedMessage, sortUploadable, type DroppedFiles } from "@/lib/upload/folderFiles";
 
 import { guessCourse } from "./UploadWhereModal";
 import type { Loc } from "./libraryModel";
@@ -37,7 +37,8 @@ export interface LibraryUpload {
   closing: boolean;
   setCourseId: (id: string | null) => void;
   setFolderId: (id: string | null) => void;
-  pickFiles: (files: File[]) => void;
+  /** `drop` carries what reading a dropped folder could not do. */
+  pickFiles: (files: File[], drop?: Pick<DroppedFiles, "unreadable" | "truncated">) => void;
   confirm: () => void;
   close: () => void;
   retryRow: (id: string) => void;
@@ -73,14 +74,16 @@ export function useLibraryUpload(input: LibraryUploadInput): LibraryUpload {
   }, []);
 
   // A pick may be a whole folder: keep what can be uploaded, say what wasn't.
-  const pickFiles = React.useCallback((picked: File[]) => {
+  const pickFiles = React.useCallback((
+    picked: File[], drop?: Pick<DroppedFiles, "unreadable" | "truncated">,
+  ) => {
     // A pick or drop while files are still uploading would replace the rows
     // under that run; the student finishes or closes this batch first.
     if (dialog?.started && !queue.finished) {
       notifySkipped("Wait for these uploads to finish, then add more.");
       return;
     }
-    const sorted = sortUploadable(picked);
+    const sorted = sortUploadable(picked, undefined, drop);
     const skipped = skippedMessage(sorted);
     if (skipped) notifySkipped(skipped);
     const files = sorted.files;

@@ -150,8 +150,8 @@ export function Library() {
           if (!e.dataTransfer.types.includes("Files")) return;
           e.preventDefault();
           // A dropped folder is opened up into its files (lib/upload/folderFiles).
-          void filesFromDrop(e.dataTransfer).then(files => {
-            if (files.length) upload.pickFiles(files);
+          void filesFromDrop(e.dataTransfer).then(drop => {
+            if (drop.files.length || drop.unreadable || drop.truncated) upload.pickFiles(drop.files, drop);
           });
         }}
         onScroll={() => { if (ui.docMenu) ui.closeAllMenus(); }}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { filesFromDrop, isIgnoredFile, skippedMessage, sortUploadable } from "./folderFiles";
+import { DROP_READ_LIMIT, filesFromDrop, isIgnoredFile, skippedMessage, sortUploadable } from "./folderFiles";
 
 /** A File as a folder pick gives it: `webkitRelativePath` set. */
 function inFolder(path: string, size = 10): File {
@@ -90,18 +90,53 @@ describe("filesFromDrop", () => {
       dirEntry("week2", [fileEntry("d.pptx")]),
       dirEntry(".git", [fileEntry("e.pdf")]),
     ]);
-    const files = await filesFromDrop(drop([tree]));
-    expect(files.map(f => f.name)).toEqual(["a.pdf", "b.pdf", "c.pdf", "d.pptx"]);
+    const got = await filesFromDrop(drop([tree]));
+    expect(got.files.map(f => f.name)).toEqual(["a.pdf", "b.pdf", "c.pdf", "d.pptx"]);
+    expect(got).toMatchObject({ unreadable: 0, truncated: false });
   });
 
   it("returns the plain file list when nothing dropped is a folder", async () => {
     const plain = [new File(["x"], "z.pdf")];
-    expect((await filesFromDrop(drop([fileEntry("z.pdf")], plain))).map(f => f.name)).toEqual(["z.pdf"]);
+    expect((await filesFromDrop(drop([fileEntry("z.pdf")], plain))).files.map(f => f.name)).toEqual(["z.pdf"]);
   });
 
   it("falls back to the file list without the entries API", async () => {
     const plain = [new File(["x"], "z.pdf")];
     const dt = { items: [{ kind: "file" }], files: plain } as unknown as DataTransfer;
-    expect((await filesFromDrop(dt)).map(f => f.name)).toEqual(["z.pdf"]);
+    expect((await filesFromDrop(dt)).files.map(f => f.name)).toEqual(["z.pdf"]);
+  });
+
+  it("counts a file or folder the browser would not hand over, and keeps the rest", async () => {
+    const broken = { isFile: true, isDirectory: false, name: "locked.pdf", file: (_ok: unknown, fail: (e: unknown) => void) => fail(new Error("denied")) };
+    // Lists one batch, then fails: the listing ended early, not normally.
+    let calls = 0;
+    const flaky = {
+      isFile: false, isDirectory: true, name: "week3",
+      createReader: () => ({
+        readEntries: (ok: (e: unknown[]) => void, fail: (e: unknown) => void) => {
+          if (calls++ === 0) ok([fileEntry("g.pdf")]);
+          else fail(new Error("gone"));
+        },
+      }),
+    };
+    const got = await filesFromDrop(drop([dirEntry("course", [fileEntry("a.pdf"), broken, flaky])]));
+    expect(got.files.map(f => f.name)).toEqual(["a.pdf", "g.pdf"]);
+    expect(got.unreadable).toBe(2);
+    expect(skippedMessage(sortUploadable(got.files, undefined, got))).toBe("Couldn't read 2 items in the folder.");
+  });
+
+  it("says when it stopped reading a very large folder", async () => {
+    const many = Array.from({ length: DROP_READ_LIMIT + 1 }, (_, i) => fileEntry(`${i}.png`));
+    const got = await filesFromDrop(drop([dirEntry("drive", many)]));
+    expect(got.files).toHaveLength(DROP_READ_LIMIT);
+    expect(got.truncated).toBe(true);
+    expect(skippedMessage(sortUploadable(got.files, undefined, got))).toContain(
+      `Only the first ${DROP_READ_LIMIT} files in the folder were read.`,
+    );
+  });
+
+  it("a folder of exactly the limit is read whole", async () => {
+    const got = await filesFromDrop(drop([dirEntry("d", Array.from({ length: DROP_READ_LIMIT }, (_, i) => fileEntry(`${i}.pdf`)))]));
+    expect(got.truncated).toBe(false);
   });
 });

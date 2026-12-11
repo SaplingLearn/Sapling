@@ -50,32 +50,52 @@ interface DirEntry extends Entry {
   };
 }
 
+/** What reading a drop found: the files, and what it could not tell. */
+export interface DroppedFiles {
+  files: File[];
+  /** Files, or folders, the browser would not hand over. */
+  unreadable: number;
+  /** Reading stopped at `DROP_READ_LIMIT`: there may be more in the folder. */
+  truncated: boolean;
+}
+
 function readFile(entry: FileEntry): Promise<File | null> {
   return new Promise(resolve => entry.file(resolve, () => resolve(null)));
 }
 
-/** Every entry in a directory: `readEntries` hands them out in batches. */
-async function readAll(dir: DirEntry): Promise<Entry[]> {
+/**
+ * Every entry in a directory: `readEntries` hands them out in batches. A
+ * batch that fails ends the listing early, and says so.
+ */
+async function readAll(dir: DirEntry): Promise<{ entries: Entry[]; failed: boolean }> {
   const reader = dir.createReader();
-  const out: Entry[] = [];
+  const entries: Entry[] = [];
   for (;;) {
-    const batch = await new Promise<Entry[]>(resolve => reader.readEntries(resolve, () => resolve([])));
-    if (!batch.length) return out;
-    out.push(...batch);
+    const batch = await new Promise<Entry[] | null>(resolve => reader.readEntries(resolve, () => resolve(null)));
+    if (batch === null) return { entries, failed: true };
+    if (!batch.length) return { entries, failed: false };
+    entries.push(...batch);
   }
 }
 
-async function walk(entry: Entry, out: File[], limit: number): Promise<void> {
-  if (out.length >= limit || isHiddenSegment(entry.name)) return;
+async function walk(entry: Entry, out: DroppedFiles, limit: number): Promise<void> {
+  if (isHiddenSegment(entry.name)) return;
+  if (out.files.length >= limit) {
+    out.truncated = true;
+    return;
+  }
   if (entry.isFile) {
     const file = await readFile(entry as FileEntry);
-    if (file) out.push(file);
+    if (file) out.files.push(file);
+    else out.unreadable++;
     return;
   }
   if (entry.isDirectory) {
-    for (const child of await readAll(entry as DirEntry)) {
+    const { entries, failed } = await readAll(entry as DirEntry);
+    if (failed) out.unreadable++;
+    for (const child of entries) {
       await walk(child, out, limit);
-      if (out.length >= limit) return;
+      if (out.truncated) return;
     }
   }
 }
@@ -84,7 +104,7 @@ async function walk(entry: Entry, out: File[], limit: number): Promise<void> {
  * How far a dropped folder is read. Unsupported files count toward it, so it
  * sits well above the batch cap; it only stops a drop of a whole drive.
  */
-const DROP_READ_LIMIT = 500;
+export const DROP_READ_LIMIT = 500;
 
 /**
  * The files in a drop, with any dropped folders opened up. Call it straight
@@ -92,18 +112,21 @@ const DROP_READ_LIMIT = 500;
  * handler returns, so the entries are taken before the first `await`.
  * Browsers without the entries API get the drop's plain file list.
  */
-export function filesFromDrop(dt: DataTransfer): Promise<File[]> {
+export function filesFromDrop(dt: DataTransfer): Promise<DroppedFiles> {
   const items = dt.items ? Array.from(dt.items) : [];
   const entries = items
     .filter(it => it.kind === "file")
     .map(it => (it as DataTransferItem & { webkitGetAsEntry?: () => Entry | null }).webkitGetAsEntry?.() ?? null);
   const plain = Array.from(dt.files || []);
   if (!entries.length || entries.some(e => !e) || !entries.some(e => e!.isDirectory)) {
-    return Promise.resolve(plain);
+    return Promise.resolve({ files: plain, unreadable: 0, truncated: false });
   }
   return (async () => {
-    const out: File[] = [];
-    for (const entry of entries) await walk(entry!, out, DROP_READ_LIMIT);
+    const out: DroppedFiles = { files: [], unreadable: 0, truncated: false };
+    for (const entry of entries) {
+      await walk(entry!, out, DROP_READ_LIMIT);
+      if (out.truncated) break;
+    }
     return out;
   })();
 }
@@ -119,11 +142,25 @@ export interface SortedUpload {
   tooBig: number;
   /** Supported files left out because the batch was full. */
   overflow: number;
+  /** From a drop: files the browser would not hand over. */
+  unreadable: number;
+  /** From a drop: reading stopped before the end of the folder. */
+  truncated: boolean;
 }
 
-/** Keep the files Sapling can upload, up to `max`, and count the rest. */
-export function sortUploadable(files: File[], max: number = UPLOAD_BATCH_MAX): SortedUpload {
-  const out: SortedUpload = { files: [], unsupported: 0, tooBig: 0, overflow: 0 };
+/**
+ * Keep the files Sapling can upload, up to `max`, and count the rest. A
+ * drop's own notes (unreadable files, a folder read only in part) ride along.
+ */
+export function sortUploadable(
+  files: File[],
+  max: number = UPLOAD_BATCH_MAX,
+  drop?: Pick<DroppedFiles, "unreadable" | "truncated">,
+): SortedUpload {
+  const out: SortedUpload = {
+    files: [], unsupported: 0, tooBig: 0, overflow: 0,
+    unreadable: drop?.unreadable ?? 0, truncated: drop?.truncated ?? false,
+  };
   for (const f of files) {
     if (isIgnoredFile(f)) continue;
     if (!UPLOAD_ALLOWED.test(f.name)) out.unsupported++;
@@ -154,5 +191,7 @@ export function skippedMessage(s: SortedUpload, max: number = UPLOAD_BATCH_MAX):
   if (s.overflow) parts.push(overflowNote(s, max));
   if (s.unsupported) parts.push(`Skipped ${plural(s.unsupported, "file", "files")} that ${s.unsupported === 1 ? "isn't" : "aren't"} PDF, DOCX, PPTX or XLSX.`);
   if (s.tooBig) parts.push(`Skipped ${plural(s.tooBig, "file", "files")} over 100 MB.`);
+  if (s.unreadable) parts.push(`Couldn't read ${plural(s.unreadable, "item", "items")} in the folder.`);
+  if (s.truncated) parts.push(`Only the first ${DROP_READ_LIMIT} files in the folder were read.`);
   return parts.length ? parts.join(" ") : null;
 }

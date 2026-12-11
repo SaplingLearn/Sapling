@@ -23,7 +23,7 @@ import { libraryNext } from "@/lib/libraryNext";
 import { useIsNavHidden } from "@/lib/useNavHidden";
 import { LibraryNextCtas } from "@/components/library/LibraryNextCtas";
 import { UPLOAD_ACCEPT } from "@/lib/uploadLimits";
-import { FOLDER_INPUT_PROPS, filesFromDrop, skippedMessage, sortUploadable } from "@/lib/upload/folderFiles";
+import { FOLDER_INPUT_PROPS, filesFromDrop, skippedMessage, sortUploadable, type DroppedFiles } from "@/lib/upload/folderFiles";
 import { UploadStageBar } from "@/components/upload/UploadStageBar";
 import { conceptNamesOf, doingFor, isUploadStep } from "@/lib/upload/stages";
 
@@ -198,10 +198,10 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   };
 
   /** Files picked, dropped, or found in a folder: keep what fits, say what didn't. */
-  const addFiles = (fileList: File[]) => {
+  const addFiles = (fileList: File[], drop?: Pick<DroppedFiles, "unreadable" | "truncated">) => {
     const defaultCourseId = allCourses[0]?.course_id || "";
     const room = Math.max(0, MAX_FILES - itemsRef.current.length);
-    const sorted = sortUploadable(fileList, room);
+    const sorted = sortUploadable(fileList, room, drop);
     const skipped = skippedMessage(sorted, MAX_FILES);
     if (skipped) toast.error(skipped);
     const candidates = sorted.files.map<UploadItem>(f => ({
@@ -387,8 +387,8 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
               setDragging(false);
               // A dropped folder is opened up into its files.
               const at = session.current;
-              void filesFromDrop(e.dataTransfer).then(files => {
-                if (session.current === at) addFiles(files);
+              void filesFromDrop(e.dataTransfer).then(drop => {
+                if (session.current === at) addFiles(drop.files, drop);
               });
             }}
             className={cn(cn("rounded-md p-7 text-center [transition:all_var(--dur-fast)_var(--ease)]", dragging ? "bg-accent-soft" : "bg-bg-subtle"), dragging ? "border-2 border-dashed border-accent" : "border-2 border-dashed border-border-strong")}
