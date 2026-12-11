@@ -18,8 +18,9 @@
  *    its three panels, a refused control and the leave dialog —
  *    docs/design/quiz-v2.md §10.3),
  *    the admin check-item queue and key audit;
- *  - the learning loop (on for every student): the Tutor home (ChatHome), a
- *    plan session (its plan sidebar), the
+ *  - the learning loop (on for every student): the Tutor home (ChatHome),
+ *    New plan's concept grid, a plan session (its plan sidebar), the goal
+ *    editor searching its concepts, the
  *    check-in question, an answered one kept in the conversation, the plan, a
  *    teaching turn with the session's artifacts pane, a check card with its
  *    hint ladder (its worked steps), the verdict, a multiple-choice check card,
@@ -489,6 +490,8 @@ test("learning loop: a plan session's check-in, plan, teaching with the artifact
     // a plan (New plan, as offered) and its session 1, in the plan's own sidebar
     await page.getByTestId("tutor-side-new-plan").click();
     await expect(page.getByTestId("new-plan")).toBeVisible();
+    await expect(page.getByTestId("new-plan-column").first()).toBeVisible({ timeout: 30_000 });
+    await expectAccessible(page, "learn loop: New plan's concept grid");
     await page.getByTestId("new-plan-create-start").click();
     await expect(page.getByTestId("tutor-topbar")).toHaveAttribute("data-kind", "plan", { timeout: 30_000 });
     await expect(page.getByTestId("plan-sidebar")).toHaveAttribute("data-folded", "false");
@@ -497,6 +500,13 @@ test("learning loop: a plan session's check-in, plan, teaching with the artifact
     await expect(page.getByTestId("loop-plan-v2")).toBeVisible();
     await expect(page.getByTestId("loop-plan-intro")).toBeFocused();
     await expect(page.getByTestId("loop-set-goal")).toHaveCount(1); // Change goal, in the plan
+    // the goal editor: its concepts in one scrolling box under a search
+    await page.getByTestId("loop-set-goal").click();
+    await expect(page.getByTestId("loop-goal-targets")).toBeVisible();
+    await page.getByRole("searchbox", { name: "Search concepts" }).fill("a");
+    await expectAccessible(page, "learn loop: the goal editor, searching its concepts");
+    await page.getByTestId("loop-goal-cancel").click();
+    await expect(page.getByTestId("loop-plan-approve")).toBeVisible();
     const phase = page.getByTestId("loop-phase");
     // Start this plan sends the first teach message itself
     await page.getByTestId("loop-plan-approve").click();
