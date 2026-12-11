@@ -15,6 +15,7 @@ import React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/cn";
 import { tileActionsHint, tileCardsLabel, type RoadmapTile as Tile, type TileRelation } from "./hubModel";
+import { Icon } from "../Icon";
 import { Glyph, TOOL, WarnIcon, shownTools } from "./hubUi";
 import rm from "./Roadmap.module.css";
 import s from "./StudyHub.module.css";
@@ -67,21 +68,39 @@ function RowMarks({ tile }: { tile: Tile }) {
     <>
       {isNext && !isSel && <span className={cn(TAG, "bg-brand-forest text-text-on-fill")}>Next</span>}
       {rel && <span className={RELATION_TAG[rel]}>{rel}</span>}
-      {!!t.gap && !rel && <span title={t.gap} className={rm.gapMark}><WarnIcon size={14} muted={dim} /></span>}
+      {!!t.gap && !rel && (
+        // Named, not only titled: a screen reader hears why (the audit's "readable" gap mark).
+        <span role="img" aria-label={t.gap} title={t.gap} className={rm.gapMark}><WarnIcon size={14} muted={dim} /></span>
+      )}
     </>
   );
 }
 
-function RowMenu({ concept, cardCount, quizShown, nav, onClose }: {
+/** The Tutor's tint, for the menu's "Learn with Clov". */
+const LEARN_LOOK = { bg: "var(--sap-100)", fg: "var(--brand-forest)" };
+
+function MenuGlyph({ tool }: { tool: ToolKey | "learn" }) {
+  const look = tool === "learn" ? LEARN_LOOK : TOOL[tool];
+  return (
+    <span className={rm.menuGlyph} style={{ background: look.bg, color: look.fg }}>
+      {tool === "learn" ? <Icon name="clover" size={12} /> : <Glyph name={TOOL[tool].icon} size={12} />}
+    </span>
+  );
+}
+
+function RowMenu({ concept, cardCount, quizShown, tutorShown, nav, onClose }: {
   concept: Concept;
   cardCount: number;
   quizShown: boolean;
+  /** False while hide_tutor hides the Tutor: no "Learn with Clov". */
+  tutorShown: boolean;
   nav: ToolNav;
   onClose: () => void;
 }) {
-  const actions: { key: ToolKey; label: string; href: string }[] = [
+  const actions: { key: ToolKey | "learn"; label: string; href: string }[] = [
     { key: "quiz", label: "Quiz Me", href: nav.quizHref(concept.id) },
     { key: "cards", label: tileCardsLabel(cardCount), href: nav.cardsHref([concept.name]) },
+    ...(tutorShown ? [{ key: "learn" as const, label: "Learn with Clov", href: nav.learnHref(concept.id, concept.name) }] : []),
   ];
   const follow = (href: string) => (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -100,7 +119,7 @@ function RowMenu({ concept, cardCount, quizShown, nav, onClose }: {
     <div ref={ref} role="menu" aria-label={`${concept.name} actions`} className={`${s.pop} ${s.popover} ${rm.menu}`} onClick={e => e.stopPropagation()}>
       {shownTools(actions, quizShown).map(ac => (
         <Link key={ac.label} role="menuitem" href={ac.href} className={`${rm.menuItem} ${s.hoverOption}`} onClick={follow(ac.href)}>
-          <span className={rm.menuGlyph} style={{ background: TOOL[ac.key].bg, color: TOOL[ac.key].fg }}><Glyph name={TOOL[ac.key].icon} size={12} /></span>
+          <MenuGlyph tool={ac.key} />
           {ac.label}
         </Link>
       ))}
@@ -115,12 +134,13 @@ function MoreIcon() {
   return <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="currentColor"><circle cx="2.5" cy="7" r="1.3" /><circle cx="7" cy="7" r="1.3" /><circle cx="11.5" cy="7" r="1.3" /></svg>;
 }
 
-export function ConceptRow({ tile, menuOpen, cardCount, quizShown, nav, set, closeTileMenu }: {
+export function ConceptRow({ tile, menuOpen, cardCount, quizShown, tutorShown = true, nav, set, closeTileMenu }: {
   tile: Tile;
   menuOpen: boolean;
   /** Flashcards the student already has on this concept. */
   cardCount: number;
   quizShown: boolean;
+  tutorShown?: boolean;
   nav: ToolNav;
   set: SetHub;
   closeTileMenu: (conceptId: string) => void;
@@ -136,7 +156,7 @@ export function ConceptRow({ tile, menuOpen, cardCount, quizShown, nav, set, clo
     // "..." and its menu stop theirs) selects. The row that owns the open
     // menu is lifted above its siblings, or the next row paints over the menu.
     <div ref={owner} data-testid={`tile-${t.id}`} data-flip={`tile:${t.id}`} data-dim={dim || undefined}
-      className={cn(rowFill(isSel, isNext, dim), "relative flex h-8.5 cursor-pointer items-center gap-2.5 rounded-md px-2.5", menuOpen && s.lifted)}
+      className={cn(rowFill(isSel, isNext, dim), "relative flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5", menuOpen && s.lifted)}
       onClick={toggle}
       onMouseEnter={() => set({ hover: t.id })} onMouseLeave={() => set({ hover: null })}>
       {/* No handler of its own: its click bubbles to the row's. */}
@@ -147,11 +167,11 @@ export function ConceptRow({ tile, menuOpen, cardCount, quizShown, nav, set, clo
       </button>
       <RowMarks tile={tile} />
       <button type="button" className={s.tileMore} data-testid={`tile-actions-${t.id}`} data-tile-actions=""
-        aria-label={`Actions for ${t.name}`} title={tileActionsHint(quizShown)} aria-haspopup="menu" aria-expanded={menuOpen}
+        aria-label={`Actions for ${t.name}`} title={tileActionsHint(quizShown, tutorShown)} aria-haspopup="menu" aria-expanded={menuOpen}
         onClick={e => { e.stopPropagation(); set({ topic: t.id, tileMenu: menuOpen ? null : t.id }); }}>
         <MoreIcon />
       </button>
-      {menuOpen && <RowMenu concept={t} cardCount={cardCount} quizShown={quizShown} nav={nav} onClose={() => set({ tileMenu: null })} />}
+      {menuOpen && <RowMenu concept={t} cardCount={cardCount} quizShown={quizShown} tutorShown={tutorShown} nav={nav} onClose={() => set({ tileMenu: null })} />}
     </div>
   );
 }

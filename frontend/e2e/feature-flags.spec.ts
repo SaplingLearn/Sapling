@@ -51,8 +51,8 @@ test("admin sets a user rule on hide_quiz and the student gets it (#620)", async
 
 test("hiding Quiz removes its Study option and redirects its route (#620)", async ({ browser, page }) => {
   await page.goto(`${FRONTEND_URL}/study`);
-  // The Study page's tools: the Quiz box beside the Flashcards box.
-  const quizBox = page.getByTestId("study-tools").getByRole("heading", { name: "Quiz", exact: true });
+  // The Study page's tools: the Quiz card beside the Flashcards card (radio cards).
+  const quizBox = page.getByTestId("study-tools").getByTestId("study-tool-quiz");
   await expect(quizBox).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("nav-link-quiz")).toHaveCount(0);
 
@@ -68,7 +68,7 @@ test("hiding Quiz removes its Study option and redirects its route (#620)", asyn
   // Flags load once per page load: a fresh load picks the change up.
   await page.reload();
   await expect(page.getByTestId("nav-link-dashboard")).toBeVisible();
-  await expect(page.getByTestId("study-tools").getByRole("heading", { name: "Flashcards", exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("study-tools").getByTestId("study-tool-cards")).toBeVisible({ timeout: 30_000 });
   await expect(quizBox).toHaveCount(0);
   await expect(page.getByTestId("nav-link-quiz")).toHaveCount(0);
 

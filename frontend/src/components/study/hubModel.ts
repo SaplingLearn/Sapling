@@ -200,8 +200,11 @@ export const focusCardsLabel = (n: number) =>
 /** The flashcards action in a roadmap tile's menu. */
 export const tileCardsLabel = (n: number) => (n ? `${n} Flashcards` : "Make Flashcards");
 /** The tooltip on a tile's "..." button: what its menu offers (no Quiz under hide_quiz). */
-export const tileActionsHint = (quizShown: boolean) =>
-  quizShown ? "Quiz or flashcards for this concept" : "Flashcards for this concept";
+export function tileActionsHint(quizShown: boolean, tutorShown = false): string {
+  const tools = [...(quizShown ? ["Quiz"] : []), "flashcards", ...(tutorShown ? ["Clov"] : [])];
+  const words = tools.length === 1 ? tools[0] : `${tools.slice(0, -1).join(", ")} or ${tools[tools.length - 1]}`;
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)} for this concept`;
+}
 
 // ── roadmap ──────────────────────────────────────────────────────────────────
 

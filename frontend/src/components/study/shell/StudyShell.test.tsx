@@ -24,9 +24,9 @@ function sidebar(over: Partial<StudySidebarProps> = {}): StudySidebarProps {
   return {
     courses: COURSES, courseId: "c1", onPickCourse: vi.fn(), courseNote: () => null,
     groups: {
-      all: { count: 4, pct: 47 },
-      exams: [{ id: "x1", title: "Midterm", sub: "Wed, Nov 18", pct: 60, selectable: true }],
-      other: [{ id: "hw", title: "Lab 5", sub: "Tue, Nov 10", pct: null, selectable: false }],
+      all: { concepts: 4, count: { ready: 1, total: 4 } },
+      exams: [{ id: "x1", title: "Midterm", sub: "Wed, Nov 18", count: { ready: 1, total: 2 }, selectable: true }],
+      homework: [{ id: "hw", title: "Lab 5", sub: "Tue, Nov 10", count: null, selectable: false }],
     },
     selectedId: null, onSelect: vi.fn(), onAdd: vi.fn(), onManage: vi.fn(),
     daily: { goal_minutes: 30, today: "2026-11-08", days: [] } as never,
@@ -100,7 +100,7 @@ describe("StudyShell's sidebar", () => {
     const all = within(nav).getByTestId(`study-scope-${ALL_TAB}`);
     expect(all.getAttribute("aria-current")).toBe("true");
     expect(all.className).not.toContain("bg-brand-forest");
-    expect(within(nav).getByTestId("study-dated-hw").textContent).toBe("Lab 5Tue, Nov 10");
+    expect(within(nav).getByTestId("study-dated-hw").textContent).toBe("Lab 5 · Tue, Nov 10");
     expect(within(nav).getByTestId("daily-goal-compact")).toBeTruthy();
     // Under the sidebar's h1 the page title is an h2.
     expect(h1s()).toEqual(["Study"]);

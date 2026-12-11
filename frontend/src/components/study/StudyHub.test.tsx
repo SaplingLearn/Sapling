@@ -23,14 +23,18 @@ vi.mock("@/lib/api", () => ({
   updateAssignment: vi.fn(async () => ({ updated: true })),
   deleteAssignment: vi.fn(async () => ({ deleted: true })),
   getFlashcards: vi.fn(),
+  getSessions: vi.fn(async () => ({ sessions: [] })),
 }));
 vi.mock("@/lib/studyGuide/api", () => ({ listGuides: vi.fn() }));
+// The Clov module's plan read (./setup/clovActivity.ts): none.
+vi.mock("@/lib/plans/api", () => ({ listPlans: vi.fn(async () => []) }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn() }));
-vi.mock("@/lib/quizV2/api", () => ({ fetchQuizV2History: vi.fn() }));
+vi.mock("@/lib/quizV2/api", () => ({ fetchQuizV2History: vi.fn(), fetchQuizV2Resume: vi.fn(async () => ({ session: null })) }));
 vi.mock("@/lib/studyApi", () => ({
   getStudyDaily: vi.fn(),
   setStudyDailyGoal: vi.fn(async (_u: string, m: number) => ({ goal_minutes: m })),
   getStudyNext: vi.fn(),
+  getStudyReadiness: vi.fn(async () => { throw new Error("no forecast"); }),
 }));
 vi.mock("@/lib/topicChecklistApi", () => ({ getTopicChecklist: vi.fn(), refreshTopicChecklist: vi.fn() }));
 const flagState = vi.hoisted(() => ({ hideQuiz: false, flags: {} as Record<string, string> }));
@@ -48,7 +52,8 @@ import { ToastProvider } from "../ToastProvider";
 import * as api from "@/lib/api";
 import { listAttempts } from "@/lib/quiz/api";
 import { fetchQuizV2History } from "@/lib/quizV2/api";
-import { getStudyDaily, getStudyNext, setStudyDailyGoal } from "@/lib/studyApi";
+import { getStudyDaily, getStudyNext, getStudyReadiness, setStudyDailyGoal } from "@/lib/studyApi";
+import { fetchQuizV2Resume } from "@/lib/quizV2/api";
 import { listGuides } from "@/lib/studyGuide/api";
 import { getTopicChecklist, refreshTopicChecklist } from "@/lib/topicChecklistApi";
 import type { EnrolledCourse } from "@/lib/api";
@@ -91,6 +96,8 @@ const COURSE_READINESS = "CS101 Mastery";
  *  linked (the default below) `readiness-unlinked-note` is what says the
  *  figure under it is the whole course's. */
 const EXAM_READINESS = "Ready for Exam 2";
+/** The tools section's name (its heading). */
+const TOOLS = "Or study your own way";
 /** The sidebar's list of what the page can be about. */
 const SCOPES = { name: "What you are studying for" } as const;
 /** A sidebar row that scopes the page (a button; homework rows are not). */
@@ -178,49 +185,54 @@ const renderHub = (props: Partial<React.ComponentProps<typeof StudyHub>> = {}) =
 describe("StudyHub", () => {
   it("renders the sidebar, the hero and the concept list from real data", async () => {
     renderHub();
-    // mean of 96, 60, 30, 0
-    await waitFor(() => expect(screen.getByTestId("readiness-pct").textContent).toBe("47%"));
-    // The default is All concepts: the course's own mastery, no caveat.
+    // Variables is the one of the four that is ready (proficient).
+    await waitFor(() => expect(screen.getByTestId("readiness-pct").textContent).toBe("1 of 4 concepts ready"));
+    // The default is All concepts: the course's own, no date, no caveat.
     expect(screen.getByText(COURSE_READINESS)).toBeTruthy();
-    expect(screen.getByTestId("readiness-meta").textContent).toBe("4 concepts");
+    expect(screen.queryByTestId("readiness-meta")).toBeNull();
     expect(unlinkedNote()).toBeNull();
-    // The sidebar: All concepts, then the exams, then quizzes and homework.
+    // The bar is one picture, named by its states.
+    expect(within(hero()).getByRole("img", { name: "1 mastered, 1 learning, 1 struggling, 1 not started" })).toBeTruthy();
+    // The sidebar: All concepts, then the exams and quizzes, then the homework still ahead.
     const nav = screen.getByRole("navigation", SCOPES);
     const rows = within(nav).getAllByRole("button").filter(b => b.dataset.testid?.startsWith("study-scope-"));
-    expect(rows.map(b => b.textContent)).toEqual(["All concepts4 concepts47%", "Exam 2Wed, Nov 18", "Quiz 3Fri, Nov 20"]);
-    // Edit dates sits on the first dated list's head.
-    expect(within(nav).getByRole("button", { name: "Edit dates" }).closest("div")!.textContent).toBe("ExamsEdit dates");
-    expect(within(nav).getByRole("list", { name: "Exams" }).textContent).toBe("Exam 2Wed, Nov 18");
-    // Homework is listed with its date (and how soon), but does not scope the page.
-    const other = within(nav).getByRole("list", { name: "Quizzes and homework" });
-    expect(within(other).getByTestId("study-dated-hw").textContent).toBe("Lab 5Tue, Nov 10 · in 2 days");
-    expect(within(other).queryByRole("button", { name: /Lab 5/ })).toBeNull();
-    expect(selectedScope().map(b => b.textContent)).toEqual(["All concepts4 concepts47%"]);
-    // Nothing links concepts to Exam 2, so on its row the 47% is still the
+    expect(rows.map(b => b.textContent)).toEqual(["All concepts4 concepts1 of 4", "Exam 2Wed, Nov 18", "Quiz 3Fri, Nov 20"]);
+    expect(within(nav).getByRole("list", { name: "Exams" }).textContent).toBe("Exam 2Wed, Nov 18Quiz 3Fri, Nov 20");
+    // Homework is listed with its date (and how soon), as text: it does not scope the page.
+    const homework = within(nav).getByRole("list", { name: "Homework due" });
+    expect(within(homework).getByTestId("study-dated-hw").textContent).toBe("Lab 5 · Tue, Nov 10 · in 2 days");
+    expect(within(homework).queryByRole("button")).toBeNull();
+    // Edit dates sits next to Add, under the lists.
+    expect(screen.getByTestId("study-edit-dates").textContent).toBe("Edit dates");
+    expect(screen.getByTestId("study-side-add").parentElement).toBe(screen.getByTestId("study-edit-dates").parentElement);
+    expect(selectedScope().map(b => b.textContent)).toEqual(["All concepts4 concepts1 of 4"]);
+    // Nothing links concepts to Exam 2, so on its row the figure is still the
     // course's, but the hero is named for the exam, and the note says why.
     await pickExam2();
     expect(selectedScope().map(b => b.textContent)).toEqual(["Exam 2Wed, Nov 18"]);
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("47%");
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("1 of 4 concepts ready");
     expect(unlinkedNote()!.textContent).toBe("No topics are linked to Exam 2 yet.");
-    // The date only: a count beside it would read as what is on the exam.
     expect(screen.getByTestId("readiness-meta").textContent).toBe("Wed, Nov 18");
-    // Up Next is the struggling concept, with its prerequisite.
+    // Do this next is the struggling concept.
     const card = screen.getByTestId("focus-card");
     expect(within(hero()).getByTestId("focus-card")).toBe(card);
-    expect(within(card).getByText("Up Next")).toBeTruthy();
-    expect(within(card).getByText("Recursion")).toBeTruthy();
-    expect(within(card).getByText("Loops")).toBeTruthy();
-    // The block names the concept and how to start on it; no quiz history.
-    expect(within(card).getByRole("link", { name: "Start quiz" })).toBeTruthy();
+    expect(within(card).getByText("Do this next")).toBeTruthy();
+    expect(within(card).getByRole("heading", { name: "Clear up Recursion" })).toBeTruthy();
+    // One Start (a quiz on it), then Clov and its flashcards as text links.
+    expect(within(card).getByRole("link", { name: "Start a quiz on Recursion" }).getAttribute("href")).toContain("concept=rec");
     expect(within(card).getByTestId("focus-learn").getAttribute("href")).toContain("concept=rec");
-    expect(within(card).getByTestId("focus-learn").textContent).toMatch(/Learn/);
-    expect(within(card).queryByText(/Last Quiz/i)).toBeNull();
+    expect(within(card).getByTestId("focus-learn").textContent).toBe("learn it with Clov");
+    expect(within(card).getByTestId("focus-cards").textContent).toBe("make flashcards");
+    // Its prerequisite and the gap reason sit in the bar at the foot of the concepts.
+    const bar = screen.getByTestId("selected-concept");
+    expect(within(bar).getByText("Recursion")).toBeTruthy();
+    expect(within(bar).getByTestId("focus-gap-warning").textContent).toMatch(/Based on Loops, which isn't proficient yet/);
+    expect(within(bar).getByRole("link", { name: "Open in graph" }).getAttribute("href")).toBe("/dashboard?node=rec");
     // Legend counts: only the states the concepts are in.
     expect(legendShown()).toEqual(["1 mastered", "1 learning", "1 struggling", "1 not started"]);
-    // The compact daily goal; Recent Activity has left the page.
-    expect(screen.getByTestId("daily-goal-compact").textContent).toBe("Daily goal25 of 40 min");
+    // The compact daily goal (minutes); Recent Activity has left the page.
+    expect(screen.getByTestId("daily-goal-compact").textContent).toBe("Today25 of 40 minDaily goal");
     expect(screen.queryByRole("region", { name: "Recent activity" })).toBeNull();
-    expect(screen.queryByText("Recursion Quiz")).toBeNull();
   });
 
   it("hides the sidebar like the Tutor's, and Study stays the page's one h1", async () => {
@@ -252,25 +264,32 @@ describe("StudyHub", () => {
     expect(screen.getByRole("heading", { name: "Study" })).toBeTruthy();
   });
 
-  it("offers Quiz in the Study tools unless hide_quiz hides it (#620)", async () => {
+  it("offers the four tools as one radio group, Quiz unless hide_quiz hides it (#620), Clov unless hide_tutor does", async () => {
     renderHub();
-    await waitFor(() => expect(screen.getByTestId("readiness-pct").textContent).toBe("47%"));
-    const tools = screen.getByRole("region", { name: "Study tools" });
-    expect(within(tools).getAllByRole("heading", { level: 2 }).map(h => h.textContent!.trim())).toEqual(["Quiz", "Flashcards", "Study guide"]);
+    await hubLoaded();
+    const tools = screen.getByRole("region", { name: TOOLS });
+    const radios = () => within(screen.getByRole("radiogroup", { name: TOOLS })).getAllByRole("radio");
+    expect(radios().map(r => r.dataset.testid)).toEqual(["study-tool-quiz", "study-tool-cards", "study-tool-guide", "study-tool-clov"]);
     // The Study tour points at it (components/tour/tours.ts).
     expect(screen.getByTestId("study-tools")).toBe(tools);
     expect(screen.queryByTestId("study-empty")).toBeNull();
     cleanup();
 
     flagState.hideQuiz = true;
+    flagState.flags = { hide_tutor: "on" };
     try {
       renderHub();
-      await waitFor(() => expect(screen.getByTestId("readiness-pct").textContent).toBe("47%"));
-      const hidden = screen.getByRole("region", { name: "Study tools" });
-      expect(within(hidden).getAllByRole("heading", { level: 2 }).map(h => h.textContent!.trim())).toEqual(["Flashcards", "Study guide"]);
-      expect(within(hidden).queryByRole("link", { name: "All quizzes" })).toBeNull();
+      await hubLoaded();
+      expect(radios().map(r => r.dataset.testid)).toEqual(["study-tool-cards", "study-tool-guide"]);
+      expect(within(screen.getByRole("region", { name: TOOLS })).queryByRole("link", { name: "All quizzes" })).toBeNull();
+      // Nor anywhere else: Do this next starts flashcards, and no Clov link.
+      const card = screen.getByTestId("focus-card");
+      expect(within(card).queryByTestId("focus-quiz")).toBeNull();
+      expect(within(card).queryByTestId("focus-learn")).toBeNull();
+      expect(within(card).getByTestId("focus-cards").textContent).toBe("Start");
     } finally {
       flagState.hideQuiz = false;
+      flagState.flags = {};
     }
   });
 
@@ -330,10 +349,10 @@ describe("StudyHub", () => {
     expect(within(screen.getByTestId("focus-card")).queryByText(/study guide/i)).toBeNull();
   });
 
-  /** A link in the Study tools boxes. */
-  const tool = (name: string) => within(screen.getByRole("region", { name: "Study tools" })).getByRole("link", { name });
+  /** A link in the Study tools section ("All quizzes"). */
+  const tool = (name: string) => within(screen.getByRole("region", { name: TOOLS })).getByRole("link", { name });
 
-  it("the Study guide box's All guides opens the Study Guides home, whatever exam is selected", async () => {
+  it("the tools' All guides opens the Study Guides home, whatever exam is selected", async () => {
     renderHub();
     await hubLoaded();
     expect(tool("All guides").getAttribute("href")).toBe("/study/guide");
@@ -345,7 +364,7 @@ describe("StudyHub", () => {
     expect(push).toHaveBeenLastCalledWith("/study/guide");
   });
 
-  it("the Quiz box's All quizzes opens the quiz page on this course without starting one", async () => {
+  it("the tools' All quizzes opens the quiz page on this course without starting one", async () => {
     renderHub();
     await hubLoaded();
     fireEvent.click(tool("All quizzes"));
@@ -354,7 +373,7 @@ describe("StudyHub", () => {
     expect(push).toHaveBeenLastCalledWith("/quiz?course=c1&from=link&return=%2Fstudy%3Fcourse%3Dc1");
   });
 
-  it("the Flashcards box's All sets opens its page on this course", async () => {
+  it("the tools' All sets opens its page on this course", async () => {
     renderHub();
     await hubLoaded();
     fireEvent.click(tool("All sets"));
@@ -402,13 +421,12 @@ describe("StudyHub", () => {
     // Its own press selects (Enter and Space are a button's click) ...
     fireEvent.click(select);
     expect(select.getAttribute("aria-pressed")).toBe("true");
-    expect(within(screen.getByTestId("focus-card")).getByText("Loops")).toBeTruthy();
+    expect(within(screen.getByTestId("focus-card")).getByRole("heading", { name: /Loops$/ })).toBeTruthy();
     // ... and so does a press anywhere else on the tile, once: the second unselects.
     fireEvent.click(tile);
     expect(select.getAttribute("aria-pressed")).toBe("false");
-    // The squares beside the figure are a group of toggles, one per concept.
-    const squares = within(screen.getByRole("group", { name: "Concepts" })).getAllByRole("button");
-    expect(squares.map(sq => sq.getAttribute("aria-pressed"))).toEqual(squares.map(() => "false"));
+    // The bar under the figure is a picture, not a control (selecting is the list's).
+    expect(within(hero()).queryByRole("group", { name: "Concepts" })).toBeNull();
   });
 
   it("only one tile menu is open; Esc and an outside press close it", async () => {
@@ -446,30 +464,24 @@ describe("StudyHub", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("hovering a tile never swaps the focus card (no layout jump); the gap shows on the tile", async () => {
+  it("hovering a tile never swaps the focus card (no layout jump); the gap shows on the tile and in the bar", async () => {
     renderHub();
     await hubLoaded();
     const card = screen.getByTestId("focus-card");
-    expect(within(card).getByText("Recursion")).toBeTruthy();
-    // The prerequisite gap is no longer a banner beside the figure: it is the
-    // mark on the concept's own tile (the reason as its tooltip), and a mark
-    // on the block's prerequisite line that OPENS the reason. Neither is in
-    // flow, so neither moves the roadmap when the selection changes.
-    expect(screen.queryByTestId("focus-gap-warning")).toBeNull();
-    expect(within(screen.getByTestId("tile-rec")).getByTitle(/isn't proficient yet/)).toBeTruthy();
-    const gapMark = within(card).getByLabelText(/Recursion · .*isn't proficient yet/);
-    fireEvent.mouseEnter(gapMark.parentElement as HTMLElement);
+    expect(within(card).getByRole("heading", { name: /Recursion$/ })).toBeTruthy();
+    // The prerequisite gap is the mark on the concept's own tile, named for a
+    // screen reader (not a tooltip alone), and the reason in the bar at the
+    // foot of the concept column.
+    expect(within(screen.getByTestId("tile-rec")).getByRole("img", { name: /isn't proficient yet/ })).toBeTruthy();
     expect(within(screen.getByTestId("focus-gap-warning")).getByText(/isn't proficient yet/)).toBeTruthy();
-    fireEvent.mouseLeave(gapMark.parentElement as HTMLElement);
-    expect(screen.queryByTestId("focus-gap-warning")).toBeNull();
     // Hovering another tile used to re-render the card for it, reflowing the
     // roadmap under the pointer.
     fireEvent.mouseEnter(screen.getByTestId("tile-var"));
-    expect(within(card).getByText("Recursion")).toBeTruthy();
+    expect(within(card).getByRole("heading", { name: /Recursion$/ })).toBeTruthy();
     fireEvent.mouseLeave(screen.getByTestId("tile-var"));
     // A click is what moves the focus.
     fireEvent.click(screen.getByTestId("tile-var"));
-    expect(within(screen.getByTestId("focus-card")).getByText("Variables")).toBeTruthy();
+    expect(within(screen.getByTestId("focus-card")).getByRole("heading", { name: /Variables$/ })).toBeTruthy();
   });
 
   it("Add an exam or quiz opens the editor on a new row, ready to type", async () => {
@@ -554,9 +566,9 @@ describe("StudyHub", () => {
     fireEvent.click(within(presets).getByRole("radio", { name: "60 minutes" }));
     await screen.findByRole("button", { name: /Daily goal: 60 minutes/ });
     expect(setStudyDailyGoal).toHaveBeenCalledWith("u1", 60);
-    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: /Daily goal/ })).toBeNull();
     // The sidebar's own line follows the saved goal.
-    expect(screen.getByTestId("daily-goal-compact").textContent).toBe("Daily goal25 of 60 min");
+    expect(screen.getByTestId("daily-goal-compact").textContent).toBe("Today25 of 60 minDaily goal");
   });
 
   it("any other number goes through the custom field", async () => {
@@ -579,11 +591,13 @@ describe("StudyHub", () => {
     renderHub();
     await openGoal();
     fireEvent.click(await screen.findByRole("button", { name: /Daily goal: 40 minutes/ }));
-    fireEvent.keyDown(screen.getByRole("radiogroup"), { key: "Escape" });
-    expect(screen.queryByRole("radiogroup")).toBeNull();
+    // (The tools are a radio group too, outside the dialog.)
+    const goalPresets = { name: /Daily goal/ };
+    fireEvent.keyDown(screen.getByRole("radiogroup", goalPresets), { key: "Escape" });
+    expect(screen.queryByRole("radiogroup", goalPresets)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Daily goal: 40 minutes/ }));
     fireEvent.pointerDown(document.body);
-    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByRole("radiogroup", goalPresets)).toBeNull();
     expect(screen.getByRole("button", { name: /Daily goal: 40 minutes/ })).toBeTruthy();
     expect(setStudyDailyGoal).not.toHaveBeenCalled();
   });
@@ -648,7 +662,7 @@ describe("StudyHub generates the course's topic outline", () => {
     await waitFor(() => expect(console.error).toHaveBeenCalledWith("study checklist refresh failed", expect.anything()));
     // The stale outline the read returned is still what the roadmap shows.
     expect(roadmapText("Programming Fundamentals")).toBeTruthy();
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("47%");
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("1 of 4 concepts ready");
     // A toast is the only `status` once the skeleton is gone.
     expect(screen.queryByRole("status")).toBeNull();
     // The effect re-running (away and back) reads again but does not ask again.
@@ -770,7 +784,8 @@ describe("StudyHub generates the course's topic outline", () => {
 });
 
 describe("StudyHub readiness follows the selected exam", () => {
-  const squares = () => within(within(hero()).getByRole("group", { name: "Concepts" })).getAllByRole("button");
+  /** The hero's bar: a segment per concept. */
+  const squares = () => [...hero().querySelectorAll("[data-level]")];
   /** The legend: only the states the concepts are in, and so their count. */
   const legend = legendShown;
 
@@ -820,9 +835,10 @@ describe("StudyHub readiness follows the selected exam", () => {
     // The outline links concepts to it, so there is no caveat to show.
     await waitFor(() => expect(unlinkedNote()).toBeNull());
     // mean of 60 and 30, not of all four (47)
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("45%");
-    // 10 points over two concepts, not over four (+3%)
-    expect(screen.getByText("+5% this week")).toBeTruthy();
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("0 of 2 concepts ready");
+    // Two left, ten days out: the pace (never a countdown), and no forecast
+    // while the exam-day read has nothing to say.
+    expect(screen.getByTestId("readiness-pace").textContent).toBe("One concept every five days gets you to all 2.");
     expect(squares()).toHaveLength(2);
     expect(legend()).toEqual(["1 learning", "1 struggling"]);
 
@@ -830,7 +846,7 @@ describe("StudyHub readiness follows the selected exam", () => {
     // (Recursion), and the legend still filters the roadmap.
     for (const id of ["loop", "rec"]) expect(screen.getByTestId(`tile-${id}`)).toBeTruthy();
     for (const id of ["var", "arr"]) expect(screen.queryByTestId(`tile-${id}`)).toBeNull();
-    expect(within(screen.getByTestId("focus-card")).getByText("Recursion")).toBeTruthy();
+    expect(within(screen.getByTestId("focus-card")).getByRole("heading", { name: /Recursion$/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^1\s*Learning$/i }));
     expect(screen.getByTestId("tile-loop").dataset.dim).toBeUndefined();
     expect(screen.getByTestId("tile-rec").dataset.dim).toBe("true");
@@ -841,8 +857,9 @@ describe("StudyHub readiness follows the selected exam", () => {
     expect(screen.getByText("Ready for Quiz 3")).toBeTruthy();
     expect(unlinkedNote()!.textContent).toBe("No topics are linked to Quiz 3 yet.");
     expect(screen.queryByText("Ready for Exam 2")).toBeNull();
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("47%");
-    expect(screen.getByText("+3% this week")).toBeTruthy();
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("1 of 4 concepts ready");
+    // Nothing linked: no pace for a figure that is not the quiz's own.
+    expect(screen.queryByTestId("readiness-pace")).toBeNull();
     expect(squares()).toHaveLength(4);
     expect(legend()).toEqual(["1 mastered", "1 learning", "1 struggling", "1 not started"]);
     for (const id of ["var", "loop", "rec", "arr"]) expect(screen.getByTestId(`tile-${id}`)).toBeTruthy();
@@ -860,7 +877,7 @@ describe("StudyHub readiness follows the selected exam", () => {
     await pickExam2();
     expect(selectedScope().map(b => b.textContent)).toEqual(["Exam 2Wed, Nov 18"]);
     await waitFor(() => expect(unlinkedNote()!.textContent).toBe("No topics are linked to Exam 2 yet."));
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("47%"); // mean of 96, 60, 30, 0
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("1 of 4 concepts ready"); // mean of 96, 60, 30, 0
     expect(squares()).toHaveLength(4);
     expect(legend()).toEqual(["1 mastered", "1 learning", "1 struggling", "1 not started"]);
   });
@@ -876,7 +893,7 @@ describe("StudyHub readiness follows the selected exam", () => {
     renderHub();
     expect(await hubLoaded()).toBeTruthy();
     // All concepts is the whole course: it needs no outline to say what it covers.
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("47%");
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("1 of 4 concepts ready");
     await pickExam2();
     // Not the whole course's 47% under the exam's name, nor a note that
     // nothing is linked to it: the outline that would say is still being read.
@@ -886,9 +903,9 @@ describe("StudyHub readiness follows the selected exam", () => {
     expect(screen.getByTestId("focus-pending")).toHaveAttribute("aria-busy", "true");
 
     await act(async () => land());
-    await waitFor(() => expect(screen.getByTestId("readiness-pct").textContent).toBe("45%")); // mean of 60 and 30
+    await waitFor(() => expect(screen.getByTestId("readiness-pct").textContent).toBe("0 of 2 concepts ready")); // mean of 60 and 30
     expect(unlinkedNote()).toBeNull();
-    expect(within(screen.getByTestId("focus-card")).getByText("Recursion")).toBeTruthy();
+    expect(within(screen.getByTestId("focus-card")).getByRole("heading", { name: /Recursion$/ })).toBeTruthy();
     expect(screen.queryByTestId("focus-pending")).toBeNull();
   });
 });
@@ -923,7 +940,7 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
     renderHub();
     await pickExam2();
     // The hero says how many concepts are on the exam; the list is labelled for it.
-    expect(screen.getByTestId("readiness-meta").textContent).toBe("Wed, Nov 18 · 2 concepts");
+    expect(screen.getByTestId("readiness-meta").textContent).toBe("Wed, Nov 18");
     expect(within(conceptList()).getByRole("heading", { level: 2 }).textContent).toBe("On this exam");
     expect(tiles()).toEqual(["loop", "rec"]);
     // Variables' column has nothing on the exam, so it is not shown; the two
@@ -932,7 +949,7 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
     settled();
     // What is shown still works as before.
     fireEvent.click(screen.getByTestId("tile-loop"));
-    expect(within(screen.getByTestId("focus-card")).getByText("Loops")).toBeTruthy();
+    expect(within(screen.getByTestId("focus-card")).getByRole("heading", { name: /Loops$/ })).toBeTruthy();
     fireEvent.click(screen.getByTestId("tile-actions-rec"));
     expect(within(screen.getByTestId("tile-rec")).getByRole("menu")).toBeTruthy();
   });
@@ -941,7 +958,7 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
     linkExam2("loop");
     renderHub();
     await pickExam2();
-    expect(screen.getByTestId("readiness-meta").textContent).toBe("Wed, Nov 18 · 1 concept");
+    expect(screen.getByTestId("readiness-meta").textContent).toBe("Wed, Nov 18");
     expect(tiles()).toEqual(["loop"]);
   });
 
@@ -975,12 +992,12 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
     fireEvent.click(scope(/Quiz 3/));
     fireEvent.click(screen.getByTestId("tile-var"));
     expect(pressed("var")).toBe("true");
-    expect(within(screen.getByTestId("focus-card")).getByText("Variables")).toBeTruthy();
+    expect(within(screen.getByTestId("focus-card")).getByRole("heading", { name: /Variables$/ })).toBeTruthy();
     fireEvent.click(scope(/Exam 2/));
     expect(screen.queryByTestId("tile-var")).toBeNull();
     // Up Next is the exam's queue again, not the concept that is no longer shown.
-    expect(within(screen.getByTestId("focus-card")).getByText("Up Next")).toBeTruthy();
-    expect(within(screen.getByTestId("focus-card")).getByText("Recursion")).toBeTruthy();
+    expect(within(screen.getByTestId("focus-card")).getByText("Do this next")).toBeTruthy();
+    expect(within(screen.getByTestId("focus-card")).getByRole("heading", { name: /Recursion$/ })).toBeTruthy();
     expect(tiles().map(pressed)).toEqual(["false", "false"]);
   });
 
@@ -1006,11 +1023,11 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
     expect(screen.getByText("Exam 1 coverage")).toBeTruthy();
     expect(screen.queryByText(/^Ready for/)).toBeNull();
     expect(screen.queryByTestId("readiness-unlinked-note")).toBeNull();
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("78%"); // mean of 96 and 60
-    expect(screen.getByTestId("readiness-meta").textContent).toBe("Sun, Nov 1 · 2 concepts");
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("1 of 2 concepts ready"); // mean of 96 and 60
+    expect(screen.getByTestId("readiness-meta").textContent).toBe("Sun, Nov 1");
     expect(tiles()).toEqual(["var", "loop"]);
     // Up Next is Loops, the one concept on it still to master.
-    expect(within(screen.getByTestId("focus-card")).getByText("Loops")).toBeTruthy();
+    expect(within(screen.getByTestId("focus-card")).getByRole("heading", { name: /Loops$/ })).toBeTruthy();
   });
 
   it("shows the whole course when no exam is selected at all", async () => {
@@ -1018,7 +1035,8 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
     linkExam2("loop", "rec");
     renderHub();
     await screen.findByText("CS101 Mastery");
-    expect(screen.getByTestId("readiness-meta").textContent).toBe("4 concepts");
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("1 of 4 concepts ready");
+    expect(screen.queryByTestId("readiness-meta")).toBeNull();
     expect(within(conceptList()).getByRole("heading", { level: 2 }).textContent).toBe("Concepts");
     expect(screen.queryByTestId("readiness-unlinked-note")).toBeNull();
     expect(tiles()).toEqual(["arr", "var", "loop", "rec"]); // by depth, then name
@@ -1030,11 +1048,11 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
     renderHub();
     await pickExam2();
     const card = () => screen.getByTestId("focus-card");
-    expect(within(card()).getByText("Up Next")).toBeTruthy();
-    expect(within(card()).getByText("Loops")).toBeTruthy();
-    expect(within(card()).queryByText("Recursion")).toBeNull();
-    expect(within(card()).getByRole("link", { name: "Start quiz" }).getAttribute("href")).toContain("concept=loop");
-    expect(within(card()).getByRole("link", { name: "Review 1 flashcard" }).getAttribute("href"))
+    expect(within(card()).getByText("Do this next")).toBeTruthy();
+    expect(within(card()).getByRole("heading", { name: "Keep going on Loops" })).toBeTruthy();
+    expect(within(card()).queryByText(/Recursion/)).toBeNull();
+    expect(within(card()).getByRole("link", { name: "Start a quiz on Loops" }).getAttribute("href")).toContain("concept=loop");
+    expect(within(card()).getByRole("link", { name: "flashcards" }).getAttribute("href"))
       .toBe("/flashcards?course=c1&concepts=Loops&start=1");
     expect(screen.queryByTestId("focus-fallback-note")).toBeNull();
     // The roadmap's "Next" mark is the same concept.
@@ -1042,8 +1060,8 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
 
     // Quiz 3 has nothing linked, so its Up Next is the course's: Recursion.
     fireEvent.click(scope(/Quiz 3/));
-    expect(within(card()).getByText("Recursion")).toBeTruthy();
-    expect(within(card()).getByRole("link", { name: "Start quiz" }).getAttribute("href")).toContain("concept=rec");
+    expect(within(card()).getByRole("heading", { name: "Clear up Recursion" })).toBeTruthy();
+    expect(within(card()).getByRole("link", { name: "Start a quiz on Recursion" }).getAttribute("href")).toContain("concept=rec");
     expect(within(screen.getByTestId("tile-rec")).getByText("Next")).toBeTruthy();
     expect(within(screen.getByTestId("tile-loop")).queryByText("Next")).toBeNull();
     expect(screen.queryByTestId("focus-fallback-note")).toBeNull();
@@ -1057,14 +1075,14 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
     expect(screen.getByTestId("focus-fallback-note").textContent)
       .toBe("Everything on Exam 2 is proficient. From the rest of the course:");
     expect(within(card).getByTestId("focus-fallback-note")).toBeTruthy();
-    expect(within(card).getByText("Up Next")).toBeTruthy();
-    expect(within(card).getByText("Recursion")).toBeTruthy();
+    expect(within(card).getByText("Do this next")).toBeTruthy();
+    expect(within(card).getByRole("heading", { name: /Recursion$/ })).toBeTruthy();
     // The roadmap is the exam's one concept; what is up next is not on it.
     expect(tiles()).toEqual(["var"]);
     // A clicked concept is not "from the rest of the course"; the line keeps
     // its first half, so the block does not change height.
     fireEvent.click(screen.getByTestId("tile-var"));
-    expect(within(screen.getByTestId("focus-card")).getByText("Variables")).toBeTruthy();
+    expect(within(screen.getByTestId("focus-card")).getByRole("heading", { name: /Variables$/ })).toBeTruthy();
     expect(screen.getByTestId("focus-fallback-note").textContent).toBe("Everything on Exam 2 is proficient.");
   });
 
@@ -1092,14 +1110,14 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
       const section = hero();
       const figure = screen.getByTestId("readiness-pct");
       const card = screen.getByTestId("focus-card");
-      expect(figure.textContent).toBe("47%");
+      expect(figure.textContent).toBe("1 of 4 concepts ready");
 
       // From All concepts to an exam is a change of exam too.
       await pickExam2();
       expect(hero()).toBe(section);
       expect(screen.getByTestId("readiness-pct")).toBe(figure);
       expect(screen.getByTestId("focus-card")).toBe(card);
-      expect(figure.textContent).toBe("45%");
+      expect(figure.textContent).toBe("0 of 2 concepts ready");
       expect(screen.queryByText(COURSE_READINESS)).toBeNull();
       expect(legendCounts()).toEqual(["1 learning", "1 struggling"]);
 
@@ -1109,23 +1127,23 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
       expect(screen.getByTestId("readiness-pct")).toBe(figure);
       expect(screen.getByTestId("focus-card")).toBe(card);
       // Reduced motion (this suite): the new values are there at once.
-      expect(figure.textContent).toBe("78%");
+      expect(figure.textContent).toBe("1 of 2 concepts ready");
       expect(screen.getByText("Exam 1 coverage")).toBeTruthy();
       expect(screen.queryByText("Ready for Exam 2")).toBeNull();
       expect(legendCounts()).toEqual(["1 mastered", "1 learning"]);
-      expect(within(card).getByText("Loops")).toBeTruthy();
-      expect(within(card).queryByText("Recursion")).toBeNull();
+      expect(within(card).getByRole("heading", { name: /Loops$/ })).toBeTruthy();
+      expect(within(card).queryByRole("heading", { name: /Recursion$/ })).toBeNull();
 
       tab(/Quiz 3/);
       expect(screen.getByTestId("readiness-pct")).toBe(figure);
-      expect(figure.textContent).toBe("47%");
+      expect(figure.textContent).toBe("1 of 4 concepts ready");
       expect(screen.getByText("Ready for Quiz 3")).toBeTruthy();
       expect(legendCounts()).toEqual(["1 mastered", "1 learning", "1 struggling", "1 not started"]);
 
       // And back to the whole course, on the same nodes.
       tab(/All concepts/);
       expect(screen.getByTestId("readiness-pct")).toBe(figure);
-      expect(figure.textContent).toBe("47%");
+      expect(figure.textContent).toBe("1 of 4 concepts ready");
       expect(screen.getByText(COURSE_READINESS)).toBeTruthy();
       expect(screen.queryByTestId("readiness-unlinked-note")).toBeNull();
       // Nothing of the switch is left in the band or the block either.
@@ -1144,13 +1162,13 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
       tab(/All concepts/);
       tab(/Exam 2/);
       tab(/Exam 1/);
-      expect(selectedScope().map(b => b.textContent)).toEqual(["Exam 1Sun, Nov 178%"]);
-      expect(screen.getByTestId("readiness-pct").textContent).toBe("78%");
+      expect(selectedScope().map(b => b.textContent)).toEqual(["Exam 1Sun, Nov 11 of 2"]);
+      expect(screen.getByTestId("readiness-pct").textContent).toBe("1 of 2 concepts ready");
       expect(screen.getByText("Exam 1 coverage")).toBeTruthy();
       expect(legendCounts()).toEqual(["1 mastered", "1 learning"]);
       expect(tiles()).toEqual(["var", "loop"]);
-      expect(screen.getByTestId("readiness-meta").textContent).toBe("Sun, Nov 1 · 2 concepts");
-      expect(within(screen.getByTestId("focus-card")).getByText("Loops")).toBeTruthy();
+      expect(screen.getByTestId("readiness-meta").textContent).toBe("Sun, Nov 1");
+      expect(within(screen.getByTestId("focus-card")).getByRole("heading", { name: /Loops$/ })).toBeTruthy();
       // One row selected, one of each label, no copies left anywhere.
       expect(selectedScope()).toHaveLength(1);
       expect(document.querySelectorAll("[inert]")).toHaveLength(0);
@@ -1174,7 +1192,7 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
       await screen.findByTestId("tile-lim");
       expect(hero()).not.toBe(section);
       expect(screen.getByTestId("readiness-pct")).not.toBe(figure);
-      expect(screen.getByTestId("readiness-pct").textContent).toBe("50%");
+      expect(screen.getByTestId("readiness-pct").textContent).toBe("0 of 1 concept ready");
     });
   });
 
@@ -1238,20 +1256,20 @@ describe("StudyHub with motion on (a fake animation clock)", () => {
     await pickExam2();
     await finish(); // whatever the load and the pick set going
     expect(copies()).toEqual([]);
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("45%");
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("0 of 2 concepts ready");
 
     tab(/Exam 1/);
-    // The figure has not moved yet; the new label is in, the old one is a copy on its way out.
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("45%");
+    // The count is the new exam's at once; the new label is in, the old one is a copy on its way out.
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("1 of 2 concepts ready");
     const texts = copies().map(c => c.textContent);
     expect(texts).toContain("Ready for Exam 2");
-    // The date and count line changed, the legend's "1 struggling" went (the
-    // legend shows only the states the concepts are in), Recursion's square
-    // went, and so did the Up Next body and the concept group that held it.
+    // The date changed, the pace went (Exam 1 is past), the legend's "1
+    // struggling" went (the legend shows only the states the concepts are
+    // in), and so did the Up Next body and the concept group that held Recursion.
     expect(copies()).toHaveLength(6);
-    expect(texts).toContain("Wed, Nov 18 · 2 concepts");
+    expect(texts).toContain("Wed, Nov 18");
+    expect(texts).toContain("One concept every five days gets you to all 2.");
     expect(texts.filter(t => /^\d+ (mastered|learning|struggling|not started)$/.test(t ?? ""))).toEqual(["1 struggling"]);
-    expect(copies().filter(c => c.getAttribute("aria-label") === "Recursion · Struggling")).toHaveLength(1);
     expect(texts.filter(t => t?.includes("Recursion")).length).toBe(2);
     expect(screen.getAllByText("Exam 1 coverage")).toHaveLength(1);
     // Recursion left the roadmap: its copy carries no test id, and the live tiles are the exam's.
@@ -1288,7 +1306,7 @@ describe("StudyHub with motion on (a fake animation clock)", () => {
 
     await finish();
     expect(copies()).toEqual([]);
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("78%");
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("1 of 2 concepts ready");
     expect(screen.getAllByText("Exam 1 coverage")).toHaveLength(1);
     expect(screen.queryByText("Ready for Exam 2")).toBeNull();
   });
@@ -1317,10 +1335,10 @@ describe("StudyHub with motion on (a fake animation clock)", () => {
     expect(lastSwitch.length).toBeGreaterThan(0);
     await finish();
     expect(copies()).toEqual([]);
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("78%");
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("1 of 2 concepts ready");
     expect(screen.getByText("Exam 1 coverage")).toBeTruthy();
     expect(screen.getAllByTestId(/^tile-(?!actions-)/).map(t => t.getAttribute("data-testid"))).toEqual(["tile-var", "tile-loop"]);
-    expect(selectedScope().map(b => b.textContent)).toEqual(["Exam 1Sun, Nov 178%"]);
+    expect(selectedScope().map(b => b.textContent)).toEqual(["Exam 1Sun, Nov 11 of 2"]);
   });
 });
 
@@ -1340,21 +1358,21 @@ describe("StudyHub shows only what its data backs", () => {
     renderHub();
     await hubLoaded();
     await waitFor(() => expect(getStudyNext).toHaveBeenCalledWith("u1", "c1"));
-    await waitFor(() => expect(within(screen.getByTestId("focus-card")).getByText("Arrays")).toBeTruthy());
-    expect(within(screen.getByTestId("focus-card")).getByText("Up Next")).toBeTruthy();
+    await waitFor(() => expect(within(screen.getByTestId("focus-card")).getByRole("heading", { name: /Arrays$/ })).toBeTruthy());
+    expect(within(screen.getByTestId("focus-card")).getByText("Do this next")).toBeTruthy();
   });
 
   it("a tile's ... tooltip names what its menu offers", async () => {
     renderHub();
     await hubLoaded();
-    expect(screen.getByTestId("tile-actions-loop").getAttribute("title")).toBe("Quiz or flashcards for this concept");
+    expect(screen.getByTestId("tile-actions-loop").getAttribute("title")).toBe("Quiz, flashcards or Clov for this concept");
     cleanup();
 
     flagState.hideQuiz = true;
     try {
       renderHub();
       await hubLoaded();
-      expect(screen.getByTestId("tile-actions-loop").getAttribute("title")).toBe("Flashcards for this concept");
+      expect(screen.getByTestId("tile-actions-loop").getAttribute("title")).toBe("Flashcards or Clov for this concept");
     } finally {
       flagState.hideQuiz = false;
     }
@@ -1384,7 +1402,7 @@ describe("StudyHub shows only what its data backs", () => {
     renderHub();
     await hubLoaded();
     // The server's default until a read answers.
-    expect(screen.getByTestId("daily-goal-compact").textContent).toBe("Daily goal0 of 30 min");
+    expect(screen.getByTestId("daily-goal-compact").textContent).toBe("Today0 of 30 minDaily goal");
     fireEvent.click(screen.getByTestId("daily-goal-compact"));
     fireEvent.click(screen.getByRole("button", { name: /Daily goal: 30 minutes/ }));
     fireEvent.click(screen.getByRole("radio", { name: "60 minutes" }));
@@ -1399,7 +1417,7 @@ describe("StudyHub shows only what its data backs", () => {
     ] });
     renderHub();
     await hubLoaded();
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("47%");
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("1 of 4 concepts ready");
     // The card still counts toward its concept; only its date is unreadable.
     fireEvent.click(screen.getByTestId("tile-actions-loop"));
     expect(within(screen.getByRole("menu")).getByRole("menuitem", { name: "1 Flashcards" })).toBeTruthy();
@@ -1409,15 +1427,16 @@ describe("StudyHub shows only what its data backs", () => {
     vi.mocked(api.getGraph).mockResolvedValue({ nodes: [], edges: [], stats: {} });
     renderHub();
     await hubLoaded();
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("–");
-    expect(screen.queryByText("0%")).toBeNull();
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("No concepts yet");
+    expect(screen.queryByText(/^0 of/)).toBeNull();
     // No number to qualify, so no note about the exam either.
     expect(screen.queryByTestId("readiness-unlinked-note")).toBeNull();
     // Nothing to draw or filter either; the block beside it says why.
     const band = hero();
     expect(within(band).queryByRole("img")).toBeNull();
     expect(within(band).queryByRole("button", { name: /Mastered/ })).toBeNull();
-    expect(within(band).getByText("No concepts yet")).toBeTruthy();
+    expect(within(band).getByTestId("focus-empty").textContent).toContain("Upload course material in the Library");
+    expect(within(band).getByRole("link", { name: "Open the Library" }).getAttribute("href")).toBe("/library");
   });
 
   it("this week's trend is the server's week_delta, not the sum of the five events it sends", async () => {
@@ -1433,7 +1452,7 @@ describe("StudyHub shows only what its data backs", () => {
     renderHub();
     await hubLoaded();
     // 0.3 over two concepts = +15 points; the five events alone would say +13.
-    expect(screen.getByText("+15% this week")).toBeTruthy();
+    expect(screen.getByTestId("readiness-pace").textContent).toBe("Up 15% this week.");
   });
 
   it("cards made for another course's same-named concept are not counted or listed here", async () => {
@@ -1454,9 +1473,9 @@ describe("StudyHub shows only what its data backs", () => {
     renderHub();
     // No exam to speak for: the course's own mastery, and every other panel.
     expect(await screen.findByText("CS101 Mastery")).toBeTruthy();
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("47%");
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("1 of 4 concepts ready");
     // All concepts is the one row; adding an exam is still offered, editing none is not.
-    expect(within(screen.getByRole("navigation", SCOPES)).getAllByRole("button").map(b => b.textContent)).toEqual(["All concepts4 concepts47%"]);
+    expect(within(screen.getByRole("navigation", SCOPES)).getAllByRole("button").map(b => b.textContent)).toEqual(["All concepts4 concepts1 of 4"]);
     expect(screen.queryByRole("heading", { name: "Exams" })).toBeNull();
     expect(screen.getByRole("button", { name: "Add an exam or quiz" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Edit dates" })).toBeNull();
@@ -1536,7 +1555,7 @@ describe("StudyHub saves exams and deadlines", () => {
     // The label is the exam's from the first paint, so it is the caveat going
     // away that marks the re-read landing — not the label changing.
     await waitFor(() => expect(unlinkedNote()).toBeNull());
-    expect(screen.getByTestId("readiness-pct").textContent).toBe("60%");
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("0 of 1 concept ready");
     expect(vi.mocked(getTopicChecklist).mock.calls.map(c => c[1])).toEqual(["c1", "c1"]);
   });
 
@@ -1610,5 +1629,67 @@ describe("StudyHub never shows an older outline over a newer one", () => {
     expect(roadmapText("Old Unit")).toBeNull();
     expect(roadmapText("Programming Fundamentals")).toBeTruthy();
     expect(refreshTopicChecklist).toHaveBeenCalledTimes(1); // and it is not asked for again
+  });
+});
+
+describe("StudyHub's Pick up row and exam-day forecast", () => {
+  it("offers the unfinished quiz, the guide part read and the last Clov chat, each a whole-card link", async () => {
+    vi.mocked(fetchQuizV2Resume).mockResolvedValue({
+      session: { id: "s9", title: null } as never, progress: { answered: 2, total: 8 }, concepts: [{ concept_id: "loop", name: "Loops" }] as never,
+    });
+    vi.mocked(listGuides).mockResolvedValue({ guides: [{
+      id: "g1", title: "CS101 guide", course_id: "c1", scope_kind: "course", scope_label: "Whole course", status: "ready",
+      generated_at: "2026-11-01T12:00:00Z", created_at: "2026-11-01T12:00:00Z", saved_at: null, new_materials: 0, goal: "exam_prep", depth: "standard",
+      bars: [{ title: "Loops", tier: "learning", weight: 1, read: true }, { title: "Recursion", tier: "struggling", weight: 1, read: false }],
+      counts: { sections: 2, blocks: 4, practice: 1, minutes: 8 },
+    }] as never });
+    vi.mocked(api.getSessions).mockResolvedValue({ sessions: [
+      { id: "t1", topic: "Recursion help", mode: "socratic", course_id: "c1", started_at: new Date(2026, 10, 7, 9).toISOString(), ended_at: null, message_count: 4, is_active: false },
+      { id: "t0", topic: "Other course", mode: "socratic", course_id: "c2", started_at: new Date(2026, 10, 8, 9).toISOString(), ended_at: null, message_count: 4, is_active: false },
+    ] } as never);
+    renderHub();
+    await hubLoaded();
+    const row = await screen.findByRole("region", { name: "Pick up where you left off" });
+    await waitFor(() => expect(within(row).getAllByRole("link")).toHaveLength(3));
+    expect(within(row).getByRole("link", { name: "Resume: Loops quiz" }).getAttribute("href")).toMatch(/^\/quiz\/session\/s9\?/);
+    expect(within(row).getByRole("link", { name: "Continue: CS101 guide" }).textContent).toContain("Section 2 of 2");
+    expect(within(row).getByRole("link", { name: "Open: Recursion help" }).getAttribute("href")).toBe("/learn?resume=t1");
+    // The guide is the Study guide card's status line too.
+    expect(screen.getByTestId("study-tool-status-guide").textContent).toBe("Section 2 of 2");
+    expect(fetchQuizV2Resume).toHaveBeenCalledWith("u1", "c1");
+  });
+
+  it("leaves the row out with nothing open, and reads no quiz or chat that is hidden", async () => {
+    vi.mocked(listAttempts).mockResolvedValue({ total: 0, limit: 100, offset: 0, attempts: [] });
+    flagState.hideQuiz = true;
+    flagState.flags = { hide_tutor: "on" };
+    try {
+      renderHub();
+      await hubLoaded();
+      expect(screen.queryByRole("region", { name: "Pick up where you left off" })).toBeNull();
+      expect(fetchQuizV2Resume).not.toHaveBeenCalled();
+      expect(api.getSessions).not.toHaveBeenCalled();
+    } finally {
+      flagState.hideQuiz = false;
+      flagState.flags = {};
+    }
+  });
+
+  it("says what would fade by exam day, from the exam's own forecast", async () => {
+    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({ topics: [
+      topic("t-var", "Variables", null, "var", ["e2"]),
+      topic("t-loop", "Loops", null, "loop", ["e2"]),
+    ], needs_refresh: false }) as never);
+    vi.mocked(getStudyReadiness).mockResolvedValue({
+      assessment_id: "e2", title: "Exam 2", date: iso(18), exam_at: iso(18), readiness: 0.7, readiness_on_exam_day: 0.5,
+      concepts: [{ node_id: "var", skill: 0.96, skill_on_exam_day: 0.7 }, { node_id: "loop", skill: 0.6, skill_on_exam_day: 0.5 }],
+    });
+    renderHub();
+    await hubLoaded();
+    await pickExam2();
+    await waitFor(() => expect(screen.getByTestId("readiness-pace").textContent).toBe(
+      "One concept every ten days gets you to all 2. If you stopped now, reviews would fade to about 0 of 2 by exam day.",
+    ));
+    expect(getStudyReadiness).toHaveBeenCalledWith("u1", "c1", "e2");
   });
 });

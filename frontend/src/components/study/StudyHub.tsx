@@ -18,13 +18,19 @@
  *                        course has no current outline (routes/topic_checklist.py)
  *   exam coverage ...... the same checklist (`assessment_concepts`)
  *
- * Layout (2026-12, "2b"): the Study sidebar (title, course, what the page is
- * about, the daily goal) beside the main column: the green hero (readiness
- * and Up Next), then the concept list beside the study tools. The sidebar is
- * the Tutor's kind (./shell/StudyFrame.tsx): it hides, and collapses on its
- * own when the frame is too narrow for both. The study tools leave for
- * pages of their own (@/lib/toolHrefs): Study Guide -> /study/guide,
- * Flashcards -> /flashcards, Quiz -> /quiz.
+ *   exam forecast ...... getStudyReadiness (A159), for an exam still ahead
+ *   unfinished quiz .... fetchQuizV2Resume; Clov chats .... getSessions
+ *
+ * Layout (design "Direction A", 2026-12-11): the Study sidebar (title, course,
+ * what the page is about, the daily goal) beside the main column: the green
+ * hero (readiness for the selected exam, the pace and exam-day forecast, and
+ * one "Do this next"), "Pick up where you left off", then the concept list
+ * (its foot a bar on the selected concept) beside "Or study your own way"
+ * (four radio cards and one Start). The sidebar is the Tutor's kind
+ * (./shell/StudyFrame.tsx): it hides, and collapses on its own when the frame
+ * is too narrow for both. On a computer the page fits the window and the
+ * concept list scrolls in its column. Every way out leaves through the hub's
+ * fade (useToolNav `leaveTo`) on a real link.
  */
 import React from "react";
 import { useFlagMap } from "@/context/FlagsContext";
@@ -32,20 +38,34 @@ import { useUser } from "@/context/UserContext";
 import type { EnrolledCourse } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import type { StudyNext } from "@/lib/studyApi";
+import { studyHref } from "@/lib/toolHrefs";
 import type { AssessmentConcepts, ChecklistTopic } from "@/lib/topicChecklistApi";
 import { ConceptList } from "./ConceptList";
 import { DatesEditorModal } from "./DatesEditorModal";
-import { FocusCard, FocusEmpty } from "./FocusCard";
-import { assessmentsForCourse, cardsFor, readinessMeta, upcomingOf, type FlashcardRow } from "./hubModel";
-import { ReadinessHero } from "./ReadinessHero";
+import { forecastCount, forecastLine, paceLine, trendLine } from "./heroModel";
+import { assessmentsForCourse, cardsFor, upcomingOf, type FlashcardRow } from "./hubModel";
+import { PickUpRow } from "./PickUpRow";
+import { chatItem, guideItem, lastQuizItem, pickUpItems, quizResumeItem } from "./pickUpModel";
+import { SelectedConceptBar } from "./SelectedConceptBar";
+import { shownStudyTools } from "./setup";
+import { clovSetup, clovShown } from "./setup/clov";
+import { clovStatusLine, useClovActivity } from "./setup/clovActivity";
+import { useToolSettings } from "./setup/toolSettings";
+import type { ToolContext } from "./setup/types";
 import s from "./StudyHub.module.css";
 import { StudyHubSkeleton } from "./StudyHubSkeleton";
+import { DoThisNext, DoThisNextEmpty, StudyHero } from "./StudyHero";
 import { StudyShell } from "./shell/StudyShell";
-import { StudyTools } from "./StudyTools";
+import { StudyToolPicker } from "./StudyToolPicker";
+import { daysTo, fmtDow } from "./studyModel";
+import { cardsStatus, conceptsInScope, guideStatus, lastQuiz, pickGuide, quizStatus, tileLinks, toolPages } from "./tiles";
 import { useDatesEditor, useSelectAddedExam } from "./useDatesEditor";
 import { COURSE_PICKED, examPicked, useHubState, type HubState, type SetHub } from "./useHubState";
 import { useHubView } from "./useHubView";
-import { useConceptGraph, useCourseOutline, useStudyNext, useStudyRecords, type StudyGraph, type StudyRecords } from "./useStudyData";
+import {
+  useConceptGraph, useCourseOutline, useExamReadiness, useQuizResume, useStudyNext, useStudyRecords,
+  type StudyGraph, type StudyRecords,
+} from "./useStudyData";
 import { useToolNav, type ToolNav } from "./useToolNav";
 
 export interface StudyHubProps {
@@ -74,7 +94,8 @@ export function StudyHub({ courses, coursesReady = true, semester, semesterReady
   // shown only once the flags are in and it is not hidden.
   const { flags, ready: flagsReady } = useFlagMap();
   const quizShown = flagsReady && flags.hide_quiz !== "on";
-  const tutorShown = flagsReady && flags.hide_tutor !== "on";
+  const tutorShown = clovShown(flags, flagsReady);
+  const libraryShown = flagsReady && flags.hide_library !== "on";
   const { userId } = useUser();
   const today = React.useMemo(() => todayProp ?? new Date(), [todayProp]);
 
@@ -100,7 +121,7 @@ export function StudyHub({ courses, coursesReady = true, semester, semesterReady
 
   return (
     <HubPage courses={courses} course={course} onPickCourse={pickCourse} userId={userId} today={today} isMobile={isMobile} quizShown={quizShown}
-      tutorShown={tutorShown}
+      tutorShown={tutorShown} libraryShown={libraryShown}
       graph={graph} cards={cards} records={records} outline={outline} links={links} outlineReady={outlineReady} reloadOutline={reloadOutline}
       learnerNext={learnerNext} st={st} set={set} closeTileMenu={closeTileMenu} reviewModals={reviewModals} />
   );
@@ -132,6 +153,7 @@ function HubPage(props: {
   isMobile: boolean;
   quizShown: boolean;
   tutorShown: boolean;
+  libraryShown: boolean;
   graph: StudyGraph;
   cards: FlashcardRow[];
   records: StudyRecords;
@@ -185,39 +207,97 @@ function HubPage(props: {
   );
 }
 
-/** The hero, then the concept list beside the study tools. */
-function MainColumn(props: React.ComponentProps<typeof HubPage> & { view: ReturnType<typeof useHubView>; nav: ToolNav }) {
-  const { course, today, quizShown, tutorShown, st, set, view, nav } = props;
-  const cid = course.course_id;
+type MainProps = React.ComponentProps<typeof HubPage> & { view: ReturnType<typeof useHubView>; nav: ToolNav };
+
+/** What the hero's line under the bar says: the pace and the exam-day
+ *  forecast for an exam ahead, this week's change for the whole course. */
+function useHeroLines(props: MainProps): string[] {
+  const { view, today, userId, course } = props;
+  const ahead = view.exam && daysTo(view.exam.iso, today) >= 0 && view.scope ? view.exam : null;
+  const forecastRead = useExamReadiness(userId, course.course_id, ahead?.id ?? null);
+  if (!view.exam) return [trendLine(view.ready.trend)].filter((x): x is string => !!x);
+  const forecast = view.scope ? forecastCount(forecastRead, view.scope.ids) : null;
+  return [paceLine(view.count, ahead, today), forecastLine(view.count, forecast)].filter((x): x is string => !!x);
+}
+
+/** The hero: readiness on the left, "Do this next" on the right. */
+function Hero(props: MainProps & { toolLinks: ReturnType<typeof tileLinks> }) {
+  const { course, quizShown, tutorShown, libraryShown, st, set, view, nav, toolLinks } = props;
+  const lines = useHeroLines(props);
   const { focus } = view;
-  // The count is the exam's own only once the outline says what it covers.
-  const meta = readinessMeta(view.exam, view.band.concepts.length, !!view.scope && !view.scopePending, today);
+  const scopeIds = view.scope ? conceptsInScope(view.topics, view.scope).map(t => t.id) : null;
   return (
-    // Its own container: the hero splits in two, and the list sits beside the
-    // tools, once THIS column is wide enough.
-    // On a computer the column is the window's height (StudyShell `fit`): the
-    // concept list and the tools scroll inside their own columns, so a long
-    // course never pushes the rest of the page out of view.
-    <div className="@container/main flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-      {/* Re-keyed on the course only: a course change turns the page (the
-          entrance), a change of exam is tweened in place (useFlip). */}
-      <ReadinessHero key={cid} scopeKey={view.exam?.id ?? ""} label={view.band.label} meta={meta} note={view.band.note}
-        concepts={view.band.concepts} ready={view.ready} selectedId={view.sel?.id ?? null} level={st.lvl}
-        onSelect={id => set({ topic: id })} onLevel={lvl => set({ lvl })}>
-        {focus
-          ? <FocusCard concept={focus} upNext={focus.id === view.rec?.id} masteredExam={view.masteredExam} prereqs={view.focusPrereqs}
-              cardCount={cardsFor(view.cardCount, focus.name)} quizShown={quizShown} tutorShown={tutorShown} nav={nav} />
-          : <FocusEmpty hasConcepts={view.topics.length > 0} pending={view.scopePending} />}
-      </ReadinessHero>
-      {/* The tools on the left, the concepts on the right (owner, 2026-12-10). */}
-      <div className="grid gap-6 pt-3 @3xl/main:min-h-0 @3xl/main:flex-1 @3xl/main:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] @3xl/main:grid-rows-[minmax(0,1fr)]">
-        <div className={cn(s.noScrollbar, "min-w-0 @3xl/main:-mr-2 @3xl/main:min-h-0 @3xl/main:overflow-y-auto @3xl/main:pr-2")}>
-          {/* No Review box (owner, 2026-12-10): Quiz, Flashcards, Study guide. */}
-          <StudyTools nav={nav} quizShown={quizShown} courseId={cid} courseLabel={view.label} topics={view.topics} scope={view.scope}
-            exam={view.exam} records={props.records} cardCount={view.cardCount} learnerNext={props.learnerNext} today={today} />
-          {props.reviewModals}
-        </div>
-        <div className={cn(s.scaled, "flex min-w-0 flex-col gap-4 @3xl/main:min-h-0")}>
+    // Re-keyed on the course only: a course change turns the page (the
+    // entrance), a change of exam is tweened in place (useFlip).
+    <StudyHero key={course.course_id} scopeKey={view.exam?.id ?? ""} label={view.band.label}
+      meta={view.exam ? fmtDow(view.exam.iso, props.today) : null} note={view.band.note}
+      concepts={view.band.concepts} pending={view.scopePending} count={view.count} lines={lines} level={st.lvl} onLevel={lvl => set({ lvl })}>
+      {focus
+        ? <DoThisNext concept={focus} upNext={focus.id === view.rec?.id} masteredExam={view.masteredExam} planned={view.planned}
+            cardCount={cardsFor(view.cardCount, focus.name)} quizShown={quizShown} tutorShown={tutorShown} nav={nav} />
+        : <DoThisNextEmpty hasConcepts={view.topics.length > 0} pending={view.scopePending}
+            mixedQuizHref={quizShown ? toolLinks.quizStart(scopeIds) : null} libraryHref={libraryShown ? "/library" : null} nav={nav} />}
+    </StudyHero>
+  );
+}
+
+/** What the tools are told about where the hub stands. */
+function useToolContext(props: MainProps): ToolContext {
+  const { userId, course, view, nav } = props;
+  const cid = course.course_id;
+  const exam = view.exam;
+  const scopeIds = React.useMemo(() => conceptsInScope(view.topics, view.scope).map(t => t.id), [view.topics, view.scope]);
+  return React.useMemo(() => ({
+    userId, courseId: cid, courseLabel: view.label,
+    exam: exam ? { id: exam.id, title: exam.title } : null,
+    scopeConceptIds: scopeIds,
+    returnTo: studyHref(cid, { exam: exam?.id }),
+    onNavigate: nav.leaveTo,
+  }), [userId, cid, view.label, exam, scopeIds, nav.leaveTo]);
+}
+
+/** Pick up where you left off, and the tool cards' status lines, from the
+ *  records (Ask Clov's from the Clov module's own reads). */
+function useRecordsView(props: MainProps, ctx: ToolContext) {
+  const { userId, course, view, records, today, quizShown, tutorShown } = props;
+  const cid = course.course_id;
+  const resume = useQuizResume(userId, cid, quizShown);
+  const clov = useClovActivity(ctx, tutorShown);
+  const [clovSettings] = useToolSettings(clovSetup, ctx);
+  return React.useMemo(() => {
+    const last = lastQuiz({ topics: view.topics, scope: view.scope, courseId: cid, attempts: records.attempts, sessions: records.quizSessions, today });
+    const guide = pickGuide(records.guides, cid, view.exam);
+    const quizItem = quizShown ? quizResumeItem(resume, cid, studyHref(cid, { exam: view.exam?.id })) ?? lastQuizItem(last) : null;
+    return {
+      pickUp: pickUpItems({ quiz: quizItem, guide: guideItem(guide), chat: tutorShown ? chatItem(clov?.lastChat, today) : null }),
+      status: {
+        quiz: quizStatus(last, conceptsInScope(view.topics, view.scope).length),
+        cards: cardsStatus({ topics: view.topics, scope: view.scope, cardCount: view.cardCount, learnerNext: props.learnerNext }),
+        guide: guideStatus(guide, view.exam),
+        clov: clovStatusLine(clov, clovSettings, ctx) ?? undefined,
+      },
+    };
+  }, [clov, clovSettings, ctx, cid, view, records, today, quizShown, tutorShown, resume, props.learnerNext]);
+}
+
+/** The hero and Pick up, then the concept list beside the study tools. */
+function MainColumn(props: MainProps) {
+  const { course, quizShown, tutorShown, st, set, view, nav } = props;
+  const cid = course.course_id;
+  const links = React.useMemo(() => tileLinks(nav, cid), [nav, cid]);
+  const ctx = useToolContext(props);
+  const recordsView = useRecordsView(props, ctx);
+  const tools = React.useMemo(() => shownStudyTools({ quizShown, tutorShown }), [quizShown, tutorShown]);
+  return (
+    // Its own container: the hero splits in two, Pick up goes three across and
+    // the list sits beside the tools once THIS column is wide enough. On a
+    // computer the column is the window's height (StudyShell `fit`): the
+    // concept list scrolls inside its own column.
+    <div className="@container/main flex min-h-0 min-w-0 flex-1 flex-col gap-6">
+      <Hero {...props} toolLinks={links} />
+      <PickUpRow items={recordsView.pickUp} onNavigate={nav.leaveTo} />
+      <div className="grid gap-8 @3xl/main:min-h-0 @3xl/main:flex-1 @3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] @3xl/main:grid-rows-[minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-3 @3xl/main:min-h-0">
           {/* No groups until the outline is the SELECTED course's. The graph is
               loaded per semester and survives a course switch, so the list
               had concepts but no categories for a moment and drew every one
@@ -225,8 +305,15 @@ function MainColumn(props: React.ComponentProps<typeof HubPage> & { view: Return
               replaced it. */}
           <div className={cn(s.noScrollbar, s.scrollFade, "min-w-0 @3xl/main:-mr-2 @3xl/main:min-h-0 @3xl/main:flex-1 @3xl/main:overflow-y-auto @3xl/main:pr-2")} data-testid="concept-list-scroll">
             <ConceptList key={`concepts:${cid}`} groups={props.outlineReady ? view.columns : []} pending={!props.outlineReady} scopeId={view.scope?.id ?? null}
-              cards={view.cardCount} tileMenu={st.tileMenu} openCols={st.openCols} quizShown={quizShown} nav={nav} set={set} closeTileMenu={props.closeTileMenu} />
+              cards={view.cardCount} tileMenu={st.tileMenu} openCols={st.openCols} quizShown={quizShown} tutorShown={tutorShown} nav={nav} set={set} closeTileMenu={props.closeTileMenu} />
           </div>
+          {view.focus && (
+            <SelectedConceptBar concept={view.focus} planned={view.planned} prereqs={view.focusPrereqs} graphShown onNavigate={nav.leaveTo} />
+          )}
+        </div>
+        <div className={cn(s.noScrollbar, "flex min-w-0 flex-col @3xl/main:-mr-2 @3xl/main:min-h-0 @3xl/main:overflow-y-auto @3xl/main:pr-2")}>
+          <StudyToolPicker tools={tools} ctx={ctx} status={recordsView.status} pages={toolPages(links)} />
+          {props.reviewModals}
         </div>
       </div>
     </div>

@@ -1,24 +1,25 @@
-import type React from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { AttemptSummary, PlannedConcept } from "@/lib/quiz/types";
 import { readEntry } from "@/lib/quizV2/entry";
 import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
 import type { StudyNext } from "@/lib/studyApi";
 import type { GuideCard } from "@/lib/studyGuide/types";
 import { CONCEPTS_PARAM, decodeConcepts } from "@/lib/toolHrefs";
-import { cardCounts, quickReviewEstimate } from "../hubModel";
+import { cardCounts } from "../hubModel";
 import type { Concept, ExamScope, Status } from "../studyModel";
 import {
-  cardsTile,
+  cardsStatus,
   conceptsInScope,
-  guideTile,
+  guideProgress,
+  guideStatus,
   lastQuiz,
   pickGuide,
-  quizTile,
+  quizStatus,
+  readAction,
   tileLinks,
+  toolPages,
   type TileLinks,
 } from "./tilesModel";
-import { QuizFigures } from "./tileParts";
 
 const TODAY = new Date(2026, 10, 8, 12);
 const day = (d: number, hour = 12) => new Date(2026, 10, d, hour).toISOString();
@@ -51,11 +52,6 @@ const session = (id: string, at: string | null, concepts: [string, number | null
   concepts: concepts.map(([cid, before, after]) => ({ concept_id: cid, name: cid.toUpperCase(), before, after, answered: null, correct: null })),
   ...over,
 });
-const figures = (node: React.ReactNode) => {
-  const el = node as React.ReactElement<React.ComponentProps<typeof QuizFigures>>;
-  expect(el.type).toBe(QuizFigures);
-  return el.props;
-};
 
 describe("tileLinks", () => {
   const nav = {
@@ -105,56 +101,6 @@ describe("conceptsInScope", () => {
   });
 });
 
-describe("quizTile", () => {
-  const onAdjust = () => {};
-  const base = { topics: TOPICS, scope: null, courseId: "c1", attempts: [], sessions: [], today: TODAY, links: LINKS, onAdjust };
-
-  it("is a practice quiz on the whole course by default", () => {
-    expect(quizTile(base)).toEqual({
-      tool: "quiz",
-      title: "Practice quiz",
-      meta: "3 concepts",
-      tag: { label: "Moves mastery", tone: "accent" },
-      row: null,
-      primary: { label: "Start quiz", href: "quiz-start:course" },
-      // Adjust opens the quiz's setup over the hub: a button, not a link.
-      secondary: { label: "Adjust", onClick: onAdjust, testId: "study-quiz-adjust" },
-      all: { label: "All quizzes", href: "quiz-home" },
-    });
-  });
-
-  it("counts and starts on the selected exam's concepts", () => {
-    const tile = quizTile({ ...base, scope: SCOPE });
-    expect(tile.meta).toBe("2 concepts");
-    expect(tile.primary.href).toBe("quiz-start:a,c");
-  });
-
-  it("words one concept, and none", () => {
-    expect(quizTile({ ...base, topics: [concept("a")] }).meta).toBe("1 concept");
-    expect(quizTile({ ...base, topics: [] }).meta).toBe("No concepts yet");
-  });
-
-  it("shows the newest finished quiz of either kind, with its day, change and score", () => {
-    const tile = quizTile({
-      ...base,
-      attempts: [attempt("q1", "a", day(3)), attempt("q2", "b", day(6), { score: 4, total: 5, p_delta: -0.04 })],
-      sessions: [session("s1", day(5), [["a", 0.4, 0.5]])],
-    });
-    expect(tile.row).toMatchObject({ label: "Last quiz · Nov 6", name: "B" });
-    expect(tile.row?.href).toBeUndefined();
-    expect(figures(tile.row?.trailing)).toEqual({ delta: -4, deltaOf: "B", score: 80 });
-  });
-
-  it("a quiz v2 session opens its summary, titled as Recent Activity titles it, with its biggest change", () => {
-    const tile = quizTile({
-      ...base,
-      sessions: [session("s 1", day(8, 9), [["a", 0.4, 0.46], ["b", 0.5, 0.38], ["c", null, 0.2]])],
-    });
-    expect(tile.row).toMatchObject({ label: "Last quiz · Today", name: "A · B +1 more", href: "/quiz/session/s%201" });
-    expect(figures(tile.row?.trailing)).toEqual({ delta: -12, deltaOf: "B", score: 75 });
-  });
-});
-
 describe("lastQuiz", () => {
   const base = { topics: TOPICS, scope: null, courseId: "c1", attempts: [], sessions: [], today: TODAY };
 
@@ -188,7 +134,6 @@ describe("lastQuiz", () => {
   it("keeps not recorded as not recorded: no score, no change", () => {
     const quiet = session("s1", day(7), [["a", 0.4, 0.4], ["b", null, null]], { answered: null, correct: null });
     expect(lastQuiz({ ...base, sessions: [quiet] })).toMatchObject({ score: null, delta: null });
-    expect(quizTile({ ...base, sessions: [quiet], links: LINKS, onAdjust: () => {} }).row?.trailing).toBeUndefined();
     const flat = attempt("q1", "a", day(7), { p_delta: null });
     expect(lastQuiz({ ...base, attempts: [flat] })).toMatchObject({ score: 50, delta: null });
     expect(lastQuiz({ ...base, attempts: [{ ...flat, p_delta: 0.001 }] })).toMatchObject({ delta: null });
@@ -200,84 +145,7 @@ describe("lastQuiz", () => {
   });
 });
 
-describe("cardsTile", () => {
-  const counts = (topics: Record<string, number>) =>
-    cardCounts(Object.entries(topics).flatMap(([topic, n]) => Array.from({ length: n }, (_, i) => ({ id: `${topic}${i}`, topic }))));
-  const next = (...due: string[]): StudyNext => ({
-    due: due.map(id => ({ node_id: id, concept_name: id.toUpperCase() }) as PlannedConcept), misconceptions: [], ready: [],
-  });
-  const base = { topics: TOPICS, scope: null, courseLabel: "CS101", cardCount: counts({ A: 5, b: 3 }), learnerNext: null, links: LINKS };
 
-  it("counts the scope's cards and the concepts that still have none", () => {
-    expect(cardsTile(base)).toEqual({
-      tool: "cards",
-      title: "Card review",
-      meta: "8 cards · 1 concept needs cards",
-      tag: null,
-      row: { label: "Set", name: "All of CS101", trailing: "8 cards", href: "cards-home" },
-      primary: { label: "Practice cards", href: "cards-start:A,B" },
-      secondary: { label: "Make cards", href: "cards-pick:C" },
-      all: { label: "All sets", href: "cards-home" },
-    });
-  });
-
-  it("follows the selected exam: its cards, its concepts, its name", () => {
-    const tile = cardsTile({ ...base, scope: SCOPE });
-    expect(tile.meta).toBe("5 cards · 1 concept needs cards");
-    expect(tile.row).toMatchObject({ name: "Midterm 1", trailing: "5 cards", href: "cards-pick:A,C" });
-    expect(tile.primary.href).toBe("cards-start:A");
-  });
-
-  it("words the line for one card, for several concepts without, and for none without", () => {
-    expect(cardsTile({ ...base, cardCount: counts({ a: 1 }) }).meta).toBe("1 card · 2 concepts need cards");
-    expect(cardsTile({ ...base, cardCount: counts({ a: 1, b: 1, c: 2 }) }).meta).toBe("4 cards");
-  });
-
-  it("does not count another deck's cards", () => {
-    expect(cardsTile({ ...base, cardCount: counts({ a: 2, "Some other deck": 9 }) }).row?.trailing).toBe("2 cards");
-  });
-
-  it("with reviews due, says how many and about how long, and reviews those", () => {
-    const tile = cardsTile({ ...base, learnerNext: next("c", "a", "not-this-course") });
-    expect(tile.tag).toEqual({ label: "2 due · about 4 min", tone: "info" });
-    // The minutes are the hub's own estimate, reworded.
-    expect(quickReviewEstimate(2)).toBe("~ 4 min");
-    expect(tile.primary).toEqual({ label: "Review cards", href: "cards-start:A,C" });
-    expect(tile.secondary).toEqual({ label: "Make cards", href: "cards-pick:C" });
-  });
-
-  it("counts only the selected exam's due reviews", () => {
-    const tile = cardsTile({ ...base, scope: SCOPE, learnerNext: next("b", "c") });
-    expect(tile.tag?.label).toBe("1 due · about 2 min");
-    expect(tile.primary.href).toBe("cards-start:C");
-  });
-
-  it("calls nothing due when learner-next has none, or was not read", () => {
-    expect(cardsTile({ ...base, learnerNext: next() }).tag).toBeNull();
-    expect(cardsTile({ ...base, learnerNext: next("b") , scope: SCOPE }).tag).toBeNull();
-    expect(cardsTile(base).primary.label).toBe("Practice cards");
-  });
-
-  it("with no cards and nothing due, making them is the one action", () => {
-    const tile = cardsTile({ ...base, cardCount: new Map() });
-    expect(tile.meta).toBe("No cards yet");
-    expect(tile.row?.trailing).toBe("0 cards");
-    expect(tile.primary).toEqual({ label: "Make cards", href: "cards-pick:A,B,C" });
-    expect(tile.secondary).toBeNull();
-  });
-
-  it("names the set for all concepts when the course has no label", () => {
-    expect(cardsTile({ ...base, courseLabel: "" }).row?.name).toBe("All concepts");
-  });
-
-  it("asks only for the links it shows", () => {
-    const links = { ...LINKS, cardsStart: vi.fn(LINKS.cardsStart), cardsPick: vi.fn(LINKS.cardsPick) };
-    cardsTile({ ...base, links });
-    expect(links.cardsPick).toHaveBeenCalledWith(["C"]);
-  });
-});
-
-const NOW = new Date("2026-11-12T12:00:00Z");
 const guide = (id: string, over: Partial<GuideCard> = {}): GuideCard => ({
   id, title: `Guide ${id}`, course_id: "c1", course_name: "Intro to CS", course_code: "CS101", semester: "Fall 2026",
   scope_kind: "exam", scope_label: "Midterm 2", goal: "exam_prep", depth: "standard", status: "ready",
@@ -290,6 +158,9 @@ const guide = (id: string, over: Partial<GuideCard> = {}): GuideCard => ({
   counts: { sections: 3, blocks: 7, practice: 2, minutes: 14 },
   ...over,
 });
+
+/** The fixture guide's three sections, the first `read` of them read. */
+const BARS = (read: number) => guide("x").bars.map((bar, i) => ({ ...bar, read: i < read }));
 
 describe("pickGuide", () => {
   const guides = [
@@ -319,71 +190,58 @@ describe("pickGuide", () => {
   });
 });
 
-describe("guideTile", () => {
-  const base = { guides: [guide("g1")], courseId: "c1", exam: null, now: NOW, links: LINKS };
 
-  it("reads the guide as somewhere to carry on reading", () => {
-    expect(guideTile(base)).toEqual({
-      guide: {
-        title: "Guide g1",
-        madeLabel: "Made Nov 10",
-        statusLabel: "",
-        tags: ["Midterm 2", "Exam prep"],
-        sectionsDone: 0,
-        sectionsTotal: 3,
-        next: "Loops",
-        minutes: 14,
-        action: "Start reading",
-      },
-      openHref: "guide:g1",
-      newHref: "guide-new:course",
-      allHref: "guide-home",
-    });
+describe("the cards' status lines", () => {
+  const counts = (topics: Record<string, number>) =>
+    cardCounts(Object.entries(topics).flatMap(([topic, n]) => Array.from({ length: n }, (_, i) => ({ id: `${topic}${i}`, topic }))));
+  const next = (...due: string[]): StudyNext => ({
+    due: due.map(id => ({ node_id: id, concept_name: id.toUpperCase() }) as PlannedConcept), misconceptions: [], ready: [],
   });
 
-  it("made today, and names its depth when that is not the usual one", () => {
-    const tile = guideTile({ ...base, guides: [guide("g1", { generated_at: "2026-11-12T09:00:00Z", depth: "cram" })] });
-    expect(tile.guide).toMatchObject({ madeLabel: "Made today", tags: ["Midterm 2", "Cram sheet"] });
+  it("Quiz: the last score in scope, else when the last quiz was, else the concepts it would cover", () => {
+    const last = lastQuiz({ topics: TOPICS, scope: null, courseId: "c1", attempts: [attempt("q", "a", day(7))], sessions: [], today: TODAY });
+    expect(quizStatus(last, 3)).toBe("Last score 50%");
+    expect(quizStatus({ at: 1, when: "Yesterday", name: "A", score: null, delta: null }, 3)).toBe("Last quiz yesterday");
+    expect(quizStatus({ at: 1, when: "Nov 2", name: "A", score: null, delta: null }, 3)).toBe("Last quiz Nov 2");
+    expect(quizStatus(null, 3)).toBe("3 concepts, no quiz yet");
+    expect(quizStatus(null, 0)).toBe("No concepts yet");
   });
 
-  it("dates a guide still being written by its row, and says it is not finished", () => {
-    const tile = guideTile({ ...base, guides: [guide("g1", { status: "generating", generated_at: null, bars: [], counts: { sections: 0, blocks: 0, practice: 0, minutes: 0 } })] });
-    expect(tile.guide).toMatchObject({ madeLabel: "Made Nov 10", statusLabel: "Not finished", sectionsTotal: 0, next: null });
-    expect(guideTile({ ...base, guides: [guide("g1", { status: "failed" })] }).guide?.statusLabel).toBe("Could not finish");
+  it("Flashcards: what is waiting to review, then the cards, or the concepts that still have none", () => {
+    const base = { topics: TOPICS, scope: null, cardCount: counts({ A: 5, b: 3 }), learnerNext: null };
+    expect(cardsStatus(base)).toBe("8 cards · 1 concept needs cards");
+    expect(cardsStatus({ ...base, cardCount: counts({ A: 1, B: 1, C: 1 }) })).toBe("3 cards");
+    expect(cardsStatus({ ...base, learnerNext: next("a", "b") })).toBe("2 to review · 8 cards");
+    // The exam's own: its concepts' cards and its reviews only.
+    expect(cardsStatus({ ...base, scope: SCOPE, learnerNext: next("a", "b") })).toBe("1 to review · 5 cards");
+    expect(cardsStatus({ ...base, cardCount: counts({}) })).toBe("No cards yet");
+    expect(cardsStatus({ ...base, cardCount: counts({}), learnerNext: next("c") })).toBe("1 to review · no cards yet");
+    // Never "due" (owner's copy rule).
+    expect(cardsStatus({ ...base, learnerNext: next("a") })).not.toMatch(/due/);
   });
 
-  it("leaves the date out when the guide has none it can read, and a blank or repeated tag", () => {
-    const tile = guideTile({ ...base, guides: [guide("g1", { generated_at: "not a date", scope_label: "", goal: "review" })] });
-    expect(tile.guide).toMatchObject({ madeLabel: "", tags: ["Review"] });
-    expect(guideTile({ ...base, guides: [guide("g1", { scope_label: "Exam prep" })] }).guide?.tags).toEqual(["Exam prep"]);
+  it("Study guide: where the student is in it, that it is unfinished, or that there is none", () => {
+    expect(guideStatus(guide("g", { bars: BARS(0) }), null)).toBe("3 sections, not started");
+    expect(guideStatus(guide("g", { bars: BARS(1) }), null)).toBe("Section 2 of 3");
+    expect(guideStatus(guide("g", { bars: BARS(3) }), null)).toBe("Read through");
+    expect(guideStatus(guide("g", { status: "generating", bars: BARS(1) }), null)).toBe("Not finished");
+    expect(guideStatus(guide("g", { status: "failed" }), null)).toBe("Could not finish");
+    expect(guideStatus(null, { title: "Midterm 1" })).toBe("No guide for Midterm 1 yet");
+    expect(guideStatus(null, null)).toBe("No guides yet");
   });
 
-  it("counts the read sections off the bars, offers the first unread one next, and words the button for where they are", () => {
-    const readOnly = (...read: boolean[]) => guideTile({ ...base, guides: [guide("g1", {
-      bars: ["Loops", "Recursion", "Variables"].map((title, i) => ({ title, tier: "learning" as const, weight: 30, read: read[i] ?? false })),
-    })] }).guide;
-    expect(readOnly(true)).toMatchObject({ sectionsDone: 1, sectionsTotal: 3, next: "Recursion", action: "Continue" });
-    // Read out of order: the first one still unread is next.
-    expect(readOnly(false, true)).toMatchObject({ sectionsDone: 1, next: "Loops", action: "Continue" });
-    expect(readOnly(true, true, true)).toMatchObject({ sectionsDone: 3, next: null, action: "Read again" });
+  it("reads a guide's progress off its bars, and words its button for where the student is", () => {
+    expect(guideProgress(guide("g", { bars: BARS(1) }))).toEqual({ done: 1, total: 3, next: "Recursion" });
+    expect(readAction(0, 3)).toBe("Start reading");
+    expect(readAction(1, 3)).toBe("Continue reading");
+    expect(readAction(3, 3)).toBe("Read again");
   });
 
-  it("an unfinished guide says so whatever has been read", () => {
-    const bars = [{ title: "Loops", tier: "learning" as const, weight: 30, read: true }];
-    const tile = guideTile({ ...base, guides: [guide("g1", { status: "generating", bars })] });
-    expect(tile.guide).toMatchObject({ statusLabel: "Not finished", sectionsDone: 1, sectionsTotal: 1 });
-  });
-
-  it("shows the selected exam's guide, and makes a new one for that exam", () => {
-    const guides = [guide("newer", { scope_label: "Final" }), guide("mine", { scope_label: "Midterm 1", generated_at: "2026-10-01T12:00:00Z" })];
-    const tile = guideTile({ ...base, guides, exam: { id: "e1", title: "Midterm 1" } });
-    expect(tile.openHref).toBe("guide:mine");
-    expect(tile.newHref).toBe("guide-new:e1");
-  });
-
-  it("with no guide for the course, is the empty box", () => {
-    expect(guideTile({ ...base, guides: [guide("g1", { course_id: "c2" })], exam: { id: "e1", title: "Final" } })).toEqual({
-      guide: null, openHref: null, newHref: "guide-new:e1", allHref: "guide-home",
+  it("names each tool's own page", () => {
+    expect(toolPages(LINKS)).toEqual({
+      quiz: { label: "All quizzes", href: "quiz-home" },
+      cards: { label: "All sets", href: "cards-home" },
+      guide: { label: "All guides", href: "guide-home" },
     });
   });
 });

@@ -172,7 +172,7 @@ test("library", async ({ page }) => {
  */
 async function scanStudyHub(page: Page) {
   await page.goto("/study");
-  await expect(page.getByTestId("readiness-pct")).toHaveText(/^\d+%$/, { timeout: 30_000 });
+  await expect(page.getByTestId("readiness-pct")).toHaveText(/^\d+ of \d+ concepts? ready$/, { timeout: 30_000 });
   await expect(page.getByTestId("concept-list").getByTestId(`tile-${QUIZ_NODE}`)).toBeVisible();
   await expect(page.getByTestId("study-rail-review")).toBeVisible();
   await expect(page.getByTestId("study-rail-retention")).toBeVisible();

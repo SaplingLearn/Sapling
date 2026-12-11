@@ -1,19 +1,19 @@
 /**
- * The Study tools boxes (Quiz, Flashcards, Study guide) and the pure model
- * that words them from what the Study hub has loaded.
+ * The pure model behind the Study hub's tool cards: their status lines, each
+ * tool's own page, and the records the hub reads them from.
  */
-export { ModeTile, type ModeTileProps } from "./ModeTile";
-export { GuideTile, type GuideTileProps } from "./GuideTile";
 export {
-  cardsTile,
+  cardsStatus,
   conceptsInScope,
-  guideTile,
+  guideProgress,
+  guideStatus,
   lastQuiz,
   pickGuide,
-  quizTile,
+  quizStatus,
+  readAction,
   tileLinks,
-  type GuideTileModel,
+  toolPages,
   type LastQuiz,
-  type ModeTileModel,
   type TileLinks,
+  type ToolPage,
 } from "./tilesModel";
