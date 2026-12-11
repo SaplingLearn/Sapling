@@ -58,7 +58,7 @@ const ACHIEVEMENT: Achievement = {
   slug: "first-steps",
   description: "Take your first step",
   icon: null,
-  category: "activity",
+  category: "habits",
   rarity: "common",
   is_secret: false,
   xp_reward: 10,

@@ -16,11 +16,11 @@ import {
   hasStatsStrip, heroBackground, isPrivateProfile, prettyUrl, safeWebsiteHref, sortRolesByPriority, studiesOf,
   type StudyGroup,
 } from "./profileViewHelpers";
-import { sentenceCase } from "@/lib/sentenceCase";
+import { BadgeDisc } from "@/components/achievements/BadgeDisc";
+import profileFx from "@/components/screens/achievements/achievements.module.css";
 import { cn } from "@/lib/cn";
 
 // Rarity colors come only from the canonical --rarity-* tokens (globals.css).
-const rarityVar = (r: string) => `var(--rarity-${r}, var(--text-muted))`;
 
 // "pending" = the viewer sent a request; "incoming" = this profile sent the
 // viewer one (#764: that used to render a plain "Add friend" that 409d).
@@ -340,29 +340,23 @@ function FieldsOfStudy({ studies }: { studies: StudyGroup[] }) {
 
 function FeaturedAchievements({ achievements }: { achievements: UserAchievement[] }) {
   return (
-    <section className="card p-(--pad-lg)">
-      <div className="label-micro mb-2.5">Featured achievements</div>
-      <div className="grid grid-cols-[repeat(auto-fill,_minmax(140px,_1fr))] gap-2.5">
+    <section className="card p-(--pad-lg)" data-testid="profile-shelf">
+      <div className="label-micro mb-2.5">Shelf</div>
+      <div className="flex justify-center gap-6 px-4">
         {achievements.map(ua => (
-          <FeaturedAchievementCard key={ua.achievement.id} achievement={ua.achievement} />
+          <BadgeDisc key={ua.achievement.id} art={ua.achievement.track ?? null} rarity={ua.achievement.rarity}
+                     locked={false} size={72} iconUrl={ua.achievement.icon_url} emoji={ua.achievement.icon} />
+        ))}
+      </div>
+      <div className={profileFx.plank} aria-hidden="true"><i /><i /></div>
+      <div className="flex justify-center gap-6 px-4 mt-4">
+        {achievements.map(ua => (
+          <div key={ua.achievement.id} className="w-18 text-center text-xs font-semibold leading-tight">
+            {ua.achievement.name}
+          </div>
         ))}
       </div>
     </section>
-  );
-}
-
-function FeaturedAchievementCard({ achievement }: { achievement: UserAchievement["achievement"] }) {
-  const c = rarityVar(achievement.rarity);
-  return (
-    <div
-      className="p-3 text-center rounded-md" style={{ border: `1px solid color-mix(in srgb, ${c} 20%, transparent)`, background: `color-mix(in srgb, ${c} 6%, transparent)`, borderTop: `3px solid ${c}` }}
-    >
-      <div className="text-3xl mb-1">{achievement.icon || "★"}</div>
-      <div className="text-xs font-semibold">{achievement.name}</div>
-      <div className="text-sm text-text-muted mt-0.5">
-        {sentenceCase(achievement.rarity)}
-      </div>
-    </div>
   );
 }
 

@@ -841,6 +841,7 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
     try:
         from services.achievement_service import check_achievements
         check_achievements(user_id, "quizzes_completed", {})
+        check_achievements(user_id, "quiz_perfect_score", {})
     except Exception:  # noqa: BLE001 - an achievement check never fails a scored submit
         logger.warning("quizzes_completed achievement check failed", exc_info=True)
 

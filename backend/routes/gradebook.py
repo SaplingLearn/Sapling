@@ -257,6 +257,10 @@ def _check_grade_achievements(user_id: str) -> None:
     """
     try:
         check_achievements(user_id, "course_grade_a", {})
+        # Number Cruncher (graded assignments) and Ahead of Schedule
+        # (assignments on the calendar) move on the same writes.
+        check_achievements(user_id, "grades_logged", {})
+        check_achievements(user_id, "calendar_items_added", {})
     except Exception:
         logger.exception(
             "achievement dispatch failed after grade write user=%s", user_id,

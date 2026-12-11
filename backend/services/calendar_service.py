@@ -141,6 +141,8 @@ def save_new_assignments(user_id: str, assignments: list[dict], *, source: str =
         )
     if rows:
         table("assignments").insert(rows)
+        from services.achievement_service import check_achievements_safe
+        check_achievements_safe(user_id, "calendar_items_added")
     return {"saved_count": len(rows), "skipped_count": len(skipped), "skipped": skipped}
 
 

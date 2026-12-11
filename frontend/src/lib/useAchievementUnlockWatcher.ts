@@ -1,57 +1,72 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
+import { usePathname } from "next/navigation";
 import { fetchAchievements } from "./api";
-import type { UserAchievement } from "./types";
-import { useToast } from "@/components/ToastProvider";
-import { AchievementUnlockToast } from "@/components/AchievementUnlockToast";
+import { buildBadges } from "./achievements/catalog";
+import { addUnseen } from "./achievements/unseen";
+import { pushUnlockToast } from "@/components/achievements/AchievementToasts";
 
 const POLL_MS = 60_000;
+/** A screen whose action may have earned a badge asks for a check now. */
+export const ACHIEVEMENTS_CHECK_EVENT = "sapling:achievements-check";
 
+/** Watches for badges the student earns anywhere in the app: each new one
+ *  gets an unlock toast, a "new" dot on its tile and the sidebar ping. The
+ *  first read only learns what is already earned. It reads again every
+ *  minute, when the tab comes back, on every page change and on
+ *  ACHIEVEMENTS_CHECK_EVENT. */
 export function useAchievementUnlockWatcher(userId: string) {
-  const toast = useToast();
   const seenIds = useRef<Set<string> | null>(null);
-  const primed = useRef(false);
+  const pathname = usePathname();
+  const check = useRef<() => void>(() => {});
 
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
+    seenIds.current = null;
 
-    const check = async () => {
+    const run = async () => {
       try {
-        const { earned } = await fetchAchievements(userId);
+        const { earned, available } = await fetchAchievements(userId);
         if (cancelled) return;
-        const current = new Set(earned.map((a: UserAchievement) => a.achievement.id));
-
-        if (!primed.current) {
-          seenIds.current = current;
-          primed.current = true;
-          return;
-        }
-
-        const prev = seenIds.current ?? new Set<string>();
-        const newly = earned.filter(a => !prev.has(a.achievement.id));
-        for (const ua of newly) {
-          toast.show(React.createElement(AchievementUnlockToast, { achievement: ua.achievement }), {
-            duration: 6000,
-          });
-        }
+        const current = new Set(earned.map((a) => a.achievement.id));
+        const prev = seenIds.current;
         seenIds.current = current;
+        if (!prev) return;
+        const fresh = earned.filter((a) => !prev.has(a.achievement.id));
+        if (!fresh.length) return;
+        const badges = buildBadges(earned, available);
+        for (const ua of fresh) {
+          const badge = badges.find((b) => b.tiers.some((t) => t.id === ua.achievement.id));
+          if (badge) pushUnlockToast(badge, ua.achievement.id);
+        }
+        addUnseen(fresh.map((a) => a.achievement.id));
       } catch {
-        // silent — watcher shouldn't spam errors
+        // silent: a watcher never spams errors
       }
     };
+    check.current = () => { void run(); };
 
-    check();
-    const id = setInterval(check, POLL_MS);
+    void run();
+    const id = setInterval(run, POLL_MS);
     const onVisible = () => {
-      if (document.visibilityState === "visible") check();
+      if (document.visibilityState === "visible") void run();
     };
+    const onAsk = () => { void run(); };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener(ACHIEVEMENTS_CHECK_EVENT, onAsk);
     return () => {
       cancelled = true;
       clearInterval(id);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(ACHIEVEMENTS_CHECK_EVENT, onAsk);
     };
-  }, [userId, toast]);
+  }, [userId]);
+
+  // A page change is when an action that earns a badge has usually just
+  // finished (a quiz submitted, a session ended).
+  useEffect(() => {
+    if (seenIds.current) check.current();
+  }, [pathname]);
 }
