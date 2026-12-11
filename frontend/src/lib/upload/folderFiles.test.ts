@@ -57,6 +57,13 @@ describe("sortUploadable", () => {
     );
   });
 
+  it("uploads a folder-picked file under its own name, not its path in the folder", () => {
+    const s = sortUploadable([inFolder("course/week2/notes.pdf")]);
+    expect(s.files[0].name).toBe("notes.pdf");
+    expect(s.files[0].webkitRelativePath || "").toBe("");
+    expect(s.files[0].size).toBe(inFolder("course/week2/notes.pdf").size);
+  });
+
   it("does not treat a plain dotted filename as hidden", () => {
     expect(isIgnoredFile(new File(["x"], "lec.1.pdf"))).toBe(false);
   });

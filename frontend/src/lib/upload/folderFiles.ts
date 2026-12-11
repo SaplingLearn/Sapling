@@ -133,6 +133,17 @@ export function filesFromDrop(dt: DataTransfer): Promise<DroppedFiles> {
 
 /* ---- sorting ------------------------------------------------------------ */
 
+/**
+ * The file under its own name only. Chromium sends a folder-picked file with
+ * its path inside the folder as the upload's filename ("course/week2/x.pdf"),
+ * which would be stored as the document's name. A new File over the same
+ * bytes has no relative path, so it goes up as "x.pdf". Nothing is copied.
+ */
+export function withoutFolderPath(file: File): File {
+  if (!file.webkitRelativePath) return file;
+  return new File([file], file.name, { type: file.type, lastModified: file.lastModified });
+}
+
 export interface SortedUpload {
   /** The files to upload, at most `max`. */
   files: File[];
@@ -166,7 +177,7 @@ export function sortUploadable(
     if (!UPLOAD_ALLOWED.test(f.name)) out.unsupported++;
     else if (f.size > UPLOAD_MAX_BYTES) out.tooBig++;
     else if (out.files.length >= max) out.overflow++;
-    else out.files.push(f);
+    else out.files.push(withoutFolderPath(f));
   }
   return out;
 }
