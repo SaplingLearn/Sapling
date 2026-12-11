@@ -13,7 +13,6 @@ const READER = sheet("reader/reader.module.css");
 const RAIL = sheet("reader/rail/rail.module.css");
 const BLOCKS = sheet("reader/blocks/blocks.module.css");
 const HOME = sheet("home/home.module.css");
-const NEW_GUIDE = sheet("home/newGuide.module.css");
 
 /** The declarations of the first rule whose selector is exactly `selector`. */
 function rule(css: string, selector: string): string {
@@ -52,11 +51,5 @@ describe("a long word with no spaces", () => {
     expect(rule(READER, ".sectionTitle h3")).toContain("overflow-wrap: anywhere");
     expect(rule(BLOCKS, ".question")).toContain("overflow-wrap: anywhere");
     expect(rule(HOME, ".card .title")).toContain("overflow-wrap: anywhere");
-  });
-});
-
-describe("the materials' quick picks", () => {
-  it("are at least 32px tall", () => {
-    expect(rule(NEW_GUIDE, ".pick")).toContain("min-height: 32px");
   });
 });

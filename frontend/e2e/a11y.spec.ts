@@ -277,7 +277,6 @@ async function scanStudyGuides(page: Page) {
   // A class and the whole course: its materials and the planned outline.
   await classSelect.click();
   await page.getByTestId(`guide-new-class-option-${COURSE_CS}`).click();
-  await page.getByTestId("guide-new-scope").click();
   await page.getByTestId("guide-new-scope-option-course").click();
   await expect(page.getByTestId("guide-new-outline-section-0")).toBeVisible();
   await expect(page.getByTestId("guide-new-outline")).toHaveAttribute("aria-busy", "false");

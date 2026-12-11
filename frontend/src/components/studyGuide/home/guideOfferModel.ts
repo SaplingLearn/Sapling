@@ -6,10 +6,9 @@
  * Study hub's exams: `hubModel.assessmentsForCourse` over the dated work),
  * or, once every exam ahead has one (or there is none), for the whole course.
  *
- * A guide on the list names what it is for by its label, not by an id, so
- * "has a guide" is a guide of the course for an exam or assignment whose label
- * is the exam's title (the label is that title when the guide is made; the
- * hub's Study guide box matches the same way, `tilesModel.pickGuide`).
+ * "Has a guide" is a guide of the course made for that exam (./guideMatch.ts:
+ * by the guide's `scope_id`, else its label; the New study guide dialog's
+ * banner and the hub's Study guide tool match the same way).
  *
  * The concepts are the exam's when the course outline links any of them to
  * it (`studyModel.examScope`), else the whole course's, weakest first: the
@@ -22,6 +21,7 @@ import type { AssessmentConcepts } from "@/lib/topicChecklistApi";
 
 import { upcomingOf } from "../../study/hubModel";
 import { examScope, studyQueue, type Assessment, type Concept } from "../../study/studyModel";
+import { isGuideFor } from "./guideMatch";
 
 /** How many concepts the block names. */
 export const START_MAX = 3;
@@ -39,12 +39,9 @@ export interface GuideOffer {
   restNotStarted: number;
 }
 
-const nameKey = (name: string) => name.trim().toLowerCase();
-
 /** Whether the student has a guide of this course made for this exam. */
-export function hasGuideFor(guides: GuideCard[], courseId: string, exam: Pick<Assessment, "title">): boolean {
-  const title = nameKey(exam.title);
-  return guides.some(g => g.course_id === courseId && g.scope_kind !== "course" && nameKey(g.scope_label) === title);
+export function hasGuideFor(guides: GuideCard[], courseId: string, exam: Pick<Assessment, "id" | "title">): boolean {
+  return guides.some(g => isGuideFor(g, courseId, exam));
 }
 
 /** The exams still ahead (today counts), soonest first. */

@@ -23,6 +23,7 @@ import type { ViewMode } from "./readerModel";
 import { MODES, ReaderTopBar } from "./ReaderTopBar";
 import { useBarHeight } from "./useBarHeight";
 import { useGuide } from "./useGuide";
+import { useOpenAtNext } from "./useOpenAtNext";
 
 export const OPEN_IN_STUDY = "Open in Study";
 
@@ -65,6 +66,7 @@ export function GuideReader({
   const { guide, error, update, toggleRead, save, sendFeedback } = useGuide(userId, guideId);
   const page = React.useRef<HTMLDivElement>(null);
   useBarHeight(page);
+  useOpenAtNext(guide, !embedded);
 
   return (
     // `data-guide-reader` is what print.css keys the app shell's print rules

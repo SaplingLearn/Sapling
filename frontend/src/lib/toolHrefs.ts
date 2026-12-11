@@ -53,9 +53,15 @@ export function studyGuideHref(opts?: {
   return p.size ? `/study/guide?${p.toString()}` : "/study/guide";
 }
 
-/** One guide, in the reader. */
-export function studyGuideReaderHref(guideId: string): string {
-  return `/study/guide/${encodeURIComponent(guideId)}`;
+/** The reader's "open at the first section not read yet" marker: `?at=next`. */
+export const READER_AT_PARAM = "at";
+export const READER_AT_NEXT = "next";
+
+/** One guide, in the reader; `next`: scrolled to the first section the
+ *  student has not marked read (carrying on where they left off). */
+export function studyGuideReaderHref(guideId: string, opts?: { next?: boolean }): string {
+  const path = `/study/guide/${encodeURIComponent(guideId)}`;
+  return opts?.next ? `${path}?${READER_AT_PARAM}=${READER_AT_NEXT}` : path;
 }
 
 /**

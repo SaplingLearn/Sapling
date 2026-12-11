@@ -127,8 +127,6 @@
     "src/components/study/StudyModal.module.css::css-size": 5,
     "src/components/study/hubUi.tsx::inline-style": 1,
     "src/components/studyGuide/home/home.module.css::css-size": 23,
-    "src/components/studyGuide/home/newGuide.module.css::color": 1,
-    "src/components/studyGuide/home/newGuide.module.css::css-size": 28,
     "src/components/studyGuide/home/testKit.tsx::color": 1,
     "src/components/studyGuide/reader/rail/rail.module.css::css-size": 22,
     "src/components/studyGuide/reader/reader.module.css::color": 2,
