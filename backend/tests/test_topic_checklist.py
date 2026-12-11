@@ -313,9 +313,10 @@ def test_a_graph_that_gains_or_renames_a_concept_makes_the_outline_stale(state):
 
 def test_the_checklist_serves_each_items_concepts(state):
     # Recursion lists the midterm (by name, as an outline from before concept
-    # ids); nothing names a concept for the final, so it is left out.
+    # ids); nothing names a concept for the final, so it covers the whole
+    # course (services/assessment_links.py's calendar tier).
     served = svc.refresh_checklist("u", "course")
-    assert served["assessment_concepts"] == {"exam": ["n"]}
+    assert served["assessment_concepts"] == {"exam": ["n"], "late": ["n"]}
     assert "concept_ids" not in served["topics"][0]
     assert svc.assessment_concepts("u", "course", "enr") == served["assessment_concepts"]
 
@@ -328,7 +329,8 @@ def test_an_unreadable_outline_still_links_by_title(state, monkeypatch):
         raise ValueError("binding mismatch")
 
     monkeypatch.setattr(svc, "_outline_json", broken)
-    assert svc.assessment_concepts("u", "course", "enr") == {"exam": ["n"]}
+    # The final still covers the whole course by the calendar.
+    assert svc.assessment_concepts("u", "course", "enr") == {"exam": ["n"], "late": ["n"]}
 
 
 def test_a_syllabus_exam_stored_as_other_is_an_assessment(state):
