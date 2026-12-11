@@ -58,6 +58,9 @@ export interface ConstellationOptions {
    *  toward the pointer, a drag's turn, the bob) settles to none, so the
    *  finished map ends on one pose for every visitor (default: never). */
   settleAt?: readonly [number, number];
+  /** No captions under the picture: it stands in the middle of the frame
+   *  rather than in its upper part (the waitlist screens). */
+  centred?: boolean;
 }
 
 /** Mounts the constellation into `container` (which it fills). `labels`: the
@@ -66,7 +69,7 @@ export interface ConstellationOptions {
 export function mountConstellation(
   container: HTMLElement,
   labels: readonly (HTMLElement | null)[],
-  { palette = 'landing', colourAt = [0.46, 0.7], namesAt = [0.6, 0.74], settleAt }: ConstellationOptions = {},
+  { palette = 'landing', colourAt = [0.46, 0.7], namesAt = [0.6, 0.74], settleAt, centred = false }: ConstellationOptions = {},
 ): Constellation {
   const renderer = createRenderer();
   if (!renderer) return { set() {}, handOff() {}, setSeats() {}, dispose() {} };
@@ -155,7 +158,7 @@ export function mountConstellation(
   const fit = () => {
     width = container.clientWidth || 1;
     height = container.clientHeight || 1;
-    pixelsPerUnit = fitView(renderer, camera, rig, width, height);
+    pixelsPerUnit = fitView(renderer, camera, rig, width, height, centred);
     lines?.resize(width, height, renderer.getPixelRatio());
     starMat.uniforms.uPixels.value = pixelsPerUnit * renderer.getPixelRatio();
     starMat.uniforms.uDpr.value = renderer.getPixelRatio();
