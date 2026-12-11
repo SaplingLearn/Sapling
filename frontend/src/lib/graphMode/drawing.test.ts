@@ -127,12 +127,13 @@ describe("motion and labels (U17, M24)", () => {
     expect([w(pretend, "b"), w(pretend, "c"), w(pretend, "a")]).toEqual(["if mastered · 50% → 80%", "opens up", null]);
     expect(w(scene({ lens: "bridges" }), "a")).toBeNull();
   });
-  it("fades labels in from 70% to 82% zoom, and concept names in at 80%", () => {
+  it("fades labels in from 70% to 82% zoom, and concept names in at the opening zoom", () => {
     expect([whisperOpacity(0.7, 0), whisperOpacity(0.76, 0), whisperOpacity(0.9, 0), whisperOpacity(0.9, 1)]).toEqual([0, expect.closeTo(0.5, 5), 1, 0]);
     const b = MODEL.concepts.get("b")!;
     // Under 45% with no signal of its own: its name stays quiet.
     const quiet = mapModel([concept("q", "c1", 0.2, { stage: "new" })]).concepts.get("q")!;
-    expect([labelOpacity(b, 0.55, 0, false, false), labelOpacity(b, 0.9, 0, false, false), labelOpacity(b, 0.55, 0, true, false), labelOpacity(quiet, 0.9, 0, false, false)]).toEqual([0, 0.85, 1, 0.5]);
+    // Names are on from the view the screen opens on (55%), off only further out.
+    expect([labelOpacity(b, 0.4, 0, false, false), labelOpacity(b, 0.55, 0, false, false), labelOpacity(b, 0.9, 0, false, false), labelOpacity(b, 0.55, 0, true, false), labelOpacity(quiet, 0.9, 0, false, false)]).toEqual([0, 0.85, 0.85, 1, 0.5]);
   });
 });
 

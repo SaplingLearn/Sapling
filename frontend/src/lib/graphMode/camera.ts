@@ -132,10 +132,17 @@ export function zoomGrow(s: number): number {
   return smooth(clamp01((s - OPEN_ZOOM) / (MAX_ZOOM - OPEN_ZOOM)));
 }
 
+/** How far a node is shrunk at the opening zoom, growing back to full size by
+ *  MAX_ZOOM. The prototype's 0.4 / 0.55 assumed a dense map; on an ordinary
+ *  student's graph that left the nodes too small to read from the opening
+ *  view, so they start nearer their full size. */
+const OPEN_SHRINK_HUB = 0.2;
+const OPEN_SHRINK_CONCEPT = 0.3;
+
 /** A node's radius in world units. `nsF` is 1 in Graph Mode (0 only mid-transition). */
 export function rOf(hub: boolean, belief: number, s: number, nsF = 1): number {
   const r = hub ? 28 : 8 + belief * 12;
-  return r * (1 - nsF * (hub ? 0.4 : 0.55) * (1 - zoomGrow(s)));
+  return r * (1 - nsF * (hub ? OPEN_SHRINK_HUB : OPEN_SHRINK_CONCEPT) * (1 - zoomGrow(s)));
 }
 
 /** The radius as drawn: blended toward a small dot as the view leans far out. */

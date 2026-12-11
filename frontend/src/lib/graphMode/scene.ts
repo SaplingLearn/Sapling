@@ -197,13 +197,18 @@ export function whisperOpacity(zoom: number, lean: number): number {
   return (1 - lean) * Math.max(0, Math.min(1, (zoom - 0.7) / 0.12));
 }
 
+/** Below this zoom a concept carries no name (U5). At or above the opening
+ *  zoom the map is readable at a glance, so names are on from the view the
+ *  screen opens on rather than only once you have zoomed well in. */
+export const NAME_ZOOM = 0.5;
+
 /**
- * A concept label's opacity (U5): hidden below 80% zoom, quieter for a
+ * A concept label's opacity (U5): hidden below `NAME_ZOOM`, quieter for a
  * concept that has not got far, always on for the hovered one.
  */
 export function labelOpacity(c: MapConcept, zoom: number, lean: number, near: boolean, inNeighbourhood: boolean): number {
   if (near) return 1;
   if (inNeighbourhood) return 0.95;
-  if (zoom < 0.8) return 0;
+  if (zoom < NAME_ZOOM) return 0;
   return (c.p >= 0.45 || motionOf(c) ? 0.85 : 0.5) * (1 - lean);
 }

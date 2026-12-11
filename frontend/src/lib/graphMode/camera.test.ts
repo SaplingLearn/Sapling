@@ -152,12 +152,12 @@ describe("sizes by zoom (U5)", () => {
     expect(stepLean(0, 0.3, 1)).toBeCloseTo(0.08 * 0.6);
   });
 
-  it("draws concepts at 45% of their size at the opening zoom and full size at 170%", () => {
+  it("draws concepts at 70% of their size at the opening zoom and full size at 170%", () => {
     expect(zoomGrow(0.55)).toBe(0);
     expect(zoomGrow(1.7)).toBe(1);
-    expect(rOf(false, 0.5, 0.55)).toBeCloseTo(14 * 0.45);
+    expect(rOf(false, 0.5, 0.55)).toBeCloseTo(14 * 0.7);
     expect(rOf(false, 0.5, 1.7)).toBeCloseTo(14);
-    expect(rOf(true, 0, 0.55)).toBeCloseTo(28 * 0.6);
+    expect(rOf(true, 0, 0.55)).toBeCloseTo(28 * 0.8);
     expect(rOf(true, 0, 1.7)).toBeCloseTo(28);
     // Mid-transition (nsF 0) it is the plain size.
     expect(rOf(false, 0.5, 0.55, 0)).toBeCloseTo(14);
