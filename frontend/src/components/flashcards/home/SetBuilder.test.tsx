@@ -327,7 +327,9 @@ describe("Flashcards builder: saved sets", () => {
     const names = Array.from({ length: 101 }, (_, i) => `Topic ${i + 1}`);
     arriveAt(`course=c1&concepts=${encodeURIComponent(encodeConcepts(names))}`);
     renderPage();
-    await findTile("Variables");
+    // Past the map's cap every ticked tile stays and the rest wait behind Show all.
+    await findTile("Topic 101");
+    expect(screen.getByTestId("flashcards-concept-cap").textContent).toMatch(/^Showing \d+ of \d+ concepts/);
     const user = userEvent.setup();
     await user.type(screen.getByRole("textbox", { name: "Set name" }), "Everything");
 
