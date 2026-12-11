@@ -130,7 +130,10 @@ function useClov(queue: ClovMessage[], opening: ClovMessage, camera: Options["ca
     auto.current = false;
   }, []);
 
-  return { message, turn, open, setOpen, say, nextNote, hold };
+  return React.useMemo(
+    () => ({ message, turn, open, setOpen, say, nextNote, hold }),
+    [message, turn, open, say, nextNote, hold],
+  );
 }
 
 export function useGraphMode(data: GraphModeData, { userId, semester, pending, camera, reload }: Options) {
@@ -414,19 +417,32 @@ export function useGraphMode(data: GraphModeData, { userId, semester, pending, c
         ? { ends: bridgeEnds, active: new Set(activeBridges.flatMap((b) => [b.learn.id, b.known.id])) }
         : null,
     };
-  }, [facts, lens, hoverable, model, rowFocus, keyStage, clov.open, clov.message, tools, circled, pending, examOn, activeBridges, focusCourse]);
+  }, [facts, lens, hoverable, model, rowFocus, keyStage, clov.open, clov.message, tools.tool, tools.whatIf, tools.whatIfFurther, circled, pending, examOn, activeBridges, focusCourse]);
 
-  return {
+  // One object for as long as nothing in it changes, so the panels (memoised)
+  // skip the renders that only the map needs: a zoom step, a pan.
+  const { tool, whatIf, asking } = tools;
+  return React.useMemo(() => ({
     model, placed, courseName, stages, scene, pending,
     ...facts, lens, setLens, exam, examOn, pickExam, activeBridges, pointBridge, setBridgeHover,
-    tool: tools.tool, whatIf: tools.whatIf, whatIfOn, startWhatIf, togglePretend, endTools, planThese, act,
+    tool, whatIf, asking, whatIfOn, startWhatIf, togglePretend, endTools, planThese, act,
     selectedId, selectConcept, selectCourse, hoverId, setHoverId, rowFocus, rowKey, pointRow,
     pickKey, keyStage, setKeyHover, mapTab, setMapTab,
     focusCourse, setFocusCourse, circled, setCircled, lassoOn, toggleLasso, finishLasso, tapAt,
     clov, toast, notify,
     fold, toggleFold, allFolded, foldAll, panelsShown, setPanelsShown,
     colorMode, setColorMode,
-  };
+  }), [
+    model, placed, courseName, stages, scene, pending,
+    facts, lens, setLens, exam, examOn, pickExam, activeBridges, pointBridge,
+    tool, whatIf, asking, whatIfOn, startWhatIf, togglePretend, endTools, planThese, act,
+    selectedId, selectConcept, selectCourse, hoverId, rowFocus, rowKey, pointRow,
+    pickKey, keyStage, mapTab,
+    focusCourse, circled, lassoOn, toggleLasso, finishLasso, tapAt,
+    clov, toast, notify,
+    fold, toggleFold, allFolded, foldAll, panelsShown,
+    colorMode, setColorMode,
+  ]);
 }
 
 export type GraphModeState = ReturnType<typeof useGraphMode>;

@@ -41,11 +41,11 @@ import { GraphModeOverlay, GraphModePointer } from "./GraphModeOverlay";
 import { GraphModeToolbar, Toast } from "./GraphModeToolbar";
 import { LensPanel, LensResult } from "./LensPanels";
 import { MapPanel } from "./MapPanel";
-import { useClovChat, type ClovAbout } from "./useClovChat";
+import type { ClovAbout } from "./useClovChat";
 import { useGraphMode, type CameraCtx, type GraphModeState } from "./useGraphMode";
 import { useGraphModeData, type GraphModeData } from "./useGraphModeData";
 import { useLooks } from "./useLooks";
-import { travelling, useMorph } from "./useMorph";
+import { useMorph, type OnTravel } from "./useMorph";
 import { inWorld, onScreen, useStage, type Stage } from "./useStage";
 
 export const GRAPH_MODE_FLAG = "graph_mode";
@@ -208,13 +208,61 @@ function useCamera(gm: GraphModeState, stage: Stage, cameraRef: React.RefObject<
   }, [cameraRef, placed, model, frameOn, fit, getLive]);
 }
 
+/** What a tool still being answered shows: the card closed, the answer on its way. */
+const ASKING: Record<NonNullable<GraphModeState["asking"]>, string> = {
+  route: "Finding your route…",
+  trace: "Tracing what's under it…",
+  whatif: "Working out what it opens…",
+};
+
+/**
+ * Escape leaves Graph Mode when nothing is open. An open card, the search
+ * and a field being typed in answer Escape themselves (the card closes); the
+ * lasso or a tool on the map is put away first. A hover's peek is not open:
+ * Escape leaves past it. Heard before the card's own listener, so a peek
+ * cannot swallow it.
+ */
+const ESCAPE_OWNERS = '[data-testid="graph-mode-search"], [data-testid="stage-concept-card"], form, input, textarea, select, [contenteditable="true"]';
+
+function useEscapeToExit(gm: GraphModeState, exit: () => void) {
+  const latest = React.useRef({ gm, exit });
+  React.useEffect(() => {
+    latest.current = { gm, exit };
+  });
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if ((e.target as Element | null)?.closest?.(ESCAPE_OWNERS)) return;
+      if (document.querySelector('[data-testid="stage-concept-card"][data-card-state="open"]')) return;
+      const { gm: g, exit: leave } = latest.current;
+      e.preventDefault();
+      if (g.lassoOn) return g.toggleLasso();
+      if (g.tool.kind !== "none" || g.whatIfOn || g.circled?.length) return g.endTools();
+      leave();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+}
+
+/** The map layers' fade during the morph, written each frame (never through React). */
+function useLayerFade(onTravel: OnTravel) {
+  const layers = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => onTravel((frame) => {
+    const el = layers.current;
+    if (!el) return;
+    if (frame) el.style.opacity = frame.p.toFixed(3);
+    else el.style.removeProperty("opacity");
+  }), [onTravel]);
+  return layers;
+}
+
 export function GraphModeMap({ data, semester = "", reload = () => {}, pending = false, handed = null, getMorphHost = noHost }: MapProps) {
   const router = useRouter();
   const { userId } = useUser();
   const reduced = usePrefersReducedMotion();
   const camera = React.useRef<CameraCtx | null>(null);
   const gm = useGraphMode(data, { userId, semester, pending, camera, reload });
-  const chat = useClovChat(userId);
   // Clov's Start/Review chips open the tutor; with Tutor hidden (hide_tutor)
   // /learn redirects to the dashboard, so the chips and the input are left out.
   const tutorOff = useFlag("hide_tutor") === "on";
@@ -245,22 +293,23 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
   });
   useCamera(gm, stage, camera);
 
-  // Crossing from (or back to) the dashboard, the map layers draw each
-  // concept where it is on the way; the panels read the map as it will be.
+  // Crossing from (or back to) the dashboard, the morph moves each concept
+  // frame by frame straight on the DOM; React draws the map as it will be.
   const morph = useMorph({ stage, pos: gm.placed.pos, handed, getHost: getMorphHost, setLeaving });
-  const { travel } = morph;
-  const gmNow = React.useMemo(() => (travel ? { ...gm, placed: { ...gm.placed, pos: travel.pos } } : gm), [gm, travel]);
-  const drawn = useLooks(gmNow, stage, data.nodes, reduced, data.server?.constants.pretend ?? PRETEND);
-  const { facts } = drawn;
-  const looks = React.useMemo(() => travelling(drawn.looks, travel, handed), [drawn.looks, travel, handed]);
-  const { sizes } = morph;
-  React.useEffect(() => sizes(drawn.looks), [sizes, drawn.looks]);
+  const { moving, onTravel, sizes } = morph;
+  const layers = useLayerFade(onTravel);
+  const { looks, facts } = useLooks(gm, stage, data.nodes, reduced, data.server?.constants.pretend ?? PRETEND);
+  React.useEffect(() => sizes(looks), [sizes, looks]);
 
   // Exit: the morph back when the dashboard's drawing is still good, a plain
   // fade otherwise (opened from a link, a resized window, reduced motion).
+  // Once only: a second click or Enter must not change the page twice.
   const { getRoot } = stage;
   const { leave } = morph;
+  const left = React.useRef(false);
   const onExit = React.useCallback((go: () => void) => {
+    if (left.current) return;
+    left.current = true;
     if (leave(go)) return;
     const mode = reduced ? "reduced" : "fade";
     const screen = getRoot()?.closest<HTMLElement>(`[data-testid="${SCOPE}"]`);
@@ -270,16 +319,17 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
       go();
     }, fadeMs(mode));
   }, [leave, reduced, getRoot]);
+  // Escape goes the way the Exit button does (its link knows where to).
+  const exitByKey = React.useCallback(() => {
+    getRoot()?.querySelector<HTMLElement>('[data-testid="graph-mode-exit"]')?.click();
+  }, [getRoot]);
+  useEscapeToExit(gm, exitByKey);
 
-  // Clov's fixed lines and its live answers share one panel: a new fixed
-  // line (a click on the map, a lens, a tool) ends the live turn on screen.
-  const { clear } = chat;
-  React.useEffect(() => clear, [gm.clov.turn, clear]);
-
+  const { selectConcept } = gm;
   const focusOn = React.useCallback((id: string) => {
     camera.current?.frame([id]);
-    gm.selectConcept(id);
-  }, [gm]);
+    selectConcept(id);
+  }, [selectConcept]);
 
   // One quiz v2 over the circled concepts (7.8), started on arrival. It
   // comes back here, so its back link reads "Graph Mode".
@@ -288,17 +338,19 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
     router.push(graphModeQuizHref(ids));
   }, [router, userId]);
 
+  const { act } = gm;
   const onChip = React.useCallback((chip: Chip) => {
-    const out = gm.act(chip.action as Action);
+    const out = act(chip.action as Action);
     if (out.learn) router.push(learnHrefForNode({ id: out.learn.id, name: out.learn.name, course_id: out.learn.courseId, is_subject_root: false }));
     if (out.quiz) onQuiz(out.quiz);
-  }, [gm, router, onQuiz]);
+  }, [act, router, onQuiz]);
 
-  const onAsk = React.useCallback((text: string) => {
-    const about = clovAbout(gm);
-    gm.clov.hold();
-    if (about) void chat.ask(text, about);
-  }, [gm, chat]);
+  /** What Clov's next live turn is about; asking stops Clov's own notes. */
+  const aboutNow = React.useCallback(() => {
+    const g = reach.current.gm;
+    g.clov.hold();
+    return clovAbout(g);
+  }, []);
 
   // `?node=<id>` (a quiz from a card coming back): frame it with its card
   // open, once. Read off the location, not useSearchParams, so the page
@@ -318,8 +370,14 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
     return () => window.cancelAnimationFrame(raf);
   }, []);
   const on = entered && gm.panelsShown && !pending && !leaving;
-  const chips = tutorOff ? { ...gm, clov: { ...gm.clov, message: { ...gm.clov.message, chips: gm.clov.message.chips.filter((c) => c.action.kind !== "learn") } } } : gm;
+  const chips = React.useMemo(
+    () => (tutorOff ? { ...gm, clov: { ...gm.clov, message: { ...gm.clov.message, chips: gm.clov.message.chips.filter((c) => c.action.kind !== "learn") } } } : gm),
+    [gm, tutorOff],
+  );
 
+  // The panels and the toolbar come first in the DOM, so Tab reaches them
+  // (Exit first among the tools) before the map's one stop; the map is drawn
+  // under them all the same, as a layer below (`-z-1` in an isolated root).
   return (
     <div
       ref={(el) => stage.bind.root(el)}
@@ -327,33 +385,49 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
       onPointerMove={stage.onMove}
       onPointerUp={stage.onUp}
       onPointerCancel={stage.onUp}
-      className={cn("absolute left-0 top-0 size-full select-none overflow-clip leading-[normal]", leaving && "pointer-events-none")}
+      className={cn("absolute left-0 top-0 isolate size-full select-none overflow-clip leading-[normal]", leaving && "pointer-events-none")}
     >
-      <GraphModeBackdrop on={entered && !leaving} />
-      <div data-testid="graph-mode-map-layers" style={{ opacity: travel ? travel.p : undefined }} className="absolute left-0 top-0 size-full">
-        {/* The map fills the window: a drag, a loop or a click that starts
-            outside the 1440×900 stage box is still on the map. */}
-        <div
-          data-testid="graph-mode-ground"
-          onPointerDown={stage.onWorldDown}
-          className={cn("absolute left-0 top-0 size-full touch-none", gm.lassoOn ? "cursor-crosshair" : stage.panning ? "cursor-grabbing" : "cursor-grab")}
-        />
-        <GraphModeCanvas gm={gmNow} stage={stage} nodes={data.nodes} looks={looks} reduced={reduced} />
-        <GraphModeOverlay gm={gmNow} stage={stage} looks={looks} facts={facts} />
-        <GraphModePointer gm={gmNow} stage={stage} looks={looks} cardOpen={!!gm.selectedId} />
-      </div>
       <LensPanel gm={gm} on={on} onHover={stage.hoverPane} />
       <LensResult gm={gm} on={on} onHover={stage.hoverPane} onOpen={focusOn} />
       <MapPanel gm={gm} stage={stage} nodes={data.nodes} looks={looks} on={on} onHover={stage.hoverPane} />
-      <ClovPanel gm={chips} chat={chat} on={on} reduced={reduced} tutorOff={tutorOff} onHover={stage.hoverPane} onChip={onChip} onAsk={onAsk} />
+      <ClovPanel gm={chips} userId={userId} on={on} reduced={reduced} tutorOff={tutorOff} onHover={stage.hoverPane} onChip={onChip} aboutNow={aboutNow} />
       {!pending && !leaving && <GraphModeCard gm={gm} data={data} reload={reload} />}
-      {pending && !travel && (
+      {pending && !moving && (
         <p data-testid="graph-mode-pending" aria-live="polite" className="pointer-events-none absolute left-1/2 top-5 -translate-x-1/2 rounded-md bg-bg-panel px-3 py-1.5 text-sm text-text-muted shadow-md">
           Drawing your map…
         </p>
       )}
+      {/* A route, a trace or a what-if on its way: the card has closed and
+          the answer is not drawn yet. Always mounted, so it is announced. */}
+      <p data-testid="graph-mode-asking" role="status" aria-live="polite" className="pointer-events-none absolute left-1/2 top-5 m-0 -translate-x-1/2">
+        {gm.asking && (
+          <span className="flex items-center gap-2 rounded-md bg-bg-panel px-3 py-1.5 text-sm text-text-muted shadow-md">
+            <span aria-hidden="true" className="size-3 rounded-full border-2 border-gm-line border-t-brand-forest-bright animate-gm-spin motion-reduce:animate-none" />
+            {ASKING[gm.asking]}
+          </span>
+        )}
+      </p>
       <Toast text={gm.toast} />
       <GraphModeToolbar gm={gm} stage={stage} on={entered && !leaving} onHover={stage.hoverPane} onFind={focusOn} lasso={lasso} onQuiz={onQuiz} onExit={onExit} />
+      <div className="absolute left-0 top-0 -z-1 size-full">
+        <GraphModeBackdrop on={entered && !leaving} />
+        <div ref={layers} data-testid="graph-mode-map-layers" aria-busy={!!gm.asking || undefined} style={{ opacity: moving === "in" ? 0 : undefined }} className="absolute left-0 top-0 size-full">
+          {/* The map fills the window: a drag, a loop or a click that starts
+              outside the 1440×900 stage box is still on the map. */}
+          <div
+            data-testid="graph-mode-ground"
+            onPointerDown={stage.onWorldDown}
+            className={cn("absolute left-0 top-0 size-full touch-none", gm.lassoOn ? "cursor-crosshair" : stage.panning ? "cursor-grabbing" : "cursor-grab")}
+          />
+          <GraphModeCanvas gm={gm} stage={stage} nodes={data.nodes} looks={looks} reduced={reduced} moving={!!moving} onTravel={onTravel} />
+          {/* What rides on the map without its places (labels, pins, rings)
+              waits out the morph, which moves only the concepts and links. */}
+          <div className={cn(moving && "invisible")}>
+            <GraphModeOverlay gm={gm} stage={stage} looks={looks} facts={facts} />
+            <GraphModePointer gm={gm} stage={stage} looks={looks} cardOpen={!!gm.selectedId} />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

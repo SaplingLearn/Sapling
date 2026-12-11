@@ -10,6 +10,7 @@
  * it was drawn, not a second rendering of it.
  */
 import { handOff, rememberHandOff, type HandOff } from "@/lib/graph/lastGraph";
+import type { GraphFrame } from "@/lib/graph/graphFrame";
 import {
   CARDS_EASE, CARDS_FADE_MS, CARDS_SLIDE_MS, CARDS_SLIDE_PX, PAGE_CHANGE_MS,
   fadeMs, fromGraphUnits, holdLink, linkEnds, linkNodes, parseView, toGraphUnits,
@@ -38,9 +39,12 @@ export function prefersReducedMotion(): boolean {
   }
 }
 
+/** The drawing's pan-and-zoom group. */
+const worldOf = (svg: SVGSVGElement) => svg.querySelector<SVGGElement>(":scope > g[transform]");
+
 /** The drawing's pan and zoom as the window sees it. */
 function viewOf(svg: SVGSVGElement, at: Box): GraphView {
-  const world = svg.querySelector<SVGGElement>(":scope > g[transform]");
+  const world = worldOf(svg);
   const m = world?.getScreenCTM?.();
   if (m && m.a) return { tx: m.e - at.left, ty: m.f - at.top, scale: m.a };
   return parseView(world?.getAttribute("transform"));
@@ -99,6 +103,13 @@ export function readHandOff(
   drawing.querySelectorAll("[data-testid]").forEach((el) => el.removeAttribute("data-testid"));
   drawing.querySelectorAll("[data-node-id]").forEach((el) => el.removeAttribute("data-node-id"));
 
+  // The graph's own state, in its own units, for the dashboard to reopen on.
+  const frame: GraphFrame = {
+    size: { width: num(svg, "width"), height: num(svg, "height") },
+    view: parseView(worldOf(svg)?.getAttribute("transform")),
+    places: new Map(units.map((n) => [n.id, { x: n.x, y: n.y }])),
+  };
+
   const panelEl = stage.closest<HTMLElement>("[data-shell-panel]");
   return {
     at: performance.now(),
@@ -111,6 +122,7 @@ export function readHandOff(
     view,
     nodes,
     links,
+    frame,
   };
 }
 
@@ -294,7 +306,7 @@ export function leaveDashboard(stage: HTMLElement, mode: Mode): number {
 
 // ── Coming back ─────────────────────────────────────────────────────────
 
-type Return = { mode: Mode; at: number };
+type Return = { mode: Mode; at: number; frame: GraphFrame | null };
 let returning: Return | null = null;
 let curtain: HTMLElement | null = null;
 let giveUp: number | null = null;
@@ -322,7 +334,7 @@ function armGiveUp(): void {
  * the stage until the dashboard has drawn its own graph under it.
  */
 export function handBack(mode: Mode, h: HandOff | null): void {
-  returning = { mode, at: performance.now() };
+  returning = { mode, at: performance.now(), frame: mode === "morph" ? (h?.frame ?? null) : null };
   dropCurtain();
   if (mode === "morph" && h) {
     moveDrawing(h, null);
@@ -336,6 +348,17 @@ export function handBack(mode: Mode, h: HandOff | null): void {
     curtain = host;
   }
   armGiveUp();
+}
+
+/**
+ * While Exit is handing back to the dashboard after a morph, the dashboard
+ * graph's frame at the click: the dashboard reopens its graph on it, so the
+ * graph under the curtain is the one the morph lands on. Null on any other
+ * visit, which plans and frames the graph as always.
+ */
+export function returnFrame(): GraphFrame | null {
+  const ret = returning;
+  return ret && performance.now() - ret.at <= FRESH_MS ? ret.frame : null;
 }
 
 /** Graph Mode is up (again): a close that was only a remount is forgotten. */

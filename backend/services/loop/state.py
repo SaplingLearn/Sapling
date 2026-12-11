@@ -27,6 +27,7 @@ from services.academics import offering_course_id
 from services.agent_events import SaplingEvent
 from services.auth_guard import guard_off_loop, require_self
 from services.request_context import current_request_id
+from services.just_ask import is_just_ask
 from services.session_modes import NOT_REVIEW
 
 from services.loop.constants import (
@@ -311,6 +312,17 @@ def _teaching_open(session_id: str, user_id: str) -> None:
     _require_teaching(state)
     if _pending_grade(state):
         raise HTTPException(status_code=409, detail="Finish checking the saved answer before continuing")
+
+
+def _is_just_ask_session(session_id: str, user_id: str) -> bool:
+    """Whether the session is the student's own just-ask chat
+    (services/just_ask.py). Reads only. A session that is not theirs, or not
+    stored yet, is not one: the turn's own checks answer for it afterwards."""
+    try:
+        _session_scope(session_id, user_id)
+    except HTTPException:
+        return False
+    return is_just_ask(_load_loop_state(session_id))
 
 
 def _turn_phase(kind: str, state_phase: ContextPhase) -> ContextPhase:

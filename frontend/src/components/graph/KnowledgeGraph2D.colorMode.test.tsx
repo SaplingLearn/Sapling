@@ -71,14 +71,13 @@ describe("KnowledgeGraph2D — colorMode", () => {
     }
   });
 
-  it("mastery mode paints each tier its palette colour, a course its own colour, all fully opaque", () => {
+  it("mastery mode paints each tier its palette colour, hubs brown, all fully opaque", () => {
     const { container } = render(
       <KnowledgeGraph2D nodes={NODES} edges={EDGES} width={400} height={300} colorMode="mastery" />,
     );
     expect(container.querySelector("svg[role=img]")!.getAttribute("data-color-mode")).toBe("mastery");
     const expected: Record<string, string> = {
-      // The course keeps its course colour, so the courses stay recognisable.
-      hub: "#3e6f8a",
+      hub: MASTERY_PALETTE.hub,
       m: MASTERY_PALETTE.mastered,
       l: MASTERY_PALETTE.learning,
       s: MASTERY_PALETTE.struggling,
@@ -110,9 +109,9 @@ describe("KnowledgeGraph2D — colorMode", () => {
       return Array.from(grad.querySelectorAll("stop")).map((s) => s.getAttribute("stop-color"));
     });
     expect(stops).toEqual([
-      ["#3e6f8a", MASTERY_PALETTE.mastered],
-      ["#3e6f8a", MASTERY_PALETTE.learning],
-      ["#3e6f8a", MASTERY_PALETTE.unexplored],
+      [MASTERY_PALETTE.hub, MASTERY_PALETTE.mastered],
+      [MASTERY_PALETTE.hub, MASTERY_PALETTE.learning],
+      [MASTERY_PALETTE.hub, MASTERY_PALETTE.unexplored],
       [MASTERY_PALETTE.mastered, MASTERY_PALETTE.struggling],
     ]);
   });

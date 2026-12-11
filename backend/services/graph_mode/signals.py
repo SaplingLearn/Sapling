@@ -10,13 +10,16 @@ Three signals ride on top of the seven stages:
     resting  Heavily practised and no longer moving. Nothing is wrong; it can
              be left alone.
 
-The rules are the build spec's (7.4), which differ from the design board's:
-the board specifies Misconception off a ``misconceptions`` table and Wheelspin
-off ``learner_state``, and neither exists in this codebase (the only
-``misconceptions`` column is ``course_concept_stats.common_misconceptions``,
-which is class-wide text, not per-student). The spec's rules read
-``quiz_responses``, ``quiz_attempts`` and ``node_mastery_events``, all of
-which do.
+The rules are the build spec's (7.4), which differ from the design board's.
+The board specifies Misconception off the ``misconceptions`` table and
+Wheelspin off ``learner_state``. Both exist now (the learning loop's, spec
+§13), but neither says what these signals say: a ``misconceptions`` row is
+recorded by the loop's grader and the quiz's confident wrong answers, keyed by
+the misconception, not by the option a student picked again; and
+``learner_state`` holds the current belief, not the run of answers that makes
+a student stuck. The spec's rules read the answers themselves (the old quiz's
+``quiz_responses`` and ``quiz_attempts``, and quiz v2's
+``quiz_v2_item_responses``) and ``node_mastery_events``.
 
 Thresholds are starting points and live here as named constants so they can be
 agreed in one place (build spec 7.4).
@@ -52,16 +55,20 @@ MIX_UP_ATTEMPTS = 2
 
 @dataclass
 class Response:
-    """One answer, as ``quiz_responses`` records it."""
+    """One answer: an old quiz's ``quiz_responses`` row, or a quiz v2
+    ``quiz_v2_item_responses`` row."""
 
-    #: The attempt it belongs to — Mix-up counts ATTEMPTS, not answers, so a
-    #: student clicking the same wrong option twice in one sitting is not a
-    #: pattern.
+    #: The attempt it belongs to (a quiz v2 session is one) — Mix-up counts
+    #: ATTEMPTS, not answers, so a student clicking the same wrong option
+    #: twice in one sitting is not a pattern.
     attempt_id: str
     #: The stable identity of the question (``quiz/identity.question_hash``).
     #: Empty when the attempt's questions could not be read.
     question_hash: str
-    selected_index: int
+    #: The option picked; None for an answer that picked no option (a written
+    #: answer, every quiz v2 answer). Mix-up compares options, so it skips
+    #: those; every other signal counts them.
+    selected_index: int | None
     is_correct: bool
 
 
@@ -71,7 +78,7 @@ class Activity:
 
     #: Responses in the window, oldest first.
     responses: list[Response] = field(default_factory=list)
-    #: Answers in the 14-day window (``quiz_responses``), and the mastery
+    #: Answers in the 14-day window that move mastery, and the mastery
     #: events' summed delta over the same days (``node_mastery_events``).
     responses_14d: int = 0
     net_14d: float = 0.0
@@ -104,7 +111,7 @@ def _mix_up(concept: Concept, act: Activity) -> Signal | None:
     """The same wrong option, on the same question, in 2+ attempts."""
     seen: dict[tuple[str, int], set[str]] = {}
     for r in act.responses:
-        if r.is_correct or not r.question_hash:
+        if r.is_correct or not r.question_hash or r.selected_index is None:
             continue
         seen.setdefault((r.question_hash, r.selected_index), set()).add(r.attempt_id)
     worst = max((len(a) for a in seen.values()), default=0)

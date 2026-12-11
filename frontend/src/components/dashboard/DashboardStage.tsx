@@ -11,7 +11,7 @@ import { cardMastery } from "../graph/concept/conceptModel";
 import { useConceptHistory, type ConceptHistory } from "../graph/concept/useConceptActions";
 import { useCardFacts } from "./useCardFacts";
 import { graphModeHref, rememberDashboardOrigin, takeExitFocus } from "@/lib/graphMode/href";
-import { arriveOnDashboard, startCrossing } from "@/lib/graphMode/handoff";
+import { arriveOnDashboard, returnFrame, startCrossing } from "@/lib/graphMode/handoff";
 import { rememberGraph } from "@/lib/graph/lastGraph";
 import { useActiveSemester } from "@/lib/useActiveSemester";
 import { cn } from "@/lib/cn";
@@ -253,6 +253,9 @@ export function DashboardStage({
   // "The transition"). Any other arrival: nothing happens here.
   const stageRef = React.useRef<HTMLDivElement | null>(null);
   React.useLayoutEffect(() => (stageRef.current ? arriveOnDashboard(stageRef.current) : undefined), []);
+  // Back from that Exit, the graph opens where the morph lands: as it was
+  // drawn at the click, not reframed. Read once, at mount (null otherwise).
+  const [openOn] = React.useState(returnFrame);
 
   return (
     <div
@@ -292,6 +295,7 @@ export function DashboardStage({
             zoomControlsSlot={zoomSlot}
             colorMode={colorMode}
             bleed={STAGE_BLEED}
+            openOn={openOn}
           />
         )}
       </div>
@@ -452,12 +456,16 @@ function GraphModeLink({ node, q, nodes, edges, colorMode, off }: {
   }, [on, off]);
   /** The cards leave and the graph stays (build spec "The transition"); the
    *  page changes once they are gone. A new-tab click is the browser's. */
+  // The page change waiting on the cards' leave; dropped if the link unmounts first.
+  const crossTimer = React.useRef<number | undefined>(undefined);
+  React.useEffect(() => () => window.clearTimeout(crossTimer.current), []);
   const cross = (e: React.MouseEvent<HTMLAnchorElement>) => {
     rememberDashboardOrigin(window.location.pathname + window.location.search);
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
     const wait = startCrossing(e.currentTarget, { semester, node, q, colorMode });
-    window.setTimeout(() => router.push(href), wait);
+    window.clearTimeout(crossTimer.current);
+    crossTimer.current = window.setTimeout(() => router.push(href), wait);
   };
   if (!on || off) return null;
   return (

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const push = vi.fn();
 const replace = vi.fn();
@@ -284,6 +284,106 @@ describe("GraphModeScreen", () => {
     expect(readDashboardOrigin()).toBeNull();
     // The dashboard then gives focus back to its Graph Mode link.
     expect(takeExitFocus()).toBe(true);
+  });
+
+  it("leaves once, however often Exit is pressed while the fade runs", async () => {
+    render(<GraphModeScreen />);
+    fireEvent.click(await opened());
+    const exit = screen.getByTestId("graph-mode-exit");
+    rememberDashboardOrigin("/dashboard?node=b");
+    fireEvent.click(exit);
+    fireEvent.click(exit);
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(back).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(back).toHaveBeenCalledTimes(1);
+    // A second press would have pushed the dashboard on top of the entry back.
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("clears a what-if's answer while the next pick is asked, and when that fails", async () => {
+    render(<GraphModeScreen />);
+    await opened();
+    fireEvent.click(screen.getByRole("button", { name: "What if" }));
+    fireEvent.click(screen.getByRole("button", { name: "Loops, 50%" }));
+    const bar = () => screen.getByTestId("graph-mode-whatif-card").textContent;
+    await waitFor(() => expect(bar()).toMatch(/Opens 1 concept · CS 111 47% → 57%/));
+    let fail: (e: Error) => void = () => {};
+    vi.mocked(getWhatIf).mockImplementationOnce(() => new Promise((_, no) => { fail = no; }));
+    fireEvent.click(screen.getByRole("button", { name: "Sets, 0%" }));
+    // On its way: the last pick's answer is gone, and the map says it is asking.
+    expect(bar()).toMatch(/Opens nothing new yet/);
+    expect(bar()).not.toMatch(/47%/);
+    expect(screen.getByTestId("graph-mode-asking").textContent).toBe("Working out what it opens…");
+    fail(new Error("down"));
+    await waitFor(() => expect(screen.getByTestId("graph-mode-toast").textContent).toBe("That what-if didn't load. Try again."));
+    expect(bar()).toMatch(/If you masteredLoopsSets/);
+    expect(bar()).not.toMatch(/Opens 1|47%/);
+    expect(screen.getByTestId("graph-mode-asking").textContent).toBe("");
+  });
+
+  it("says a route is on its way once the card has closed for it", async () => {
+    let answer: (v: unknown) => void = () => {};
+    vi.mocked(getRoute).mockImplementationOnce(() => new Promise((r) => { answer = r; }) as never);
+    render(<GraphModeScreen />);
+    await opened();
+    fireEvent.click(screen.getByRole("button", { name: "Recursion, 0%" }));
+    fireEvent.click(within(card()).getByRole("button", { name: "Route here" }));
+    const asking = screen.getByTestId("graph-mode-asking");
+    expect(asking.getAttribute("role")).toBe("status");
+    expect(asking.textContent).toBe("Finding your route…");
+    expect(screen.getByTestId("graph-mode-map-layers").getAttribute("aria-busy")).toBe("true");
+    answer({ stops: [{ id: "b", minutes: 15 }, { id: "c", minutes: 25 }], total_minutes: 40, from_id: "a", skipped_ids: [] });
+    await screen.findByTestId("graph-mode-route-card");
+    expect(asking.textContent).toBe("");
+    expect(screen.getByTestId("graph-mode-map-layers").getAttribute("aria-busy")).toBeNull();
+  });
+
+  it("puts the panels and the tools before the map, whose nodes are one tab stop", async () => {
+    render(<GraphModeScreen />);
+    const loops = await opened();
+    const buttons = screen.getAllByTestId("graph-mode-node");
+    expect(buttons.filter((b) => b.tabIndex === 0)).toHaveLength(1);
+    // Exit and the lenses come before every concept in the tab order.
+    const after = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(screen.getByTestId("graph-mode-exit"), buttons[0])).toBe(true);
+    expect(after(screen.getByRole("region", { name: "Lenses" }), buttons[0])).toBe(true);
+    // The arrows move between the nodes, by where they sit; the stop follows.
+    act(() => loops.focus());
+    expect(loops.tabIndex).toBe(0);
+    const from = document.activeElement;
+    fireEvent.keyDown(loops, { key: "End" });
+    expect(document.activeElement).not.toBe(from);
+    expect((document.activeElement as HTMLElement).tabIndex).toBe(0);
+    expect(loops.tabIndex).toBe(-1);
+    // Enter or a click still opens the card, as before.
+    fireEvent.click(document.activeElement as HTMLElement);
+    expect(card()).toBeTruthy();
+  });
+
+  it("closes a tool on Escape, then leaves on the next", async () => {
+    render(<GraphModeScreen />);
+    await opened();
+    fireEvent.click(screen.getByRole("button", { name: "What if" }));
+    expect(screen.getByTestId("graph-mode-whatif-card")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("graph-mode-whatif-card")).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: "Escape" });
+    // No dashboard behind it, so Exit's own link is followed, after the fade.
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard"));
+    expect(takeExitFocus()).toBe(true);
+  });
+
+  it("lets the search keep its own Escape", async () => {
+    render(<GraphModeScreen />);
+    await opened();
+    fireEvent.click(screen.getByRole("button", { name: "Find a concept" }));
+    fireEvent.keyDown(screen.getByTestId("graph-mode-search"), { key: "Escape" });
+    expect(screen.queryByTestId("graph-mode-search")).toBeNull();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(push).not.toHaveBeenCalled();
+    expect(back).not.toHaveBeenCalled();
   });
 
   it("takes focus on arrival, since the shell under it went inert", async () => {

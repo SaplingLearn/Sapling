@@ -39,6 +39,16 @@ class ExamNotFound(GraphModeError):
         self.assignment_id = assignment_id
 
 
+class MapChanged(GraphModeError):
+    """A write that names a concept the database no longer holds (deleted
+    while the request ran: a foreign-key refusal)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Your map changed while this was saving. Reload it and try again.", status=409
+        )
+
+
 class TooMany(GraphModeError):
     """More ids in one call than the endpoint accepts."""
 

@@ -38,6 +38,7 @@ import { useGraphColorMode } from "@/lib/graph/colorMode";
 import { KnowledgeGraph2D } from "./KnowledgeGraph2D";
 import type { Bleed } from "./bleed";
 import { ErrorBoundary } from "../ErrorBoundary";
+import type { GraphFrame } from "@/lib/graph/graphFrame";
 
 // The hook and its key live in `lib/graph/colorMode.ts`, so a screen can
 // honour the stored choice without importing this d3 renderer. Re-exported
@@ -74,6 +75,8 @@ type Props = {
   zoomRequest?: { courseId: string | null; seq: number; instant?: boolean } | null;
   /** 2D only: re-read node data into the drawing (KnowledgeGraph2D). */
   refreshKey?: string | number;
+  /** 2D only: open on this frame instead of planning a view (KnowledgeGraph2D). */
+  openOn?: GraphFrame | null;
   /** 2D only: the highlighted concept's label leads; the smallest concept
    *  label, in screen pixels (KnowledgeGraph2D). */
   conceptLabels?: { lead?: boolean; minPx?: number };

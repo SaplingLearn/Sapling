@@ -134,8 +134,10 @@ def graph_mode_flag(monkeypatch):
 def the_map(monkeypatch, graph_mode_flag):
     """The student's map, behind the real ``get_map`` (``graph_mode`` on)."""
     courses = [
-        {"course_id": CS, "course_code": "CS 131", "course_name": "Combinatoric Structures"},
-        {"course_id": MATH, "course_code": "MA 123", "course_name": "Calculus"},
+        {"course_id": CS, "course_code": "CS 131", "course_name": "Combinatoric Structures",
+         "enrollment_ids": ["enr-cs"]},
+        {"course_id": MATH, "course_code": "MA 123", "course_name": "Calculus",
+         "enrollment_ids": ["enr-math"]},
     ]
     due = (date.today() + timedelta(days=12)).isoformat()
     exam = {"id": "exam-1", "title": "Midterm", "assignment_type": "exam",
@@ -149,12 +151,12 @@ def the_map(monkeypatch, graph_mode_flag):
     )
     monkeypatch.setattr(map_mod, "aget_graph", AsyncMock(side_effect=lambda *a, **k: _graph()))
     monkeypatch.setattr(map_mod, "aget_courses", AsyncMock(return_value=courses))
-    monkeypatch.setattr(map_mod, "_enrollment_rows", AsyncMock(return_value=[]))
     monkeypatch.setattr(
         map_mod, "_assignments_for", AsyncMock(side_effect=lambda *a, **k: [dict(exam)])
     )
-    monkeypatch.setattr(map_mod, "_course_by_enrollment", AsyncMock(return_value={"enr-cs": CS}))
-    monkeypatch.setattr(map_mod, "_exam_coverage", AsyncMock(return_value={"exam-1": {"b", "c"}}))
+    monkeypatch.setattr(
+        map_mod, "_exam_coverage", AsyncMock(return_value=({"exam-1": {"b", "c"}}, {CS}))
+    )
     monkeypatch.setattr(map_mod, "_activity", AsyncMock(return_value={"c": stuck}))
     monkeypatch.setattr(map_mod, "report_empty_result_async", AsyncMock(return_value=False))
     return {"due": due}
@@ -415,6 +417,44 @@ def test_a_follow_up_without_a_context_is_the_chat_it_always_was(stream, the_map
     assert _blocks_of(seams) == []
     decide.assert_called_once()  # the artifact step still runs
     map_mod.aget_graph.assert_not_awaited()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_context_on_a_teaching_session_is_ignored(
+    stream, the_map, clov_asked, gate_on, prepared,
+):
+    """The context belongs to a just-ask chat (docs/design/graph-mode.md): on
+    a teaching session's turn it is ignored, so that session is never handed
+    the map block and keeps its artifact step. Even an id that is not the
+    student's is then no 404: nothing reads it."""
+    seams = prepared
+    seams.store["doc"] = {"phase": "teach"}
+    agent, _ran = _routes._json_agent(REPLY)
+    decide = MagicMock(return_value=None)
+    with patch_loop("loop_tutor_agent", agent), patch_loop("stream_structured_turn", _Stream()), \
+            patch_loop("might_ask_artifact", MagicMock(return_value=True)), \
+            patch_loop("decide_artifact", decide):
+        r = _chat({"kind": "concept", "target_id": "someone-elses"}, stream=stream)
+    assert r.status_code == 200, r.text
+    assert _blocks_of(seams) == []
+    decide.assert_called_once()  # the artifact step still runs
+    map_mod.aget_graph.assert_not_awaited()
+    clov_asked.assert_not_called()
+
+
+def test_a_context_on_a_session_that_is_not_theirs_reads_no_map(the_map, clov_asked, gate_on, seams):
+    """Whose session it is is checked before its origin is read: another
+    student's session is not a just-ask chat of theirs, so the context is
+    ignored and the turn's own ownership check answers (404)."""
+    from services.loop.errors import HTTPException
+
+    seams.store["doc"] = {"phase": "teach", "origin": "just_ask"}
+    seams.scope.side_effect = HTTPException(status_code=404, detail="Session not found")
+    r = _chat({"kind": "concept", "target_id": "c"})
+    assert r.status_code == 404, r.text
+    assert r.json()["detail"] == "Session not found"
+    map_mod.aget_graph.assert_not_awaited()
+    clov_asked.assert_not_called()
 
 
 @pytest.mark.parametrize("stream", [False, True])

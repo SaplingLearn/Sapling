@@ -158,17 +158,30 @@ export function GraphModeOverlay({ gm, stage, looks, facts }: Props) {
 const MAX_RINGS = 14;
 /** A new message's rings wait for its typing dots to be under way. */
 const RING_DELAY_MS = 330;
+/** A ring turns at 24°/s: one turn in 15s. Each starts a further 40° round. */
+const RING_TURN_S = 15;
 
 type Ring = { c: Pt; r: number };
 
-function ringsAt(live: StageLive, ids: readonly string[], pos: ReadonlyMap<string, Pt>, radius: (id: string) => number): Ring[] {
-  const out: Ring[] = [];
+/** Where each ringed concept sits on screen this frame, through the tilt. */
+function centresAt(live: StageLive, ids: readonly string[], pos: ReadonlyMap<string, Pt>): Pt[] {
+  const out: Pt[] = [];
+  for (const id of ids.slice(0, MAX_RINGS)) {
+    const at = pos.get(id);
+    if (at) out.push(project(toScreen(at, live.view), live.view));
+  }
+  return out;
+}
+
+/** Each ring's radius on screen: its concept's drawn size and a margin. */
+function radiiAt(live: StageLive, ids: readonly string[], pos: ReadonlyMap<string, Pt>, radius: (id: string) => number): number[] {
+  const out: number[] = [];
   for (const id of ids.slice(0, MAX_RINGS)) {
     const at = pos.get(id);
     if (!at) continue;
     const c = project(toScreen(at, live.view), live.view);
     const edge = project(toScreen({ x: at.x + radius(id), y: at.y }, live.view), live.view);
-    out.push({ c, r: Math.max(8, Math.hypot(edge.x - c.x, edge.y - c.y) + 5) });
+    out.push(Math.max(8, Math.hypot(edge.x - c.x, edge.y - c.y) + 5));
   }
   return out;
 }
@@ -189,13 +202,45 @@ function lineTo(org: Pt, rings: Ring[]): { d: string; end: Pt } | null {
   };
 }
 
-/** Where the line starts: the hovered row, else Clov's newest bubble. */
-function originOf(root: HTMLElement, off: Pt): Pt | null {
-  const el = root.querySelector('[data-row-hover="1"]') ?? root.querySelector('[data-now="1"]');
-  if (!el) return null;
+/** Where the line starts, in stage px: the hovered row, else Clov's newest bubble. */
+function originOf(root: HTMLElement, el: Element, off: Pt): Pt {
   const rb = root.getBoundingClientRect();
   const eb = el.getBoundingClientRect();
   return { x: Math.round(eb.left - rb.left) - 3 - off.x, y: eb.top - rb.top + Math.min(18, eb.height / 2) - off.y };
+}
+
+/**
+ * The line's start, measured when what it points from changes: a new turn, a
+ * hovered row, the element or the window resizing, or a panel round it ending
+ * a transition. Never on a frame, which would force a layout every frame.
+ */
+function useOrigin(stage: Stage, on: boolean, turn: unknown, ids: readonly string[]): React.RefObject<Pt | null> {
+  const origin = React.useRef<Pt | null>(null);
+  const { getRoot, getLive } = stage;
+  React.useLayoutEffect(() => {
+    origin.current = null;
+    const root = getRoot();
+    if (!on || !root) return;
+    const el = root.querySelector('[data-row-hover="1"]') ?? root.querySelector('[data-now="1"]');
+    if (!el) return;
+    const measure = () => {
+      origin.current = el.isConnected ? originOf(root, el, getLive().off) : null;
+    };
+    measure();
+    // A panel's entry, or its fold, moves the element without resizing it.
+    const onEnd = (e: Event) => {
+      if (e.target instanceof Node && e.target.contains(el)) measure();
+    };
+    root.addEventListener("transitionend", onEnd);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    ro?.observe(el);
+    ro?.observe(root);
+    return () => {
+      root.removeEventListener("transitionend", onEnd);
+      ro?.disconnect();
+    };
+  }, [getRoot, getLive, on, turn, ids]);
+  return origin;
 }
 
 /** Clov's pointer and the lasso outline: outside the tilt, placed through it. */
@@ -218,59 +263,92 @@ export function GraphModePointer({ gm, stage, looks, cardOpen }: Omit<Props, "fa
 
   const ringRefs = React.useRef<(HTMLDivElement | null)[]>([]);
   const lineRef = React.useRef<SVGGElement | null>(null);
-  const radii = React.useRef(new Map<string, number>());
-  React.useEffect(() => {
-    radii.current = new Map(looks.map((l) => [l.id, l.r]));
-  }, [looks]);
+  const origin = useOrigin(stage, on, clov.turn, ids);
+  const { onFrame, getLive } = stage;
 
-  const { onFrame, getRoot } = stage;
+  // Each ring's size, set when its concepts, their drawn sizes or the zoom the
+  // map is drawn at change: a frame only moves it.
+  const radii = React.useRef<number[]>([]);
+  React.useLayoutEffect(() => {
+    const byId = new Map(looks.map((l) => [l.id, l.r]));
+    radii.current = radiiAt(getLive(), ids, placed.pos, (id) => byId.get(id) ?? 0);
+    ringRefs.current.forEach((el, i) => {
+      const r = radii.current[i];
+      if (!el || r === undefined) return;
+      el.style.width = el.style.height = `${(2 * r).toFixed(1)}px`;
+    });
+  }, [looks, ids, placed, getLive]);
+
   React.useEffect(() => {
+    // What was last written, per element, so a still frame writes nothing.
+    const was = new Map<Element, string>();
+    const put = (el: Element, value: string, write: () => void) => {
+      if (was.get(el) === value) return;
+      was.set(el, value);
+      write();
+    };
+    const wasOpacity = new Map<Element, string>();
+    const fade = (el: HTMLElement | SVGElement, value: string) => {
+      if (wasOpacity.get(el) === value) return;
+      wasOpacity.set(el, value);
+      el.style.opacity = value;
+    };
     return onFrame((live) => {
-      const rings = ringsAt(live, ids, placed.pos, (id) => radii.current.get(id) ?? 0);
+      const centres = centresAt(live, ids, placed.pos);
+      const rings: Ring[] = centres.map((c, i) => ({ c, r: radii.current[i] ?? 8 }));
       ringRefs.current.forEach((el, i) => {
         const g = rings[i];
         if (!el) return;
         if (!g) {
-          el.style.opacity = "0";
+          fade(el, "0");
           return;
         }
-        el.style.left = `${g.c.x.toFixed(1)}px`;
-        el.style.top = `${g.c.y.toFixed(1)}px`;
-        el.style.width = el.style.height = `${(2 * g.r).toFixed(1)}px`;
-        el.style.margin = `${(-g.r).toFixed(1)}px 0 0 ${(-g.r).toFixed(1)}px`;
-        el.style.transform = `rotate(${((live.t * 24 + i * 40) % 360).toFixed(1)}deg)`;
-        el.style.opacity = on ? "1" : "0";
+        const at = `translate(${(g.c.x - g.r).toFixed(1)}px, ${(g.c.y - g.r).toFixed(1)}px)`;
+        put(el, at, () => {
+          el.style.transform = at;
+        });
+        fade(el, on ? "1" : "0");
       });
       const group = lineRef.current;
-      const root = getRoot();
-      if (!group || !root) return;
-      const org = on ? originOf(root, live.off) : null;
+      if (!group) return;
+      const org = on ? origin.current : null;
       const line = org ? lineTo(org, rings) : null;
       if (!org || !line) {
-        group.style.opacity = "0";
+        fade(group, "0");
         return;
       }
-      group.style.opacity = cardOpen ? "0.15" : "0.9";
-      (group.children[0] as SVGPathElement).setAttribute("d", line.d);
-      (group.children[1] as SVGCircleElement).setAttribute("cx", line.end.x.toFixed(1));
-      (group.children[1] as SVGCircleElement).setAttribute("cy", line.end.y.toFixed(1));
-      (group.children[2] as SVGCircleElement).setAttribute("cx", String(org.x));
-      (group.children[2] as SVGCircleElement).setAttribute("cy", org.y.toFixed(1));
+      fade(group, cardOpen ? "0.15" : "0.9");
+      const ends = `${line.d}|${line.end.x.toFixed(1)},${line.end.y.toFixed(1)}|${org.x},${org.y.toFixed(1)}`;
+      put(group, ends, () => {
+        (group.children[0] as SVGPathElement).setAttribute("d", line.d);
+        (group.children[1] as SVGCircleElement).setAttribute("cx", line.end.x.toFixed(1));
+        (group.children[1] as SVGCircleElement).setAttribute("cy", line.end.y.toFixed(1));
+        (group.children[2] as SVGCircleElement).setAttribute("cx", String(org.x));
+        (group.children[2] as SVGCircleElement).setAttribute("cy", org.y.toFixed(1));
+      });
     });
-  }, [onFrame, getRoot, ids, placed, on, cardOpen]);
+  }, [onFrame, ids, placed, on, cardOpen, origin]);
 
   return (
     <>
       <div aria-hidden="true" style={{ left: stage.off.x, top: stage.off.y }} className="pointer-events-none absolute h-225 w-360">
         {Array.from({ length: Math.min(MAX_RINGS, ids.length) }, (_, i) => (
+          // Placed by a transform alone (no layout on a frame); the dashed
+          // ring inside turns on the compositor, and holds still under
+          // reduced motion.
           <div
             key={i}
             data-testid="graph-mode-ring"
             ref={(el) => {
               ringRefs.current[i] = el;
             }}
-            className="absolute box-border rounded-full border-(length:--gm-stroke-lasso) border-dashed border-brand-forest-bright opacity-0 shadow-(--gm-shadow-lasso) transition-opacity duration-450"
-          />
+            className="absolute left-0 top-0 opacity-0 transition-opacity duration-450"
+          >
+            <div
+              style={{ animationDuration: `${RING_TURN_S}s`, rotate: `${i * 40}deg` }}
+              className="size-full box-border rounded-full border-(length:--gm-stroke-lasso) border-dashed border-brand-forest-bright shadow-(--gm-shadow-lasso) animate-spin motion-reduce:animate-none"
+            />
+          </div>
         ))}
       </div>
       <svg aria-hidden="true" width="1440" height="900" style={{ left: stage.off.x, top: stage.off.y }} className="pointer-events-none absolute overflow-visible">

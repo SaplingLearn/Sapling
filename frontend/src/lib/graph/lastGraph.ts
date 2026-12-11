@@ -17,6 +17,7 @@
  */
 import type { GraphEdge, GraphNode } from "@/lib/data";
 import type { Box, GraphView, LinkHold, Size } from "@/lib/graphMode/transition";
+import type { GraphFrame } from "./graphFrame";
 
 export type LastGraph = {
   nodes: GraphNode[];
@@ -77,6 +78,9 @@ export type HandOff = {
   nodes: Map<string, { x: number; y: number; r: number }>;
   /** Each drawn link (in the drawing's order) as it hangs between its nodes. */
   links: (LinkHold | null)[];
+  /** The dashboard graph's own pan, zoom and node places, so Exit can hand it
+   *  back to the dashboard exactly as it was drawn (`./graphFrame`). */
+  frame: GraphFrame;
 };
 
 let handed: HandOff | null = null;

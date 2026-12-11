@@ -9,7 +9,8 @@ what the map is showing (``map_block``), after the turn's own context.
 The browser sends ids and nothing else. Every name and number in the block is
 rebuilt here from the student's own map through ``services.graph_mode``: the
 same ``get_map`` the screen is drawn from and the same route / trace / what-if
-answers its tools gave, so the tutor and the map cannot disagree. No text from
+answers its tools gave, computed over that one map's model (read once per
+turn), so the tutor and the map cannot disagree. No text from
 the request reaches the block: a concept name is read from the student's
 graph row and placed inside the untrusted envelope with the rest of the block
 (concept names are generated from uploaded documents).
@@ -73,6 +74,9 @@ class _Map:
     """Names and numbers off one ``get_map`` payload."""
 
     def __init__(self, payload: dict) -> None:
+        #: The model the map tools answer over, built once from this payload
+        #: (the tools would otherwise read the graph again).
+        self.model = graph_mode.build_model(payload.get("nodes") or [], payload.get("edges") or [])
         self.rows: dict[str, dict] = {
             n["id"]: n
             for n in payload.get("nodes") or []
@@ -170,7 +174,7 @@ class _Map:
 async def _route_lines(m: _Map, user_id: str, target: str) -> list[str]:
     lines = [f"Route to: {m.full(target)}"]
     try:
-        route = await graph_mode.get_route(user_id, target)
+        route = await graph_mode.get_route(user_id, target, model=m.model)
     except graph_mode.NoRoute:
         return [*lines, "Nothing is left on this route: it and everything it rests on are mastered."]
     minutes = {s["id"]: s["minutes"] for s in route["stops"]}
@@ -189,7 +193,7 @@ async def _route_lines(m: _Map, user_id: str, target: str) -> list[str]:
 
 async def _trace_lines(m: _Map, user_id: str, target: str) -> list[str]:
     lines = [f"Why this is hard: {m.full(target)}"]
-    chain = (await graph_mode.get_trace(user_id, target)).get("chain")
+    chain = (await graph_mode.get_trace(user_id, target, model=m.model)).get("chain")
     if not chain:
         return [*lines, "Nothing underneath it is weak: there is no gap below it to fix first."]
     lines.append("The weakest chain underneath it, from the concept down:")
@@ -199,7 +203,7 @@ async def _trace_lines(m: _Map, user_id: str, target: str) -> list[str]:
 
 
 async def _what_if_lines(m: _Map, user_id: str, picked: list[str]) -> list[str]:
-    answer = await graph_mode.get_what_if(user_id, picked)
+    answer = await graph_mode.get_what_if(user_id, picked, model=m.model)
     lines = [f"What if these were mastered: {m.inline(picked)}"]
     opens = answer.get("opens") or []
     lines.append(
@@ -283,7 +287,8 @@ async def map_block(user_id: str, ctx: GraphContext) -> str:
     try:
         lines, about = await _lines(m, user_id, ctx)
     except graph_mode.ConceptNotFound as e:
-        # The map moved between the two reads.
+        # The tools answer over the same model `require` checked, so this is a
+        # guard, not a path: a concept the tool cannot find is the same 404.
         raise _not_found() from e
     lines += m.exam_lines(about)
     graph_mode.record_clov_asked(user_id, ctx.kind, len(ids))

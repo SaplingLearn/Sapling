@@ -4,8 +4,10 @@
  * Graph Mode's frame loop (build spec 6.3, 6.4 M7–M11): one
  * `requestAnimationFrame` loop that eases the view toward the camera, leans
  * the map plane and the panels, and writes the result straight to the DOM as
- * transforms and CSS variables. React re-renders only when the zoom changes
- * (sizes on the map depend on it); a pan or a tilt costs no render.
+ * transforms and CSS variables. A pan or a tilt costs no render. A zoom
+ * scales the world layer every frame, but React draws the map's sizes again
+ * only when the zoom has moved a step (`ZOOM_STEP`) or come to rest, where it
+ * draws them at exactly the zoom the view settles on.
  *
  * All the maths is `lib/graphMode/camera.ts`. The loop stops while the tab is
  * hidden. Under reduced motion there is no tilt, sway or flying: the view
@@ -14,7 +16,7 @@
 import React from "react";
 import {
   CX, CY, OPEN_CAM, OPEN_ZOOM,
-  fly as flyCam, frameK, frameOn as frameCam, overlayTransform, panBy, pointerNorm, project, restHud, ringOf,
+  fly as flyCam, frameK, frameOn as frameCam, leanTarget, overlayTransform, panBy, pointerNorm, project, restHud, ringOf,
   stageOffset, stepHover, stepHud, stepLean, stepView, toLocal, toScreen, toWorld, viewTarget, wheelFactor,
   worldTransform, zoomBy as zoomCam,
   type Bounds, type Cam, type Hud, type Pt, type View,
@@ -41,6 +43,8 @@ export type StageLive = {
   t: number;
   /** What `paint` last wrote, so an unchanged frame touches no DOM. */
   painted: Record<string, string>;
+  /** The zoom the map was last rendered at; the twin layer makes up the rest. */
+  shown: Zoom;
 };
 
 export type FrameFn = (live: StageLive, k: number) => void;
@@ -64,9 +68,28 @@ export type StageOptions = {
   onLasso: (pts: Pt[]) => void;
 };
 
-/** Zoom changes smaller than this redraw nothing. */
-const ZOOM_EPS = 0.0008;
-const LEAN_EPS = 0.004;
+/** While the view moves, React redraws the map's sizes each time the zoom has
+ *  moved this far (in ln s, about 5%) or the lean this far: a few renders a
+ *  wheel notch, not one a frame. The world layer's transform carries the
+ *  zoom in between. */
+const ZOOM_STEP = 0.05;
+const LEAN_STEP = 0.05;
+/** This close to its target, the view is drawn at the target itself, so the
+ *  map at rest is drawn at exactly the zoom it rests at. */
+const NEAR_ZOOM = 0.004;
+const NEAR_LEAN = 0.01;
+
+export type Zoom = { s: number; lean: number };
+
+/** The zoom React should draw at now, or null to keep what it drew. */
+export function zoomToDraw(view: number, lean: number, cam: number, drawn: Zoom): Zoom | null {
+  const rest = { s: cam, lean: leanTarget(cam) };
+  if (Math.abs(Math.log(view / cam)) < NEAR_ZOOM && Math.abs(lean - rest.lean) < NEAR_LEAN) {
+    return rest.s === drawn.s && rest.lean === drawn.lean ? null : rest;
+  }
+  if (Math.abs(Math.log(view / drawn.s)) > ZOOM_STEP || Math.abs(lean - drawn.lean) > LEAN_STEP) return { s: view, lean };
+  return null;
+}
 
 function initialLive(flat: boolean): StageLive {
   const view: View = { ...viewTarget(OPEN_CAM), rx: flat ? 0 : 9, ry: 0 };
@@ -81,6 +104,7 @@ function initialLive(flat: boolean): StageLive {
     size: { w: 1440, h: 900 },
     t: 0,
     painted: {},
+    shown: { s: OPEN_ZOOM, lean: 0 },
   };
 }
 
@@ -102,6 +126,61 @@ function heldDt(dt: number): number {
 }
 
 /**
+ * The elements that lean with the cockpit: every panel (`Pane`) and the
+ * ground's dots. The tilt's variables are written on these alone, never on
+ * the Graph Mode root: a custom property is inherited, so one written on the
+ * root restyled every node on the map each frame the pointer moved. A pane
+ * gets the spring and its own hover; the ground gets the pointer's slide.
+ * One Graph Mode screen is open at a time, so the set is module-wide.
+ */
+type TiltTarget = { pane: PaneKey | null; was: Record<string, string> };
+const tiltTargets = new Map<HTMLElement, TiltTarget>();
+const SPRING = ["--px", "--py", "--pz", "--rx", "--ry"] as const;
+/** The last values written, for an element that mounts between frames. */
+let tiltNow: Record<string, string> = {};
+
+function writeTilt(el: HTMLElement, target: TiltTarget, vals: Record<string, string>) {
+  const keys = target.pane ? [...SPRING, `--h-${target.pane}`] : ["--gx"];
+  for (const key of keys) {
+    const value = vals[key];
+    if (value === undefined || target.was[key] === value) continue;
+    target.was[key] = value;
+    el.style.setProperty(key, value);
+  }
+}
+
+const tiltRefs = new Map<string, (el: HTMLElement | null) => (() => void) | undefined>();
+
+/** A callback ref that has the stage lean this element: a pane, or the ground (null). Stable per key. */
+export function tiltRef(pane: PaneKey | null) {
+  const key = pane ?? "ground";
+  let ref = tiltRefs.get(key);
+  if (!ref) {
+    ref = (el: HTMLElement | null) => {
+      if (!el) return undefined;
+      const target: TiltTarget = { pane, was: {} };
+      tiltTargets.set(el, target);
+      writeTilt(el, target, tiltNow);
+      return () => {
+        tiltTargets.delete(el);
+      };
+    };
+    tiltRefs.set(key, ref);
+  }
+  return ref;
+}
+
+/** The twin layer's offset, scaled by what the map's render lags the view by. */
+function twinInnerTransform(live: StageLive): string {
+  const { tx, ty, s } = live.view;
+  const r = s / live.shown.s;
+  const at = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px)`;
+  if (Math.abs(r - 1) < 5e-5) return at;
+  // Scaled about the stage's centre, as the world layer is.
+  return `translate(${(tx + CX * (1 - r)).toFixed(1)}px, ${(ty + CY * (1 - r)).toFixed(1)}px) scale(${r.toFixed(4)})`;
+}
+
+/**
  * Write one frame to the DOM — but only the values that actually changed.
  *
  * The loop runs whenever Graph Mode is open, and these variables drive the
@@ -112,25 +191,27 @@ function heldDt(dt: number): number {
  * standing still. Each write is now compared against what was last written,
  * so a settled frame touches nothing.
  */
-function paint(live: StageLive, root: HTMLElement | null, world: HTMLElement | null, twin: HTMLElement | null, twinInner: HTMLElement | null) {
+function paint(live: StageLive, world: HTMLElement | null, twin: HTMLElement | null, twinInner: HTMLElement | null) {
   const was = live.painted;
   const put = (el: HTMLElement | null, key: string, value: string) => {
     if (!el || was[key] === value) return;
     was[key] = value;
-    if (key.startsWith("--")) el.style.setProperty(key, value);
-    else el.style.transform = value;
+    el.style.transform = value;
   };
   put(world, "world", worldTransform(live.view));
   put(twin, "twin", overlayTransform(live.view));
-  put(twinInner, "twinInner", `translate(${live.view.tx.toFixed(1)}px, ${live.view.ty.toFixed(1)}px)`);
-  if (!root) return;
-  put(root, "--px", live.hud.x.toFixed(2));
-  put(root, "--py", live.hud.y.toFixed(2));
-  put(root, "--pz", live.hud.z.toFixed(2));
-  put(root, "--rx", live.hud.rx.toFixed(2));
-  put(root, "--ry", live.hud.ry.toFixed(2));
-  put(root, "--gx", `${(-live.ptr.x * 30).toFixed(1)}px`);
-  for (const key of PANES) put(root, `--h-${key}`, live.hover[key].toFixed(3));
+  put(twinInner, "twinInner", twinInnerTransform(live));
+  const vals: Record<string, string> = {
+    "--px": live.hud.x.toFixed(2),
+    "--py": live.hud.y.toFixed(2),
+    "--pz": live.hud.z.toFixed(2),
+    "--rx": live.hud.rx.toFixed(2),
+    "--ry": live.hud.ry.toFixed(2),
+    "--gx": `${(-live.ptr.x * 30).toFixed(1)}px`,
+  };
+  for (const key of PANES) vals[`--h-${key}`] = live.hover[key].toFixed(3);
+  tiltNow = vals;
+  for (const [el, target] of tiltTargets) writeTilt(el, target, vals);
 }
 
 export function useStage(opts: StageOptions) {
@@ -149,11 +230,17 @@ export function useStage(opts: StageOptions) {
     options.current = opts;
   });
 
-  const [zoom, setZoom] = React.useState({ s: OPEN_ZOOM, lean: 0 });
-  const [camZoom, setCamZoom] = React.useState(OPEN_ZOOM);
+  const [zoom, setZoom] = React.useState<Zoom>({ s: OPEN_ZOOM, lean: 0 });
   const [off, setOff] = React.useState<Pt>({ x: 0, y: 0 });
   const [panning, setPanning] = React.useState(false);
-  const drawn = React.useRef({ s: OPEN_ZOOM, lean: 0 });
+  const drawn = React.useRef<Zoom>({ s: OPEN_ZOOM, lean: 0 });
+
+  // The map has now been rendered at `zoom`: the twin layer's make-up scale
+  // changes in the same commit, so its labels never jump a frame ahead.
+  React.useLayoutEffect(() => {
+    live.current.shown = zoom;
+    paint(live.current, worldRef.current, twinRef.current, twinInnerRef.current);
+  }, [zoom]);
 
   // The window: the stage is a fixed 1440×900 box centred in it.
   React.useLayoutEffect(() => {
@@ -170,7 +257,7 @@ export function useStage(opts: StageOptions) {
     measure();
     // The opening view is on the map before the browser first draws it: the
     // loop's first frame comes a frame late, and the map would show unzoomed.
-    paint(live.current, el, worldRef.current, twinRef.current, twinInnerRef.current);
+    paint(live.current, worldRef.current, twinRef.current, twinInnerRef.current);
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -188,20 +275,23 @@ export function useStage(opts: StageOptions) {
       const k = frameK(dt);
       const L = live.current;
       const { reduced, flat } = options.current;
-      L.t += Math.min(0.05, dt);
       if (reduced) {
         L.view = { ...viewTarget(L.cam), rx: 0, ry: 0 };
         L.lean = stepLean(L.lean, L.view.s, 1e3);
       } else {
+        // The clock drives the links' travelling pulses; nothing moves on it
+        // under reduced motion, so it stands still there.
+        L.t += Math.min(0.05, dt);
         L.view = stepView(L.view, L.cam, L.ptr, k, drag.current?.kind === "pan" && drag.current.moved, flat);
         L.lean = stepLean(L.lean, L.view.s, k);
         L.hud = stepHud(L.hud, L.view, L.ptr, k);
         for (const key of PANES) L.hover[key] = stepHover(L.hover[key], hovered.current === key, k);
       }
-      paint(L, rootRef.current, worldRef.current, twinRef.current, twinInnerRef.current);
-      if (Math.abs(L.view.s - drawn.current.s) > ZOOM_EPS || Math.abs(L.lean - drawn.current.lean) > LEAN_EPS) {
-        drawn.current = { s: L.view.s, lean: L.lean };
-        setZoom(drawn.current);
+      paint(L, worldRef.current, twinRef.current, twinInnerRef.current);
+      const next = zoomToDraw(L.view.s, L.lean, L.cam.s, drawn.current);
+      if (next) {
+        drawn.current = next;
+        setZoom(next);
       }
       for (const fn of frames.current) fn(L, k);
     };
@@ -223,9 +313,10 @@ export function useStage(opts: StageOptions) {
     };
   }, []);
 
+  // No render: the loop eases the view toward it, and the toolbar's readout
+  // reads it on a frame.
   const setCam = React.useCallback((next: Cam) => {
     live.current.cam = next;
-    setCamZoom(next.s);
   }, []);
 
   const fly = React.useCallback((x: number, y: number, s: number | null = null) => {
@@ -355,12 +446,13 @@ export function useStage(opts: StageOptions) {
   const getLive = React.useCallback(() => live.current, []);
   const getRoot = React.useCallback(() => rootRef.current, []);
 
-  return {
+  // One object while nothing in it changes, so a consumer can depend on it.
+  return React.useMemo(() => ({
     bind, getLive, getRoot,
-    zoom, camZoom, off, panning,
+    zoom, off, panning,
     fly, frameOn, zoomBy, fit, onFrame, hoverPane,
     onWorldDown, onMove, onUp,
-  };
+  }), [bind, getLive, getRoot, zoom, off, panning, fly, frameOn, zoomBy, fit, onFrame, hoverPane, onWorldDown, onMove, onUp]);
 }
 
 export type Stage = ReturnType<typeof useStage>;

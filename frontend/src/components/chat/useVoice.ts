@@ -207,7 +207,12 @@ export function useReadAloud() {
     setSpeaking(true);
   }, [muted]);
 
-  return { supported, speaking, muted, setMuted, speak, stop };
+  // One object while nothing in it changes: the composer it is handed to is
+  // memoised, and must not redraw on every streamed token.
+  return React.useMemo(
+    () => ({ supported, speaking, muted, setMuted, speak, stop }),
+    [supported, speaking, muted, setMuted, speak, stop],
+  );
 }
 
 /** What a voice turn reads of a chat message. */

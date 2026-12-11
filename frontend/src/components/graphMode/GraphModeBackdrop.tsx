@@ -8,6 +8,7 @@
 import React from "react";
 import { cn } from "@/lib/cn";
 import { seeded } from "@/lib/graphMode/shape";
+import { tiltRef } from "./useStage";
 
 /** Sixteen specks, the same on every visit: 2–5px, drifting over 9–19s. */
 const SPECKS = Array.from({ length: 16 }, (_, m) => {
@@ -23,7 +24,8 @@ const ENTER =
 export function GraphModeBackdrop({ on }: { on: boolean }) {
   return (
     <div aria-hidden="true" data-on={on} className={cn("pointer-events-none absolute left-0 top-0 size-full", ENTER)}>
-      <div className="absolute -bottom-82.5 -left-75 -right-75 h-190 bg-(image:--gm-floor-dots) bg-[length:var(--gm-floor-step)_var(--gm-floor-step)] [mask-image:var(--gm-floor-mask)] [transform:perspective(var(--gm-floor-lens))_rotateX(66deg)_translate(var(--gx,0px),0px)]" />
+      {/* The stage writes the pointer's slide (`--gx`) on this element alone. */}
+      <div ref={tiltRef(null)} className="absolute -bottom-82.5 -left-75 -right-75 h-190 bg-(image:--gm-floor-dots) bg-[length:var(--gm-floor-step)_var(--gm-floor-step)] [mask-image:var(--gm-floor-mask)] [transform:perspective(var(--gm-floor-lens))_rotateX(66deg)_translate(var(--gx,0px),0px)]" />
       <div className="absolute left-1/2 top-[52%] -ml-147.5 -mt-147.5 size-295 rounded-full border border-gm-line [transform:perspective(var(--gm-orbit-lens))_rotateX(72deg)]" />
       {SPECKS.map((m, i) => (
         <div

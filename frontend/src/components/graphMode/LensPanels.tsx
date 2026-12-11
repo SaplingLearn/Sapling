@@ -47,7 +47,7 @@ const LENS_ROWS = 3;
 const BRIDGE_ROWS = 4;
 const ROW = "flex w-full cursor-pointer items-center rounded-[--spacing(2)] border-0 bg-transparent text-left hover:bg-ink-700/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright";
 
-export function LensPanel({ gm, on, onHover }: Shared) {
+export const LensPanel = React.memo(function LensPanel({ gm, on, onHover }: Shared) {
   const subs = subtitles(gm);
   const folded = gm.fold.lens;
   return (
@@ -99,7 +99,7 @@ export function LensPanel({ gm, on, onHover }: Shared) {
       )}
     </Corner>
   );
-}
+});
 
 const Dot = ({ color, className }: { color?: string; className?: string }) => (
   <span aria-hidden="true" style={{ background: color }} className={cn("size-1.75 flex-none rounded-full", className)} />
@@ -291,7 +291,7 @@ function resultMeta(gm: GraphModeState, lens: LensKey): string {
 }
 
 /** What the open lens found (top right). `onOpen` opens a concept's card. */
-export function LensResult({ gm, on, onHover, onOpen }: Shared & { onOpen: (id: string) => void }) {
+export const LensResult = React.memo(function LensResult({ gm, on, onHover, onOpen }: Shared & { onOpen: (id: string) => void }) {
   const lens = gm.lens;
   if (!lens || gm.pending) return null;
   const title = lensName(lens);
@@ -323,4 +323,4 @@ export function LensResult({ gm, on, onHover, onOpen }: Shared & { onOpen: (id: 
       </Pane>
     </Corner>
   );
-}
+});

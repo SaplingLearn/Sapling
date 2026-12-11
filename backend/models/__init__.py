@@ -184,7 +184,8 @@ class ChatBody(BaseModel):
     # Sent by the Graph Mode panel (Clov) on every turn: the turn is told what
     # the map is showing now, by these ids, and makes no artifact. A behaviour
     # of the panel, not stored on the session ("Open in Learn" continues the
-    # same chat without it).
+    # same chat without it). Honoured only on the student's own just-ask chat
+    # (services/loop/teach.py::_map_blocks); ignored on any other session.
     graph_context: Optional[GraphContext] = None
 
     @model_validator(mode="after")

@@ -96,7 +96,6 @@ async def test_the_map_is_drawn_from_skill_not_the_stored_score(monkeypatch):
     }
     monkeypatch.setattr(map_mod, "aget_graph", AsyncMock(return_value=graph))
     monkeypatch.setattr(map_mod, "aget_courses", AsyncMock(return_value=[]))
-    monkeypatch.setattr(map_mod, "_enrollment_rows", AsyncMock(return_value=[]))
     monkeypatch.setattr(map_mod, "_activity", AsyncMock(return_value={}))
     monkeypatch.setattr(map_mod, "get_bridges", AsyncMock(return_value=[]))
     monkeypatch.setattr(map_mod.plan_mod, "read_open", AsyncMock(return_value=[]))

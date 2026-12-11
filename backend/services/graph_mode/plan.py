@@ -26,12 +26,12 @@ from typing import Literal
 
 import httpx
 
-from db.connection import pg_quote_value, table
+from db.connection import is_unique_violation, pg_quote_value, table
 from services.graph_service import aget_graph
 from services.tool_signals import Expect, report_empty_result_async
 
 from . import limits
-from .errors import ConceptNotFound, TooMany
+from .errors import ConceptNotFound, MapChanged, TooMany
 from .model import build_model
 
 logger = logging.getLogger(__name__)
@@ -203,7 +203,11 @@ async def add_to_plan(user_id: str, node_ids: list[str], source: Source) -> dict
                 [{"user_id": user_id, "node_id": i, "source": source} for i in fresh]
             )
         except httpx.HTTPStatusError as err:
-            if last_try or not _is_conflict(err):
+            if _is_conflict(err) and not is_unique_violation(err):
+                # PostgREST's 409 is a foreign-key refusal too: a concept was
+                # deleted after the map was read. Nothing was written.
+                raise MapChanged() from err
+            if last_try or not is_unique_violation(err):
                 raise
             # Another request (a double press) added one of them first, and the
             # batch was refused whole. Whatever is open now is "already".

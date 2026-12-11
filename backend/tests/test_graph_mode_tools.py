@@ -1,8 +1,9 @@
 """The map tools' answers (services/graph_mode/tools.py): the bodies of the
 route / trace / what-if / exam-slips handlers, over the map's own read.
 
-``get_map`` is replaced with a small fixed payload, so these pin the answers'
-shape and the failures, not the reads behind the map (``test_graph_mode_map``).
+The two reads a tool makes (``map.read_graph``, and ``map.read_exams`` for an
+exam's slips) are replaced with a small fixed graph, so these pin the answers'
+shape and the failures, not the reads themselves (``test_graph_mode_map``).
 """
 from datetime import date, datetime, timedelta, timezone
 
@@ -10,6 +11,7 @@ import pytest
 
 import services.graph_mode as graph_mode
 from services.graph_mode import limits, tools
+from services.graph_mode.exams import Exam
 
 UID = "user_andres"
 COURSE = "course-cs"
@@ -57,13 +59,36 @@ def _payload():
 
 @pytest.fixture(autouse=True)
 def the_map(monkeypatch):
-    calls = []
+    """The graph read (recording the term each read asked for), and the exam
+    read (recording the nodes it was handed). No tool reads the whole map."""
+    class _Calls(list):
+        exam_reads: list
 
-    async def fake_get_map(user_id, semester=None):
+    calls = _Calls()
+    exam_reads: list = []
+
+    async def fake_read_graph(user_id, semester=None):
         calls.append((user_id, semester))
-        return _payload()
+        payload = _payload()
+        return {"nodes": payload["nodes"], "edges": payload["edges"], "stats": {}}
 
-    monkeypatch.setattr(tools, "get_map", fake_get_map)
+    async def fake_read_exams(user_id, semester, model, nodes):
+        exam_reads.append([n["id"] for n in nodes])
+        exams = [
+            Exam(id=e["id"], title=e["title"], course_id=e["course_id"],
+                 due=date.fromisoformat(e["due"]), days=e["days"],
+                 concept_ids=e["concept_ids"], coverage=e["coverage"])
+            for e in _payload()["exams"]
+        ]
+        return [], exams
+
+    async def no_map(*_a, **_k):
+        raise AssertionError("a tool never builds the whole map")
+
+    monkeypatch.setattr(tools, "read_graph", fake_read_graph)
+    monkeypatch.setattr(tools, "read_exams", fake_read_exams)
+    monkeypatch.setattr(graph_mode.map, "get_map", no_map)
+    calls.exam_reads = exam_reads
     return calls
 
 
@@ -77,6 +102,29 @@ async def test_a_route_lists_every_unmastered_step_in_build_order(the_map):
     assert out["from_id"] == "a"
     assert out["skipped_ids"] == ["a"]
     assert the_map == [(UID, "Fall 2026")]
+    assert the_map.exam_reads == []  # a route needs no exam
+
+
+@pytest.mark.anyio
+async def test_a_tool_handed_the_model_reads_nothing(the_map):
+    """The tutor's map block already read the map: it hands the tools that
+    map's model, and none of them reads the graph again."""
+    payload = _payload()
+    model = graph_mode.build_model(payload["nodes"], payload["edges"])
+    route = await tools.get_route(UID, "d", model=model)
+    trace = await tools.get_trace(UID, "d", model=model)
+    what_if = await tools.get_what_if(UID, ["b", "c"], model=model)
+    assert [s["id"] for s in route["stops"]] == ["b", "c", "d"]
+    assert trace == {"chain": ["d", "c", "b"]}
+    assert what_if["opens"] == ["d"]
+    assert the_map == [] and the_map.exam_reads == []
+
+
+@pytest.mark.anyio
+async def test_trace_and_what_if_read_the_graph_only(the_map):
+    await tools.get_trace(UID, "d")
+    await tools.get_what_if(UID, ["b"])
+    assert len(the_map) == 2 and the_map.exam_reads == []
 
 
 @pytest.mark.anyio
@@ -138,8 +186,10 @@ async def test_what_if_at_the_cap_is_answered():
 
 
 @pytest.mark.anyio
-async def test_exam_slips_answers_for_the_exam_on_the_map():
+async def test_exam_slips_answers_for_the_exam_on_the_map(the_map):
     out = await tools.get_exam_slips(UID, "exam-1")
+    # The exams are read over the graph's own nodes, once.
+    assert the_map.exam_reads == [["root", "a", "b", "c", "d"]]
     assert out["coverage"] == "topics"
     ids = [r["concept_id"] for r in out["rows"]]
     # Only the concepts the exam covers can appear.

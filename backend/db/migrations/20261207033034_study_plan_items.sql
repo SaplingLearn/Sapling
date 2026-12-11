@@ -41,6 +41,8 @@
 --   DROP TABLE IF EXISTS public.study_plan_items;   -- drops its policies and indexes
 -- (Only the plan is lost; no concept and no mastery is.)
 
+SET LOCAL lock_timeout = '5s';
+
 CREATE TABLE IF NOT EXISTS public.study_plan_items (
     id       TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
     user_id  TEXT NOT NULL REFERENCES users(id)       ON DELETE CASCADE,

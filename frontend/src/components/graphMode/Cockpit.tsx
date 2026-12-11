@@ -6,13 +6,13 @@
  * corner, with the vanishing point where the prototype has it (720, 450 in
  * the box), so a panel leans exactly as it does at 1440×900 on any screen.
  *
- * `useStage` writes the spring (`--px --py --pz --rx --ry`) and each panel's
- * hover (`--h-<key>`) on the Graph Mode root every frame; the classes here
- * only read them.
+ * `useStage` writes the spring (`--px --py --pz --rx --ry`) and the panel's
+ * own hover (`--h-<key>`) on each panel itself (`tiltRef`), on a frame where
+ * they changed; the classes here only read them.
  */
 import React from "react";
 import { cn } from "@/lib/cn";
-import type { PaneKey } from "./useStage";
+import { tiltRef, type PaneKey } from "./useStage";
 
 export type CornerKey = "top-left" | "bottom-left" | "top-right" | "bottom-right" | "bottom-centre";
 
@@ -75,6 +75,7 @@ export function Pane({ as: Tag = "div", pane, side, depth, delay = 0, on, onHove
   return (
     <Tag
       {...rest}
+      ref={tiltRef(pane)}
       data-on={on}
       onPointerEnter={() => onHover(pane)}
       onPointerLeave={() => onHover(null)}

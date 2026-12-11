@@ -68,8 +68,24 @@ export function ReadAloudToggle({ readAloud }: { readAloud: ReadAloud }) {
   );
 }
 
+/** What a screen reader is told as voice changes state: never the words as they are heard. */
+function useVoiceAnnouncement(dictation: Dictation, readAloud: ReadAloud): string {
+  const phase = dictation.listening ? "listening" : dictation.error ? `error:${dictation.error}` : readAloud.speaking ? "speaking" : "idle";
+  const [prev, setPrev] = React.useState(phase);
+  const [said, setSaid] = React.useState("");
+  if (phase !== prev) {
+    setPrev(phase);
+    if (phase === "listening") setSaid("Listening. Press Escape to cancel.");
+    else if (dictation.error && !dictation.listening) setSaid(dictation.error);
+    else if (phase === "speaking") setSaid("Reading the reply aloud");
+    else setSaid(prev === "listening" ? "Stopped listening" : "");
+  }
+  return said;
+}
+
 /** "Listening… what you said so far", an error, or "Reading the reply". */
 export function VoiceStatus({ dictation, readAloud }: { dictation: Dictation; readAloud: ReadAloud }) {
+  const said = useVoiceAnnouncement(dictation, readAloud);
   let body: React.ReactNode = null;
   if (dictation.listening) {
     body = (
@@ -91,9 +107,16 @@ export function VoiceStatus({ dictation, readAloud }: { dictation: Dictation; re
       </>
     );
   }
+  // The line itself is not a live region (it would read out every word as
+  // it is heard); the state changes are announced on their own.
   return (
-    <div data-testid="tutor-voice-status" aria-live="polite" className={cn("text-sm min-h-0", !body && "sr-only")}>
-      {body}
-    </div>
+    <>
+      <div data-testid="tutor-voice-status" className={cn("text-sm min-h-0", !body && "sr-only")}>
+        {body}
+      </div>
+      <div aria-live="polite" data-testid="tutor-voice-announce" className="sr-only">
+        {said}
+      </div>
+    </>
   );
 }

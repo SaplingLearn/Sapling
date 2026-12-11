@@ -656,13 +656,21 @@ def get_courses(user_id: str) -> list:
 _COURSE_COUNT_CONCURRENCY = 8
 
 
-async def aget_courses(user_id: str) -> list:
+async def aget_courses(user_id: str, node_counts: dict[str, int] | None = None) -> list:
     """Async twin of :func:`get_courses` (#117): the per-course node counts
     run concurrently (at most ``_COURSE_COUNT_CONCURRENCY`` at a time), in
-    the same order."""
+    the same order.
+
+    ``node_counts`` (abstract course id → its node count) is for a caller
+    that already read the student's nodes (Graph Mode's map): a course it
+    names is counted from it and not read again; any other course is read
+    as usual."""
     gate = asyncio.Semaphore(_COURSE_COUNT_CONCURRENCY)
+    known = node_counts or {}
 
     async def entry(group) -> dict:
+        if group[0] in known:
+            return _course_entry(group, known[group[0]])
         async with gate:
             node_rows = await table("graph_nodes").aselect(
                 "id", filters=_course_nodes_filters(user_id, group[0]),

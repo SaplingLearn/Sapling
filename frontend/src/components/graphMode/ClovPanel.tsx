@@ -19,21 +19,24 @@ import { splitBubbles, type Chip } from "@/lib/graphMode/messages";
 import { useDictation, useReadAloud } from "../chat/useVoice";
 import { MicButton, ReadAloudToggle, VoiceStatus } from "../chat/VoiceControls";
 import { Corner, FOG, FoldButton, Pane, PathIcon } from "./Cockpit";
-import type { ClovChat } from "./useClovChat";
+import { useClovChat, type ClovAbout, type ClovChat } from "./useClovChat";
 import type { GraphModeState } from "./useGraphMode";
 import type { PaneKey } from "./useStage";
 
 type Props = {
   gm: GraphModeState;
-  chat: ClovChat;
+  userId: string | null | undefined;
   on: boolean;
   reduced: boolean;
   /** The tutor is switched off (`hide_tutor`): no input, fixed lines only. */
   tutorOff: boolean;
   onHover: (key: PaneKey | null) => void;
   onChip: (chip: Chip) => void;
-  onAsk: (text: string) => void;
+  /** What a question asked now is about (null: nothing to ask about). */
+  aboutNow: () => ClovAbout | null;
 };
+
+type OpenProps = Omit<Props, "userId" | "aboutNow"> & { chat: ClovChat; onAsk: (text: string) => void };
 
 const CHARS_PER_SECOND = 52;
 /** Dots show for this long before the line starts (M33). */
@@ -215,7 +218,7 @@ function Composer({ chat, onAsk, onType }: { chat: ClovChat; onAsk: (text: strin
   );
 }
 
-function OpenPanel({ gm, chat, on, reduced, tutorOff, onHover, onChip, onAsk }: Props) {
+function OpenPanel({ gm, chat, on, reduced, tutorOff, onHover, onChip, onAsk }: OpenProps) {
   const { clov } = gm;
   const m = clov.message;
   const live = chat.live;
@@ -298,16 +301,34 @@ function OpenPanel({ gm, chat, on, reduced, tutorOff, onHover, onChip, onAsk }: 
   );
 }
 
-export function ClovPanel(props: Props) {
+/**
+ * Clov's live answers are this panel's own state: a streamed token redraws
+ * the panel and nothing else on the screen.
+ */
+function useLiveClov(userId: Props["userId"], turn: number, aboutNow: Props["aboutNow"]) {
+  const chat = useClovChat(userId);
+  // Clov's fixed lines and its live answers share one panel: a new fixed
+  // line (a click on the map, a lens, a tool) ends the live turn on screen.
+  const { clear, ask } = chat;
+  React.useEffect(() => clear, [turn, clear]);
+  const onAsk = React.useCallback((text: string) => {
+    const about = aboutNow();
+    if (about) void ask(text, about);
+  }, [aboutNow, ask]);
+  return { chat, onAsk };
+}
+
+export const ClovPanel = React.memo(function ClovPanel({ userId, aboutNow, ...props }: Props) {
   const { gm, on, onHover } = props;
   const { clov } = gm;
+  const { chat, onAsk } = useLiveClov(userId, clov.turn, aboutNow);
   // The turn Clov was on when the panel was folded: a later one is news.
   const [foldedAt, setFoldedAt] = React.useState(clov.turn);
   if (clov.open && foldedAt !== clov.turn) setFoldedAt(clov.turn);
   if (clov.open) {
     return (
       <Corner at="bottom-right">
-        <OpenPanel {...props} />
+        <OpenPanel {...props} chat={chat} onAsk={onAsk} />
       </Corner>
     );
   }
@@ -334,4 +355,4 @@ export function ClovPanel(props: Props) {
       </Pane>
     </Corner>
   );
-}
+});

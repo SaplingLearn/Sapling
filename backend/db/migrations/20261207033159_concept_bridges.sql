@@ -43,6 +43,8 @@
 --   DROP TABLE IF EXISTS public.concept_bridges;   -- drops its policy and indexes
 -- (Only derived rows are lost; the next refresh job writes them again.)
 
+SET LOCAL lock_timeout = '5s';
+
 CREATE TABLE IF NOT EXISTS public.concept_bridges (
     id         TEXT PRIMARY KEY,                    -- minted in Python
     user_id    TEXT NOT NULL REFERENCES public.users(id)       ON DELETE CASCADE,

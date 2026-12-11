@@ -20,7 +20,7 @@ Modules:
     lenses     what each lens found: lists, counts, per-exam forecasts
     bridges    stored bridges between courses: the refresh and the read
     jobs       the graph.bridges.refresh job: when it is queued, the handler
-    map        the one assembled payload (the reads behind it and every tool)
+    map        the one assembled payload; read_graph / read_exams, its halves the tools read
     plan       the stored plan: read / add / remove ("Plan these")
     tools      the route / trace / what-if / exam-slips answers the routes return
     usage      the graph_mode.* usage events
@@ -33,6 +33,7 @@ from .errors import (
     ConceptNotFound,
     ExamNotFound,
     GraphModeError,
+    MapChanged,
     NoRoute,
     TooMany,
 )
@@ -93,6 +94,7 @@ __all__ = [
     "ExamRow",
     "GraphModeError",
     "GraphModel",
+    "MapChanged",
     "NoRoute",
     "PlanSource",
     "Route",

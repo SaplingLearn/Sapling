@@ -22,7 +22,7 @@ from services.tutor_attachments import attached_documents
 from services.tutor_artifacts import artifact_making, decide_artifact, might_ask_artifact, respond_artifact
 
 from services.loop.flags import _ACTION_PROMPTS
-from services.loop.state import _agate, _teaching_open
+from services.loop.state import _agate, _is_just_ask_session, _teaching_open
 from services.loop.turn import _LoopTurn
 from services.loop.opener import _LoopOpener
 from services.loop.runner import _json_turn, _sse
@@ -95,9 +95,22 @@ async def _map_blocks(body: ChatBody | StartSessionBody) -> tuple[str, ...]:
     student's own map is a 404, raised here before the turn opens, runs or
     writes anything; so is any context while `graph_mode` is off for the
     student (map_block checks the flag first, the router's 404). Empty for
-    every other turn."""
+    every other turn.
+
+    The context belongs to a just-ask chat only (docs/design/graph-mode.md):
+    a start that carries one is one (`StartSessionBody` refuses it on any
+    other origin), and a follow-up's is IGNORED unless its session is the
+    student's own just-ask chat, so a teaching session is never handed the
+    map block nor loses its artifact step. Ignored, like the body's other
+    hints, rather than refused: the turn is still the student's message."""
     ctx = body.graph_context
-    return (await map_block(body.user_id, ctx),) if ctx is not None else ()
+    if ctx is None:
+        return ()
+    if isinstance(body, ChatBody) and not await asyncio.to_thread(
+        _is_just_ask_session, body.session_id, body.user_id
+    ):
+        return ()
+    return (await map_block(body.user_id, ctx),)
 
 
 def _told(turn: _LoopTurn, blocks: tuple[str, ...]) -> _LoopTurn:

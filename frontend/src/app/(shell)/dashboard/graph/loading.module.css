@@ -1,0 +1,22 @@
+/* Graph Mode's loading skeleton waits this long, then fades in: a load faster
+   than the wait never flashes it. With reduced motion it appears after the
+   same wait, without the fade. */
+.wait {
+  --skeleton-wait: 180ms;
+  animation: skeleton-in var(--dur) var(--ease-out) var(--skeleton-wait) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wait {
+    animation-duration: 0s;
+  }
+}
+
+@keyframes skeleton-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

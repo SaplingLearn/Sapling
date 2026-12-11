@@ -320,8 +320,34 @@ export function Toast({ text }: { text: string | null }) {
 
 const exitNow = (go: () => void) => go();
 
+/**
+ * The zoom the camera is going to, as a percentage. Written on a frame from
+ * the live camera, so a wheel turn renders nothing; not a live region, so a
+ * screen reader is not told every tick.
+ */
+function ZoomReadout({ stage }: { stage: Stage }) {
+  const ref = React.useRef<HTMLSpanElement | null>(null);
+  const { onFrame, getLive } = stage;
+  React.useLayoutEffect(() => {
+    let was = "";
+    const write = (s: number) => {
+      const text = String(Math.round(s * 100));
+      if (text === was || !ref.current) return;
+      was = text;
+      ref.current.textContent = text;
+    };
+    write(getLive().cam.s);
+    return onFrame((live) => write(live.cam.s));
+  }, [onFrame, getLive]);
+  return (
+    <span data-testid="graph-mode-zoom" className="min-w-9.5 text-center text-(length:--gm-fs-note) font-semibold tabular-nums text-text-muted">
+      <span className="sr-only">Zoom </span>
+      <span ref={ref} />%
+    </span>
+  );
+}
+
 export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz, onExit = exitNow }: Props) {
-  const zoom = Math.round(stage.camZoom * 100);
   const { fit } = stage;
   const { setFocusCourse } = gm;
   // The whole map again: every course back at full strength.
@@ -391,9 +417,7 @@ export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz
           <button data-testid="graph-mode-zoom-out" type="button" aria-label="Zoom out" title="Zoom out" onClick={() => stage.zoomBy(1 / 1.2)} className={TOOL}>
             <PathIcon d={ICONS.minus} size={14} width={2.2} />
           </button>
-          <span aria-live="polite" aria-label={`Zoom ${zoom}%`} data-testid="graph-mode-zoom" className="min-w-9.5 text-center text-(length:--gm-fs-note) font-semibold tabular-nums text-text-muted">
-            {zoom}%
-          </span>
+          <ZoomReadout stage={stage} />
           <button data-testid="graph-mode-zoom-in" type="button" aria-label="Zoom in" title="Zoom in" onClick={() => stage.zoomBy(1.2)} className={TOOL}>
             <PathIcon d={ICONS.plus} size={14} width={2.2} />
           </button>

@@ -5,16 +5,16 @@ Exams come from ``assignments``, read with ``exam_proximity.is_exam_strict``
 (the stored type is ``exam``, or the title says exam / midterm / final) and
 matched to a course by ``course_id``, else by name.
 
-**Coverage.** Where the course has a topic checklist, an exam covers the
-concepts whose topic lists it in ``assessment_ids``
-(``topic_checklist_service.present`` → ``node_id``), and says so with
-``coverage: "topics"``. Where there is no checklist — or it links no concept to
-this exam — the exam falls back to the whole course, flagged
-``coverage: "course"`` so the UI can caveat it (owner decision, build spec 7.3).
-The fallback is deliberate: hiding the lens would make the feature vanish for
-courses without a checklist, with nothing said to the student.
+**Coverage.** An exam covers the concepts the app's assessment links name for
+it (``topic_checklist_service.assessment_concepts``, the map the checklist,
+the Study hub and New plan read), and says so with ``coverage: "topics"``.
+Where they name none of this map's concepts, the exam falls back to the whole
+course, flagged ``coverage: "course"`` so the UI can caveat it (owner decision,
+build spec 7.3). The fallback is deliberate: hiding the lens would make the
+feature vanish for courses without an outline, with nothing said to the
+student.
 
-Reading the checklist is I/O, so it is done in ``map.py`` and handed in here as
+Reading the links is I/O, so it is done in ``map.py`` and handed in here as
 ``coverage_by_exam``; this module stays pure.
 
 Ported from ``frontend/src/lib/graphMode/exams.ts``.
@@ -48,7 +48,7 @@ class Exam:
     days: int
     #: Concepts this exam covers.
     concept_ids: list[str]
-    #: Whether that list came from the checklist or the whole course.
+    #: Whether that list came from the assessment links or the whole course.
     coverage: Coverage
 
 

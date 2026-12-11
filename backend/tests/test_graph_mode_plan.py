@@ -114,10 +114,13 @@ class PlanTable:
         return gone
 
 
-def _conflict():
+def _conflict(code="23505"):
+    """PostgREST's 409: a unique violation (the partial unique index), or with
+    ``code="23503"`` a foreign-key refusal (a concept deleted meanwhile)."""
     request = httpx.Request("POST", "http://db/rest/v1/study_plan_items")
     return httpx.HTTPStatusError(
-        "409 Conflict", request=request, response=httpx.Response(409, request=request)
+        "409 Conflict", request=request,
+        response=httpx.Response(409, request=request, json={"code": code}),
     )
 
 
@@ -293,6 +296,34 @@ async def test_an_insert_that_fails_for_another_reason_is_raised(db, graph, empt
     with pytest.raises(httpx.HTTPStatusError):
         await plan.add_to_plan(UID, ["b"], "ready")
 
+    assert db.handle.insert.call_count == 1
+
+
+@pytest.mark.anyio
+async def test_an_add_naming_a_concept_deleted_meanwhile_is_a_409_not_a_retry(db, graph, empties):
+    """PostgREST answers a foreign-key refusal with a 409 too: only a unique
+    violation is a lost race. A concept deleted after the map was read is
+    the student's map changing, answered at once, with nothing written."""
+    db.handle.insert.side_effect = _conflict("23503")
+
+    with pytest.raises(graph_mode.MapChanged) as err:
+        await plan.add_to_plan(UID, ["b"], "ready")
+
+    assert err.value.status == 409
+    assert isinstance(err.value, graph_mode.GraphModeError)
+    assert db.handle.insert.call_count == 1
+    assert db.open() == []
+
+
+@pytest.mark.anyio
+async def test_a_409_with_no_code_is_not_taken_for_a_lost_race(db, graph, empties):
+    request = httpx.Request("POST", "http://db/rest/v1/study_plan_items")
+    db.handle.insert.side_effect = httpx.HTTPStatusError(
+        "409", request=request, response=httpx.Response(409, request=request)
+    )
+
+    with pytest.raises(graph_mode.MapChanged):
+        await plan.add_to_plan(UID, ["b"], "ready")
     assert db.handle.insert.call_count == 1
 
 
@@ -489,12 +520,13 @@ def the_map(monkeypatch, graph):
     async def no_map(*_args, **_kwargs):
         return {}
 
+    async def no_coverage(*_args, **_kwargs):
+        return {}, set()
+
     monkeypatch.setattr(map_mod, "aget_graph", fake_aget_graph)
     monkeypatch.setattr(map_mod, "aget_courses", nothing)
-    monkeypatch.setattr(map_mod, "_enrollment_rows", nothing)
     monkeypatch.setattr(map_mod, "_assignments_for", nothing)
-    monkeypatch.setattr(map_mod, "_course_by_enrollment", no_map)
-    monkeypatch.setattr(map_mod, "_exam_coverage", no_map)
+    monkeypatch.setattr(map_mod, "_exam_coverage", no_coverage)
     monkeypatch.setattr(map_mod, "_activity", no_map)
     return terms
 

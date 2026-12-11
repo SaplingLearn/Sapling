@@ -36,6 +36,13 @@ function MiniMap({ gm, stage, looks }: Pick<Props, "gm" | "stage" | "looks">) {
   const mastery = gm.colorMode === "mastery";
   const { onFrame, fly } = stage;
   React.useEffect(() => {
+    // What was last written: a still frame writes nothing.
+    const was: Record<string, string> = {};
+    const put = (el: HTMLElement, key: "left" | "top" | "width" | "height", value: string) => {
+      if (was[key] === value) return;
+      was[key] = value;
+      el.style[key] = value;
+    };
     return onFrame((live) => {
       const el = viewRef.current;
       if (!el) return;
@@ -45,10 +52,10 @@ function MiniMap({ gm, stage, looks }: Pick<Props, "gm" | "stage" | "looks">) {
       const y0 = Math.max(0, (a.y - b.y0) * k);
       const x1 = Math.min(MINIMAP.w, (z.x - b.x0) * k);
       const y1 = Math.min(MINIMAP.h, (z.y - b.y0) * k);
-      el.style.left = `${x0.toFixed(1)}px`;
-      el.style.top = `${y0.toFixed(1)}px`;
-      el.style.width = `${Math.max(6, x1 - x0).toFixed(1)}px`;
-      el.style.height = `${Math.max(6, y1 - y0).toFixed(1)}px`;
+      put(el, "left", `${x0.toFixed(1)}px`);
+      put(el, "top", `${y0.toFixed(1)}px`);
+      put(el, "width", `${Math.max(6, x1 - x0).toFixed(1)}px`);
+      put(el, "height", `${Math.max(6, y1 - y0).toFixed(1)}px`);
     });
   }, [onFrame, b, k]);
   const go = (e: React.MouseEvent<HTMLButtonElement>) => {

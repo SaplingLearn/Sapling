@@ -2,32 +2,45 @@
 
 Each function here is the body of the same-named handler in
 ``routes/graph_mode.py``. They are computed over the model the map itself is
-built from (``get_map``), so a tool and the map it was clicked on can never
-disagree. A request that cannot be answered raises ``GraphModeError``; nothing
+built from (``map.read_graph``, and ``map.read_exams`` for an exam's slips), so
+a tool and the map it was clicked on can never disagree; a tool reads only
+those, never the whole map. A caller that already built the model (the tutor's
+map block, which read the map) passes it as ``model`` and nothing is read
+again. A request that cannot be answered raises ``GraphModeError``; nothing
 here knows about HTTP.
 """
 
 from __future__ import annotations
 
-from datetime import date
-
 from . import limits
 from .errors import ConceptNotFound, ExamNotFound, NoRoute, TooMany
-from .exams import Exam, exam_slips
-from .map import get_map
+from .exams import exam_slips
+from .map import read_exams, read_graph
 from .model import GraphModel, build_model
 from .paths import has_route, route_to, trace_chain, what_if
 
 
-async def _model_for(user_id: str, semester: str | None) -> tuple[GraphModel, dict]:
-    """The concept model behind every tool, and the payload it came from."""
-    payload = await get_map(user_id, semester)
-    return build_model(payload["nodes"], payload["edges"]), payload
+async def _graph_and_model(user_id: str, semester: str | None) -> tuple[dict, GraphModel]:
+    graph = await read_graph(user_id, semester)
+    return graph, build_model(graph.get("nodes") or [], graph.get("edges") or [])
 
 
-async def get_route(user_id: str, target_id: str, semester: str | None = None) -> dict:
+async def _model_for(
+    user_id: str, semester: str | None, model: GraphModel | None = None
+) -> GraphModel:
+    """The concept model behind every tool: ``model`` when the caller built
+    it, else the graph's, read on the map's own measure."""
+    if model is not None:
+        return model
+    return (await _graph_and_model(user_id, semester))[1]
+
+
+async def get_route(
+    user_id: str, target_id: str, semester: str | None = None,
+    *, model: GraphModel | None = None,
+) -> dict:
     """Directions to a concept: every unmastered step, in build order."""
-    model, _ = await _model_for(user_id, semester)
+    model = await _model_for(user_id, semester, model)
     found = route_to(model, target_id)
     if found is None:
         raise ConceptNotFound(target_id)
@@ -46,9 +59,12 @@ async def get_route(user_id: str, target_id: str, semester: str | None = None) -
     }
 
 
-async def get_trace(user_id: str, concept_id: str, semester: str | None = None) -> dict:
+async def get_trace(
+    user_id: str, concept_id: str, semester: str | None = None,
+    *, model: GraphModel | None = None,
+) -> dict:
     """Why am I stuck on this? The weakest chain underneath it."""
-    model, _ = await _model_for(user_id, semester)
+    model = await _model_for(user_id, semester, model)
     if concept_id not in model.concepts:
         raise ConceptNotFound(concept_id)
     chain = trace_chain(model, concept_id)
@@ -56,12 +72,13 @@ async def get_trace(user_id: str, concept_id: str, semester: str | None = None) 
 
 
 async def get_what_if(
-    user_id: str, pretend_ids: list[str], semester: str | None = None
+    user_id: str, pretend_ids: list[str], semester: str | None = None,
+    *, model: GraphModel | None = None,
 ) -> dict:
     """Pretend these are mastered: what opens, and how courses move."""
     if len(pretend_ids) > limits.MAX_PRETEND_IDS:
         raise TooMany("concepts", limits.MAX_PRETEND_IDS)
-    model, _ = await _model_for(user_id, semester)
+    model = await _model_for(user_id, semester, model)
     answer = what_if(model, set(pretend_ids))
     return {
         "opens": [c.id for c in answer.opens],
@@ -81,22 +98,12 @@ async def get_exam_slips(
 ) -> dict:
     """The concepts on one exam that slip the most before it."""
     rows_limit = max(1, min(limit, limits.MAX_SLIP_ROWS))
-    model, payload = await _model_for(user_id, semester)
-    exam = next(
-        (e for e in payload.get("exams") or [] if e["id"] == assignment_id), None
-    )
+    graph, model = await _graph_and_model(user_id, semester)
+    _, exams = await read_exams(user_id, semester, model, graph.get("nodes") or [])
+    exam = next((e for e in exams if e.id == assignment_id), None)
     if exam is None:
         raise ExamNotFound(assignment_id)
-    as_exam = Exam(
-        id=exam["id"],
-        title=exam["title"],
-        course_id=exam["course_id"],
-        due=date.fromisoformat(exam["due"]),
-        days=exam["days"],
-        concept_ids=exam["concept_ids"],
-        coverage=exam["coverage"],
-    )
-    rows = exam_slips(model, as_exam, rows_limit)
+    rows = exam_slips(model, exam, rows_limit)
     return {
         "rows": [
             {
@@ -106,5 +113,5 @@ async def get_exam_slips(
             }
             for r in rows
         ],
-        "coverage": exam["coverage"],
+        "coverage": exam.coverage,
     }

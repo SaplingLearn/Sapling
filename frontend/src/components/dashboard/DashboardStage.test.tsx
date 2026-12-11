@@ -9,12 +9,16 @@ import { render, screen, cleanup, fireEvent, within, act } from "@testing-librar
 type StubProps = {
   zoomControlsSlot?: HTMLElement | null; colorMode?: string; bleed?: object; tooltip?: boolean;
   nodes: GraphNode[]; onNodeClick?: (n: GraphNode) => void; onNodeHover?: (n: GraphNode | null) => void;
+  openOn?: { view: { scale: number } } | null;
 };
 vi.mock("../graph/KnowledgeGraph", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../graph/KnowledgeGraph")>()),
   KnowledgeGraph: (p: StubProps) => (
     <>
-      <div data-testid="graph-stub" data-color-mode={p.colorMode} data-bleed={JSON.stringify(p.bleed)} data-tooltip={String(p.tooltip)} />
+      <div
+        data-testid="graph-stub" data-color-mode={p.colorMode} data-bleed={JSON.stringify(p.bleed)} data-tooltip={String(p.tooltip)}
+        data-open-on={p.openOn ? String(p.openOn.view.scale) : ""}
+      />
       {p.nodes.map((n) => (
         <svg key={n.id}>
           <g
@@ -38,7 +42,8 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn(async () => ({ attempts: [] })) }));
 vi.mock("@/lib/quizV2/api", () => ({ fetchQuizV2History: vi.fn(async () => ({ sessions: [] })) }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 let flags: Record<string, string> = {};
 vi.mock("@/context/FlagsContext", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/context/FlagsContext")>()),
@@ -52,6 +57,8 @@ import { PEEK_DELAY_MS } from "./useStageConcepts";
 import { GRAPH_COLOR_STORAGE_KEY } from "../graph/KnowledgeGraph";
 import { ACTIVE_SEMESTER_STORAGE_KEY } from "@/lib/useActiveSemester";
 import { markExitToDashboard, readDashboardOrigin } from "@/lib/graphMode/href";
+import { arriveOnDashboard, handBack } from "@/lib/graphMode/handoff";
+import type { HandOff } from "@/lib/graph/lastGraph";
 
 const graphModeLink = () => screen.getByTestId("dashboard-graph-mode");
 const graphColorMode = () => screen.getByTestId("graph-stub").getAttribute("data-color-mode");
@@ -90,6 +97,7 @@ function renderStage(
 beforeEach(() => {
   window.localStorage.clear();
   flags = {};
+  push.mockReset();
 });
 afterEach(() => {
   cleanup();
@@ -328,6 +336,45 @@ describe("DashboardStage", () => {
     markExitToDashboard();
     renderStage();
     expect(document.activeElement).toBe(graphModeLink());
+  });
+
+  it("the Graph Mode link's page change is dropped when the dashboard goes first", () => {
+    flags = { graph_mode: "on" };
+    withMotion();
+    renderStage();
+    fireEvent.click(graphModeLink());
+    cleanup();
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(push).not.toHaveBeenCalled();
+
+    renderStage();
+    fireEvent.click(graphModeLink());
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(push).toHaveBeenCalledWith("/dashboard/graph");
+  });
+
+  it("back from a morph, the graph opens on the frame recorded at the click; any other arrival plans its own", () => {
+    const box = { left: 0, top: 0, width: 800, height: 600 };
+    const frame = { size: { width: 800, height: 600 }, view: { tx: 12, ty: -4, scale: 0.7 }, places: new Map([["a", { x: 1, y: 2 }]]) };
+    const h = {
+      at: performance.now(), window: { w: 1024, h: 768 }, semester: "", node: null, q: "", colorMode: "course",
+      drawing: document.createElementNS("http://www.w3.org/2000/svg", "svg"), svg: box, stage: box, panel: null,
+      view: { tx: 0, ty: 0, scale: 1 }, nodes: new Map(), links: [], frame,
+    } as HandOff;
+    handBack("morph", h);
+    renderStage();
+    expect(screen.getByTestId("graph-stub").getAttribute("data-open-on")).toBe("0.7");
+    cleanup();
+
+    // A fade carries no frame, and the next visit has none to read.
+    handBack("fade", h);
+    renderStage();
+    expect(screen.getByTestId("graph-stub").getAttribute("data-open-on")).toBe("");
+    cleanup();
+    renderStage();
+    expect(screen.getByTestId("graph-stub").getAttribute("data-open-on")).toBe("");
+    // Leave nothing behind for later tests.
+    arriveOnDashboard(document.createElement("div"));
   });
 
   it("a recording shows no Graph Mode link even with the flag on", () => {

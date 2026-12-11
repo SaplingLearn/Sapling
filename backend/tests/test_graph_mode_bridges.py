@@ -61,6 +61,11 @@ def _graph():
 def _match(row, filters):
     for col, cond in (filters or {}).items():
         op, _, value = cond.partition(".")
+        if op == "in":
+            wanted = {v.strip('"') for v in value.strip("()").split(",")}
+            if str(row.get(col)) not in wanted:
+                return False
+            continue
         assert op == "eq", f"the fake does not understand {col}={cond}"
         if str(row.get(col)) != value:
             return False
@@ -395,9 +400,52 @@ async def test_refresh_replaces_the_students_agent_rows_only(store, graph, agent
     assert {kept_source["id"], neighbour["id"]} <= ids
     assert [(r["a_node_id"], r["b_node_id"]) for r in store.of(UID) if r["source"] == "agent"] == [
         ("m-eig", "s-pca")]
-    # The delete names the student AND the source; the write merges on the pair.
-    assert ("delete", {"user_id": f"eq.{UID}", "source": "eq.agent"}) in store.ops
-    assert ("upsert", "user_id,a_node_id,b_node_id", 1) in store.ops
+    # The write merges on the pair FIRST; then the delete names the student,
+    # the source, and only the stale row's id.
+    assert [op[0] for op in store.ops] == ["upsert", "select", "delete"]
+    assert store.ops[0] == ("upsert", "user_id,a_node_id,b_node_id", 1)
+    assert store.ops[2] == ("delete", {"user_id": f"eq.{UID}", "source": "eq.agent",
+                                       "id": 'in.("old-1")'})
+
+
+@pytest.mark.anyio
+async def test_a_failed_write_leaves_the_old_bridges_standing(store, graph, agent, usage, monkeypatch):
+    """Upsert first: a write that fails leaves the student their old set,
+    never none."""
+    old = _seed(store, "old-1", "m-basis", "s-var")
+    agent.answers[(LA, DS)] = [_pair("Eigenvalues", "Principal Components")]
+
+    def broken(*_a, **_k):
+        raise RuntimeError("postgrest down")
+
+    real_table = store.table
+
+    def table(name):
+        handle = real_table(name)
+        handle.upsert.side_effect = broken
+        return handle
+
+    monkeypatch.setattr(bridges, "table", table)
+    with pytest.raises(RuntimeError):
+        await bridges.refresh_bridges(UID)
+
+    assert store.rows == [old]
+    assert not [op for op in store.ops if op[0] == "delete"]
+
+
+@pytest.mark.anyio
+async def test_a_pair_found_again_is_kept_not_deleted(store, graph, agent, usage):
+    """The row whose pair the new set holds is merged by the upsert and kept
+    (under the new run's id); only pairs no longer found are deleted."""
+    _seed(store, "old-1", "m-eig", "s-pca")
+    _seed(store, "old-2", "m-basis", "s-var")
+    agent.answers[(LA, DS)] = [_pair("Eigenvalues", "Principal Components")]
+
+    await bridges.refresh_bridges(UID)
+
+    assert [(r["a_node_id"], r["b_node_id"]) for r in store.of(UID)] == [("m-eig", "s-pca")]
+    (delete,) = [op for op in store.ops if op[0] == "delete"]
+    assert delete[1]["id"] == 'in.("old-2")'
 
 
 @pytest.mark.anyio
@@ -583,10 +631,9 @@ def quiet_map(monkeypatch):
         return {}
 
     monkeypatch.setattr(map_mod, "aget_graph", fake_aget_graph)
-    monkeypatch.setattr(map_mod, "_enrollment_rows", no_rows)
     monkeypatch.setattr(map_mod, "aget_courses", no_rows)
     monkeypatch.setattr(map_mod, "_activity", no_activity)
-    monkeypatch.setattr(map_mod, "get_checklist", lambda *a, **k: {})
+    monkeypatch.setattr(map_mod, "assessment_concepts", lambda *a, **k: {})
 
 
 @pytest.mark.anyio

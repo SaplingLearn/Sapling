@@ -34,7 +34,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from db.connection import pg_quote_value, table
+from db.connection import page_all, pg_quote_value, table
 from db.scope import runs_as_service
 from services import encryption
 from services.encryption import (
@@ -713,6 +713,67 @@ def responses_for(item_ids: list[str]) -> dict[str, list[dict]]:
         row.pop("answer_json", None)
         row.pop("feedback_json", None)
         out.setdefault(str(row["item_id"]), []).append(row)
+    return out
+
+
+#: The outcomes that are an answer with a verdict: a skip is no answer, and
+#: an ungraded one has no verdict yet.
+GRADED_OUTCOMES = ("correct", "partial", "wrong")
+
+
+@runs_as_service
+def concept_answers(
+    user_id: str, concept_node_ids: list[str], *, since: str,
+) -> list[dict]:
+    """The student's graded answers since ``since`` (ISO) to questions on
+    these concepts, oldest first, as ``{session_id, concept_node_id,
+    question_hash, outcome, answered_at}``. Plaintext columns only: nothing
+    is decrypted (Graph Mode's signals read this, spec 7.4).
+
+    Two paged reads: the student's own items on the concepts, through the
+    session that owns each (as ``recent_questions``), written since
+    ``since``; then their graded answers since the same moment. A question
+    written before the window is left out with its answers: a session is
+    taken the day it is made, so that costs only a quiz resumed weeks later.
+    """
+    wanted = [c for c in dict.fromkeys(concept_node_ids) if c]
+    if not user_id or not wanted:
+        return []
+    items: dict[str, dict] = {}
+    for part in _chunks(wanted):
+        for row in page_all(
+            table(ITEMS),
+            "id,session_id,concept_node_id,question_hash,quiz_v2_sessions!inner(user_id)",
+            filters={
+                "quiz_v2_sessions.user_id": f"eq.{user_id}",
+                "concept_node_id": f"in.({','.join(pg_quote_value(c) for c in part)})",
+                "is_spare": "is.false",
+                "created_at": f"gte.{since}",
+            },
+            order="id.asc",
+        ):
+            items[str(row["id"])] = row
+    out: list[dict] = []
+    for part in _chunks(list(items)):
+        for row in page_all(
+            table(RESPONSES),
+            "id,item_id,outcome,answered_at",
+            filters={
+                "item_id": f"in.({','.join(pg_quote_value(i) for i in part)})",
+                "outcome": f"in.({','.join(GRADED_OUTCOMES)})",
+                "answered_at": f"gte.{since}",
+            },
+            order="answered_at.asc,id.asc",
+        ):
+            item = items[str(row["item_id"])]
+            out.append({
+                "session_id": item.get("session_id"),
+                "concept_node_id": item.get("concept_node_id"),
+                "question_hash": item.get("question_hash") or "",
+                "outcome": row.get("outcome"),
+                "answered_at": row.get("answered_at"),
+            })
+    out.sort(key=lambda r: str(r.get("answered_at") or ""))
     return out
 
 

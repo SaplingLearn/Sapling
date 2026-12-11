@@ -18,8 +18,10 @@ import { bridgeArc, chainPath, hoverPaths, linkOpacity, linkPaths, linkWidths, o
 import type { Look } from "@/lib/graphMode/look";
 import { pulseAt, pulsesFor, type Pulse } from "@/lib/graphMode/pulses";
 import { linkDim } from "@/lib/graphMode/scene";
+import { isRovingKey, nextSpot } from "./roving";
 import { StatusTile } from "./StatusTile";
 import type { GraphModeState } from "./useGraphMode";
+import type { Frame, OnTravel } from "./useMorph";
 import type { Stage } from "./useStage";
 
 type Props = {
@@ -28,7 +30,33 @@ type Props = {
   nodes: GraphNode[];
   looks: Look[];
   reduced: boolean;
+  /** Crossing from or to the dashboard: the morph paints the map, not React. */
+  moving?: boolean;
+  /** Where the morph hands each frame to the map's painters. */
+  onTravel?: OnTravel;
 };
+
+const noTravel: OnTravel = () => () => {};
+
+/** The morph's painters run outside React, on what React last drew. */
+function useLatest<T>(value: T): React.RefObject<T> {
+  const ref = React.useRef(value);
+  React.useLayoutEffect(() => {
+    ref.current = value;
+  });
+  return ref;
+}
+
+/** A node's world offset this frame from where React drew it, or none. */
+function offsetOf(frame: Frame | null, id: string, x: number, y: number): string | null {
+  const at = frame?.pos.get(id);
+  return at ? `${(at.x - x).toFixed(1)}px ${(at.y - y).toFixed(1)}px` : null;
+}
+
+function put(el: HTMLElement | SVGElement, prop: string, value: string | null) {
+  if (value == null) el.style.removeProperty(prop);
+  else el.style.setProperty(prop, value);
+}
 
 const ABS = "absolute left-0 top-0";
 
@@ -140,13 +168,35 @@ function NodeLabel({ look }: { look: Look }) {
   );
 }
 
-type NodeProps = { look: Look; gm: GraphModeState };
+type NodeProps = {
+  look: Look;
+  /** The one node in the tab order (a roving tabindex). */
+  tabStop: boolean;
+  onEnter: (id: string, focused: boolean) => void;
+  onLeave: (id: string) => void;
+  onActivate: (look: Look) => void;
+};
 
-function MapNode({ look, gm }: NodeProps) {
+/** Equal values, or two objects whose own values are equal. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  const keys = Object.keys(x);
+  return keys.length === Object.keys(y).length && keys.every((k) => x[k] === y[k]);
+}
+
+/** A look is rebuilt whenever the scene is; a node redraws only when its own changed. */
+export function sameNode(a: NodeProps, b: NodeProps): boolean {
+  if (a.tabStop !== b.tabStop || a.onEnter !== b.onEnter || a.onLeave !== b.onLeave || a.onActivate !== b.onActivate) return false;
+  if (a.look === b.look) return true;
+  const keys = Object.keys(a.look) as (keyof Look)[];
+  return keys.length === Object.keys(b.look).length && keys.every((k) => sameValue(a.look[k], b.look[k]));
+}
+
+const MapNode = React.memo(function MapNode({ look, tabStop, onEnter, onLeave, onActivate }: NodeProps) {
   const { r, hit } = look;
-  const { setHoverId, selectConcept, selectCourse } = gm;
-  const enter = () => setHoverId(look.id);
-  const leave = () => setHoverId((cur) => (cur === look.id ? null : cur));
   return (
     <div
       data-testid="graph-node"
@@ -173,7 +223,7 @@ function MapNode({ look, gm }: NodeProps) {
           className="absolute box-border rounded-full border-solid border-brand-forest-bright"
         />
       )}
-      <div style={{ scale: look.grow }} className={cn(ABS, look.motion === "knot" && "animate-gm-shake motion-reduce:animate-none")}>
+      <div data-grow className={cn(ABS, look.motion === "knot" && "animate-gm-shake motion-reduce:animate-none")}>
         <svg aria-hidden="true" width="2" height="2" style={{ filter: look.filter ?? undefined }} className={cn(ABS, "overflow-visible transition-[filter] duration-600")}>
           <path
             data-testid="graph-node-circle"
@@ -200,23 +250,35 @@ function MapNode({ look, gm }: NodeProps) {
       <button data-testid="graph-mode-node"
         type="button"
         aria-label={look.name}
-        onPointerEnter={enter}
-        onPointerLeave={leave}
-        onFocus={enter}
-        onBlur={leave}
-        onClick={() => (look.hub ? selectCourse(look.courseId) : selectConcept(look.id))}
+        tabIndex={tabStop ? 0 : -1}
+        onPointerEnter={() => onEnter(look.id, false)}
+        onPointerLeave={() => onLeave(look.id)}
+        onFocus={() => onEnter(look.id, true)}
+        onBlur={() => onLeave(look.id)}
+        onClick={() => onActivate(look)}
         style={{ left: -hit, top: -hit, width: 2 * hit, height: 2 * hit }}
         className="absolute cursor-pointer touch-none rounded-full border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright"
       />
       <NodeLabel look={look} />
     </div>
   );
-}
+}, sameNode);
 
 /** A soft wash of each course's colour behind its cluster (M13). */
-function Washes({ nodes, pos, mastery, course }: { nodes: GraphNode[]; pos: ReadonlyMap<string, Pt>; mastery: boolean; course: string | null }) {
+type WashProps = { nodes: GraphNode[]; pos: ReadonlyMap<string, Pt>; mastery: boolean; course: string | null; onTravel: OnTravel };
+
+function Washes({ nodes, pos, mastery, course, onTravel }: WashProps) {
+  const ref = React.useRef<HTMLDivElement | null>(null);
+  const drawn = useLatest(pos);
+  React.useEffect(() => onTravel((frame) => {
+    for (const el of ref.current?.querySelectorAll<HTMLElement>("[data-wash-id]") ?? []) {
+      const id = el.dataset.washId ?? "";
+      const at = drawn.current.get(id);
+      put(el, "translate", at ? offsetOf(frame, id, at.x, at.y) : null);
+    }
+  }), [onTravel, drawn]);
   return (
-    <>
+    <div ref={ref} className="contents">
       {nodes.filter((n) => n.is_subject_root).map((n) => {
         const at = pos.get(n.id);
         if (!at) return null;
@@ -225,22 +287,23 @@ function Washes({ nodes, pos, mastery, course }: { nodes: GraphNode[]; pos: Read
           <div
             key={n.id}
             aria-hidden="true"
+            data-wash-id={n.id}
             style={{ left: at.x, top: at.y, "--gm-wash": tint } as React.CSSProperties}
             className={cn("pointer-events-none absolute -ml-112.5 -mt-112.5 size-225 rounded-full bg-[radial-gradient(closest-side,var(--gm-wash),transparent)] transition-opacity duration-800", course && course !== (n.course_id || n.id) && "opacity-30")}
           />
         );
       })}
-    </>
+    </div>
   );
 }
 
 const PULSE_FILL: Record<Pulse["tone"], string> = { grow: "fill-positive", ready: "fill-info", fade: "fill-ink-400" };
 
 /** The dots travelling along links while the map is at rest (M25). */
-function Pulses({ gm, stage, reduced }: Pick<Props, "gm" | "stage" | "reduced">) {
+function Pulses({ gm, stage, reduced, moving }: Pick<Props, "gm" | "stage" | "reduced" | "moving">) {
   const { model, placed, scene, pending } = gm;
   const pulses = React.useMemo(() => pulsesFor(model), [model]);
-  const show = !reduced && !pending && !scene.lens && !scene.keyStage && !scene.trace && !scene.circled && !scene.route && !scene.whatIf && !scene.course;
+  const show = !reduced && !pending && !moving && !scene.lens && !scene.keyStage && !scene.trace && !scene.circled && !scene.route && !scene.whatIf && !scene.course;
   const refs = React.useRef<(SVGGElement | null)[]>([]);
   const { onFrame } = stage;
   React.useEffect(() => {
@@ -346,7 +409,9 @@ function ToolLines({ gm, s, looks }: { gm: GraphModeState; s: number; looks: Rea
   );
 }
 
-function Links({ gm, stage, nodes, looks, reduced }: Props) {
+const linkKey = (p: { anchor: boolean; courseId: string }) => `${p.anchor ? "a" : "e"}:${p.courseId}`;
+
+function Links({ gm, stage, nodes, looks, reduced, moving, onTravel = noTravel }: Props) {
   const { s, lean } = stage.zoom;
   const { placed, scene, colorMode, hoverId, rowFocus } = gm;
   const mastery = colorMode === "mastery";
@@ -357,10 +422,21 @@ function Links({ gm, stage, nodes, looks, reduced }: Props) {
     for (const n of nodes) if (n.is_subject_root) out.set(n.course_id || n.id, n.color);
     return out;
   }, [nodes]);
-  const paths = React.useMemo(
-    () => linkPaths(placed.links, placed.pos, (id) => byId.get(id)?.course_id || id),
-    [placed, byId],
-  );
+  const courseOf = React.useCallback((id: string) => byId.get(id)?.course_id || id, [byId]);
+  const paths = React.useMemo(() => linkPaths(placed.links, placed.pos, courseOf), [placed, courseOf]);
+  // Each morph frame redraws the links between that frame's places, then
+  // puts back the paths React drew.
+  const svg = React.useRef<SVGSVGElement | null>(null);
+  const drawn = useLatest({ links: placed.links, paths, courseOf });
+  React.useEffect(() => onTravel((frame) => {
+    const { links, paths: rest, courseOf: of } = drawn.current;
+    const now = frame ? linkPaths(links, frame.pos, of) : rest;
+    const byKey = new Map(now.map((p) => [linkKey(p), p.d]));
+    for (const el of svg.current?.querySelectorAll<SVGPathElement>("path[data-link]") ?? []) {
+      const d = byKey.get(el.dataset.link ?? "");
+      if (d != null) el.setAttribute("d", d);
+    }
+  }), [onTravel, drawn]);
   const widths = linkWidths(s, lean);
   const opacity = linkOpacity(mastery, lean, linkDim(scene));
   const hover = scene.hover ? hoverPaths(placed.links, placed.pos, scene.hover) : null;
@@ -370,10 +446,11 @@ function Links({ gm, stage, nodes, looks, reduced }: Props) {
   const own = ownId ? ownPaths(placed.links, placed.pos, ownId) : "";
   const ownColor = mastery ? MASTERY_PALETTE.hub : byId.get(ownId ?? "")?.color;
   return (
-    <svg aria-hidden="true" width="1440" height="900" className={cn(ABS, "overflow-visible")}>
+    <svg ref={svg} aria-hidden="true" width="1440" height="900" className={cn(ABS, "overflow-visible")}>
       {paths.map((p) => (
         <path
-          key={`${p.anchor ? "a" : "e"}:${p.courseId}`}
+          key={linkKey(p)}
+          data-link={linkKey(p)}
           d={p.d}
           fill="none"
           strokeLinecap="butt"
@@ -390,27 +467,102 @@ function Links({ gm, stage, nodes, looks, reduced }: Props) {
       {hover?.up && <path data-testid="graph-mode-needs-links" d={hover.up} fill="none" strokeLinecap="round" strokeOpacity="0.8" style={{ strokeWidth: 3 / s }} className="stroke-gm-needs" />}
       {hover?.down && <path data-testid="graph-mode-unlocks-links" d={hover.down} fill="none" strokeLinecap="round" strokeOpacity="0.8" style={{ strokeWidth: 3 / s }} className="stroke-info" />}
       <ToolLines gm={gm} s={s} looks={lookById} />
-      <Pulses gm={gm} stage={stage} reduced={reduced} />
+      <Pulses gm={gm} stage={stage} reduced={reduced} moving={moving} />
     </svg>
   );
 }
 
-export function GraphModeCanvas(props: Props) {
-  const { gm, stage, nodes, looks } = props;
+/** Each node's place and size this morph frame, over the place React drew it at. */
+function useNodePainter(onTravel: OnTravel, root: React.RefObject<HTMLDivElement | null>, looks: Look[]) {
+  const byId = useLatest(React.useMemo(() => new Map(looks.map((l) => [l.id, l])), [looks]));
+  React.useEffect(() => onTravel((frame) => {
+    for (const el of root.current?.querySelectorAll<HTMLElement>(":scope > [data-testid='graph-node']") ?? []) {
+      const id = el.dataset.nodeId ?? "";
+      const look = byId.current.get(id);
+      put(el, "translate", look ? offsetOf(frame, id, look.x, look.y) : null);
+      const grow = el.querySelector<HTMLElement>(":scope > [data-grow]");
+      const k = frame?.grow.get(id);
+      if (grow) put(grow, "scale", k == null ? null : k.toFixed(4));
+    }
+  }), [onTravel, root, byId]);
+}
+
+/**
+ * The nodes are one tab stop: the arrows move between them by where they
+ * sit (`roving.ts`), and a node moved to off screen is flown into view.
+ */
+function useRoving(gm: GraphModeState, stage: Stage, looks: Look[], root: React.RefObject<HTMLDivElement | null>) {
+  const [rover, setRover] = React.useState<string | null>(null);
+  const tabStop = rover && looks.some((l) => l.id === rover) ? rover : looks[0]?.id ?? null;
+  const act = useLatest({ gm, looks, tabStop, fly: stage.fly });
+
+  const onEnter = React.useCallback((id: string, focused: boolean) => {
+    if (focused) setRover(id);
+    act.current.gm.setHoverId(id);
+  }, [act]);
+  const onLeave = React.useCallback((id: string) => {
+    act.current.gm.setHoverId((cur) => (cur === id ? null : cur));
+  }, [act]);
+  const onActivate = React.useCallback((look: Look) => {
+    const { gm: g } = act.current;
+    if (look.hub) g.selectCourse(look.courseId);
+    else g.selectConcept(look.id);
+  }, [act]);
+
+  const onKeyDown = React.useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    const from = (e.target as Element).closest?.("[data-testid='graph-node']")?.getAttribute("data-node-id");
+    if (!from || !isRovingKey(e.key)) return;
+    e.preventDefault();
+    const { looks: all, fly } = act.current;
+    const to = nextSpot(all, from, e.key);
+    const look = all.find((l) => l.id === to);
+    const button = [...(root.current?.querySelectorAll<HTMLElement>("[data-testid='graph-node']") ?? [])]
+      .find((el) => el.getAttribute("data-node-id") === to)
+      ?.querySelector<HTMLButtonElement>("[data-testid='graph-mode-node']");
+    if (!look || !button) return;
+    setRover(look.id);
+    button.focus({ preventScroll: true });
+    const box = button.getBoundingClientRect();
+    if (box.right < 0 || box.bottom < 0 || box.left > window.innerWidth || box.top > window.innerHeight) fly(look.x, look.y);
+  }, [act, root]);
+
+  return { tabStop, onEnter, onLeave, onActivate, onKeyDown };
+}
+
+export const GraphModeCanvas = React.memo(function GraphModeCanvas(props: Props) {
+  const { gm, stage, nodes, looks, onTravel = noTravel } = props;
   const cursor = gm.lassoOn ? "cursor-crosshair" : stage.panning ? "cursor-grabbing" : "cursor-grab";
+  const root = React.useRef<HTMLDivElement | null>(null);
+  useNodePainter(onTravel, root, looks);
+  const roving = useRoving(gm, stage, looks, root);
+  const { bind } = stage;
+  const setRoot = React.useCallback((el: HTMLDivElement | null) => {
+    root.current = el;
+    bind.world(el);
+  }, [bind]);
   return (
     <div
-      ref={(el) => stage.bind.world(el)}
+      ref={setRoot}
       data-testid="graph-mode-canvas"
+      role="group"
+      aria-label="Concepts on the map. Arrow keys move between them."
       onPointerDown={stage.onWorldDown}
+      onKeyDown={roving.onKeyDown}
       style={{ left: stage.off.x, top: stage.off.y }}
       className={cn("absolute h-225 w-360 touch-none origin-center", cursor)}
     >
-      <Washes nodes={nodes} pos={gm.placed.pos} mastery={gm.colorMode === "mastery"} course={gm.scene.course} />
+      <Washes nodes={nodes} pos={gm.placed.pos} mastery={gm.colorMode === "mastery"} course={gm.scene.course} onTravel={onTravel} />
       <Links {...props} />
       {looks.map((look) => (
-        <MapNode key={look.id} look={look} gm={gm} />
+        <MapNode
+          key={look.id}
+          look={look}
+          tabStop={look.id === roving.tabStop}
+          onEnter={roving.onEnter}
+          onLeave={roving.onLeave}
+          onActivate={roving.onActivate}
+        />
       ))}
     </div>
   );
-}
+});

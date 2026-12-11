@@ -42,7 +42,7 @@ from agents import WORKER_LIMITS
 from agents.concept_bridges import MAX_PAIRS, build_message, concept_bridges_agent
 from agents.deps import SaplingDeps
 from agents.usage import record_agent_usage
-from db.connection import table
+from db.connection import pg_quote_value, table
 from services import encryption
 from services.academics import current_term
 from services.graph_service import aget_graph
@@ -237,17 +237,46 @@ def _sealed_row(user_id: str, found: dict, now: str) -> dict:
     return row
 
 
+#: Ids per delete: PostgREST puts an ``in.(…)`` list in the URL.
+_DELETE_CHUNK = 50
+
+
+async def _replace_agent_rows(user_id: str, rows: list[dict]) -> None:
+    """Make ``rows`` the student's agent bridges.
+
+    Upsert first, then delete only the agent rows whose pair the new set does
+    not hold (read back by id, so only ids this module read go into the
+    filter). No new rows: every agent row goes, as before."""
+    handle = table(TABLE)
+    mine = {"user_id": f"eq.{user_id}", "source": f"eq.{SOURCE_AGENT}"}
+    if not rows:
+        await handle.adelete(mine)
+        return
+    await handle.aupsert(rows, on_conflict="user_id,a_node_id,b_node_id")
+    kept = {(r["a_node_id"], r["b_node_id"]) for r in rows}
+    stored = await handle.aselect("id,a_node_id,b_node_id", filters=mine, order="id.asc") or []
+    stale = [
+        str(r["id"]) for r in stored
+        if r.get("id") and (r.get("a_node_id"), r.get("b_node_id")) not in kept
+    ]
+    for start in range(0, len(stale), _DELETE_CHUNK):
+        part = stale[start:start + _DELETE_CHUNK]
+        await handle.adelete(
+            {**mine, "id": f"in.({','.join(pg_quote_value(i) for i in part)})"}
+        )
+
+
 async def refresh_bridges(user_id: str) -> dict:
     """Find the student's bridges again and replace their agent rows.
 
     Every model call is made BEFORE anything is written, so a call that fails
     (a provider outage, the student's token budget) raises with the stored
-    rows untouched, and the job's retry starts over. The write is a delete of
-    the student's agent rows followed by one upsert of the new set: running it
-    twice ends in the same state, and two runs that overlap leave rows both
-    of them could have written (the upsert merges on the pair), never an
-    error. A student with fewer than two courses that have concepts ends with
-    no agent rows.
+    rows untouched, and the job's retry starts over. The write is one upsert
+    of the new set (it merges on the pair), THEN a delete of the student's
+    agent rows whose pair is not in it (``_replace_agent_rows``): a write that
+    fails leaves the old set standing rather than none, and running it twice
+    ends in the same state. A student with fewer than two courses that have
+    concepts ends with no agent rows.
 
     Returns counts only: ``{"courses", "course_pairs", "bridges"}``.
     """
@@ -265,10 +294,7 @@ async def refresh_bridges(user_id: str) -> dict:
     now = datetime.now(timezone.utc).isoformat()
     rows = [_sealed_row(user_id, row, now) for row in found.values()]
 
-    handle = table(TABLE)
-    await handle.adelete({"user_id": f"eq.{user_id}", "source": f"eq.{SOURCE_AGENT}"})
-    if rows:
-        await handle.aupsert(rows, on_conflict="user_id,a_node_id,b_node_id")
+    await _replace_agent_rows(user_id, rows)
     return {"courses": len(courses), "course_pairs": len(pairs), "bridges": len(rows)}
 
 
