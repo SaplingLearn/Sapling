@@ -181,7 +181,9 @@ describe("SideNav — the logo", () => {
   it("shows the wordmark wide and the Sapling symbol narrow, both as a live home link", () => {
     let rail = renderRail(false);
     let home = screen.getByRole("link", { name: "Sapling — home" });
-    expect(home.getAttribute("href")).toBe("/dashboard");
+    // The way back out of the app: the landing, with the `?home=1` the
+    // middleware needs to leave a signed-in visitor there.
+    expect(home.getAttribute("href")).toBe("/?home=1");
     expect(symbolOf(rail)).toHaveTwStyle({ opacity: "0" });
     cleanup();
     rail = renderRail(true);

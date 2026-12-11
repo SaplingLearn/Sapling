@@ -39,6 +39,9 @@ const ICON_SIZE = 15;
 /* Logo slot: the wordmark's height at 112px wide; the collapsed-rail symbol
    is drawn at that same height (its own aspect sets the width). */
 const LOGO_SLOT_HEIGHT = 34;
+/* The logo's destination: the landing, asked for by name so the middleware's
+   signed-in redirect (`landingForSignedIn`) leaves it alone. */
+const LANDING_HREF = "/?home=1";
 const SYMBOL_WIDTH = saplingSymbolWidth(LOGO_SLOT_HEIGHT);
 const ROW = {
   wide: { inset: 0, padX: 12 },
@@ -276,12 +279,15 @@ export function SideNav({ recording }: { recording?: NavRecording } = {}) {
     >
       {/* Wide: the wordmark. Narrow: the Sapling symbol, centred. The two
           cross-fade in one fixed-height slot so nothing below shifts, and the
-          link stays a live home link in both widths. */}
+          link stays a live home link in both widths. "Home" is the landing
+          (`/`), not /dashboard: the logo is the way back out of the app.
+          `?home=1` is what keeps it there — the middleware otherwise sends a
+          signed-in visitor on `/` straight back into the app. */}
       <Link
-        href="/dashboard"
+        href={LANDING_HREF}
         aria-label="Sapling — home"
         data-sidenav-logo=""
-        {...recorded(recording, "/dashboard")}
+        {...recorded(recording, LANDING_HREF)}
         className="relative block pb-3.5 box-content overflow-hidden border-b border-b-border mb-2 no-underline" style={{ height: LOGO_SLOT_HEIGHT }}
       >
         <SaplingWordmark
