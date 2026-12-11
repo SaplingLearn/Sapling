@@ -1,5 +1,6 @@
 import logging
 import os
+from urllib.parse import urlparse as _urlparse
 from dotenv import load_dotenv
 
 from learning.params import PROBE_PLAN_READS_PER_MIN
@@ -55,15 +56,28 @@ SESSION_MAX_AGE_SECONDS = 14 * 24 * 3600
 # sign-in it descends from (its `auth_time` claim, carried across renewals;
 # the twin is frontend/src/lib/sessionToken.ts SESSION_ABSOLUTE_MAX_AGE).
 SESSION_ABSOLUTE_MAX_AGE_SECONDS = 90 * 24 * 3600
-# Admin routes need a Google sign-in within this window (step-up: an older one
+# Admin routes need a Google sign-in within this window, 3 days (step-up: an older one
 # answers 401 `reauth_required` and the admin signs in with Google again). A
 # renewal is not a sign-in: the window is measured from `auth_time`.
-ADMIN_REAUTH_WINDOW_SECONDS = int(os.getenv("ADMIN_REAUTH_WINDOW_SECONDS", str(12 * 3600)))
+ADMIN_REAUTH_WINDOW_SECONDS = int(os.getenv("ADMIN_REAUTH_WINDOW_SECONDS", str(3 * 24 * 3600)))
 # The stricter window for destructive admin actions: account wipe/seed/copy,
 # role changes, email broadcasts and feature-flag changes.
 ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS = int(
     os.getenv("ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS", str(30 * 60))
 )
+# Admin passkeys (services/admin_passkeys/, flag `admin_passkeys`). With the
+# flag on, a passkey check replaces the Google step-up above: admin routes
+# need one within ADMIN_PASSKEY_WINDOW_SECONDS, destructive ones within
+# ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS. The relying party is the frontend's
+# host (FRONTEND_URL) unless WEBAUTHN_RP_ID names a parent domain; a passkey
+# works only on that domain and its subdomains, so one registered on
+# production never answers staging.
+ADMIN_PASSKEY_WINDOW_SECONDS = int(os.getenv("ADMIN_PASSKEY_WINDOW_SECONDS", str(7 * 24 * 3600)))
+WEBAUTHN_RP_ID = (
+    os.getenv("WEBAUTHN_RP_ID", "").strip().lower()
+    or (_urlparse(FRONTEND_URL).hostname or "localhost").lower()
+)
+WEBAUTHN_RP_NAME = "Sapling"
 
 # There is no sign-in email-domain restriction (ALLOWED_EMAIL_DOMAINS was
 # removed, docs/design/open-access-gate.md): the waitlist is the only gate, and

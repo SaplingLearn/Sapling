@@ -17,6 +17,7 @@ import type { AllowlistEmail, EmailStatus, InviteStatus } from "@/lib/types";
 import { EmailNotConfiguredBanner } from "./EmailNotConfiguredBanner";
 import { OpenAccessBanner } from "./OpenAccessBanner";
 import { cn } from "@/lib/cn";
+import { adminErrorMessage } from "@/lib/adminErrors";
 
 /**
  * Admin "Allowlist" tab: the waitlist, filterable by status, with per-row and
@@ -139,7 +140,7 @@ export function AllowlistTab() {
       const r = await adminListAllowlist();
       setEmails(r.emails || []);
     } catch (err) {
-      toast.error(`Load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Load failed", err));
     } finally {
       setLoading(false);
     }
@@ -206,7 +207,7 @@ export function AllowlistTab() {
       approvalToast(toast, r?.email, e, emailStatus);
       await load();
     } catch (err) {
-      toast.error(`Add failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Add failed", err));
     } finally {
       setBusy(false);
     }
@@ -223,7 +224,7 @@ export function AllowlistTab() {
       }
       await load();
     } catch (err) {
-      toast.error(`Update failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Update failed", err));
     }
   };
 
@@ -248,7 +249,7 @@ export function AllowlistTab() {
       setConfirmOpen(false);
     } catch (err) {
       const partial = done > 0 ? ` (${approved} approved before the failure)` : "";
-      toast.error(`Bulk approve failed${partial}: ${String(err)}`);
+      toast.error(adminErrorMessage(`Bulk approve failed${partial}`, err));
     } finally {
       setBulkBusy(false);
       await load();

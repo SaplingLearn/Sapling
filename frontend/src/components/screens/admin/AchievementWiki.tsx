@@ -25,6 +25,8 @@ import type {
 import { sentenceCase } from "@/lib/sentenceCase";
 import { SearchField } from "@/components/ui/SearchField";
 import { SearchFieldDivider, SearchFieldMenu } from "@/components/ui/SearchFieldMenu";
+import { adminErrorMessage } from "@/lib/adminErrors";
+import { ApiError } from "@/lib/apiError";
 
 const RARITIES: RarityTier[] = ["common", "uncommon", "rare", "epic", "legendary"];
 
@@ -77,7 +79,7 @@ export function AchievementWiki() {
       setItems(a.achievements || []);
       setUsers(u.users || []);
     } catch (err) {
-      toast.error(`Load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Load failed", err));
     } finally {
       setLoading(false);
     }
@@ -299,7 +301,7 @@ function AchievementCard({
         setLinkedCosmeticIds((links.links || []).map(l => l.cosmetic_id));
         setCosmetics(c.cosmetics || []);
       })
-      .catch(err => { if (alive) toast.error(`Detail load failed: ${String(err)}`); });
+      .catch(err => { if (alive) toast.error(adminErrorMessage("Detail load failed", err)); });
     return () => { alive = false; };
   }, [expanded, achievement.id, toast]);
 
@@ -308,7 +310,7 @@ function AchievementCard({
       const r = await adminListTriggers(achievement.id);
       setTriggers(r.triggers || []);
     } catch (err) {
-      toast.error(`Trigger load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Trigger load failed", err));
     }
   }, [achievement.id, toast]);
 
@@ -317,7 +319,7 @@ function AchievementCard({
       const r = await adminListAchievementCosmetics(achievement.id);
       setLinkedCosmeticIds((r.links || []).map(l => l.cosmetic_id));
     } catch (err) {
-      toast.error(`Cosmetic link load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Cosmetic link load failed", err));
     }
   }, [achievement.id, toast]);
 
@@ -347,7 +349,7 @@ function AchievementCard({
       // The optimistic edit never touched shared state — the card keeps
       // showing what the admin typed so they can retry, but the catalog
       // (and every other view reading `items`) still shows the truth.
-      toast.error(`Save failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Save failed", err));
     } finally {
       setSaving(false);
     }
@@ -360,7 +362,7 @@ function AchievementCard({
       onChange({ status: "live" });
       toast.success(`${achievement.name} published`);
     } catch (err) {
-      toast.error(`Publish failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Publish failed", err));
     } finally {
       setPublishing(false);
     }
@@ -373,7 +375,7 @@ function AchievementCard({
       onChange({ status: "draft" });
       toast.success(`${achievement.name} unpublished`);
     } catch (err) {
-      toast.error(`Unpublish failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Unpublish failed", err));
     } finally {
       setPublishing(false);
     }
@@ -389,7 +391,7 @@ function AchievementCard({
       onChange({ icon_url: res.icon_url });
       toast.success("Icon uploaded");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : `Icon upload failed: ${String(err)}`);
+      toast.error(err instanceof Error && !(err instanceof ApiError) ? err.message : adminErrorMessage("Icon upload failed", err));
     } finally {
       setIconUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -409,7 +411,7 @@ function AchievementCard({
       setNewTrigger({ trigger_type: "", trigger_threshold: 1 });
       await reloadTriggers();
       toast.success("Trigger added");
-    } catch (err) { toast.error(`Add failed: ${String(err)}`); }
+    } catch (err) { toast.error(adminErrorMessage("Add failed", err)); }
     finally { setAddingTrigger(false); }
   };
 
@@ -441,7 +443,7 @@ function AchievementCard({
     try {
       await adminUpdateTrigger(tid, patch);
       await reloadTriggers();
-    } catch (err) { toast.error(`Update failed: ${String(err)}`); }
+    } catch (err) { toast.error(adminErrorMessage("Update failed", err)); }
   };
 
   const deleteTriggerInline = async (tid: string) => {
@@ -449,7 +451,7 @@ function AchievementCard({
       await adminDeleteTrigger(tid);
       await reloadTriggers();
       toast.success("Trigger deleted");
-    } catch (err) { toast.error(`Delete failed: ${String(err)}`); }
+    } catch (err) { toast.error(adminErrorMessage("Delete failed", err)); }
   };
 
   const linkCosmetic = async (cosmeticId: string) => {
@@ -460,7 +462,7 @@ function AchievementCard({
       await reloadCosmeticLinks();
       toast.success("Cosmetic linked");
     } catch (err) {
-      toast.error(`Link failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Link failed", err));
     } finally {
       setCosmeticBusyId(null);
     }
@@ -473,7 +475,7 @@ function AchievementCard({
       await reloadCosmeticLinks();
       toast.success("Cosmetic unlinked");
     } catch (err) {
-      toast.error(`Unlink failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Unlink failed", err));
     } finally {
       setCosmeticBusyId(null);
     }
@@ -728,7 +730,7 @@ function GrantPanel({ achievements, users }: { achievements: Achievement[]; user
       toast.success("Achievement granted");
       setGrant({ userId: "", achievementId: "" });
     } catch (err) {
-      toast.error(`Grant failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Grant failed", err));
     } finally {
       setGranting(false);
     }
@@ -788,7 +790,7 @@ function XpRulesPanel() {
       const r = await adminListXpRules();
       setRules(r.rules || []);
     } catch (err) {
-      toast.error(`XP rules load failed: ${String(err)}`);
+      toast.error(adminErrorMessage("XP rules load failed", err));
     } finally {
       setLoading(false);
     }
@@ -809,7 +811,7 @@ function XpRulesPanel() {
       setRules(prev => prev.map(r => (r.key === key ? { ...r, amount } : r)));
       toast.success("XP rule updated");
     } catch (err) {
-      toast.error(`Update failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Update failed", err));
     } finally {
       setBusyKey(null);
     }
@@ -822,7 +824,7 @@ function XpRulesPanel() {
       setRules(prev => prev.map(r => (r.key === key ? { ...r, enabled } : r)));
       toast.success("XP rule updated");
     } catch (err) {
-      toast.error(`Update failed: ${String(err)}`);
+      toast.error(adminErrorMessage("Update failed", err));
     } finally {
       setBusyKey(null);
     }

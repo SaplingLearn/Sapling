@@ -206,6 +206,13 @@ KEPT_PER_USER: dict[str, str] = {
         "never bundled (an environment's own grant)"
     ),
     "oauth_tokens": "sign-in credentials",
+    "admin_passkeys": (
+        "sign-in credentials (the admin console's passkeys); never bundled: a "
+        "passkey is bound to its environment's relying-party id"
+    ),
+    "admin_passkey_challenges": (
+        "open passkey ceremonies, minutes-long sign-in state; never bundled"
+    ),
     "legal_acceptances": (
         "the Terms / Privacy versions the account accepted at onboarding: a "
         "consent record belongs to the account in the environment where it was "

@@ -98,6 +98,7 @@ on:
       - 'backend/services/archive_limits.py'
       - 'backend/services/assignment_types.py'
       - 'backend/services/auth_guard.py'
+      - 'backend/services/admin_passkeys/**'
       - 'backend/services/cache.py'
       - 'backend/services/check_item_service.py'
       - 'backend/services/chunk_visibility.py'
