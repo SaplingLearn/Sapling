@@ -536,6 +536,21 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 | `quiz-v2-advanced-why` | why Start is refused |
 | `quiz-v2-advanced-cancel` / `quiz-v2-advanced-start` | Cancel, Start |
 
+**The Study hub's "Start a quiz" dialog** (`components/study/setup/QuizSetupDialog.tsx` + `QuizSetupForm.tsx`, the Quiz tool's Change dialog over `StudyModal`). It reuses the setup's ids for the same parts, plus the Advanced panel's concept picker (`quiz-v2-advanced-search`, `-concepts`, `-unit-*`, `-concept-*`, `-count`, `-clear`, `-files`, `-file-*`) under "My own pick", and its Library picker (`quiz-v2-twin-files`, `-twin-file-*`, `-twin-kind`, `quiz-v2-files-*`) under "Copy an exam's format".
+
+| testid | element |
+| --- | --- |
+| `study-setup-quiz` | the dialog's content |
+| `study-setup-quiz-close` / `study-setup-quiz-cancel` / `study-setup-quiz-save` | the header's close, Cancel, "Save for next time" |
+| `quiz-v2-setup` / `quiz-v2-setup-loading` | the form (left column), and the form in outline while the config and concepts are read |
+| `quiz-v2-subject` (+ `-option-exam:{title}`, `-option-course`, `-option-own`) | "Studying for" |
+| `quiz-v2-length` / `quiz-v2-length-{key}` / `quiz-v2-style` (+ `-option-{preset}`) | Length and Style (one exam mix, and `custom`) |
+| `quiz-v2-types` / `quiz-v2-type-{key}` | the custom mix's question types (checkboxes) |
+| `quiz-v2-twin-open` / `quiz-v2-twin` | the "Copy an exam's format" disclosure and its panel |
+| `quiz-v2-setup-mix` | "Question mix" in "Your quiz" |
+| `quiz-v2-setup-summary` / `quiz-v2-setup-why` / `quiz-v2-twin-reading` / `quiz-v2-twin-error` | the footer's live note: what the quiz will be, why Start is off, a file being read, or why it could not be |
+| `quiz-v2-setup-start` | Start quiz |
+
 **Loading** (`QuizV2Loading.tsx`).
 
 | testid | element |
