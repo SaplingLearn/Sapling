@@ -18,7 +18,7 @@
 
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, waitFor, cleanup } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // Hoisted mock module: vitest evaluates the vi.mock factory before imports,
@@ -518,5 +518,64 @@ describe("DocumentUploadModal inline course add (#186)", () => {
     await user.click(screen.getByRole("button", { name: /^Course\b/ }));
     expect(screen.getByRole("option", { name: /CS101/ })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /MATH200/ })).not.toBeInTheDocument();
+  });
+});
+
+/** A dropped folder whose contents arrive only when the test lets them. */
+function slowFolderDrop(names: string[]) {
+  let release: () => void = () => {};
+  const entry = {
+    isFile: false, isDirectory: true, name: "course",
+    createReader: () => {
+      let done = false;
+      return {
+        readEntries: (ok: (e: unknown[]) => void) => {
+          if (done) { ok([]); return; }
+          done = true;
+          release = () => ok(names.map(name => ({
+            isFile: true, isDirectory: false, name,
+            file: (got: (f: File) => void) => got(new File(["%PDF"], name, { type: "application/pdf" })),
+          })));
+        },
+      };
+    },
+  };
+  const dataTransfer = { items: [{ kind: "file", webkitGetAsEntry: () => entry }], files: [], types: ["Files"] };
+  return { dataTransfer, release: () => release() };
+}
+
+const rowCount = () => document.querySelectorAll('[data-testid^="upload-modal-file-row-"]').length;
+
+describe("DocumentUploadModal folder drops", () => {
+  it("a folder read while Browse filled the modal still stops at five files", async () => {
+    const user = userEvent.setup();
+    renderModal();
+    const folder = slowFolderDrop(["w1.pdf", "w2.pdf", "w3.pdf"]);
+    fireEvent.drop(screen.getByTestId("upload-modal-dropzone"), { dataTransfer: folder.dataTransfer });
+
+    const picks = Array.from({ length: 5 }, (_, i) => new File(["%PDF"], `p${i}.pdf`, { type: "application/pdf" }));
+    await user.upload(screen.getByTestId("upload-modal-file-input") as HTMLInputElement, picks);
+    expect(rowCount()).toBe(5);
+
+    await act(async () => { folder.release(); });
+    await waitFor(() => expect(screen.getByText("3 files were left out: 5 at a time.")).toBeInTheDocument());
+    expect(rowCount()).toBe(5);
+  });
+
+  it("a folder still being read when the modal closed never lands in the next session", async () => {
+    const modal = (open: boolean) => (
+      <ToastProvider>
+        <DocumentUploadModal open={open} userId="u1" courses={[COURSE]} onClose={() => {}} onComplete={() => {}} />
+      </ToastProvider>
+    );
+    const { rerender } = render(modal(true));
+    const folder = slowFolderDrop(["old.pdf"]);
+    fireEvent.drop(screen.getByTestId("upload-modal-dropzone"), { dataTransfer: folder.dataTransfer });
+
+    rerender(modal(false));
+    rerender(modal(true));
+    await act(async () => { folder.release(); });
+    await new Promise(r => setTimeout(r, 0));
+    expect(rowCount()).toBe(0);
   });
 });

@@ -74,6 +74,12 @@ export function useLibraryUpload(input: LibraryUploadInput): LibraryUpload {
 
   // A pick may be a whole folder: keep what can be uploaded, say what wasn't.
   const pickFiles = React.useCallback((picked: File[]) => {
+    // A pick or drop while files are still uploading would replace the rows
+    // under that run; the student finishes or closes this batch first.
+    if (dialog?.started && !queue.finished) {
+      notifySkipped("Wait for these uploads to finish, then add more.");
+      return;
+    }
     const sorted = sortUploadable(picked);
     const skipped = skippedMessage(sorted);
     if (skipped) notifySkipped(skipped);
@@ -88,7 +94,7 @@ export function useLibraryUpload(input: LibraryUploadInput): LibraryUpload {
       suggested,
       started: false,
     });
-  }, [queue, courses, scopeCourseId, openFolderId, notifySkipped]);
+  }, [queue, dialog, courses, scopeCourseId, openFolderId, notifySkipped]);
 
   const close = React.useCallback(() => {
     setClosing(true);

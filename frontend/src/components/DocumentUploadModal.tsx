@@ -133,9 +133,19 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   React.useEffect(() => abortAll, [abortAll]);
 
 
+  // The rows as last set, so two adds before a re-render (a Browse while a
+  // dropped folder is still being read) share one MAX_FILES budget.
+  const itemsRef = React.useRef(items);
+  React.useEffect(() => { itemsRef.current = items; }, [items]);
+  // Bumped on close: a folder still being read when the modal closed never
+  // lands in the next session.
+  const session = React.useRef(0);
+
   React.useEffect(() => {
     if (!open) {
+      session.current++;
       abortAll();
+      itemsRef.current = [];
       setItems([]);
       setCourseQuery("");
       setCourseResults([]);
@@ -190,7 +200,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   /** Files picked, dropped, or found in a folder: keep what fits, say what didn't. */
   const addFiles = (fileList: File[]) => {
     const defaultCourseId = allCourses[0]?.course_id || "";
-    const room = Math.max(0, MAX_FILES - items.length);
+    const room = Math.max(0, MAX_FILES - itemsRef.current.length);
     const sorted = sortUploadable(fileList, room);
     const skipped = skippedMessage(sorted, MAX_FILES);
     if (skipped) toast.error(skipped);
@@ -201,6 +211,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
       status: "pending",
     }));
     if (candidates.length === 0) return;
+    itemsRef.current = [...itemsRef.current, ...candidates];
     setItems(prev => [...prev, ...candidates]);
   };
 
@@ -375,7 +386,10 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
               e.preventDefault();
               setDragging(false);
               // A dropped folder is opened up into its files.
-              void filesFromDrop(e.dataTransfer).then(addFiles);
+              const at = session.current;
+              void filesFromDrop(e.dataTransfer).then(files => {
+                if (session.current === at) addFiles(files);
+              });
             }}
             className={cn(cn("rounded-md p-7 text-center [transition:all_var(--dur-fast)_var(--ease)]", dragging ? "bg-accent-soft" : "bg-bg-subtle"), dragging ? "border-2 border-dashed border-accent" : "border-2 border-dashed border-border-strong")}
           >

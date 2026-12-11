@@ -122,11 +122,13 @@ export function useUploadQueue(userId: string): UploadQueue {
   React.useEffect(() => { rowsRef.current = rows; }, [rows]);
   // Rows a `start` has taken, so a second call never runs one twice.
   const claimed = React.useRef(new Set<string>());
-  // Bumped by cancelAll: a waiting row of an older run never starts.
-  const generation = React.useRef(0);
+  // Rows waiting for a slot, and how many slots are taken.
+  const waiting = React.useRef<{ id: string; courseId: string | null; reuseRequestId: boolean }[]>([]);
+  const active = React.useRef(0);
 
   const cancelAll = React.useCallback(() => {
-    generation.current++;
+    // A waiting row never starts once the run is cancelled.
+    waiting.current = [];
     controllers.current.forEach(ac => abortWith(ac, "cancelled"));
     controllers.current.clear();
   }, []);
@@ -213,27 +215,47 @@ export function useUploadQueue(userId: string): UploadQueue {
     }
   }, [userId]);
 
-  /** Run every pending row, `UPLOAD_CONCURRENCY` at a time. */
-  const start = React.useCallback((courseId: string | null) => {
-    const gen = generation.current;
-    const pending = rowsRef.current.filter(r => r.status === "pending" && !claimed.current.has(r.id));
-    pending.forEach(r => claimed.current.add(r.id));
-    let next = 0;
-    const lane = async () => {
-      while (next < pending.length && generation.current === gen) {
-        await run(pending[next++], courseId, false);
-      }
-    };
-    for (let i = 0; i < Math.min(UPLOAD_CONCURRENCY, pending.length); i++) void lane();
+  /**
+   * The one scheduler: first runs and retries wait here and take a slot as
+   * one frees up, so no more than `UPLOAD_CONCURRENCY` ever stream at once.
+   * A job names its row by id and reads the row when its slot comes, so a
+   * row that was cleared or replaced meanwhile is passed over, never run.
+   */
+  const pump = React.useCallback(function pumpQueue() {
+    while (active.current < UPLOAD_CONCURRENCY && waiting.current.length) {
+      const job = waiting.current.shift()!;
+      const row = rowsRef.current.find(r => r.id === job.id);
+      if (!row) continue;
+      active.current++;
+      void run(row, job.courseId, job.reuseRequestId).finally(() => {
+        active.current--;
+        pumpQueue();
+      });
+    }
   }, [run]);
 
+  /** Run every pending row, `UPLOAD_CONCURRENCY` at a time. */
+  const start = React.useCallback((courseId: string | null) => {
+    const pending = rowsRef.current.filter(r => r.status === "pending" && !claimed.current.has(r.id));
+    for (const r of pending) {
+      claimed.current.add(r.id);
+      waiting.current.push({ id: r.id, courseId, reuseRequestId: false });
+    }
+    pump();
+  }, [pump]);
+
+  /** Run a failed row again when a slot is free; it waits like any other. */
   const retry = React.useCallback((id: string, courseId: string | null) => {
-    setRows(prev => {
-      const row = prev.find(r => r.id === id);
-      if (row) void run(row, courseId, true);
-      return prev;
-    });
-  }, [run]);
+    const row = rowsRef.current.find(r => r.id === id);
+    if (row?.status !== "error") return;
+    waiting.current.push({ id, courseId, reuseRequestId: true });
+    // Shown as waiting until its slot comes; `run` reads the request id it
+    // may reuse off the row, which this leaves in place.
+    const waitingRow: UploadRow = { ...row, status: "pending", error: undefined };
+    rowsRef.current = rowsRef.current.map(r => (r.id === id ? waitingRow : r));
+    setRows(prev => prev.map(r => (r.id === id ? { ...r, status: "pending", error: undefined } : r)));
+    pump();
+  }, [pump]);
 
   const cancel = React.useCallback((id: string) => {
     setRows(prev => {

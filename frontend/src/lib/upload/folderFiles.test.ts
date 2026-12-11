@@ -38,7 +38,17 @@ describe("sortUploadable", () => {
     const files = Array.from({ length: 7 }, (_, i) => inFolder(`f/${i}.pdf`));
     const s = sortUploadable(files, 5);
     expect(s.files).toHaveLength(5);
-    expect(skippedMessage(s, 5)).toBe("Added the first 5 files; 2 files were left out.");
+    expect(skippedMessage(s, 5)).toBe("Added 5 files; 2 files were left out (5 at a time).");
+  });
+
+  it("counts what this pick added, not the cap, when rows were already there", () => {
+    const files = Array.from({ length: 4 }, (_, i) => inFolder(`f/${i}.pdf`));
+    expect(skippedMessage(sortUploadable(files, 2), 5)).toBe(
+      "Added 2 files; 2 files were left out (5 at a time).",
+    );
+    expect(skippedMessage(sortUploadable(files.slice(0, 1), 0), 5)).toBe(
+      "1 file was left out: 5 at a time.",
+    );
   });
 
   it("names one skipped type plainly", () => {

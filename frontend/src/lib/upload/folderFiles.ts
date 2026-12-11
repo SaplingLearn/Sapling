@@ -136,10 +136,22 @@ export function sortUploadable(files: File[], max: number = UPLOAD_BATCH_MAX): S
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** One sentence on what was left out, or null when nothing was. */
+/** Why the batch overflowed: what was added (if anything) and the cap. */
+function overflowNote(s: SortedUpload, max: number): string {
+  const left = plural(s.overflow, "file was", "files were");
+  return s.files.length
+    ? `Added ${plural(s.files.length, "file", "files")}; ${left} left out (${max} at a time).`
+    : `${left[0].toUpperCase()}${left.slice(1)} left out: ${max} at a time.`;
+}
+
+/**
+ * One sentence on what was left out, or null when nothing was. `max` is the
+ * cap the student sees (the modal's 5, the Library's 20), which can be more
+ * than this pick had room for.
+ */
 export function skippedMessage(s: SortedUpload, max: number = UPLOAD_BATCH_MAX): string | null {
   const parts: string[] = [];
-  if (s.overflow) parts.push(`Added the first ${max} files; ${plural(s.overflow, "file was", "files were")} left out.`);
+  if (s.overflow) parts.push(overflowNote(s, max));
   if (s.unsupported) parts.push(`Skipped ${plural(s.unsupported, "file", "files")} that ${s.unsupported === 1 ? "isn't" : "aren't"} PDF, DOCX, PPTX or XLSX.`);
   if (s.tooBig) parts.push(`Skipped ${plural(s.tooBig, "file", "files")} over 100 MB.`);
   return parts.length ? parts.join(" ") : null;

@@ -113,4 +113,36 @@ describe("useUploadQueue", () => {
     await new Promise(r => setTimeout(r, 0));
     expect(held).toHaveLength(UPLOAD_CONCURRENCY);
   });
+
+  it("a retry waits for a free slot like any other row", async () => {
+    const held = holdUploads();
+    const { result } = start(Array.from({ length: UPLOAD_CONCURRENCY + 1 }, (_, i) => `f${i}.pdf`));
+    await waitFor(() => expect(held).toHaveLength(UPLOAD_CONCURRENCY));
+    // The first fails; its slot goes to the last file, so every slot is busy.
+    await act(async () => { held[0].end({ kind: "failed", message: "Nope.", afterResult: false }); });
+    await waitFor(() => expect(held).toHaveLength(UPLOAD_CONCURRENCY + 1));
+
+    const failed = result.current.rows[0].id;
+    act(() => { result.current.retry(failed, "c1"); });
+    act(() => { result.current.retry(failed, "c1"); });
+    expect(result.current.rows[0].status).toBe("pending");
+    await new Promise(r => setTimeout(r, 0));
+    expect(held).toHaveLength(UPLOAD_CONCURRENCY + 1);
+
+    await act(async () => { held[1].end(processed("d1", [])); });
+    await waitFor(() => expect(held).toHaveLength(UPLOAD_CONCURRENCY + 2));
+    expect(result.current.rows[0].status).toBe("uploading");
+    await new Promise(r => setTimeout(r, 0));
+    expect(held).toHaveLength(UPLOAD_CONCURRENCY + 2);
+  });
+
+  it("never starts a waiting row whose batch was replaced", async () => {
+    const held = holdUploads();
+    const { result } = start(Array.from({ length: UPLOAD_CONCURRENCY + 1 }, (_, i) => `f${i}.pdf`));
+    await waitFor(() => expect(held).toHaveLength(UPLOAD_CONCURRENCY));
+    act(() => { result.current.setRows(rowsFor([new File(["x"], "new.pdf")])); });
+    await act(async () => { held[0].end(processed("d0", [])); });
+    await new Promise(r => setTimeout(r, 0));
+    expect(held).toHaveLength(UPLOAD_CONCURRENCY);
+  });
 });
