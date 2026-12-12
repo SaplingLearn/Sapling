@@ -24,6 +24,9 @@ on:
       # the upload merge step's near-duplicate test (agents/tools/graph.py)
       - 'backend/services/concept_dedupe.py'
       - 'backend/services/graph_context.py'
+      # the chunk partition rule (custom:<id> for a student's own course)
+      # feeds the retrieval the served prompts read
+      - 'backend/services/custom_courses.py'
       # The learning loop's datasets (loop_tutor, misconception_confront,
       # session_close, grader, decisions, check_items, the rung judge) score
       # the SERVED path: the policy, leak, turn-shape and evidence modules,
