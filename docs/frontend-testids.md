@@ -212,8 +212,9 @@ Signed in only (2026-11-12): the middleware gates `/onboarding` like the shell.
 | `onboarding-course-search-empty` | "No courses match" (a search that worked and found nothing) |
 | `onboarding-course-search-status` | visually hidden live line with each search's outcome |
 | `onboarding-custom-course-toggle` | "Add a course that isn't listed" (`aria-expanded`), a Boston University student's way to the typed-course form (another school's student has the form open and no catalog search) |
-| `onboarding-custom-course-code` / `onboarding-custom-course-name` / `onboarding-custom-course-add` | the typed-course form (`components/CustomCourseForm.tsx`): code (optional), name, Add (Enter in either field adds). A typed course joins the picked list with a "Private" chip and an id `custom:<slug>`; the save sends it in `custom_courses`, not `course_ids` |
-| `onboarding-custom-course-status` | the form's live line ("Added …", "You've added … already", the 20-course cap) |
+| `onboarding-custom-course-code` / `onboarding-custom-course-name` / `onboarding-custom-course-add` | the typed-course form (`components/CustomCourseForm.tsx`): code (optional), name, Add (Enter in either field adds). A typed course joins the picked list with a "Private" chip and an id `custom:<code>/<name>` (each part lowercased and URI-encoded); the save sends it in `custom_courses`, not `course_ids` |
+| `onboarding-custom-course-status` | the form's live line ("Added …", "You've added … already") |
+| `onboarding-courses-full` | live line under the add controls, empty until the picked list holds 20 courses (catalog and typed together): then it says so, unpicked results and the form's Add are disabled, and removing still works |
 | `onboarding-custom-course-private-note` | another school's note: courses added are private to the student |
 | `onboarding-courses-later` | "I'll add my courses later" (`aria-pressed`); saves no courses |
 | `onboarding-courses-later-note` | where to add them afterwards |
