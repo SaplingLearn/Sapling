@@ -87,7 +87,13 @@ export function Settings() {
   const [preview, setPreview] = React.useState<UserProfile | null>(null);
   const [usernameDraft, setUsernameDraft] = React.useState<string>("");
   // The typed school (school_name) and the one the profile shows from courses.
-  const [school, setSchool] = React.useState<{ typed: string | null; fromCourses: string | null }>({ typed: null, fromCourses: null });
+  // `editable`: the student named their own school at onboarding ("My school
+  // isn't listed"); only they get the field (a BU student typing "Boston
+  // University" would lose the catalog). Set at load and kept for the visit,
+  // so clearing it here does not pull the field away mid-edit.
+  const [school, setSchool] = React.useState<{ typed: string | null; fromCourses: string | null; editable: boolean }>(
+    { typed: null, fromCourses: null, editable: false },
+  );
   const [usernameState, setUsernameState] = React.useState<UsernameState>({ status: "idle" });
   const usernameTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -117,7 +123,11 @@ export function Settings() {
         };
         setSettings(seeded);
         const typed = profile?.school_name ?? null;
-        setSchool({ typed, fromCourses: profile?.school && profile.school !== typed ? profile.school : null });
+        setSchool({
+          typed,
+          fromCourses: profile?.school && profile.school !== typed ? profile.school : null,
+          editable: !!typed,
+        });
         confirmedRef.current = { ...seeded };
         setUsernameDraft(seeded.username || "");
         if (seeded.accent_color) {
@@ -456,6 +466,7 @@ export function Settings() {
 
               <SchoolField
                 userId={userId}
+                editable={school.editable}
                 initial={school.typed}
                 fromCourses={school.fromCourses}
                 className={FIELD}

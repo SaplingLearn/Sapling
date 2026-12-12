@@ -14,9 +14,12 @@ import { useToast } from "@/components/ToastProvider";
 import { rememberOwnSchoolName } from "@/lib/useOwnSchoolName";
 import { SCHOOL_NAME_MAX, cleanSchoolName } from "@/components/onboarding/customCourses";
 
-export function SchoolField({ userId, initial, fromCourses, className, onSaving, onSaved }: {
+export function SchoolField({ userId, editable = true, initial, fromCourses, className, onSaving, onSaved }: {
   /** Nothing is drawn without one (Settings before the account is known). */
   userId: string | null | undefined;
+  /** Only a student who typed their own school gets the field (a Boston
+   *  University student typing "Boston University" would lose the catalog). */
+  editable?: boolean;
   /** The stored school_name; null when there is none. */
   initial: string | null;
   /** The school the profile shows from the student's courses, if any. */
@@ -79,7 +82,7 @@ export function SchoolField({ userId, initial, fromCourses, className, onSaving,
     queue.current = queue.current.then(() => send(userId, submitted));
   };
 
-  if (!userId) return null;
+  if (!userId || !editable) return null;
   return (
     <div className="settings-field-row">
       <label className="label-micro" htmlFor="settings-school_name">School</label>

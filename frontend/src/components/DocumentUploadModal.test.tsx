@@ -631,6 +631,21 @@ describe("DocumentUploadModal: add the typed text as your own course", () => {
     await waitFor(() => expect(addCustomCourse).toHaveBeenCalledWith("u1", { course_code: "", course_name: "Ethics" }));
   });
 
+  it("no typed school and no catalog course still searches the catalog", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchPublicProfile).mockResolvedValueOnce({ school_name: null } as never);
+    mockedSearch.mockClear();
+    render(
+      <ToastProvider>
+        <DocumentUploadModal open userId="u1" courses={[]} onClose={() => {}} onComplete={() => {}} />
+      </ToastProvider>,
+    );
+    await waitFor(() => expect(fetchPublicProfile).toHaveBeenCalled());
+    await user.type(screen.getByTestId("upload-modal-course-search"), "math");
+    await waitFor(() => expect(mockedSearch).toHaveBeenCalled());
+    expect(screen.getByLabelText("Search courses to add")).toBeInTheDocument();
+  });
+
   it("a typed school with a catalog course enrolled still searches the catalog", async () => {
     const user = userEvent.setup();
     vi.mocked(fetchPublicProfile).mockResolvedValueOnce({ school_name: "Boston University" } as never);
