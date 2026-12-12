@@ -14,8 +14,8 @@ from services.profile.users import (
 )
 
 
-#: Enrollments read to find a school-bearing one (a student holds a handful).
-_SCHOOL_SCAN_LIMIT = 50
+#: School-bearing enrollments read; the first one with a school answers.
+_SCHOOL_SCAN_LIMIT = 5
 
 
 def public_profile(user_id: str, viewer_id: Optional[str]) -> dict:
@@ -93,9 +93,12 @@ def public_profile(user_id: str, viewer_id: Optional[str]) -> dict:
     # typed is schoolless, so only a school-bearing enrollment counts; with
     # none, the school the student typed (user_profiles.school_name), if any.
     school = None
+    # Filtered to school-bearing courses BEFORE the limit (inner embeds), so
+    # typed courses can never crowd a catalog enrollment out of the page.
     enrollments = table("enrollments").select(
-        "course_offerings(courses(school_id))",
-        filters={"user_id": f"eq.{user_id}"},
+        "course_offerings!inner(courses!inner(school_id))",
+        filters={"user_id": f"eq.{user_id}",
+                 "course_offerings.courses.school_id": "not.is.null"},
         limit=_SCHOOL_SCAN_LIMIT,
     ) or []
     for row in enrollments:

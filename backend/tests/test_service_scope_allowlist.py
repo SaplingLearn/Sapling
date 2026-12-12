@@ -219,6 +219,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     # ── Services ──
     ("services/academics.py", "resolve_offering", "service_scope"): "on-demand course_offerings insert (catalog)",
     ("services/academics.py", "school_peer_user_ids", "runs_as_service"): "reads other students' enrollments",
+    ("services/graph_service.py", "_catalog_course_ids", "service_scope"):
+        "reads past RLS which course ids are typed courses, to leave them OUT of a graph others see",
     ("services/custom_courses.py", "create_owned_course", "service_scope"):
         "a student's typed course: courses is SELECT-only for a student's token",
     ("services/custom_courses.py", "foreign_owned", "service_scope"):

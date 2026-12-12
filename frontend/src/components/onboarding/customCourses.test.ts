@@ -23,6 +23,16 @@ describe('typed courses', () => {
     expect(hasCustom([{ id: 'c1', course_code: 'CHEM 130', course_name: 'General Chemistry' }], a)).toBe(false);
   });
 
+  it('never share an id with a different course, whatever the punctuation', () => {
+    const ids = [
+      customCourse('', 'Art: History')!.id, customCourse('', 'Art / History')!.id,
+      customCourse('', 'Art-History')!.id, customCourse('Art', 'History')!.id,
+      customCourse('Art/', 'History')!.id, customCourse('', 'Art/History')!.id,
+    ];
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(customCourse(' ART ', 'Art  /  History')!.id).toBe(customCourse('art', 'art / history')!.id);
+  });
+
   it('travel apart from catalog ids in the save', () => {
     const own = customCourse('', 'Seminar')!;
     const catalog = { id: 'c1', course_code: 'CS 111', course_name: 'Intro' };

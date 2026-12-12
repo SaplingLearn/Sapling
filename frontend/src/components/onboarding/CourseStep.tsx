@@ -116,9 +116,11 @@ function useTermLabel(load: CourseTermLoader): string | null {
 }
 
 /** The catalog's matches, each one a button that adds or removes its course. */
-function Results({ results, picked, onToggle }: {
+function Results({ results, picked, full, onToggle }: {
   results: OnboardingCourse[];
   picked: Set<string>;
+  /** At the cap: only picked results (to remove) can be pressed. */
+  full: boolean;
   onToggle: (c: OnboardingCourse) => void;
 }) {
   return results.map(c => {
@@ -128,8 +130,9 @@ function Results({ results, picked, onToggle }: {
         key={c.id}
         type="button"
         data-testid={`onboarding-course-result-${c.id}`}
-        className="flex w-full cursor-pointer items-center gap-3.5 border-0 border-b border-border bg-transparent px-4 py-2.5 text-left last:border-b-0 hover:bg-bg-subtle aria-pressed:bg-sap-100 aria-pressed:hover:bg-sap-100"
+        className="flex w-full cursor-pointer items-center gap-3.5 border-0 border-b border-border bg-transparent px-4 py-2.5 text-left last:border-b-0 hover:bg-bg-subtle aria-pressed:bg-sap-100 aria-pressed:hover:bg-sap-100 disabled:cursor-not-allowed disabled:hover:bg-transparent"
         aria-pressed={added}
+        disabled={full && !added}
         onClick={() => onToggle(c)}
       >
         <span className={COURSE_CODE}>{c.course_code}</span>
@@ -204,9 +207,10 @@ function PickedCourses({ term, courses, later, onRemove }: {
 }
 
 /** The catalog search box and its results, one control. */
-function CatalogSearch({ search, picked, onToggle }: {
+function CatalogSearch({ search, picked, full, onToggle }: {
   search: CourseSearch;
   picked: Set<string>;
+  full: boolean;
   onToggle: (c: OnboardingCourse) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -218,7 +222,7 @@ function CatalogSearch({ search, picked, onToggle }: {
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    if (top && !picked.has(top.id)) onToggle(top);
+    if (top && !picked.has(top.id) && !full) onToggle(top);
   };
 
   return (
@@ -249,7 +253,7 @@ function CatalogSearch({ search, picked, onToggle }: {
         {/* A half row at the end says there is more: three and a half rows
             when the picked list sits under it, five and a half beside it. */}
         <div className="max-h-35 w-full overflow-y-auto overscroll-contain [scrollbar-width:thin] min-[900px]:max-h-55">
-          <Results results={results} picked={picked} onToggle={onToggle} />
+          <Results results={results} picked={picked} full={full} onToggle={onToggle} />
           {status === "error" && (
             <div className={LIST_NOTE} data-testid="onboarding-course-search-error">
               We couldn&apos;t search the course list.{" "}
@@ -291,6 +295,7 @@ function TypedCourse({ catalog, courses, onCourses }: {
   const add = (code: string, name: string) => {
     const c = customCourse(code, name);
     if (!c) return false;
+    if (courses.length >= MAX_COURSES) return false;
     if (hasCustom(courses, c)) {
       setMessage(`You've added ${courseTitle(c)} already.`);
       return false;
@@ -304,7 +309,7 @@ function TypedCourse({ catalog, courses, onCourses }: {
       testidPrefix="onboarding-custom-course"
       onAdd={add}
       disabled={full}
-      message={full ? `That's ${MAX_COURSES} courses, the most you can add here.` : message}
+      message={message}
       fieldClassName={CUSTOM_FIELD}
     />
   );
@@ -361,8 +366,13 @@ export function CourseStep({
 }) {
   const term = useTermLabel(courseTerm);
   const picked = new Set(courses.map(c => c.id));
-  const toggle = (c: OnboardingCourse) =>
-    onCourses(picked.has(c.id) ? courses.filter(x => x.id !== c.id) : [...courses, c]);
+  // The save takes MAX_COURSES, catalog and typed together: at the cap a
+  // course can still be removed, never added (by click or by Enter).
+  const full = courses.length >= MAX_COURSES;
+  const toggle = (c: OnboardingCourse) => {
+    if (picked.has(c.id)) onCourses(courses.filter(x => x.id !== c.id));
+    else if (!full) onCourses([...courses, c]);
+  };
 
   return (
     <Screen>
@@ -376,7 +386,11 @@ export function CourseStep({
       <div className="grid w-full max-w-140 flex-[1_0_auto] content-start gap-x-8 gap-y-3.5 pt-2 min-[900px]:max-w-240 min-[900px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] min-[900px]:pt-4">
         <div className={COLUMN}>
           <div className={GROUP_LABEL}>Add your courses</div>
-          {catalog && <CatalogSearch search={search} picked={picked} onToggle={toggle} />}
+          {catalog && <CatalogSearch search={search} picked={picked} full={full} onToggle={toggle} />}
+          {/* Always mounted, so reaching the cap is read out. */}
+          <p className="m-0 w-full text-sm text-text-dim empty:hidden" aria-live="polite" data-testid="onboarding-courses-full">
+            {full ? `That's ${MAX_COURSES} courses, the most you can add here. Remove one to add another.` : ""}
+          </p>
           <TypedCourse catalog={catalog} courses={courses} onCourses={onCourses} />
           <Button
             variant="link"

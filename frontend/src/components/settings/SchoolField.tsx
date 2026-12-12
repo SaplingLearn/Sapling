@@ -14,7 +14,7 @@ import { useToast } from "@/components/ToastProvider";
 import { rememberOwnSchoolName } from "@/lib/useOwnSchoolName";
 import { SCHOOL_NAME_MAX, cleanSchoolName } from "@/components/onboarding/customCourses";
 
-export function SchoolField({ userId, initial, fromCourses, className, onSaving }: {
+export function SchoolField({ userId, initial, fromCourses, className, onSaving, onSaved }: {
   /** Nothing is drawn without one (Settings before the account is known). */
   userId: string | null | undefined;
   /** The stored school_name; null when there is none. */
@@ -24,33 +24,59 @@ export function SchoolField({ userId, initial, fromCourses, className, onSaving 
   className?: string;
   /** Counts an in-flight save (Settings' "Saving…" line). */
   onSaving?: (delta: 1 | -1) => void;
+  /** A save the server accepted, so the parent's copy is the saved one. */
+  onSaved?: (value: string | null) => void;
 }) {
   const toast = useToast();
-  const [value, setValue] = React.useState(initial ?? "");
+  const [value, setValueState] = React.useState(initial ?? "");
+  // What the field holds now, for a save that finishes after more typing.
+  const valueRef = React.useRef(initial ?? "");
+  const setValue = React.useCallback((v: string) => {
+    valueRef.current = v;
+    setValueState(v);
+  }, []);
   // The value the server last accepted.
   const saved = React.useRef<string | null>(initial);
+  // Saves run one after another, so an older one can never finish last.
+  const queue = React.useRef<Promise<void>>(Promise.resolve());
   React.useEffect(() => {
-    setValue(initial ?? "");
+    // A new stored value from the parent (not the echo of our own save).
+    if (initial === saved.current) return;
     saved.current = initial;
-  }, [initial]);
+    setValue(initial ?? "");
+  }, [initial, setValue]);
 
-  const save = async () => {
-    if (!userId) return;
-    const next = cleanSchoolName(value);
-    if (next === saved.current) return;
+  /** Sets the field only if it still holds what was submitted (a newer draft wins). */
+  const settle = (submitted: string, shown: string) => {
+    if (valueRef.current === submitted) setValue(shown);
+  };
+
+  const send = async (id: string, submitted: string) => {
+    const next = cleanSchoolName(submitted);
+    if (next === saved.current) {
+      settle(submitted, next ?? "");
+      return;
+    }
     onSaving?.(1);
     try {
-      await updateProfile(userId, { school_name: next });
+      await updateProfile(id, { school_name: next });
       saved.current = next;
-      setValue(next ?? "");
+      settle(submitted, next ?? "");
       // The course modals follow it (no catalog for a typed school).
-      rememberOwnSchoolName(userId, next);
+      rememberOwnSchoolName(id, next);
+      onSaved?.(next);
     } catch (err) {
-      setValue(saved.current ?? "");
+      settle(submitted, saved.current ?? "");
       toast.error(humanizeError(err, "Couldn't save your school. Try again."));
     } finally {
       onSaving?.(-1);
     }
+  };
+
+  const save = () => {
+    if (!userId) return;
+    const submitted = value;
+    queue.current = queue.current.then(() => send(userId, submitted));
   };
 
   if (!userId) return null;
@@ -67,7 +93,7 @@ export function SchoolField({ userId, initial, fromCourses, className, onSaving 
           placeholder={fromCourses || "Your school's name"}
           aria-describedby="settings-school_name-help"
           onChange={e => setValue(e.target.value)}
-          onBlur={() => void save()}
+          onBlur={save}
           className={className}
         />
         <div id="settings-school_name-help" className="text-xs mt-1 text-text-muted">

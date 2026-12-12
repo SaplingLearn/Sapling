@@ -460,6 +460,7 @@ export function Settings() {
                 fromCourses={school.fromCourses}
                 className={FIELD}
                 onSaving={delta => trackSaving(["school_name"], delta)}
+                onSaved={typed => setSchool(prev => ({ ...prev, typed }))}
               />
 
               {/* A phone shows the section list as a scrolling row, where a

@@ -7,7 +7,7 @@ import { CustomSelect } from "./CustomSelect";
 import { SearchField } from "@/components/ui/SearchField";
 import { useOverlayBehaviour } from "./Dialog";
 import { useLatestRequest } from "@/lib/useLatestRequest";
-import { useOwnSchoolName } from "@/lib/useOwnSchoolName";
+import { showCatalog, useOwnSchoolName } from "@/lib/useOwnSchoolName";
 import { useToast } from "./ToastProvider";
 import {
   uploadDocumentStream,
@@ -148,6 +148,9 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   // lands in the next session.
   const session = React.useRef(0);
 
+  // Unmounting ends the session too: a late add then only refreshes the parent.
+  React.useEffect(() => () => { session.current++; }, []);
+
   React.useEffect(() => {
     if (!open) {
       session.current++;
@@ -158,6 +161,8 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
       setCourseResults([]);
       setCourseResultsFor(null);
       setExtraCourses([]);
+      // An add still running belongs to the closed session (it checks the token).
+      setAddingCourse(false);
     }
   }, [open, abortAll]);
 
@@ -166,7 +171,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   const courseSearchReq = useLatestRequest();
   // A student who typed their own school never searches the catalog here: what
   // they type is offered as their own course. Unknown = the catalog, as before.
-  const ownSchool = !!useOwnSchoolName(userId, open);
+  const ownSchool = !showCatalog(useOwnSchoolName(userId, open), courses);
   React.useEffect(() => {
     const run = courseSearchReq.begin();
     const q = courseQuery.trim();
@@ -358,10 +363,20 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   };
 
   // "Add <typed text> as your own course": private to the student, typed text as its name.
+  // Focus moves once the add has rendered (focusAfterOwnAdd): the offer that
+  // was pressed is gone, and at the inline-add limit so is the search field.
+  const [focusAfterOwnAdd, setFocusAfterOwnAdd] = React.useState(0);
   const addOwnCourseInline = async (name: string) => {
+    const at = session.current;
     setAddingCourse(true);
     try {
       const resp = await addCustomCourse(userId, { course_code: "", course_name: name });
+      if (session.current !== at) {
+        // The modal closed (or reopened) while it ran: the course exists now,
+        // so the parent still refreshes, but this session's fields are not touched.
+        onComplete([]);
+        return;
+      }
       toast.success(resp.already_existed ? `${name} is already in your courses` : `Added ${name}`);
       setCourseQuery("");
       setCourseResults([]);
@@ -370,12 +385,11 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
       setExtraCourses(prev => prev.some(c => c.course_id === courseId)
         ? prev
         : [...prev, { course_id: courseId, course_code: "", course_name: name }]);
-      // The offer this pressed is gone: focus goes back to the search.
-      courseSearchRef.current?.focus();
+      setFocusAfterOwnAdd(n => n + 1);
     } catch (err) {
-      toast.error(humanizeError(err, "Couldn't add that course. Try again."));
+      if (session.current === at) toast.error(humanizeError(err, "Couldn't add that course. Try again."));
     } finally {
-      setAddingCourse(false);
+      if (session.current === at) setAddingCourse(false);
     }
   };
   const courseSearchRef = React.useRef<HTMLInputElement | null>(null);
@@ -386,6 +400,12 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   // Dialog's modal engine: portal readiness, scroll lock, focus in and
   // back out, Escape and the Tab trap, with this modal's own chrome.
   const { mounted, panelRef, onKeyDown: onOverlayKeyDown } = useOverlayBehaviour({ open, onClose: handleClose });
+
+  React.useEffect(() => {
+    if (!focusAfterOwnAdd) return;
+    // The search field if it is still drawn, else the panel itself.
+    (courseSearchRef.current ?? panelRef.current)?.focus();
+  }, [focusAfterOwnAdd, panelRef]);
 
   const allFinished = items.length > 0 && items.every(i => i.status !== "uploading" && i.status !== "pending");
 

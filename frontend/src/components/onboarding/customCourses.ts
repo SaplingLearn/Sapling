@@ -25,13 +25,15 @@ export function cleanSchoolName(typed: string): string | null {
   return cleanText(typed, SCHOOL_NAME_MAX) || null;
 }
 
-/** What makes two typed courses the same one: code and name, case and spacing ignored. */
+/**
+ * What makes two typed courses the same one: code and name, cleaned and
+ * lowercased (case and spacing ignored). Each part is URI-encoded, which
+ * leaves no "/" in it, so the pair joins without any two pairs colliding
+ * ("Art: History" and "Art / History" stay apart).
+ */
 function customKey(code: string, name: string): string {
-  return `${code}\u001f${name}`.toLowerCase();
-}
-
-function slug(code: string, name: string): string {
-  return customKey(code, name).replace(/[^a-z0-9\u001f]+/g, "-").replace(/\u001f/g, "--");
+  const part = (v: string, max: number) => encodeURIComponent(cleanText(v, max).toLowerCase());
+  return `${part(code, CUSTOM_CODE_MAX)}/${part(name, CUSTOM_NAME_MAX)}`;
 }
 
 /** A typed course for the draft, or null when it has no name. */
@@ -39,7 +41,7 @@ export function customCourse(code: string, name: string): OnboardingCourse | nul
   const course_code = cleanText(code, CUSTOM_CODE_MAX);
   const course_name = cleanText(name, CUSTOM_NAME_MAX);
   if (!course_name) return null;
-  return { id: `${CUSTOM_PREFIX}${slug(course_code, course_name)}`, course_code, course_name, custom: true };
+  return { id: `${CUSTOM_PREFIX}${customKey(course_code, course_name)}`, course_code, course_name, custom: true };
 }
 
 export function isCustom(c: OnboardingCourse): boolean {

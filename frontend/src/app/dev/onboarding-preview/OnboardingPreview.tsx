@@ -49,8 +49,8 @@ const SAMPLE_OTHER: Draft = {
   ...SAMPLE,
   school: "other", schoolName: "University of Michigan",
   courses: [
-    { id: "custom:chem-130--general-chemistry", course_code: "CHEM 130", course_name: "General Chemistry", custom: true },
-    { id: "custom:--writing-seminar", course_code: "", course_name: "Writing Seminar", custom: true },
+    { id: "custom:chem%20130/general%20chemistry", course_code: "CHEM 130", course_name: "General Chemistry", custom: true },
+    { id: "custom:/writing%20seminar", course_code: "", course_name: "Writing Seminar", custom: true },
   ],
 };
 

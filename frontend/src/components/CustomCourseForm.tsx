@@ -40,16 +40,23 @@ export function CustomCourseForm({
   const codeId = useId();
   const nameId = useId();
   const codeRef = useRef<HTMLInputElement>(null);
-  const [code, setCode] = useState("");
-  const [name, setName] = useState("");
+  const [code, setCodeState] = useState("");
+  const [name, setNameState] = useState("");
+  // What the fields hold now, for an add that finishes after more typing.
+  const typed = useRef({ code: "", name: "" });
+  const setCode = (v: string) => { typed.current.code = v; setCodeState(v); };
+  const setName = (v: string) => { typed.current.name = v; setNameState(v); };
   const [busy, setBusy] = useState(false);
   const canAdd = !disabled && !busy && name.trim().length > 0;
 
   const add = async () => {
     if (!canAdd) return;
+    const submitted = { code, name };
     setBusy(true);
     try {
-      if (await onAdd(code.trim(), name.trim())) {
+      const added = await onAdd(code.trim(), name.trim());
+      // Cleared only if they still hold what was added: newer typing stays.
+      if (added && typed.current.code === submitted.code && typed.current.name === submitted.name) {
         setCode("");
         setName("");
         codeRef.current?.focus();

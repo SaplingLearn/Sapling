@@ -20,7 +20,7 @@ import {
 import { addTermLabel, loadSemesters, resolveTerms, semesterTabLabels } from "@/lib/semesters";
 import { useActiveSemester, distinctTerms, courseInTerm } from "@/lib/useActiveSemester";
 import { useLatestRequest } from "@/lib/useLatestRequest";
-import { useOwnSchoolName } from "@/lib/useOwnSchoolName";
+import { showCatalog, useOwnSchoolName } from "@/lib/useOwnSchoolName";
 import { humanizeError } from "@/lib/errorMessage";
 import { cn } from "@/lib/cn";
 
@@ -75,9 +75,9 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
   // Where an added course lands: the tab being viewed, or the enroll term
   // when that tab is "All semesters" or a term that has ended.
   const addTerm = addTermLabel(activeTerm, resolved);
-  // A student who typed their own school has no catalog here: only their own
-  // courses. Unknown (still loading, or unread) = the catalog, as before.
-  const catalog = !useOwnSchoolName(userId, open);
+  // A student who typed their own school and holds no catalog course has no
+  // catalog here: only their own courses. Unknown = the catalog, as before.
+  const catalog = showCatalog(useOwnSchoolName(userId, open), courses);
   const [query, setQuery] = React.useState("");
   const [results, setResults] = React.useState<OnboardingCourse[]>([]);
   const [loading, setLoading] = React.useState(false);

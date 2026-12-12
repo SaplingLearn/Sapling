@@ -12,7 +12,7 @@ from functools import partial
 from starlette.concurrency import run_in_threadpool
 
 from db.async_connection import apage_all
-from db.connection import page_all, rpc, table
+from db.connection import is_unique_violation, page_all, pg_quote_value, rpc, table
 from db.scope import runs_as_service
 from learning import bkt, evidence_replay
 from learning.evidence import (
@@ -412,19 +412,60 @@ def _skill_node_ids(graph: dict) -> list[str]:
     return [n["id"] for n in graph["nodes"] if not n.get("is_subject_root") and n.get("id")]
 
 
+#: Course ids per `in.(…)` read in :func:`_catalog_course_ids`.
+_OWNER_READ_BATCH = 50
+
+
+def _catalog_course_ids(course_ids: set[str]) -> set[str] | None:
+    """Of ``course_ids``, the catalog ones (no `owner_user_id`); None when the
+    read failed. Read as the service role: under a student's token RLS hides
+    other students' typed courses, which must read as owned, not as absent."""
+    from db.scope import service_scope
+
+    ids = sorted(c for c in course_ids if c)
+    catalog: set[str] = set()
+    try:
+        with service_scope():
+            for i in range(0, len(ids), _OWNER_READ_BATCH):
+                batch = ids[i:i + _OWNER_READ_BATCH]
+                rows = table("courses").select(
+                    "id,owner_user_id",
+                    filters={"id": f"in.({','.join(pg_quote_value(c) for c in batch)})"},
+                ) or []
+                catalog |= {r["id"] for r in rows if r.get("id") and not r.get("owner_user_id")}
+    except Exception:  # noqa: BLE001 — fail closed: only confirmed catalog courses show
+        logger.warning("graph: course owner read failed; showing confirmed catalog courses only",
+                       exc_info=True)
+        return None
+    return catalog
+
+
 def _without_owned_courses(enrolled_courses: list[dict], nodes: list) -> tuple[list[dict], list]:
     """The enrolled courses and nodes with every course the student typed
     (`courses.owner_user_id`, services/custom_courses.py) left out: what a
-    graph shows anyone but its owner. Edges follow the nodes."""
-    owned = {
-        c.get("course_id") for c in enrolled_courses
-        if (c.get("courses") or {}).get("owner_user_id")
+    graph shows anyone but its owner. Edges follow the nodes.
+
+    Ownership is read for the courses the NODES (and enrollments) name, not
+    taken from the enrollments alone: a dropped typed course keeps its nodes
+    (`delete_course`), and a failed enrollment read is []. A failed owner read
+    shows only courses confirmed catalog (by the enrollment embed); a node
+    with no course is no course's and stays."""
+    nodes = nodes or []
+    named: set[str] = {
+        cid for cid in [*(n.get("course_id") for n in nodes),
+                        *(c.get("course_id") for c in enrolled_courses)]
+        if isinstance(cid, str) and cid
     }
-    if not owned:
-        return enrolled_courses, nodes
+    catalog = _catalog_course_ids(named) if named else set()
+    if catalog is None:
+        catalog = {
+            c.get("course_id") for c in enrolled_courses
+            if isinstance(c.get("courses"), dict) and "owner_user_id" in c["courses"]
+            and not c["courses"].get("owner_user_id")
+        }
     return (
-        [c for c in enrolled_courses if c.get("course_id") not in owned],
-        [n for n in nodes or [] if n.get("course_id") not in owned],
+        [c for c in enrolled_courses if c.get("course_id") in catalog],
+        [n for n in nodes if n.get("course_id") is None or n.get("course_id") in catalog],
     )
 
 
@@ -865,13 +906,31 @@ def add_course(
     if not offering_id:
         return {"course_id": course_id, "error": "No term available to enroll into"}
 
-    table("enrollments").insert({
-        "id": str(uuid.uuid4()),
-        "user_id": user_id,
-        "offering_id": offering_id,
-        "color": color,
-        "nickname": nickname,
-    })
+    try:
+        table("enrollments").insert({
+            "id": str(uuid.uuid4()),
+            "user_id": user_id,
+            "offering_id": offering_id,
+            "color": color,
+            "nickname": nickname,
+        })
+    except Exception as exc:
+        # UNIQUE (user_id, offering_id): a concurrent add of the same course
+        # (two tabs, a double click) enrolled first. That is this request's
+        # outcome too, answered as the no-retake path answers it.
+        if not is_unique_violation(exc):
+            raise
+        existing = table("enrollments").select(
+            "id", filters={"user_id": f"eq.{user_id}", "offering_id": f"eq.{offering_id}"},
+            limit=1,
+        )
+        if not existing:
+            raise
+        return {
+            "course_id": course_id,
+            "already_existed": True,
+            "term": (term_for_offering(offering_id) or {}).get("label", ""),
+        }
     _refresh_course_context(offering_id, user_id)
     return {"course_id": course_id, "already_existed": False}
 

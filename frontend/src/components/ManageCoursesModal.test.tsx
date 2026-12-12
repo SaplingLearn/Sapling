@@ -153,6 +153,14 @@ describe("ManageCoursesModal: add your own course", () => {
     expect(onboardingCoursesSearch).not.toHaveBeenCalled();
   });
 
+  it("a typed school with a catalog course enrolled keeps the catalog", async () => {
+    vi.mocked(fetchPublicProfile).mockResolvedValueOnce({ school_name: "Boston University" } as never);
+    renderModal([enrolled("CS-112", "Fall 2025")]);
+    await waitFor(() => expect(fetchPublicProfile).toHaveBeenCalled());
+    await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+    expect(screen.getByTestId("manage-courses-search")).toBeInTheDocument();
+  });
+
   it("marks a course the student made as private", () => {
     renderModal([{ ...enrolled("", "Fall 2025"), course_name: "Writing Seminar", custom: true }]);
     expect(screen.getByText(/Private to you/)).toBeInTheDocument();

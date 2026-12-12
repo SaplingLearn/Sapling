@@ -38,6 +38,29 @@ describe("Settings: School", () => {
     await waitFor(() => expect(field.value).toBe("University of Michigan"));
   });
 
+  it("a save that finishes after more typing keeps the newer draft, and saves run in order", async () => {
+    const answers: Array<(v: unknown) => void> = [];
+    mocked.mockImplementation(() => new Promise(r => { answers.push(r); }) as never);
+    renderField("Tufts");
+    const field = screen.getByTestId("settings-school-name") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "MIT" } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(mocked).toHaveBeenCalledTimes(1));
+    fireEvent.change(field, { target: { value: "Harvard" } });
+    fireEvent.blur(field);
+    // The second waits for the first.
+    await new Promise(r => setTimeout(r, 20));
+    expect(mocked).toHaveBeenCalledTimes(1);
+    fireEvent.change(field, { target: { value: "Harvard U" } });
+    answers[0]({ updated: true });
+    await waitFor(() => expect(mocked).toHaveBeenCalledTimes(2));
+    expect(mocked.mock.calls[1][1]).toEqual({ school_name: "Harvard" });
+    expect(field.value).toBe("Harvard U");
+    answers[1]({ updated: true });
+    await new Promise(r => setTimeout(r, 20));
+    expect(field.value).toBe("Harvard U");
+  });
+
   it("an emptied field clears the school (null)", async () => {
     mocked.mockResolvedValue({ updated: true });
     renderField("Tufts");

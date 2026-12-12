@@ -94,7 +94,7 @@ import httpx
 import config
 from db.connection import page_all, pg_quote_value, table
 from services import encryption
-from services.custom_courses import course_identity
+from services.custom_courses import ensure_owned_course
 from services.analytics_consent import clear_analytics_consent_cache
 from services.growth import level_for_xp
 from services.xp_service import idempotency_key as xp_idempotency_key
@@ -752,29 +752,16 @@ def _validate(user_id: str, bundle: Any) -> None:
 
 def _resolve_owned_courses(refs: dict[str, dict], user_id: str) -> dict[str, str]:
     """source owned course id → the target student's owned course with the
-    same code + name (any case), created when they hold none. Created
-    before the wipe, which keeps them (`import_account`)."""
-    if not refs:
-        return {}
-    mine = {
-        course_identity(r.get("course_code"), r.get("course_name")): r["id"]
-        for r in table("courses").select(
-            "id,course_code,course_name", filters={"owner_user_id": f"eq.{user_id}"},
-        ) or []
-    }
+    same code + name (any case), created when they hold none
+    (`custom_courses.ensure_owned_course`, which survives a racing create).
+    Created before the wipe, which keeps them (`import_account`)."""
     out: dict[str, str] = {}
     for src_id, ref in sorted(refs.items()):
         if not str(ref.get("course_name") or "").strip():
             raise BundleError(f"owned course {src_id} has no name")
-        key = course_identity(ref.get("course_code"), ref.get("course_name"))
-        if key not in mine:
-            mine[key] = str(uuid.uuid4())
-            table("courses").insert({
-                "id": mine[key], "owner_user_id": user_id, "school_id": None,
-                "course_code": ref.get("course_code") or "",
-                "course_name": ref["course_name"],
-            })
-        out[src_id] = mine[key]
+        out[src_id] = ensure_owned_course(
+            user_id, ref.get("course_code") or "", ref["course_name"],
+        )
     return out
 
 

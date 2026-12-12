@@ -591,6 +591,28 @@ describe("Onboarding: screens", () => {
     ]);
   });
 
+  it("holds at most 20 courses, catalog and typed together; removing is still allowed", async () => {
+    const twenty = Array.from({ length: 20 }, (_, i) => (
+      { id: `custom:/course%20${i}`, course_code: "", course_name: `Course ${i}`, custom: true }
+    ));
+    seedDraft("user_a", { ...AT_CONNECT, courses: twenty, screen: COURSES_SCREEN, done: [0, 1, 2] });
+    render(<Onboarding />);
+    await screen.findByText("What are you taking this term?");
+    expect(screen.getByTestId("onboarding-courses-full").textContent).toContain("20 courses");
+    const result = await screen.findByTestId("onboarding-course-result-c1");
+    expect((result as HTMLButtonElement).disabled).toBe(true);
+    // Enter in the search adds nothing either.
+    fireEvent.keyDown(screen.getByTestId("onboarding-course-search"), { key: "Enter" });
+    expect(screen.queryByTestId("onboarding-course-remove-c1")).toBeNull();
+    fireEvent.click(screen.getByTestId("onboarding-custom-course-toggle"));
+    fireEvent.change(screen.getByTestId("onboarding-custom-course-name"), { target: { value: "One more" } });
+    expect((screen.getByTestId("onboarding-custom-course-add") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("onboarding-course-remove-custom:/course%200"));
+    expect(screen.getByTestId("onboarding-courses-full").textContent).toBe("");
+    fireEvent.click(result);
+    expect(screen.getByTestId("onboarding-course-remove-c1")).toBeTruthy();
+  });
+
   it("a Boston University student can add a course that isn't listed beside the catalog", async () => {
     seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: COURSES_SCREEN, done: [0, 1, 2] });
     render(<Onboarding />);

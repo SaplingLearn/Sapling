@@ -7,6 +7,8 @@ shared, and its index partition is its own, never the typed code.
 """
 from unittest.mock import MagicMock, patch
 
+import httpx
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -328,6 +330,31 @@ def test_catalog_add_refuses_another_students_typed_course_as_unknown():
     rows.insert.assert_not_called()
 
 
+def test_a_concurrent_add_of_the_same_course_answers_already_existed(monkeypatch):
+    from services import academics, graph_service
+    from tests.test_onboarding_routes import _pg_error
+
+    monkeypatch.setattr(academics, "user_offering_ids_for_course", lambda u, c: [])
+    monkeypatch.setattr(academics, "onboarding_term", lambda: {"id": "fall-2026"})
+    monkeypatch.setattr(academics, "resolve_offering", lambda c, term_id=None, create=False: "o1")
+    monkeypatch.setattr(academics, "term_for_offering", lambda o: {"label": "Fall 2026"})
+    refresh = MagicMock()
+    monkeypatch.setattr(graph_service, "_refresh_course_context", refresh)
+    t = MagicMock()
+    t.select.side_effect = [[{"id": "c1", "owner_user_id": U}], [{"id": "e-winner"}]]
+    t.insert.side_effect = _pg_error(409, "23505")
+    with patch.object(graph_service, "table", return_value=t):
+        out = graph_service.add_course(U, "c1")
+    assert out == {"course_id": "c1", "already_existed": True, "term": "Fall 2026"}
+    refresh.assert_not_called()
+
+    # Any other failure is not swallowed.
+    t.select.side_effect = [[{"id": "c1", "owner_user_id": U}]]
+    t.insert.side_effect = _pg_error(409, "23503")
+    with patch.object(graph_service, "table", return_value=t), pytest.raises(httpx.HTTPStatusError):
+        graph_service.add_course(U, "c1")
+
+
 def test_the_enrolled_list_marks_a_typed_course():
     from services import graph_service
 
@@ -380,6 +407,7 @@ def test_the_account_copy_recreates_owned_courses_as_the_targets_own(monkeypatch
         return MagicMock(select=MagicMock(return_value=[]))
 
     monkeypatch.setattr(account_bundle, "table", table)
+    monkeypatch.setattr(cc, "table", table)  # ensure_owned_course's own reads
     course_map = account_bundle._resolve_courses({"courses": {
         "src-cs111": {"course_code": "CS 111", "course_name": "Intro", "school_slug": None},
         "src-pottery": {"course_code": "", "course_name": "pottery", "owned": True},
@@ -512,6 +540,12 @@ def test_the_migration_keeps_one_course_per_typed_code_and_name_and_no_school_co
 # ── what other students see ─────────────────────────────────────────────────
 
 
+def _owner_rows(rows):
+    t = MagicMock()
+    t.select.return_value = rows
+    return t
+
+
 def test_a_graph_shown_to_others_leaves_typed_courses_and_their_concepts_out():
     from services import graph_service
 
@@ -519,10 +553,38 @@ def test_a_graph_shown_to_others_leaves_typed_courses_and_their_concepts_out():
         {"course_id": "cat", "courses": {"course_name": "Intro", "owner_user_id": None}},
         {"course_id": "mine", "courses": {"course_name": "Diary", "owner_user_id": U}},
     ]
-    nodes = [{"id": "n1", "course_id": "cat"}, {"id": "n2", "course_id": "mine"}]
-    courses, kept = graph_service._without_owned_courses(enrolled, nodes)
+    # "dropped": a typed course no longer enrolled in (delete_course keeps its
+    # nodes); "old": a catalog course no longer enrolled in; None: no course.
+    nodes = [{"id": "n1", "course_id": "cat"}, {"id": "n2", "course_id": "mine"},
+             {"id": "n3", "course_id": "dropped"}, {"id": "n4", "course_id": "old"},
+             {"id": "n5", "course_id": None}]
+    rows = _owner_rows([
+        {"id": "cat", "owner_user_id": None}, {"id": "mine", "owner_user_id": U},
+        {"id": "dropped", "owner_user_id": U}, {"id": "old", "owner_user_id": None},
+    ])
+    with patch.object(graph_service, "table", return_value=rows):
+        courses, kept = graph_service._without_owned_courses(enrolled, nodes)
     assert [c["course_id"] for c in courses] == ["cat"]
-    assert [n["id"] for n in kept] == ["n1"]
+    assert [n["id"] for n in kept] == ["n1", "n4", "n5"]
+
+    # The enrollment read failed ([]): ownership still comes from the nodes.
+    with patch.object(graph_service, "table", return_value=rows):
+        _, kept = graph_service._without_owned_courses([], nodes)
+    assert [n["id"] for n in kept] == ["n1", "n4", "n5"]
+
+
+def test_a_failed_owner_read_shows_only_confirmed_catalog_courses():
+    from services import graph_service
+
+    enrolled = [{"course_id": "cat", "courses": {"course_name": "Intro", "owner_user_id": None}}]
+    nodes = [{"id": "n1", "course_id": "cat"}, {"id": "n3", "course_id": "dropped"},
+             {"id": "n5", "course_id": None}]
+    boom = MagicMock()
+    boom.select.side_effect = RuntimeError("down")
+    with patch.object(graph_service, "table", return_value=boom):
+        courses, kept = graph_service._without_owned_courses(enrolled, nodes)
+    assert [c["course_id"] for c in courses] == ["cat"]
+    assert [n["id"] for n in kept] == ["n1", "n5"]
 
 
 def test_rooms_and_matching_ask_for_the_others_view():
@@ -546,3 +608,31 @@ def test_the_checklist_prompt_is_unchanged_for_a_catalog_course_and_neutral_for_
     owned = tc._system_prompt(SimpleNamespace(deps={"course": {"code": "", "name": "Mine", "owned": True}}))
     assert catalog == tc.SYSTEM_PROMPT
     assert "Boston University course. " not in owned and "added themselves" in owned
+
+
+def test_the_school_read_filters_to_school_bearing_courses_before_its_limit():
+    from services.profile import public
+
+    seen = {}
+
+    def table(name):
+        m = MagicMock()
+        if name == "enrollments":
+            def select(columns, filters=None, limit=None, **kw):
+                seen.update(columns=columns, filters=filters, limit=limit)
+                return [{"course_offerings": {"courses": {"school_id": "bu"}}}]
+            m.select.side_effect = select
+        return m
+
+    user = {"id": U, "school_name": "Springfield CC"}
+    with patch.object(public, "table", side_effect=table), \
+         patch.object(public, "_public_user_or_404", return_value=user), \
+         patch.object(public, "_read_settings", return_value={"profile_visibility": "public"}), \
+         patch.object(public, "_get_user_roles", return_value=[]), \
+         patch.object(public, "_get_equipped_cosmetics", return_value={}), \
+         patch.object(public, "_get_featured_achievements", return_value=[]), \
+         patch.object(public, "_get_user_stats", return_value={}):
+        out = public.public_profile(U, U)
+    assert out["school"] == "bu"  # a catalog school beats the typed one
+    assert seen["columns"] == "course_offerings!inner(courses!inner(school_id))"
+    assert seen["filters"]["course_offerings.courses.school_id"] == "not.is.null"
