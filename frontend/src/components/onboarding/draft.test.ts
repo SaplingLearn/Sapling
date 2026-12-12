@@ -6,7 +6,7 @@
  * screen (nine screens, six chapters) is renumbered, not read as this one's.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { DRAFT_FLOW, EMPTY_DRAFT, canAdvance, forStorage, loadDraft, type Draft } from './draft';
+import { DRAFT_FLOW, EMPTY_DRAFT, canAdvance, forStorage, loadDraft, withSchool, type Draft } from './draft';
 import { CHAPTERS, LAST, SCREENS, screenIndex } from './flow';
 import { readOnboardingDraft, writeOnboardingDraft } from '@/lib/onboardingDraft';
 
@@ -113,6 +113,17 @@ describe('the flow a stored draft counts in', () => {
     expect(canAdvance('studies', d!, 20, false)).toBe(true);
   });
 
+  it('reads a flow-2 draft (the same screens, no school name) as it is', () => {
+    writeOnboardingDraft('user_a', { ...EMPTY_DRAFT, name: 'Ada', school: 'bu', screen: 4, done: [0, 1, 2], flow: 2, schoolName: undefined });
+    expect(DRAFT_FLOW).toBe(3);
+    expect(loadDraft('user_a')).toEqual({ ...EMPTY_DRAFT, name: 'Ada', school: 'bu', screen: 4, done: [0, 1, 2] });
+  });
+
+  it('refuses a draft with a school it does not know', () => {
+    expect(resumed({ ...EMPTY_DRAFT, school: 'mit' })).toBeNull();
+    expect(resumed({ ...EMPTY_DRAFT, school: 'other', schoolName: 3 })).toBeNull();
+  });
+
   it('refuses a draft whose majors or minors are not lists of names', () => {
     expect(resumed({ ...EMPTY_DRAFT, majors: 'Biology' })).toBeNull();
     expect(resumed({ ...EMPTY_DRAFT, minors: [3] })).toBeNull();
@@ -121,6 +132,20 @@ describe('the flow a stored draft counts in', () => {
 
 describe('what each screen needs before Next', () => {
   const d: Draft = { ...EMPTY_DRAFT, name: 'Ada', school: 'bu' };
+
+  it('the school screen needs Boston University, or another school with a name', () => {
+    expect(canAdvance('school', { ...d, school: '' }, 20, false)).toBe(false);
+    expect(canAdvance('school', d, 20, false)).toBe(true);
+    expect(canAdvance('school', { ...d, school: 'other', schoolName: '  ' }, 20, false)).toBe(false);
+    expect(canAdvance('school', { ...d, school: 'other', schoolName: 'Tufts' }, 20, false)).toBe(true);
+  });
+
+  it('another school drops the catalog courses picked and keeps the typed ones', () => {
+    const catalog = { id: 'c1', course_code: 'CAS CS 111', course_name: 'Intro' };
+    const own = { id: 'custom:x', course_code: '', course_name: 'Seminar', custom: true as const };
+    expect(withSchool({ ...d, courses: [catalog, own] }, 'other')).toEqual({ school: 'other', courses: [own] });
+    expect(withSchool({ ...d, courses: [catalog, own] }, 'bu')).toEqual({ school: 'bu' });
+  });
 
   it('the studies screen needs a year, and nothing else', () => {
     expect(canAdvance('studies', d, 20, false)).toBe(false);

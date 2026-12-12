@@ -269,7 +269,7 @@ def cmd_import(args: argparse.Namespace) -> int:
     data = load_scrape(path, args.school, term["id"])
 
     def read_catalog() -> dict[str, str]:
-        rows = _all("courses", "id,course_code", {"school_id": f"eq.{school['id']}"})
+        rows = _all("courses", "id,course_code", {"school_id": f"eq.{school['id']}", "owner_user_id": "is.null"})
         return {r["course_code"]: r["id"] for r in rows}
 
     def plan_now(catalog: dict[str, str], existing: list[dict]) -> tuple[Plan, list[dict]]:

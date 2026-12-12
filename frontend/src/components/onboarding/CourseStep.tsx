@@ -2,8 +2,10 @@
 
 /**
  * The courses screen: a catalog search, the courses the student picked (listed
- * under the term they will be enrolled into), and a way on for a student
- * whose courses aren't in the catalog.
+ * under the term they will be enrolled into), a form to type a course that
+ * isn't in the catalog, and a way on for a student who will add them later.
+ * A student not at Boston University has no catalog: the form is all they get,
+ * and the courses they type are private to them (customCourses.ts).
  *
  * On a wide window it is two columns that start level under the heading: the
  * search on the left, what the student has picked on the right, so a long
@@ -13,11 +15,13 @@
 import React, { useEffect, useId, useState } from "react";
 import { onboardingCoursesSearch, type OnboardingCourse } from "@/lib/api";
 import { useLatestRequest } from "@/lib/useLatestRequest";
-import { Button, SearchField } from "@/components/ui";
+import { Button, Chip, SearchField } from "@/components/ui";
+import { CustomCourseForm } from "@/components/CustomCourseForm";
 import { Icon } from "@/components/Icon";
 import { cn } from "@/lib/cn";
 import { GROUP_LABEL, PANEL, Screen, ScreenHead } from "./ScreenHead";
 import { onboardingCourseTerm, type CourseTermLoader } from "./term";
+import { MAX_COURSES, courseTitle, customCourse, hasCustom, isCustom } from "./customCourses";
 
 /** A line in the results box when there are no results to list. */
 const LIST_NOTE = "p-4.5 text-center text-base leading-normal text-text-muted";
@@ -168,11 +172,12 @@ function PickedCourses({ term, courses, later, onRemove }: {
             <li key={c.id} className="flex items-center gap-3.5 border-b border-border py-1 pr-2 pl-4 last:border-b-0 min-[721px]:py-0.5 min-[900px]:py-1.5">
               <span className={COURSE_CODE}>{c.course_code}</span>
               <span className={COURSE_NAME}>{c.course_name}</span>
+              {isCustom(c) && <Chip>Private</Chip>}
               <button
                 type="button"
                 data-testid={`onboarding-course-remove-${c.id}`}
                 className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent text-text-muted hover:bg-bg-subtle hover:text-text min-[721px]:size-7"
-                aria-label={`Remove ${c.course_code}`}
+                aria-label={`Remove ${courseTitle(c)}`}
                 onClick={() => onRemove(c)}
               >
                 <Icon name="x" size={11} />
@@ -198,10 +203,153 @@ function PickedCourses({ term, courses, later, onRemove }: {
   );
 }
 
+/** The catalog search box and its results, one control. */
+function CatalogSearch({ search, picked, onToggle }: {
+  search: CourseSearch;
+  picked: Set<string>;
+  onToggle: (c: OnboardingCourse) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const { results, top, status, retry } = useCourseSearch(query, search);
+
+  // Enter picks the top result rather than leaving the screen (the flow's own
+  // Enter-for-Next skips a key a control has already used). Only a result for
+  // what is in the box now: before the new search lands, Enter adds nothing.
+  const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    if (top && !picked.has(top.id)) onToggle(top);
+  };
+
+  return (
+    <>
+      {/* One box: the search field and its results read as a single control. */}
+      <div
+        className={cn(
+          PANEL,
+          "w-full overflow-hidden rounded-md [transition:border-color_var(--dur-fast)_var(--ease),box-shadow_var(--dur-fast)_var(--ease)]",
+          "focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--accent-soft)]",
+        )}
+      >
+        {/* The box draws the frame and focus ring; the field is its header row. */}
+        <div className="flex h-11 border-b border-border bg-bg-input">
+          {/* The side padding is the field's own, so a press anywhere in the row focuses it. */}
+          <SearchField
+            variant="bare"
+            size="md"
+            className="px-4"
+            testid="onboarding-course-search"
+            label="Search courses"
+            value={query}
+            onChange={setQuery}
+            onKeyDown={onSearchKey}
+            placeholder="Search by code or name, like CS 111"
+          />
+        </div>
+        {/* A half row at the end says there is more: three and a half rows
+            when the picked list sits under it, five and a half beside it. */}
+        <div className="max-h-35 w-full overflow-y-auto overscroll-contain [scrollbar-width:thin] min-[900px]:max-h-55">
+          <Results results={results} picked={picked} onToggle={onToggle} />
+          {status === "error" && (
+            <div className={LIST_NOTE} data-testid="onboarding-course-search-error">
+              We couldn&apos;t search the course list.{" "}
+              <Button variant="link" data-testid="onboarding-course-search-retry" onClick={retry}>
+                Try again
+              </Button>
+            </div>
+          )}
+          {status === "ok" && results.length === 0 && (
+            <div className={LIST_NOTE} data-testid="onboarding-course-search-empty">
+              No courses match. Try the code, like &quot;MA 123&quot;, or add it yourself below.
+            </div>
+          )}
+        </div>
+      </div>
+      <p className="sr-only" aria-live="polite" data-testid="onboarding-course-search-status">
+        {statusLine(status, results.length)}
+      </p>
+    </>
+  );
+}
+
+/** The onboarding scale for the typed-course form's fields. */
+const CUSTOM_FIELD = "px-3 py-2 text-base placeholder:text-text-muted";
+
+/**
+ * "Add a course that isn't listed": typed courses join the picked list as the
+ * student's own. Behind a link when the catalog is on the screen too.
+ */
+function TypedCourse({ catalog, courses, onCourses }: {
+  catalog: boolean;
+  courses: OnboardingCourse[];
+  onCourses: (v: OnboardingCourse[]) => void;
+}) {
+  const [open, setOpen] = useState(!catalog);
+  const [message, setMessage] = useState("");
+  const formId = useId();
+  const full = courses.length >= MAX_COURSES;
+  const add = (code: string, name: string) => {
+    const c = customCourse(code, name);
+    if (!c) return false;
+    if (hasCustom(courses, c)) {
+      setMessage(`You've added ${courseTitle(c)} already.`);
+      return false;
+    }
+    onCourses([...courses, c]);
+    setMessage(`Added ${courseTitle(c)}.`);
+    return true;
+  };
+  const form = (
+    <CustomCourseForm
+      testidPrefix="onboarding-custom-course"
+      onAdd={add}
+      disabled={full}
+      message={full ? `That's ${MAX_COURSES} courses, the most you can add here.` : message}
+      fieldClassName={CUSTOM_FIELD}
+    />
+  );
+  if (!catalog) {
+    return (
+      <>
+        {form}
+        <p className="m-0 w-full text-sm leading-normal text-text-dim" data-testid="onboarding-custom-course-private-note">
+          Courses you add are private to you: classmates can&apos;t see or join them.
+        </p>
+      </>
+    );
+  }
+  return (
+    <>
+      <Button
+        variant="link"
+        data-testid="onboarding-custom-course-toggle"
+        className="mt-1.5"
+        aria-expanded={open}
+        aria-controls={formId}
+        onClick={() => setOpen(o => !o)}
+      >
+        Add a course that isn&apos;t listed
+      </Button>
+      <div id={formId} className="w-full">
+        {open && (
+          <div className="flex flex-col gap-1.5">
+            {form}
+            <p className="m-0 text-sm leading-normal text-text-dim">
+              A course you add yourself is private to you.
+            </p>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function CourseStep({
-  courses, later, notice, search = onboardingCoursesSearch, courseTerm = onboardingCourseTerm,
+  catalog = true, courses, later, notice, search = onboardingCoursesSearch, courseTerm = onboardingCourseTerm,
   onCourses, onLater,
 }: {
+  /** Boston University's catalog search; off for a student at another school, who types their courses. */
+  catalog?: boolean;
   courses: OnboardingCourse[];
   later: boolean;
   notice?: React.ReactNode;
@@ -211,86 +359,34 @@ export function CourseStep({
   onCourses: (v: OnboardingCourse[]) => void;
   onLater: () => void;
 }) {
-  const [query, setQuery] = useState("");
-  const { results, top, status, retry } = useCourseSearch(query, search);
   const term = useTermLabel(courseTerm);
   const picked = new Set(courses.map(c => c.id));
   const toggle = (c: OnboardingCourse) =>
     onCourses(picked.has(c.id) ? courses.filter(x => x.id !== c.id) : [...courses, c]);
 
-  // Enter picks the top result rather than leaving the screen (the flow's own
-  // Enter-for-Next skips a key a control has already used). Only a result for
-  // what is in the box now: before the new search lands, Enter adds nothing.
-  const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== "Enter") return;
-    e.preventDefault();
-    if (top && !picked.has(top.id)) toggle(top);
-  };
-
   return (
     <Screen>
       <ScreenHead
         title="What are you taking this term?"
-        sub="Search for your courses and add them. Each one grows its own branch."
+        sub={catalog
+          ? "Search for your courses and add them. Each one grows its own branch."
+          : "Add each course with its code and name. Each one grows its own branch."}
         notice={notice}
       />
       <div className="grid w-full max-w-140 flex-[1_0_auto] content-start gap-x-8 gap-y-3.5 pt-2 min-[900px]:max-w-240 min-[900px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] min-[900px]:pt-4">
         <div className={COLUMN}>
-        <div className={GROUP_LABEL}>Add your courses</div>
-        {/* One box: the search field and its results read as a single control. */}
-        <div
-          className={cn(
-            PANEL,
-            "w-full overflow-hidden rounded-md [transition:border-color_var(--dur-fast)_var(--ease),box-shadow_var(--dur-fast)_var(--ease)]",
-            "focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--accent-soft)]",
-          )}
-        >
-          {/* The box draws the frame and focus ring; the field is its header row. */}
-          <div className="flex h-11 border-b border-border bg-bg-input">
-            {/* The side padding is the field's own, so a press anywhere in the row focuses it. */}
-            <SearchField
-              variant="bare"
-              size="md"
-              className="px-4"
-              testid="onboarding-course-search"
-              label="Search courses"
-              value={query}
-              onChange={setQuery}
-              onKeyDown={onSearchKey}
-              placeholder="Search by code or name, like CS 111"
-            />
-          </div>
-          {/* A half row at the end says there is more: three and a half rows
-              when the picked list sits under it, five and a half beside it. */}
-          <div className="max-h-35 w-full overflow-y-auto overscroll-contain [scrollbar-width:thin] min-[900px]:max-h-55">
-            <Results results={results} picked={picked} onToggle={toggle} />
-            {status === "error" && (
-              <div className={LIST_NOTE} data-testid="onboarding-course-search-error">
-                We couldn&apos;t search the course list.{" "}
-                <Button variant="link" data-testid="onboarding-course-search-retry" onClick={retry}>
-                  Try again
-                </Button>
-              </div>
-            )}
-            {status === "ok" && results.length === 0 && (
-              <div className={LIST_NOTE} data-testid="onboarding-course-search-empty">
-                No courses match. Try the code, like &quot;MA 123&quot;.
-              </div>
-            )}
-          </div>
-        </div>
-        <p className="sr-only" aria-live="polite" data-testid="onboarding-course-search-status">
-          {statusLine(status, results.length)}
-        </p>
-        <Button
-          variant="link"
-          data-testid="onboarding-courses-later"
-          className="mt-1.5"
-          aria-pressed={later}
-          onClick={onLater}
-        >
-          My courses aren&apos;t listed — I&apos;ll add them later
-        </Button>
+          <div className={GROUP_LABEL}>Add your courses</div>
+          {catalog && <CatalogSearch search={search} picked={picked} onToggle={toggle} />}
+          <TypedCourse catalog={catalog} courses={courses} onCourses={onCourses} />
+          <Button
+            variant="link"
+            data-testid="onboarding-courses-later"
+            className="mt-1.5"
+            aria-pressed={later}
+            onClick={onLater}
+          >
+            I&apos;ll add my courses later
+          </Button>
         </div>
         <div className={COLUMN}>
           <PickedCourses term={term} courses={courses} later={later} onRemove={toggle} />

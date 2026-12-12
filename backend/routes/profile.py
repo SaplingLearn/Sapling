@@ -226,6 +226,10 @@ def update_profile(user_id: str, body: UpdateProfileBody, request: Request):
             body.location, bind=bind("user_profiles", "location", user_id))
     if body.website is not None:
         updates_profile["website"] = body.website
+    if "school_name" in body.model_fields_set:
+        # The school the student typed (🔒); null or "" clears it.
+        updates_profile["school_name"] = encrypt_if_present(
+            body.school_name, bind=bind("user_profiles", "school_name", user_id))
 
     if updates_profile:
         _get_or_create_profile(user_id)  # ensure a row exists to update

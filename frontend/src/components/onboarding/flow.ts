@@ -64,15 +64,6 @@ export const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ];
 
-/** Third field: logo height inside its tile, so logos match by visual area. */
-export const OTHER_SCHOOLS = [
-  ["Northeastern", "northeastern-t.png", "68%"], ["MIT", "mit-t.png", "56%"], ["Harvard", "harvard-t.png", "76%"],
-  ["Boston College", "bc-t.png", "77%"], ["Tufts", "tufts-t.png", "51%"],
-] as const;
-
-/** Where a student can join the beta list (the landing's newsletter section). */
-export const BETA_LIST_HREF = "/#newsletter";
-
 export type ConnKey = "gradescope" | "gcal" | "blackboard" | "canvas" | "classroom";
 export type ConnChoices = Partial<Record<ConnKey, boolean>>;
 

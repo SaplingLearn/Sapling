@@ -208,7 +208,7 @@ def consent_clears(monkeypatch):
 @pytest.fixture
 def wipes(monkeypatch):
     calls = []
-    monkeypatch.setattr(account_bundle, "_wipe", lambda uid: calls.append(uid) or {})
+    monkeypatch.setattr(account_bundle, "_wipe", lambda uid, *keep: calls.append(uid) or {})
     return calls
 
 

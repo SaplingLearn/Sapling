@@ -136,7 +136,7 @@ export function SyllabusUploadFlow({ open, userId, onClose }: Props) {
               <option value="">Pick a course</option>
               {courses.map((c) => (
                 <option key={c.course_id} value={c.course_id}>
-                  {c.course_code} · {c.course_name}
+                  {c.course_code ? `${c.course_code} · ${c.course_name}` : c.course_name}
                 </option>
               ))}
             </select>

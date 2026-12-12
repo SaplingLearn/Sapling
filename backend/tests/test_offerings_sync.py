@@ -740,6 +740,9 @@ class _FakeTable:
     def select(self, columns="*", filters=None, limit=None, **_):
         rows = self.db[self.name]
         for column, cond in (filters or {}).items():
+            if cond == "is.null":
+                rows = [r for r in rows if r.get(column) is None]
+                continue
             rows = [r for r in rows if f"eq.{r.get(column)}" == cond]
         return [dict(r) for r in rows]
 

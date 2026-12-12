@@ -25,6 +25,7 @@ from starlette.concurrency import run_in_threadpool
 from db.connection import pg_quote_value, table
 from db.scope import runs_as_service
 from services import rag_service
+from services.custom_courses import PARTITION_COLUMNS, chunk_partition, is_custom_partition
 from services.grounding.bundle import Passage, Passages
 from services.grounding.documents import MAX_ID_CHARS, live
 from services.grounding.spec import PassageRead
@@ -32,20 +33,25 @@ from services.grounding.spec import PassageRead
 logger = logging.getLogger(__name__)
 
 def _course_code(course_id: str | None) -> tuple[str | None, bool]:
-    """(BU code, failed): the course's index partition. Never raises."""
+    """(partition, failed): the course's index partition
+    (`custom_courses.chunk_partition`: its BU code, or ``custom:<id>`` for a
+    course a student typed). Never raises."""
     if not course_id:
         return None, False
     try:
-        rows = table("courses").select("course_code", filters={"id": f"eq.{course_id}"}, limit=1)
+        rows = table("courses").select(PARTITION_COLUMNS, filters={"id": f"eq.{course_id}"}, limit=1)
     except Exception:  # noqa: BLE001 — "we could not look", reported, never raised
         logger.warning("grounding: course lookup failed for course=%s", course_id, exc_info=True)
         return None, True
-    return ((rows or [{}])[0].get("course_code") or None), False
+    return chunk_partition((rows or [None])[0]), False
 
 
 def _catalog(bu_code: str) -> str:
     """The course's BU catalog entry (``services.tutor._get_catalog_chunk``,
-    the one catalog read), or "" when there is none or it cannot be read."""
+    the one catalog read), or "" when there is none or it cannot be read. A
+    student's own course has none."""
+    if is_custom_partition(bu_code):
+        return ""
     # Lazily: the tutor package is a heavy import, and a later move of the
     # tutor onto this base must not make the two import each other.
     from services.tutor import _get_catalog_chunk

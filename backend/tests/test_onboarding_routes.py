@@ -274,6 +274,8 @@ def _match(row: dict, col: str, cond: str) -> bool:
         return cur is None if val == "null" else str(cur).lower() == val
     if op == "in":
         return str(cur) in {_unquote(v) for v in val[1:-1].split(",")}
+    if op == "ilike":  # a like_literal value: equality, any case
+        return cur is not None and str(cur).lower() == val.replace("\\", "").lower()
     raise AssertionError(f"filter op {op!r} not modelled")
 
 

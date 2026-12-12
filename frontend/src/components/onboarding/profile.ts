@@ -8,6 +8,7 @@ import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal/versions";
 import type { ConnChoices } from "./flow";
 import type { Draft } from "./draft";
 import { chosenPrograms } from "./studies";
+import { cleanSchoolName, splitCourses } from "./customCourses";
 
 /** The save gives up after this long and says so, instead of a hung outro. */
 export const SAVE_TIMEOUT_MS = 15_000;
@@ -41,6 +42,8 @@ export async function saveProfile({ userId, draft, under18 }: {
       ctrl.abort();
     }, SAVE_TIMEOUT_MS);
   });
+  // Catalog ids and typed courses travel apart; "later" sends neither.
+  const { courseIds, custom } = splitCourses(draft.coursesLater ? [] : draft.courses);
   try {
     await Promise.race([
       submitOnboardingProfile(
@@ -52,7 +55,10 @@ export async function saveProfile({ userId, draft, under18 }: {
           // A field each in the draft; the empty ones are not sent.
           majors: chosenPrograms(draft.majors),
           minors: chosenPrograms(draft.minors),
-          course_ids: draft.coursesLater ? [] : draft.courses.map(c => c.id),
+          course_ids: courseIds,
+          custom_courses: custom,
+          // Only a student not at Boston University names their school.
+          school_name: draft.school === "other" ? cleanSchoolName(draft.schoolName) : null,
           under_18: under18,
           accepted_terms_version: TERMS_VERSION,
           accepted_privacy_version: PRIVACY_VERSION,
@@ -71,7 +77,8 @@ export type SaveFailure =
   | { kind: "already" }
   /** 403 not_approved: the account isn't (or is no longer) let in. */
   | { kind: "not_approved" }
-  /** 422 no_known_courses: none of the picked courses exist any more. */
+  /** 422 no_known_courses: none of the picked catalog courses exist any more
+   * (and none were typed). */
   | { kind: "courses" }
   /** 422 legal_outdated: the Terms or Privacy Policy changed since the page loaded. */
   | { kind: "legal" }

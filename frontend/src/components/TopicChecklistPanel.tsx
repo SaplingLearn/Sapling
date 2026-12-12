@@ -106,7 +106,7 @@ export function TopicChecklistPanel({ userId, courseId, semester, semesters = []
         {open && (
           <motion.div key="checklist" {...m.collapse}>
             <div id="topic-checklist-content" className={styles.content} aria-busy={busy}>
-              <p className={styles.note}>Course topics from BU catalog information and your materials. Check a topic after studying it; mastery and review needs remain separate.</p>
+              <p className={styles.note}>Course topics from your materials and, where there is one, the course catalog. Check a topic after studying it; mastery and review needs remain separate.</p>
               {data?.semester && <p className={styles.note}>Semester: {data.semester}</p>}
               <div className={styles.controls}>
                 {!semester && semesters.length > 1 && <label className={styles.note}>Semester {" "}

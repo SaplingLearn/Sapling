@@ -14,6 +14,10 @@ from services.profile.users import (
 )
 
 
+#: Enrollments read to find a school-bearing one (a student holds a handful).
+_SCHOOL_SCAN_LIMIT = 50
+
+
 def public_profile(user_id: str, viewer_id: Optional[str]) -> dict:
     """``user_id``'s profile as ``viewer_id`` (None = anonymous) may see it.
     Raises :class:`UserNotFound` for a missing or deleted account.
@@ -84,21 +88,24 @@ def public_profile(user_id: str, viewer_id: Optional[str]) -> dict:
         })
         return profile
 
-    # Resolve school from user's enrolled courses.
-    # School now lives behind enrollments.offering_id → course_offerings.course_id
-    # → courses.school_id (a FK, currently unpopulated). Read through the join but
-    # tolerate a missing/None school; it surfaces as None until school_id is linked.
+    # School: the school of a catalog enrollment (enrollments.offering_id →
+    # course_offerings.course_id → courses.school_id). A course the student
+    # typed is schoolless, so only a school-bearing enrollment counts; with
+    # none, the school the student typed (user_profiles.school_name), if any.
     school = None
     enrollments = table("enrollments").select(
         "course_offerings(courses(school_id))",
         filters={"user_id": f"eq.{user_id}"},
-        limit=1,
-    )
-    if enrollments:
-        offering = enrollments[0].get("course_offerings") or {}
-        course = offering.get("courses") or {} if isinstance(offering, dict) else {}
+        limit=_SCHOOL_SCAN_LIMIT,
+    ) or []
+    for row in enrollments:
+        offering = row.get("course_offerings") or {}
+        course = (offering.get("courses") or {}) if isinstance(offering, dict) else {}
         if isinstance(course, dict) and course.get("school_id"):
             school = course["school_id"]
+            break
+    if school is None:
+        school = (user.get("school_name") or "").strip() or None
 
     profile.update({
         "name": user.get("name", ""),
@@ -112,4 +119,7 @@ def public_profile(user_id: str, viewer_id: Optional[str]) -> dict:
         "featured_achievements": _get_featured_achievements(user_id),
         "stats": _get_user_stats(user_id),
     })
+    if is_owner:
+        # The owner's own typed school, as Settings edits it (None = none).
+        profile["school_name"] = (user.get("school_name") or "").strip() or None
     return profile

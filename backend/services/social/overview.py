@@ -54,7 +54,7 @@ def room_overview(room_id: str, viewer_id: str):
             members.append({
                 "user_id": uid,
                 "name": name_map.get(uid, ""),
-                "graph": get_graph(uid),
+                "graph": get_graph(uid, others_view=True),
             })
 
     # M9: the model never sees a member's name. Each member is "Member N"

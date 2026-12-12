@@ -94,6 +94,7 @@ import httpx
 import config
 from db.connection import page_all, pg_quote_value, table
 from services import encryption
+from services.custom_courses import course_identity
 from services.analytics_consent import clear_analytics_consent_cache
 from services.growth import level_for_xp
 from services.xp_service import idempotency_key as xp_idempotency_key
@@ -102,7 +103,10 @@ logger = logging.getLogger(__name__)
 
 #: 2: the learning loop's tables. A version-1 bundle carries none of them, and
 #: importing it would wipe the target's loop rows without replacing them.
-BUNDLE_VERSION = 2
+#: 3: owned courses (a student's typed courses, `catalog.courses[*].owned`). An
+#: older target would resolve one against its catalog by code, filing a
+#: private course's documents under a catalog course of the same code.
+BUNDLE_VERSION = 3
 
 
 class BundleError(ValueError):
@@ -610,7 +614,10 @@ def _export_catalog(exported: dict[str, list[dict]]) -> dict:
     course_ids = {o["course_id"] for o in offerings} | (
         {r.get("course_id") for t in _COURSE_TABLES for r in exported.get(t, [])} - {None}
     )
-    courses = _select_in("courses", "id", course_ids, "id,course_code,course_name,school_id")
+    courses = _select_in(
+        "courses", "id", course_ids,
+        "id,course_code,course_name,school_id,owner_user_id",
+    )
     missing = course_ids - {c["id"] for c in courses}
     if missing:
         raise BundleError(f"courses referenced but not found: {sorted(missing)}")
@@ -625,6 +632,9 @@ def _export_catalog(exported: dict[str, list[dict]]) -> dict:
                 "course_code": c["course_code"],
                 "course_name": c.get("course_name"),
                 "school_slug": schools.get(c.get("school_id")),
+                # A course the student typed: recreated on the target as
+                # theirs, never resolved against its catalog.
+                "owned": bool(c.get("owner_user_id")),
             }
             for c in courses
         },
@@ -740,16 +750,54 @@ def _validate(user_id: str, bundle: Any) -> None:
             raise BundleError(f"bundle {key} is not an object")
 
 
-def _resolve_courses(catalog: dict) -> dict[str, str]:
-    """source course id → target course id, by course_code (school slug breaks ties)."""
-    refs: dict[str, dict] = catalog["courses"]
+def _resolve_owned_courses(refs: dict[str, dict], user_id: str) -> dict[str, str]:
+    """source owned course id → the target student's owned course with the
+    same code + name (any case), created when they hold none. Created
+    before the wipe, which keeps them (`import_account`)."""
+    if not refs:
+        return {}
+    mine = {
+        course_identity(r.get("course_code"), r.get("course_name")): r["id"]
+        for r in table("courses").select(
+            "id,course_code,course_name", filters={"owner_user_id": f"eq.{user_id}"},
+        ) or []
+    }
+    out: dict[str, str] = {}
+    for src_id, ref in sorted(refs.items()):
+        if not str(ref.get("course_name") or "").strip():
+            raise BundleError(f"owned course {src_id} has no name")
+        key = course_identity(ref.get("course_code"), ref.get("course_name"))
+        if key not in mine:
+            mine[key] = str(uuid.uuid4())
+            table("courses").insert({
+                "id": mine[key], "owner_user_id": user_id, "school_id": None,
+                "course_code": ref.get("course_code") or "",
+                "course_name": ref["course_name"],
+            })
+        out[src_id] = mine[key]
+    return out
+
+
+def _resolve_courses(catalog: dict, user_id: str | None = None) -> dict[str, str]:
+    """source course id → target course id, by course_code (school slug breaks
+    ties); an owned course is the target student's own (`_resolve_owned_courses`)."""
+    all_refs: dict[str, dict] = catalog["courses"]
+    owned = {k: r for k, r in all_refs.items() if isinstance(r, dict) and r.get("owned")}
+    owned_map: dict[str, str] = {}
+    if owned:
+        if not user_id:
+            raise BundleError("owned courses need the target account")
+        owned_map = _resolve_owned_courses(owned, user_id)
+    refs = {k: r for k, r in all_refs.items() if k not in owned}
     codes = sorted({r["course_code"] for r in refs.values()})
     found: dict[str, list[dict]] = {}
     for chunk in _chunks(codes, _IN_CHUNK):
         # Codes contain spaces ("CAS CS 111"): quote each for the in.() list.
         quoted = ",".join(pg_quote_value(c) for c in chunk)
         for row in table("courses").select(
-            "id,course_code,school_id", filters={"course_code": f"in.({quoted})"},
+            # Catalog courses only: a code a student typed is theirs alone.
+            "id,course_code,school_id",
+            filters={"course_code": f"in.({quoted})", "owner_user_id": "is.null"},
         ) or []:
             found.setdefault(row["course_code"], []).append(row)
     school_ids = {r.get("school_id") for rows in found.values() for r in rows} - {None}
@@ -768,7 +816,7 @@ def _resolve_courses(catalog: dict) -> dict[str, str]:
         raise BundleError(
             f"courses missing from {config.APP_ENV}'s catalog: {sorted(set(missing))}"
         )
-    return out
+    return {**out, **owned_map}
 
 
 def _offering_key(ref: dict, course_map: dict[str, str], src_id: str) -> tuple[str, str, str]:
@@ -1001,12 +1049,12 @@ def _probe_columns(name: str, columns: Iterable[str]) -> None:
         ) from exc
 
 
-def _wipe(user_id: str) -> dict[str, int]:
+def _wipe(user_id: str, keep_courses: frozenset[str] = frozenset()) -> dict[str, int]:
     # Imported here, not at module level: the wipe pulls in the RAG/visibility
     # stack, which export (and this module's tests) do not need.
     from services.account_wipe import wipe_account_data
 
-    return wipe_account_data(user_id)
+    return wipe_account_data(user_id, keep_courses=keep_courses)
 
 
 def _achievements_by_slug(ach_rows: list, ach_slug_of: dict) -> dict[str, str]:
@@ -1178,7 +1226,12 @@ def import_account(user_id: str, bundle: dict) -> dict[str, int]:
 
     catalog = bundle["catalog"]
     tables: dict[str, list] = bundle["tables"]
-    course_map = _resolve_courses(catalog)
+    course_map = _resolve_courses(catalog, user_id)
+    # The target's owned courses this copy fills: the wipe must keep them.
+    keep_courses = frozenset(
+        course_map[k] for k, r in catalog["courses"].items()
+        if isinstance(r, dict) and r.get("owned") and k in course_map
+    )
     _check_enrollment_collisions(catalog, course_map, tables.get("enrollments", []))
     offering_map = _resolve_offerings(catalog, course_map)
 
@@ -1198,7 +1251,7 @@ def import_account(user_id: str, bundle: dict) -> dict[str, int]:
     _probe_target_schema(prepared, profile, settings, user_update)
 
     # ── Point of no return ──
-    _wipe(user_id)
+    _wipe(user_id, keep_courses)
 
     counts = _write_account(user_id, prepared, user_update, profile, settings)
     if achievements_skipped:

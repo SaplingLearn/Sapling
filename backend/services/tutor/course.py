@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 
 from db.connection import table
+from services.custom_courses import PARTITION_COLUMNS, chunk_partition, is_custom_partition
 from services.encryption import bind, decrypt_if_present
 
 logger = logging.getLogger(__name__)
@@ -153,12 +154,15 @@ def _get_course_id_for_topic_sync(topic: str, user_id: str) -> str:
 
 
 def _get_course_info(course_id: str) -> dict:
-    """Get course info (code and name) for a course_id."""
+    """Get course info (code and name) for a course_id, plus ``partition``:
+    the course's chunk partition (`custom_courses.chunk_partition`: its code,
+    or ``custom:<id>`` for a course a student typed), which retrieval and the
+    catalog read key on — never the typed code."""
     if not course_id:
-        return {"course_code": "", "course_name": ""}
+        return {"course_code": "", "course_name": "", "partition": None}
     try:
         rows = table("courses").select(
-            "course_code,course_name",
+            f"course_name,{PARTITION_COLUMNS}",
             filters={"id": f"eq.{course_id}"},
             limit=1,
         )
@@ -166,10 +170,11 @@ def _get_course_info(course_id: str) -> dict:
             return {
                 "course_code": rows[0].get("course_code", ""),
                 "course_name": rows[0].get("course_name", ""),
+                "partition": chunk_partition(rows[0]),
             }
     except Exception as e:
         logger.warning("Failed to load course info for course_id=%r: %s", course_id, e)
-    return {"course_code": "", "course_name": ""}
+    return {"course_code": "", "course_name": "", "partition": None}
 
 
 def _get_catalog_chunk(course_code: str) -> str:
@@ -179,7 +184,8 @@ def _get_catalog_chunk(course_code: str) -> str:
     courses that were scraped from multiple listing pages (duplicates with
     slightly different content) by preferring the most complete entry.
     """
-    if not course_code:
+    if not course_code or is_custom_partition(course_code):
+        # A course a student typed themselves has no catalog entry.
         return ""
     try:
         rows = table("course_chunks").select(

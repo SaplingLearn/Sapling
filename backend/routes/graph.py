@@ -13,6 +13,9 @@ from services.academics import (
     CourseAtAnotherSchool, require_course_enrollment, require_courses_in_account_school,
 )
 from services.auth_guard import guard_off_loop, require_self
+from services.custom_courses import (
+    COURSE_CODE_MAX, COURSE_NAME_MAX, add_custom_course, clean_text,
+)
 from services.flashcards.concept_topic import topic_is_graph_concept
 from services.request_limits import enforce_abuse_limit
 from services.graph_service import (
@@ -74,6 +77,16 @@ class AddCourseBody(BaseModel):
     term: Optional[ShortText] = None
 
 
+class AddCustomCourseBody(BaseModel):
+    """A course the student types (services/custom_courses.py): an optional
+    code and a name, private to them."""
+    course_code: str = Field(default="", max_length=COURSE_CODE_MAX)
+    course_name: str = Field(min_length=1, max_length=COURSE_NAME_MAX)
+    color: Optional[str] = Field(default=None, max_length=64)
+    nickname: Optional[ShortText] = None
+    term: Optional[ShortText] = None
+
+
 class UpdateCourseColorBody(BaseModel):
     color: str = Field(max_length=64)
 
@@ -109,6 +122,25 @@ def create_course(user_id: str, body: AddCourseBody, request: Request):
             "message": "That course is at a different school from the courses you already have.",
         }) from None
     result = add_course(user_id, body.course_id, body.color, body.nickname, body.term)
+    if "error" in result:
+        raise HTTPException(status_code=404, detail=result["error"])
+    return result
+
+
+@router.post("/{user_id}/courses/custom")
+def create_custom_course(user_id: str, body: AddCustomCourseBody, request: Request):
+    """Add a course the student typed: theirs alone (no classmates, no class
+    pool), schoolless, so the one-school rule never refuses it. Answers like
+    POST /courses: ``{course_id, already_existed, term?}``."""
+    require_self(user_id, request)
+    enforce_abuse_limit(abuse_limits.GRAPH_EDIT, user_id)
+    code = clean_text(body.course_code, COURSE_CODE_MAX)
+    name = clean_text(body.course_name, COURSE_NAME_MAX)
+    if not name:
+        raise HTTPException(status_code=422, detail="course_name must be non-empty")
+    result = add_custom_course(
+        user_id, code, name, color=body.color, nickname=body.nickname, term=body.term,
+    )
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
     return result

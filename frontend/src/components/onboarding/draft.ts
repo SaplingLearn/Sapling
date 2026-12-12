@@ -5,7 +5,10 @@
  */
 import type { OnboardingCourse } from "@/lib/api";
 import { readOnboardingDraft } from "@/lib/onboardingDraft";
+import { isCustom } from "./customCourses";
 import { LAST, SCREENS, screenIndex, stepFrom, type ConnChoices, type ScreenId } from "./flow";
+
+export type School = "" | "bu" | "other";
 
 export interface Draft {
   /** The first name to call the student by. */
@@ -15,14 +18,18 @@ export interface Draft {
   dobM: string;
   dobD: string;
   dobY: string;
-  school: "" | "bu";
+  /** Boston University (the catalog), or another school the student names. */
+  school: School;
+  /** The school's name as typed, for `other`; kept while the student goes back and forth. */
+  schoolName: string;
   year: string;
   /** Optional: a first-year may have neither. A field of the studies screen
    * each (two at most), "" for one left empty: studies.ts withSlot. */
   majors: string[];
   minors: string[];
+  /** Catalog courses and typed ones (`custom`, customCourses.ts) alike. */
   courses: OnboardingCourse[];
-  /** "My courses aren't listed": the save sends no courses. */
+  /** "I'll add my courses later": the save sends no courses. */
   coursesLater: boolean;
   /** The Terms and Privacy answers live only as long as the page: they are
    * never stored (forStorage), so they always belong to the text this page
@@ -39,7 +46,7 @@ export interface Draft {
 }
 
 export const EMPTY_DRAFT: Draft = {
-  name: "", lastName: "", dobM: "", dobD: "", dobY: "", school: "", year: "", majors: [], minors: [],
+  name: "", lastName: "", dobM: "", dobD: "", dobY: "", school: "", schoolName: "", year: "", majors: [], minors: [],
   courses: [], coursesLater: false,
   termsEnd: false, termsOk: false, privEnd: false, privOk: false,
   conn: {}, screen: 0, done: [],
@@ -56,7 +63,11 @@ const NOT_AGREED = { termsEnd: false, termsOk: false, privEnd: false, privOk: fa
  * for with the courses. This one is ten over seven, so from the courses on
  * every screen and chapter number means something else now.
  */
-export const DRAFT_FLOW = 2;
+export const DRAFT_FLOW = 3;
+/** Flow 2 had the same screens as this one; its school was "" or "bu" and it
+ * had no typed courses, so its draft is read as it is (with no school name). */
+const SAME_SCREENS_FLOWS = new Set<unknown>([2, DRAFT_FLOW]);
+const SCHOOLS = new Set<unknown>(["", "bu", "other"]);
 
 /** What is written to storage: the draft without its Terms and Privacy
  * answers, stamped with the flow its numbers count in. */
@@ -68,6 +79,7 @@ const isList = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === "st
 
 function resumable(d: Draft): boolean {
   return Number.isInteger(d.screen) && d.screen >= 0 && d.screen <= LAST
+    && SCHOOLS.has(d.school) && typeof d.schoolName === "string"
     && Array.isArray(d.courses) && Array.isArray(d.done) && isList(d.majors) && isList(d.minors);
 }
 
@@ -94,7 +106,7 @@ export function loadDraft(userId: string): Draft | null {
   const saved = readOnboardingDraft(userId);
   if (!saved) return null;
   const merged = { ...EMPTY_DRAFT, ...saved, ...NOT_AGREED } as Draft & Record<string, unknown>;
-  const d = saved.flow === DRAFT_FLOW ? merged : fromNineScreens(merged);
+  const d = SAME_SCREENS_FLOWS.has(saved.flow) ? merged : fromNineScreens(merged);
   // The stamp is storage's, and so were the versions older drafts kept beside those answers.
   delete d.flow;
   delete d.termsVersion;
@@ -107,7 +119,7 @@ export function canAdvance(id: ScreenId, d: Draft, age: number | null, blocked: 
   switch (id) {
     case "name": return d.name.trim().length > 0;
     case "birthday": return !blocked && age !== null && age >= 13;
-    case "school": return d.school === "bu";
+    case "school": return d.school === "bu" || (d.school === "other" && d.schoolName.trim().length > 0);
     // Majors and minors are optional: a year is enough.
     case "studies": return !!d.year;
     case "courses": return d.courses.length > 0 || d.coursesLater;
@@ -115,6 +127,15 @@ export function canAdvance(id: ScreenId, d: Draft, age: number | null, blocked: 
     case "privacy": return d.privOk;
     default: return true;
   }
+}
+
+/**
+ * The school answer. A student who is not at Boston University has no
+ * catalog: the catalog courses they picked before changing it are dropped,
+ * the courses they typed are kept.
+ */
+export function withSchool(d: Draft, school: School): Partial<Draft> {
+  return school === "other" ? { school, courses: d.courses.filter(isCustom) } : { school };
 }
 
 function withChapter(done: number[], ch: number): number[] {

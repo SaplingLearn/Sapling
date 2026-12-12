@@ -219,6 +219,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     # ── Services ──
     ("services/academics.py", "resolve_offering", "service_scope"): "on-demand course_offerings insert (catalog)",
     ("services/academics.py", "school_peer_user_ids", "runs_as_service"): "reads other students' enrollments",
+    ("services/custom_courses.py", "create_owned_course", "service_scope"):
+        "a student's typed course: courses is SELECT-only for a student's token",
+    ("services/custom_courses.py", "foreign_owned", "service_scope"):
+        "reads past RLS whether a course id is ANOTHER student's typed course (refuse, never return it)",
     ("services/account_credentials.py", "_retry_delete", "runs_as_service"):
         "after the account delete's response: oauth_tokens/gradescope_credentials of a now-deleted account",
     ("services/achievement_service.py", "check_achievements", "runs_as_service"): "awards are server decisions",

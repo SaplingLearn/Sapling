@@ -64,7 +64,8 @@ class FakeDB:
         class _T:
             def select(self, columns="*", filters=None, limit=None, **_):
                 if name == "courses":
-                    return [{"course_code": "CAS CS 132"}]
+                    return [{"id": "course-1", "course_code": "CAS CS 132",
+                             "owner_user_id": getattr(db, "course_owner", None)}]
                 rows = [dict(r) for r in db.documents.values() if _matches(r, filters)]
                 return rows[:limit] if limit else rows
 
@@ -117,10 +118,10 @@ def events(monkeypatch):
 def visibility(monkeypatch):
     seen = {}
 
-    def fake(user_id, *, shareability, confidence, screen):
+    def fake(user_id, *, shareability, confidence, screen, private_course=False):
         seen.update(user_id=user_id, shareability=shareability, confidence=confidence,
-                    screen=screen)
-        return "shared"
+                    screen=screen, private_course=private_course)
+        return "private" if private_course else "shared"
 
     monkeypatch.setattr(di, "decide_visibility", fake)
     return seen
@@ -187,6 +188,19 @@ def test_reads_everything_off_the_row(db, events, visibility, monkeypatch):
     assert calls[0]["n_chunks"] == len(chunk_for_category(TEXT, "lecture_notes"))
 
 
+def test_a_typed_course_indexes_private_under_its_own_partition(db, events, visibility, monkeypatch):
+    """A course a student typed (services/custom_courses.py) is no class: its
+    chunks are private and never land in the typed code's catalog pool."""
+    db.course_owner = "u1"
+    _doc(db)
+    calls = _rag(monkeypatch, _Chunks(upserted=4, total=4))
+
+    assert index_document("doc-1") == IndexOutcome("indexed", 4)
+    assert calls[0]["course_code"] == "custom:course-1"
+    assert visibility["private_course"] is True
+    assert calls[0]["visibility"] == "private"
+
+
 def test_success_records_the_count_and_when_the_attempt_started(db, events,
                                                                 visibility, monkeypatch):
     row = _doc(db)
@@ -234,7 +248,7 @@ def test_the_stored_confidence_reaches_decide_visibility(db, events, visibility,
 
     screen = visibility.pop("screen")
     assert visibility == {"user_id": "u1", "shareability": "course_material",
-                          "confidence": 0.91}
+                          "confidence": 0.91, "private_course": False}
     # TEXT is ordinary course text, so the fresh screen passes it.
     assert screen is not None and not screen.blocked
 
@@ -751,7 +765,7 @@ def test_a_failure_before_the_rag_call_is_recorded_not_stranded(db, events,
     budget was gone it sat there for good, invisible to the admin list's error
     column. The courses read is one such raiser — a transient 5xx."""
     row = _doc(db)
-    monkeypatch.setattr(di, "_course_code", lambda off: (_ for _ in ()).throw(_http(503)))
+    monkeypatch.setattr(di, "_course_partition", lambda off: (_ for _ in ()).throw(_http(503)))
     calls = _rag(monkeypatch, _Chunks(4, 4))
 
     out = index_document("doc-1")

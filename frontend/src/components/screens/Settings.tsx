@@ -20,6 +20,7 @@ import { DeleteAccountDialog } from "../settings/DeleteAccountDialog";
 import { QuizV2PrefsSection } from "./QuizV2PrefsSection";
 import { AiPlanSection } from "../settings/AiPlanSection";
 import { SectionHeader } from "../settings/SectionHeader";
+import { SchoolField } from "../settings/SchoolField";
 import { useUser } from "@/context/UserContext";
 import { useFlag } from "@/context/FlagsContext";
 import { showGettingStartedAgain } from "../dashboard/GettingStarted";
@@ -85,6 +86,8 @@ export function Settings() {
   const [previewOpen, setPreviewOpen] = React.useState(false);
   const [preview, setPreview] = React.useState<UserProfile | null>(null);
   const [usernameDraft, setUsernameDraft] = React.useState<string>("");
+  // The typed school (school_name) and the one the profile shows from courses.
+  const [school, setSchool] = React.useState<{ typed: string | null; fromCourses: string | null }>({ typed: null, fromCourses: null });
   const [usernameState, setUsernameState] = React.useState<UsernameState>({ status: "idle" });
   const usernameTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -113,6 +116,8 @@ export function Settings() {
           website: s.website || profile?.website || null,
         };
         setSettings(seeded);
+        const typed = profile?.school_name ?? null;
+        setSchool({ typed, fromCourses: profile?.school && profile.school !== typed ? profile.school : null });
         confirmedRef.current = { ...seeded };
         setUsernameDraft(seeded.username || "");
         if (seeded.accent_color) {
@@ -448,6 +453,14 @@ export function Settings() {
                   </div>
                 );
               })}
+
+              <SchoolField
+                userId={userId}
+                initial={school.typed}
+                fromCourses={school.fromCourses}
+                className={FIELD}
+                onSaving={delta => trackSaving(["school_name"], delta)}
+              />
 
               {/* A phone shows the section list as a scrolling row, where a
                   Sign out at its end would be easy to miss. */}

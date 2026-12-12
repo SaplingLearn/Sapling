@@ -777,7 +777,8 @@ def enrollment_id_for(user_id: str, course_id: str, *, create: bool = False) -> 
     Prefer the user's enrollment in the course's current-term offering, else
     the one in the latest term they hold the course in. With ``create=True``, ensure an offering
     (current term) and an enrollment row exist so a write never silently drops;
-    a course at a school the account is not in raises
+    another student's owned course is None (nothing is created); a course at
+    a school the account is not in raises
     :class:`CourseAtAnotherSchool` first (nothing is created).
     """
     if not user_id or not course_id:
@@ -805,6 +806,12 @@ def enrollment_id_for(user_id: str, course_id: str, *, create: bool = False) -> 
     if not create:
         return None
 
+    # Another student's typed course is theirs alone (services/custom_courses.py;
+    # the database's trg_enrollments_owned_course refuses it too).
+    from services.custom_courses import foreign_owned
+
+    if foreign_owned(user_id, [course_id]):
+        return None
     require_courses_in_account_school(user_id, [course_id])
     offering_id = resolve_offering(course_id, create=True)
     if not offering_id:

@@ -159,8 +159,13 @@ def decide_visibility(
     shareability: str | None,
     confidence: float | None,
     screen: ShareScreen | None,
+    private_course: bool = False,
 ) -> str:
     """Whether a new upload may join the shared course pool.
+
+    ``private_course``: the document is filed under a course a student typed
+    themselves (services/custom_courses.py). Such a course has no class and
+    no pool, so its chunks are PRIVATE whatever the three gates below say.
 
     Three independent gates, and ALL must pass (#630 on top of #629):
 
@@ -187,6 +192,8 @@ def decide_visibility(
     corpus reach and is repaired by a re-index; a wrongly-shared one has
     already been served to the class and cannot be recalled.
     """
+    if private_course:
+        return PRIVATE
     if screen is None:
         logger.warning(
             "[RAG] upload by %s reached decide_visibility unscreened — "

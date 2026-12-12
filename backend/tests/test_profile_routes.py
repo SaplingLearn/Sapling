@@ -1308,6 +1308,7 @@ class TestGetUserOr404SelectColumns:
         "user_id", "name", "first_name", "last_name", "username", "avatar_url",
         "bio", "location", "website", "year", "majors", "minors",
         "learning_style", "created_at", "updated_at",
+        "school_name",  # 20261212032606_custom_school_courses
     }
 
     def test_select_columns_all_exist_on_their_table_schema(self):

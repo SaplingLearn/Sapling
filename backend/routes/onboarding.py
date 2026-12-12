@@ -19,6 +19,7 @@ from services.academics import (
 )
 from services.auth_guard import require_self
 from services.chunk_visibility import resync_user_chunk_visibility
+from services.custom_courses import dedupe_typed, ensure_owned_course
 from services.encryption import bind, encrypt_if_present
 
 logger = logging.getLogger(__name__)
@@ -113,6 +114,9 @@ def search_courses(request: Request, q: str = Query("", min_length=0)):
             clauses.append(f"or(course_name.ilike.{needle},course_code.ilike.{needle})")
         filters["and"] = f"({','.join(clauses)})"
 
+    # A course a student typed (services/custom_courses.py) is theirs alone:
+    # the catalog search never returns one.
+    filters["owner_user_id"] = "is.null"
     rows = table("courses").select(
         "id,course_code,course_name",
         filters=filters,
@@ -174,18 +178,61 @@ def _is_unique_violation(exc: httpx.HTTPStatusError) -> bool:
     return isinstance(body, dict) and body.get("code") == _UNIQUE_VIOLATION
 
 
-def _known_courses(course_ids: list[str]) -> dict[str, str | None]:
+def _known_courses(user_id: str, course_ids: list[str]) -> dict[str, str | None]:
     """`{course id: school id}` for the requested courses the catalog has, in
     the order the student picked them. One read; each id is quoted, since it
-    is the client's."""
+    is the client's. Another student's owned course (services/custom_courses.py)
+    is not known: it is theirs alone."""
     if not course_ids:
         return {}
     rows = table("courses").select(
-        "id,school_id",
+        "id,school_id,owner_user_id",
         filters={"id": f"in.({','.join(pg_quote_value(c) for c in course_ids)})"},
     ) or []
-    found = {r.get("id"): r.get("school_id") for r in rows}
+    found = {
+        r.get("id"): r.get("school_id") for r in rows
+        if not r.get("owner_user_id") or r.get("owner_user_id") == user_id
+    }
     return {c: found[c] for c in course_ids if c in found}
+
+
+def _picked_courses(body: OnboardingBody) -> tuple[list[str], list[dict]]:
+    """(the catalog course ids to enroll in, the typed courses to create),
+    validated with reads only: 422 `no_known_courses` when catalog courses
+    were picked, none is known AND nothing was typed; 422
+    `courses_span_schools` when the catalog picks are at two schools. Typed
+    courses are schoolless, so the school rule never meets them."""
+    school_of = _known_courses(body.user_id, body.course_ids)
+    course_ids = list(school_of)
+    custom = dedupe_typed([c.model_dump() for c in body.custom_courses])
+    if body.course_ids and not course_ids and not custom:
+        raise HTTPException(status_code=422, detail={
+            "code": NO_KNOWN_COURSES,
+            "message": (
+                "We couldn't find any of the courses you picked. Search for them "
+                "again, or skip this step and add your courses later."
+            ),
+        })
+    try:
+        # An account belongs to one school; its first course fixes it (M6).
+        require_courses_in_account_school(body.user_id, course_ids, school_of=school_of)
+    except CourseAtAnotherSchool:
+        raise HTTPException(status_code=422, detail={
+            "code": COURSES_SPAN_SCHOOLS,
+            "message": (
+                "The courses you picked are at different schools. Pick courses "
+                "from one school, or skip this step and add your courses later."
+            ),
+        }) from None
+    return course_ids, custom
+
+
+def _create_typed_courses(user_id: str, custom: list[dict]) -> list[str]:
+    """The student's owned course for each typed one (an earlier, failed
+    submit's are reused: same code + name, any case), in the order typed."""
+    return list(dict.fromkeys(
+        ensure_owned_course(user_id, c["course_code"], c["course_name"]) for c in custom
+    ))
 
 
 def _enroll(user_id: str, offering_id: str) -> None:
@@ -242,13 +289,14 @@ def save_onboarding_profile(
     courses, a minor's sharing still on, or no record of the accepted terms:
 
     1. validate. The accepted Terms / Privacy versions must be the current ones
-       (422 `legal_outdated`) and, when courses were picked, at least one must
-       be in the catalog (422 `no_known_courses`) and all of them at one
-       school (422 `courses_span_schools`). Reads only: a refused
+       (422 `legal_outdated`) and, when courses were picked and none typed, at
+       least one must be in the catalog (422 `no_known_courses`) and all of
+       them at one school (422 `courses_span_schools`). Reads only: a refused
        submit writes nothing. An empty `course_ids` is allowed ("my courses
        aren't listed, I'll add them later").
-    2. the profile: names (encrypted) and year;
-    3. enrollments, in the onboarding term (`academics.onboarding_term`);
+    2. the profile: names and a typed school (encrypted) and year;
+    3. the typed courses (each the student's own) and the enrollments, in the
+       onboarding term (`academics.onboarding_term`);
     4. an under-18 student's privacy: profile private, Class Intel sharing
        off, in `user_settings` (the store the settings PATCH writes);
     5. the two legal acceptances (`legal_acceptances`, append-only);
@@ -278,29 +326,10 @@ def save_onboarding_profile(
                 "signing up. Please review and accept the current versions."
             ),
         })
-    school_of = _known_courses(body.course_ids)
-    course_ids = list(school_of)
-    if body.course_ids and not course_ids:
-        raise HTTPException(status_code=422, detail={
-            "code": NO_KNOWN_COURSES,
-            "message": (
-                "We couldn't find any of the courses you picked. Search for them "
-                "again, or skip this step and add your courses later."
-            ),
-        })
-    try:
-        # An account belongs to one school; its first course fixes it (M6).
-        require_courses_in_account_school(user_id, course_ids, school_of=school_of)
-    except CourseAtAnotherSchool:
-        raise HTTPException(status_code=422, detail={
-            "code": COURSES_SPAN_SCHOOLS,
-            "message": (
-                "The courses you picked are at different schools. Pick courses "
-                "from one school, or skip this step and add your courses later."
-            ),
-        }) from None
-    term = onboarding_term() if course_ids else None
-    if course_ids and term is None:
+    course_ids, custom = _picked_courses(body)
+    enrolling = bool(course_ids or custom)
+    term = onboarding_term() if enrolling else None
+    if enrolling and term is None:
         # No term is seeded at all, so there is nothing to enroll into: the
         # server's problem, not the student's, and nothing is written.
         logger.error("onboarding: no term to enroll %s into", user_id)
@@ -312,21 +341,29 @@ def save_onboarding_profile(
     # 2. Profile fields moved to user_profiles in migration 0024 (one source
     # of truth). name/first_name/last_name are 🔒-encrypted; the rest plaintext.
     name = f"{body.first_name} {body.last_name}".strip()
-    table("user_profiles").upsert(
-        {
-            "user_id": user_id,
-            "name": encrypt_if_present(name, bind=bind("user_profiles", "name", user_id)),
-            "first_name": encrypt_if_present(body.first_name, bind=bind("user_profiles", "first_name", user_id)),
-            "last_name": encrypt_if_present(body.last_name, bind=bind("user_profiles", "last_name", user_id)),
-            "year": body.year,
-            "majors": body.majors,
-            "minors": body.minors,
-        },
-        on_conflict="user_id",
-    )
+    profile = {
+        "user_id": user_id,
+        "name": encrypt_if_present(name, bind=bind("user_profiles", "name", user_id)),
+        "first_name": encrypt_if_present(body.first_name, bind=bind("user_profiles", "first_name", user_id)),
+        "last_name": encrypt_if_present(body.last_name, bind=bind("user_profiles", "last_name", user_id)),
+        "year": body.year,
+        "majors": body.majors,
+        "minors": body.minors,
+    }
+    if body.school_name:
+        # The school the student typed (not in the catalog), 🔒.
+        profile["school_name"] = encrypt_if_present(
+            body.school_name, bind=bind("user_profiles", "school_name", user_id))
+    table("user_profiles").upsert(profile, on_conflict="user_id")
 
-    # 3. Enrollments. The response reports how many courses are linked.
-    courses_linked = _enroll_in_courses(user_id, course_ids, term["id"]) if course_ids and term is not None else 0
+    # 3. Enrollments: the typed courses are made (each private to the
+    # student) and enrolled like the catalog picks. The response reports how
+    # many courses are linked, of both kinds.
+    courses_linked = 0
+    if enrolling and term is not None:
+        typed = _create_typed_courses(user_id, custom)
+        course_ids = list(dict.fromkeys(course_ids + typed))
+        courses_linked = _enroll_in_courses(user_id, course_ids, term["id"])
 
     # 4. A minor starts private, server-side: the birthday screen promises it,
     # and a client-side PATCH after completion could fail or never be sent.

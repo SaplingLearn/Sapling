@@ -5,7 +5,19 @@ import { fetchJSON } from './client';
 
 export interface OnboardingCourse {
   id: string;
+  /** "" for a typed course given no code. */
   course_code: string;
+  course_name: string;
+  /** A course the student typed (not from the catalog): its id is the
+   * client's own (`custom:<slug>`), and the save sends it in `custom_courses`. */
+  custom?: true;
+}
+
+/** A course the student typed: private to them, never in the catalog. */
+export interface CustomCourseInput {
+  /** Optional: "" when the student gave no code. At most 32 characters. */
+  course_code: string;
+  /** 1..120 characters. */
   course_name: string;
 }
 
@@ -24,6 +36,11 @@ export interface OnboardingProfilePayload {
   minors?: string[];
   /** Catalog course ids; empty when the student will add their courses later. */
   course_ids: string[];
+  /** The courses the student typed (always sent; empty when none). */
+  custom_courses: CustomCourseInput[];
+  /** The school a student not at Boston University typed; null otherwise
+   * (always sent, so the body's keys are the same for every student). */
+  school_name: string | null;
   /** Under 18: the account starts with a private profile and class sharing off. */
   under_18: boolean;
   /** The Terms and Privacy Policy versions agreed to (lib/legal/versions.ts).
@@ -35,7 +52,7 @@ export interface OnboardingProfilePayload {
 export interface OnboardingProfileResult {
   ok: boolean;
   user_id: string;
-  /** How many of `course_ids` the student was enrolled in. */
+  /** How many courses the student was enrolled in: catalog and typed alike. */
   courses_linked: number;
 }
 
