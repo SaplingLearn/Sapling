@@ -36,7 +36,10 @@ def _context_blocks(
     receives what the activity trail shows of the context: `course` (the
     catalog text), `passages`, `concepts` (the graph block's)."""
     blocks: list[str] = []
-    bu_code = _get_course_info(course_id).get("course_code") if course_id else None
+    info = _get_course_info(course_id) if course_id else {}
+    # The chunk partition (a typed course's own, never its code); an info
+    # without one names the code, which is the catalog course's partition.
+    bu_code = info["partition"] if "partition" in info else info.get("course_code")
     if context.catalog and bu_code:
         catalog = _get_catalog_chunk(bu_code)
         if catalog:

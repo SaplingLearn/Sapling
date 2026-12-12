@@ -57,6 +57,9 @@ from services.chunk_visibility import (  # noqa: E402
     withdraw_document_chunks,
 )
 from services.chunker import chunk_document, chunk_prose  # noqa: E402
+from services.custom_courses import (  # noqa: E402
+    PARTITION_COLUMNS, chunk_partition, is_custom_partition,
+)
 from services.encryption import bind, decrypt  # noqa: E402
 from services.rag_service import chunk_id  # noqa: E402
 
@@ -73,20 +76,25 @@ def _course_code(offering_id: str | None, cache: dict) -> str | None:
         course_id = offering_course_id(offering_id)
         code = None
         if course_id:
+            # The indexer's partition (custom_courses.chunk_partition): the
+            # code, or a typed course's own ``custom:<id>``.
             rows = table("courses").select(
-                "course_code", filters={"id": f"eq.{course_id}"}, limit=1,
+                PARTITION_COLUMNS, filters={"id": f"eq.{course_id}"}, limit=1,
             )
-            code = (rows[0].get("course_code") or course_id) if rows else course_id
+            code = (chunk_partition(rows[0]) or course_id) if rows else course_id
         cache[offering_id] = code
     return cache[offering_id]
 
 
 def derive_ids(text: str, course_code: str, user_id: str) -> list[str]:
-    """Every id this text could have been indexed under."""
+    """Every id this text could have been indexed under. A course a student
+    typed is always indexed private, so it has no shared ids."""
     ids = set()
+    private_only = is_custom_partition(course_code)
     for chunker in (chunk_prose, chunk_document):
         for c in chunker(text):
-            ids.add(chunk_id(course_code, c, visibility=SHARED))
+            if not private_only:
+                ids.add(chunk_id(course_code, c, visibility=SHARED))
             if user_id:
                 ids.add(chunk_id(course_code, c, visibility=PRIVATE, uploader_id=user_id))
     return sorted(ids)

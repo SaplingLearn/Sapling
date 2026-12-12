@@ -6,8 +6,10 @@ import { useToast } from "./ToastProvider";
 import Dialog from "./Dialog";
 import { SearchField } from "@/components/ui/SearchField";
 import { useConfirm } from "@/lib/useConfirm";
+import { CustomCourseForm } from "./CustomCourseForm";
 import {
   addCourse,
+  addCustomCourse,
   deleteCourse,
   updateCourseColor,
   onboardingCoursesSearch,
@@ -18,6 +20,7 @@ import {
 import { addTermLabel, loadSemesters, resolveTerms, semesterTabLabels } from "@/lib/semesters";
 import { useActiveSemester, distinctTerms, courseInTerm } from "@/lib/useActiveSemester";
 import { useLatestRequest } from "@/lib/useLatestRequest";
+import { showCatalog, useOwnSchoolName } from "@/lib/useOwnSchoolName";
 import { humanizeError } from "@/lib/errorMessage";
 import { cn } from "@/lib/cn";
 
@@ -72,6 +75,9 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
   // Where an added course lands: the tab being viewed, or the enroll term
   // when that tab is "All semesters" or a term that has ended.
   const addTerm = addTermLabel(activeTerm, resolved);
+  // A student who typed their own school and holds no catalog course has no
+  // catalog here: only their own courses. Unknown = the catalog, as before.
+  const catalog = showCatalog(useOwnSchoolName(userId, open), courses);
   const [query, setQuery] = React.useState("");
   const [results, setResults] = React.useState<OnboardingCourse[]>([]);
   const [loading, setLoading] = React.useState(false);
@@ -82,7 +88,7 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
   // clear the newer search's spinner). The cleanup cancels it.
   const searchReq = useLatestRequest();
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || !catalog) return;
     const run = searchReq.begin();
     const t = setTimeout(() => {
       setLoading(true);
@@ -95,7 +101,7 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
       clearTimeout(t);
       searchReq.cancel();
     };
-  }, [query, open, searchReq]);
+  }, [query, open, catalog, searchReq]);
 
   const enrolledIds = React.useMemo(() => new Set(courses.map(c => c.course_id)), [courses]);
   const enrolledTermById = React.useMemo(() => {
@@ -127,6 +133,26 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
       await onChanged();
     } catch (err) {
       toast.error(humanizeError(err, "Couldn't add that course. Try again."));
+    } finally {
+      setAddingId(null);
+    }
+  };
+
+  // "Add your own course": made private to the student, enrolled like a catalog add.
+  const handleAddCustom = async (code: string, name: string): Promise<boolean> => {
+    if (addingId) return false;
+    setAddingId("custom");
+    try {
+      const color = COURSE_COLORS[courses.length % COURSE_COLORS.length].hex;
+      const res = await addCustomCourse(userId, { course_code: code, course_name: name, color, term: addTerm });
+      const label = code || name;
+      if (res.already_existed) toast.info(res.term ? `${label} is already in ${res.term}` : `${label} is already in your courses`);
+      else toast.success(`Added ${label}`);
+      await onChanged();
+      return true;
+    } catch (err) {
+      toast.error(humanizeError(err, "Couldn't add that course. Try again."));
+      return false;
     } finally {
       setAddingId(null);
     }
@@ -197,6 +223,8 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
               ))}
           </div>
 
+          {catalog && (
+            <>
           <div className="label-micro mb-2">Add a course</div>
           {addTerm && (
             <div className="text-xs text-text-muted mb-2" data-testid="manage-courses-add-term">
@@ -227,8 +255,8 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
                   className="flex items-center justify-between py-2 px-3 border-b border-b-border text-md"
                 >
                   <div className="min-w-0">
-                    <div className="font-medium">{c.course_code}</div>
-                    <div className="text-xs text-text-muted">{c.course_name}</div>
+                    <div className="font-medium">{c.course_code || c.course_name}</div>
+                    {c.course_code && <div className="text-xs text-text-muted">{c.course_name}</div>}
                   </div>
                   <button
                     className="btn btn--sm"
@@ -247,15 +275,25 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
             })}
           </div>
 
-          <div className="border-t border-t-border mt-5 pt-4">
-            <button
-              className="btn btn--sm"
-              disabled
-            >
-              <Icon name="sparkle" size={12} /> Personal learning
-            </button>
-            <div className="text-xs text-text-muted mt-1.5">
-              Coming soon
+            </>
+          )}
+
+          <div className={catalog ? "border-t border-t-border mt-5 pt-4" : undefined}>
+            <div className="label-micro mb-1" id="manage-courses-custom-title">Add your own course</div>
+            {!catalog && addTerm && (
+              <div className="text-xs text-text-muted mb-1">Adding to {addTerm}</div>
+            )}
+            <p className="text-xs text-text-muted mt-0 mb-2" data-testid="manage-courses-custom-note">
+              {catalog ? "Not in the search? Add it yourself. " : ""}
+              It&apos;s private to you: classmates can&apos;t see or join it.
+            </p>
+            <div role="group" aria-labelledby="manage-courses-custom-title">
+              <CustomCourseForm
+                testidPrefix="manage-courses-custom"
+                onAdd={handleAddCustom}
+                disabled={addingId !== null}
+                addLabel="Add course"
+              />
             </div>
           </div>
         </div>
@@ -314,7 +352,8 @@ function EnrolledRow({
       <div className="flex-1 min-w-0">
         <div className="text-md font-medium">{course.course_code || course.course_name}</div>
         <div className="text-xs text-text-muted">
-          {course.course_code ? course.course_name : ""} · {course.node_count} concepts
+          {course.course_code ? `${course.course_name} · ` : ""}{course.node_count} concepts
+          {course.custom && " · Private to you"}
         </div>
       </div>
       <div role="group" aria-label={`Color for ${course.course_name}`} className="flex shrink-0 gap-1">

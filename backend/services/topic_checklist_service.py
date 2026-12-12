@@ -104,7 +104,7 @@ def resolve_scope(user_id: str, course_id: str, semester: str | None) -> dict:
         raise HTTPException(404, "Semester not found.")
     # No deleted_at filter: nothing ever soft-deleted a catalog course, and
     # the column is dropped (#771, 20261106055333_state_machines_audit).
-    courses = table("courses").select("id,course_code,course_name,description", filters={
+    courses = table("courses").select("id,course_code,course_name,description,owner_user_id", filters={
         "id": f"eq.{course_id}",
     }, limit=1)
     if not courses:
@@ -250,9 +250,14 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
     acc = _SourceBudget(evidence=evidence)
     add_source = acc.add
 
-    add_source("course-description", "BU course description", course.get("description"))
+    # A course the student typed (services/custom_courses.py) is no BU
+    # course: it has no catalog description or catalog chunks, and its code
+    # may name a BU course it is not.
+    owned = bool(course.get("owner_user_id"))
+    if not owned:
+        add_source("course-description", "BU course description", course.get("description"))
     # Catalog RAG uses BU codes, while graph/course rows use abstract IDs.
-    catalogs = table("course_chunks").select("id,chunk_text" if evidence else "id", filters={
+    catalogs = [] if owned else table("course_chunks").select("id,chunk_text" if evidence else "id", filters={
         "course_id": f"eq.{course['course_code']}", "category": "eq.catalog",
     }, order="created_at.desc,id", limit=5)
     for row in catalogs:
@@ -293,7 +298,10 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
     for edge_id, text in relationships:
         add_source(f"relationship:{edge_id}", "Tracked course relationship", text)
     payload = {
-        "course": {"code": course["course_code"], "name": course["course_name"]},
+        "course": {"code": course["course_code"], "name": course["course_name"],
+                   # Only a typed course carries the key (the agent's neutral
+                   # wording), so a catalog course's payload and hash are unchanged.
+                   **({"owned": True} if owned else {})},
         "sources": acc.sources,
         "assessments": [{k: r[k] for k in ("id", "title", "due_date", "assignment_type")} for r in assessments],
         # What a topic's concept_ids may name. In the hash, so a graph that

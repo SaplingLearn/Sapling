@@ -37,6 +37,7 @@ from services.chunk_visibility import (
     withdraw_document_chunks,
 )
 from services.chunker import chunk_for_category
+from services.custom_courses import PARTITION_COLUMNS, chunk_partition
 from services import jobs
 from services.encryption import bind, decrypt, decrypt_if_present
 from services.events_service import log_event
@@ -337,15 +338,20 @@ def _deleted_since_load(doc_id: str) -> bool:
     return not rows or rows[0].get("deleted_at") is not None
 
 
-def _course_code(offering_id: str | None) -> str | None:
-    """The BU course code chunks are partitioned by, via the offering."""
+def _course_partition(offering_id: str | None) -> tuple[str | None, bool]:
+    """(the partition chunks are indexed under, whether the course is a
+    student's owned one), via the offering. The partition is
+    `custom_courses.chunk_partition`'s: the course code, or ``custom:<id>``
+    for an owned course; the course id when a catalog row has no code."""
     course_id = offering_course_id(offering_id) if offering_id else None
     if not course_id:
-        return None
+        return None, False
     rows = table("courses").select(
-        "course_code", filters={"id": f"eq.{course_id}"}, limit=1,
+        PARTITION_COLUMNS, filters={"id": f"eq.{course_id}"}, limit=1,
     )
-    return (rows[0].get("course_code") or course_id) if rows else course_id
+    if not rows:
+        return course_id, False
+    return (chunk_partition(rows[0]) or course_id), bool(rows[0].get("owner_user_id"))
 
 
 # ── the claim ───────────────────────────────────────────────────────────────
@@ -415,6 +421,8 @@ class _Prepared(NamedTuple):
     category: str
     chunks: list[str]
     course_code: str
+    #: A student's owned course (services/custom_courses.py): always private.
+    owned: bool = False
 
 
 def _prepared(row: dict) -> _Prepared | IndexOutcome:
@@ -445,10 +453,10 @@ def _prepared(row: dict) -> _Prepared | IndexOutcome:
     if not chunks:
         return IndexOutcome(FAILED, error=_NO_CHUNKS)
 
-    course_code = _course_code(row.get("offering_id"))
+    course_code, owned = _course_partition(row.get("offering_id"))
     if course_code is None:
         return IndexOutcome(FAILED, error=_NO_COURSE)
-    return _Prepared(text, category, chunks, course_code)
+    return _Prepared(text, category, chunks, course_code, owned)
 
 
 def _run(row: dict) -> IndexOutcome:
@@ -456,7 +464,7 @@ def _run(row: dict) -> IndexOutcome:
     prepared = _prepared(row)
     if isinstance(prepared, IndexOutcome):
         return prepared
-    text, category, chunks, course_code = prepared
+    text, category, chunks, course_code, owned = prepared
 
     user_id = row["user_id"]
     # Reproduced from what was stored, never re-decided: re-running the
@@ -476,6 +484,7 @@ def _run(row: dict) -> IndexOutcome:
         shareability=row.get("shareability"),
         confidence=row.get("shareability_confidence"),
         screen=screen_from_stored(row.get("share_block_reason"), text),
+        private_course=owned,
     )
     if visibility == PRIVATE and _feeds_shared_chunks(doc_id):
         # A re-index that now decides PRIVATE (a share-screen rule added since,

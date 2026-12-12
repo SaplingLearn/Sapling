@@ -10,8 +10,9 @@ export function ClassTag({ code, name, color }: { code: string; name: string; co
   return (
     <span className={s.classTag} title={name}>
       {color && <span className={s.classDot} style={{ background: color }} aria-hidden="true" />}
-      <span className={s.classCode}>{code}</span>
-      {name !== code && <ReadOut>, {name}</ReadOut>}
+      {/* A course the student typed may have no code: its name stands in. */}
+      <span className={s.classCode}>{code || name}</span>
+      {code && name !== code && <ReadOut>, {name}</ReadOut>}
     </span>
   );
 }

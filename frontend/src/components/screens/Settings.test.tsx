@@ -192,6 +192,29 @@ function deferredPatch() {
   return { promise, resolve, reject };
 }
 
+describe("Settings → Profile: School", () => {
+  it("has no editable school for a student who never typed one", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue(settings());
+    vi.mocked(fetchPublicProfile).mockResolvedValue(profile({ school: "Boston University", school_name: null }));
+    render(<Settings />);
+    expect(await screen.findByDisplayValue("Rich Active")).toBeInTheDocument();
+    expect(screen.queryByTestId("settings-school-name")).toBeNull();
+  });
+
+  it("lets a student who typed their school change or clear it, and keeps the field after clearing", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue(settings());
+    vi.mocked(fetchPublicProfile).mockResolvedValue(profile({ school: "Tufts", school_name: "Tufts" }));
+    vi.mocked(updateProfile).mockResolvedValue({ updated: true });
+    render(<Settings />);
+    const field = (await screen.findByTestId("settings-school-name")) as HTMLInputElement;
+    expect(field.value).toBe("Tufts");
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(updateProfile).toHaveBeenCalledWith("u1", { school_name: null }));
+    expect(screen.getByTestId("settings-school-name")).toBeInTheDocument();
+  });
+});
+
 describe("Settings → Data: product analytics opt-out", () => {
   beforeEach(() => {
     analyticsBuild();

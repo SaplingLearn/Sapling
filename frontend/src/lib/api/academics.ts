@@ -38,6 +38,9 @@ export interface EnrolledCourse {
   // optional for backward-compat. Filter/scope by membership, not the singular `term`.
   terms?: string[];
   enrollment_ids?: string[];
+  // A course the student typed themselves (POST .../courses/custom): private
+  // to them, no classmates, no catalog. Its course_code may be "".
+  custom?: boolean;
 }
 
 export const getCourses = (userId: string) =>
@@ -47,6 +50,24 @@ export const addCourse = (userId: string, courseId: string, color?: string, nick
   fetchJSON<{ course_id: string; already_existed: boolean; term?: string; error?: string }>(`/api/graph/${userId}/courses`, {
     method: 'POST',
     body: JSON.stringify({ course_id: courseId, ...(color ? { color } : {}), ...(nickname ? { nickname } : {}), ...(term ? { term } : {}) }),
+  });
+
+// A course the student types (code optional, name required): created private
+// to them and enrolled like addCourse. Typing the same code + name again reuses
+// their course (already_existed when it is already enrolled that term).
+export const addCustomCourse = (
+  userId: string,
+  body: { course_code: string; course_name: string; color?: string; nickname?: string; term?: string },
+) =>
+  fetchJSON<{ course_id: string; already_existed: boolean; term?: string }>(`/api/graph/${userId}/courses/custom`, {
+    method: 'POST',
+    body: JSON.stringify({
+      course_code: body.course_code,
+      course_name: body.course_name,
+      ...(body.color ? { color: body.color } : {}),
+      ...(body.nickname ? { nickname: body.nickname } : {}),
+      ...(body.term ? { term: body.term } : {}),
+    }),
   });
 
 // Drops ONE term's enrollment (#766): `term` is the semester label to drop;

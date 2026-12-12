@@ -15,7 +15,7 @@ import { SAPLING_WORDMARK_SRC } from "@/components/SaplingWordmark";
 import { Button } from "@/components/ui";
 import { OnboardingGraph } from "./OnboardingGraph";
 import { CONNECTIONS, SCREENS, chaptersOf, type ConnKey, type ScreenId } from "./flow";
-import type { Draft } from "./draft";
+import { withSchool, type Draft } from "./draft";
 import type { Stage } from "./useStage";
 import {
   BirthdayScreen, ConnectScreen, FeaturesScreen, NameScreen, SchoolScreen, TourScreen, type Dob,
@@ -39,8 +39,8 @@ function NoticeText({ kind }: { kind: NoticeKind }) {
   if (kind === "courses") {
     return (
       <>
-        None of the courses you picked are in the catalog any more. Search again, or choose
-        &ldquo;My courses aren&apos;t listed&rdquo;.
+        None of the courses you picked are in the catalog any more. Search again, add them
+        yourself, or choose &ldquo;I&apos;ll add them later&rdquo;.
       </>
     );
   }
@@ -118,7 +118,12 @@ function CurrentScreen({
         />
       );
     case "school":
-      return <SchoolScreen school={d.school} onSchool={v => patch({ school: v })} onSignOut={onSignOut} />;
+      return (
+        <SchoolScreen
+          school={d.school} schoolName={d.schoolName}
+          onSchool={v => patch(withSchool(d, v))} onSchoolName={v => patch({ schoolName: v })}
+        />
+      );
     case "studies":
       return (
         <StudiesStep
@@ -129,6 +134,7 @@ function CurrentScreen({
     case "courses":
       return (
         <CourseStep
+          catalog={d.school !== "other"}
           courses={d.courses}
           later={d.coursesLater}
           notice={noticeHere}

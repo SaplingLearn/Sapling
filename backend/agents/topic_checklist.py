@@ -230,6 +230,18 @@ SYSTEM_PROMPT = (
 )
 PROMPT_VERSION = hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest()[:12]
 
+#: The same prompt for a course the student typed themselves
+#: (services/custom_courses.py): it is no Boston University course, and its
+#: code may name one it is not. Chosen by `course.owned` in the payload, which
+#: only such a course carries, so a catalog course's request is unchanged.
+OWNED_COURSE_SYSTEM_PROMPT = SYSTEM_PROMPT.replace(
+    "for the selected Boston University course. ",
+    "for the selected course, one the student added themselves (not a Boston University "
+    "catalog course). ",
+    1,
+)
+assert OWNED_COURSE_SYSTEM_PROMPT != SYSTEM_PROMPT
+
 
 def _base_model(model: Model) -> Model:
     while isinstance(model, WrapperModel):
@@ -281,9 +293,17 @@ topic_checklist_agent = Agent[dict, TopicOutline](
     model_settings=ModelSettings(
         max_tokens=CHECKLIST_MAX_OUTPUT_TOKENS, timeout=CHECKLIST_REQUEST_TIMEOUT_SECONDS,
     ),
-    system_prompt=SYSTEM_PROMPT,
     metadata={"prompt_version": PROMPT_VERSION, "agent": "topic_checklist"},
 )
+
+
+@topic_checklist_agent.system_prompt
+def _system_prompt(ctx: RunContext[dict]) -> str:
+    """SYSTEM_PROMPT, word for word, for a catalog course; the neutral
+    wording for a course the student typed (`course.owned` in the payload)."""
+    course = (ctx.deps or {}).get("course") if isinstance(ctx.deps, dict) else None
+    owned = isinstance(course, dict) and course.get("owned") is True
+    return OWNED_COURSE_SYSTEM_PROMPT if owned else SYSTEM_PROMPT
 
 
 def drop_unknown_concepts(outline: TopicOutline, known: set[str]) -> TopicOutline:

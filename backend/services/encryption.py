@@ -202,7 +202,8 @@ def _cols(table: str, columns: dict[str, str], **kw: Any) -> list[ColumnSpec]:
 ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     # Identity.
     ColumnSpec("users", "email"),
-    *_cols("user_profiles", {c: TEXT for c in ("name", "first_name", "last_name", "bio", "location")},
+    *_cols("user_profiles",
+           {c: TEXT for c in ("name", "first_name", "last_name", "bio", "location", "school_name")},
            key=("user_id",), pk=("user_id",)),
     *_cols("oauth_tokens", {"access_token": TEXT, "refresh_token": TEXT},
            key=("user_id",), pk=("user_id",)),

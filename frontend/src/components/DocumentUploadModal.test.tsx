@@ -29,16 +29,21 @@ vi.mock("@/lib/api", () => {
     uploadDocumentStream: vi.fn(),
     updateDocumentCategory: vi.fn(),
     addCourse: vi.fn(),
+    addCustomCourse: vi.fn(),
+    fetchPublicProfile: vi.fn(async () => ({ school_name: null })),
     onboardingCoursesSearch: vi.fn(async () => ({ courses: [] })),
     getGraph: vi.fn(async () => ({ nodes: [], edges: [], stats: {} })),
   };
 });
 
 import { DocumentUploadModal } from "./DocumentUploadModal";
+import { resetOwnSchoolNameCache } from "@/lib/useOwnSchoolName";
 import { ToastProvider } from "./ToastProvider";
 import {
   uploadDocumentStream,
   addCourse,
+  addCustomCourse,
+  fetchPublicProfile,
   onboardingCoursesSearch,
   getGraph,
   type UploadOutcome,
@@ -577,5 +582,114 @@ describe("DocumentUploadModal folder drops", () => {
     await act(async () => { folder.release(); });
     await new Promise(r => setTimeout(r, 0));
     expect(rowCount()).toBe(0);
+  });
+});
+
+describe("DocumentUploadModal: add the typed text as your own course", () => {
+  beforeEach(() => resetOwnSchoolNameCache());
+  afterEach(() => {
+    vi.mocked(addCustomCourse).mockReset();
+  });
+
+  it("is offered only once a search comes back empty, and adds a private course named by the text", async () => {
+    const user = userEvent.setup();
+    vi.mocked(addCustomCourse).mockResolvedValue({ course_id: "c-own", already_existed: false });
+    renderModal();
+    expect(screen.queryByTestId("upload-modal-course-add-own")).toBeNull();
+    const search = screen.getByTestId("upload-modal-course-search");
+    await user.type(search, "Writing Seminar");
+    const offer = await screen.findByTestId("upload-modal-course-add-own");
+    expect(offer.textContent).toContain("Writing Seminar");
+    await user.click(offer);
+    await waitFor(() =>
+      expect(addCustomCourse).toHaveBeenCalledWith("u1", { course_code: "", course_name: "Writing Seminar" }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("upload-modal-course-add-own")).toBeNull());
+    expect(search).toHaveFocus();
+    expect(await screen.findByText("Added Writing Seminar")).toBeInTheDocument();
+  });
+
+  it("a student who typed their own school is never searched in the catalog, only offered their own course", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchPublicProfile).mockResolvedValueOnce({ school_name: "Tufts" } as never);
+    vi.mocked(addCustomCourse).mockResolvedValue({ course_id: "c-own", already_existed: false });
+    mockedSearch.mockClear();
+    // Only courses of their own: no catalog course that would keep the catalog.
+    render(
+      <ToastProvider>
+        <DocumentUploadModal open userId="u1" courses={[{ ...COURSE, custom: true }]} onClose={() => {}} onComplete={() => {}} />
+      </ToastProvider>,
+    );
+    await waitFor(() => expect(screen.getByLabelText("Course to add")).toBeInTheDocument());
+    await user.type(screen.getByTestId("upload-modal-course-search"), "Ethics");
+    const offer = await screen.findByTestId("upload-modal-course-add-own");
+    expect(offer.textContent).toContain("Ethics");
+    expect(screen.queryByText("No course matches.")).toBeNull();
+    await new Promise(r => setTimeout(r, 300));
+    expect(mockedSearch).not.toHaveBeenCalled();
+    await user.click(offer);
+    await waitFor(() => expect(addCustomCourse).toHaveBeenCalledWith("u1", { course_code: "", course_name: "Ethics" }));
+  });
+
+  it("no typed school and no catalog course still searches the catalog", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchPublicProfile).mockResolvedValueOnce({ school_name: null } as never);
+    mockedSearch.mockClear();
+    render(
+      <ToastProvider>
+        <DocumentUploadModal open userId="u1" courses={[]} onClose={() => {}} onComplete={() => {}} />
+      </ToastProvider>,
+    );
+    await waitFor(() => expect(fetchPublicProfile).toHaveBeenCalled());
+    await user.type(screen.getByTestId("upload-modal-course-search"), "math");
+    await waitFor(() => expect(mockedSearch).toHaveBeenCalled());
+    expect(screen.getByLabelText("Search courses to add")).toBeInTheDocument();
+  });
+
+  it("a typed school with a catalog course enrolled still searches the catalog", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchPublicProfile).mockResolvedValueOnce({ school_name: "Boston University" } as never);
+    mockedSearch.mockClear();
+    renderModal();
+    await waitFor(() => expect(fetchPublicProfile).toHaveBeenCalled());
+    await user.type(screen.getByTestId("upload-modal-course-search"), "math");
+    await waitFor(() => expect(mockedSearch).toHaveBeenCalled());
+    expect(screen.getByLabelText("Search courses to add")).toBeInTheDocument();
+  });
+
+  it("an add that finishes after the modal closed still refreshes the parent, and leaves the new session alone", async () => {
+    const user = userEvent.setup();
+    let finish!: (v: { course_id: string; already_existed: boolean }) => void;
+    vi.mocked(addCustomCourse).mockImplementation(() => new Promise(r => { finish = r; }));
+    const onComplete = vi.fn();
+    const ui = (open: boolean) => (
+      <ToastProvider>
+        <DocumentUploadModal open={open} userId="u1" courses={[COURSE]} onClose={() => {}} onComplete={onComplete} />
+      </ToastProvider>
+    );
+    const { rerender } = render(ui(true));
+    await user.type(screen.getByTestId("upload-modal-course-search"), "Ethics");
+    await user.click(await screen.findByTestId("upload-modal-course-add-own"));
+    rerender(ui(false));
+    rerender(ui(true));
+    await user.type(screen.getByTestId("upload-modal-course-search"), "New query");
+    await act(async () => { finish({ course_id: "c-own", already_existed: false }); });
+    expect(onComplete).toHaveBeenCalledWith([]);
+    expect(screen.getByTestId("upload-modal-course-search")).toHaveValue("New query");
+    expect(screen.queryByText("Added Ethics")).toBeNull();
+  });
+
+  it("is not offered while the search has a match", async () => {
+    const user = userEvent.setup();
+    mockedSearch.mockResolvedValue({ courses: [{ id: "c-9", course_code: "MATH200", course_name: "Calc" }] });
+    try {
+      renderModal();
+      await user.type(screen.getByTestId("upload-modal-course-search"), "math");
+      await screen.findByTestId("upload-modal-course-result-c-9");
+      expect(screen.queryByTestId("upload-modal-course-add-own")).toBeNull();
+    } finally {
+      mockedSearch.mockReset();
+      mockedSearch.mockImplementation(async () => ({ courses: [] }));
+    }
   });
 });

@@ -20,6 +20,7 @@ import { DeleteAccountDialog } from "../settings/DeleteAccountDialog";
 import { QuizV2PrefsSection } from "./QuizV2PrefsSection";
 import { AiPlanSection } from "../settings/AiPlanSection";
 import { SectionHeader } from "../settings/SectionHeader";
+import { SchoolField } from "../settings/SchoolField";
 import { useUser } from "@/context/UserContext";
 import { useFlag } from "@/context/FlagsContext";
 import { showGettingStartedAgain } from "../dashboard/GettingStarted";
@@ -85,6 +86,14 @@ export function Settings() {
   const [previewOpen, setPreviewOpen] = React.useState(false);
   const [preview, setPreview] = React.useState<UserProfile | null>(null);
   const [usernameDraft, setUsernameDraft] = React.useState<string>("");
+  // The typed school (school_name) and the one the profile shows from courses.
+  // `editable`: the student named their own school at onboarding ("My school
+  // isn't listed"); only they get the field (a BU student typing "Boston
+  // University" would lose the catalog). Set at load and kept for the visit,
+  // so clearing it here does not pull the field away mid-edit.
+  const [school, setSchool] = React.useState<{ typed: string | null; fromCourses: string | null; editable: boolean }>(
+    { typed: null, fromCourses: null, editable: false },
+  );
   const [usernameState, setUsernameState] = React.useState<UsernameState>({ status: "idle" });
   const usernameTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -113,6 +122,12 @@ export function Settings() {
           website: s.website || profile?.website || null,
         };
         setSettings(seeded);
+        const typed = profile?.school_name ?? null;
+        setSchool({
+          typed,
+          fromCourses: profile?.school && profile.school !== typed ? profile.school : null,
+          editable: !!typed,
+        });
         confirmedRef.current = { ...seeded };
         setUsernameDraft(seeded.username || "");
         if (seeded.accent_color) {
@@ -448,6 +463,16 @@ export function Settings() {
                   </div>
                 );
               })}
+
+              <SchoolField
+                userId={userId}
+                editable={school.editable}
+                initial={school.typed}
+                fromCourses={school.fromCourses}
+                className={FIELD}
+                onSaving={delta => trackSaving(["school_name"], delta)}
+                onSaved={typed => setSchool(prev => ({ ...prev, typed }))}
+              />
 
               {/* A phone shows the section list as a scrolling row, where a
                   Sign out at its end would be easy to miss. */}

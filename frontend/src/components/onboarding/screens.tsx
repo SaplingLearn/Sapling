@@ -5,15 +5,17 @@
  * screens/Onboarding.tsx). The courses and legal screens live in
  * CourseStep.tsx and LegalStep.tsx.
  */
-import React, { useId, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button, Chip, fieldClass } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/Icon";
 import { CakeArt, FEATURES, TourArt } from "./illustrations";
 import { BirthdayField } from "./BirthdayField";
 import type { Dob } from "./birthdayCalendar";
-import { BETA_LIST_HREF, CONNECTIONS, OTHER_SCHOOLS, type ConnChoices, type ConnKey, type Connection } from "./flow";
+import { CONNECTIONS, type ConnChoices, type ConnKey, type Connection } from "./flow";
 import { PANEL, Screen, ScreenBody, ScreenHead } from "./ScreenHead";
+import { SCHOOL_NAME_MAX } from "./customCourses";
+import type { School } from "./draft";
 
 /** Where the legal contact sends a request about an under-13 account. */
 const CONTACT_EMAIL = "careers@saplinglearn.com";
@@ -236,83 +238,81 @@ export function BirthdayScreen({ dob, blocked, confirming, minor, onDob, onConfi
 /** A school's tile: its logo over its name. */
 const SCHOOL_TILE = cn(
   PANEL,
-  "flex flex-col items-center gap-2.5 px-3 pt-3.5 pb-4 text-base leading-tight",
+  "flex w-full max-w-50 flex-col items-center gap-2.5 px-3 pt-3.5 pb-4 text-base leading-tight",
 );
 const SCHOOL_LOGO = "flex aspect-[16/10] w-full items-center justify-center overflow-hidden rounded-md";
 
-export function SchoolScreen({ school, onSchool, onSignOut }: {
-  school: "" | "bu";
-  onSchool: (v: "bu") => void;
-  onSignOut: () => void;
+export function SchoolScreen({ school, schoolName, onSchool, onSchoolName }: {
+  school: School;
+  schoolName: string;
+  onSchool: (v: "bu" | "other") => void;
+  onSchoolName: (v: string) => void;
 }) {
-  const [missing, setMissing] = useState(false);
-  const panelId = useId();
+  const fieldId = useId();
+  const noteId = useId();
+  const fieldRef = useRef<HTMLInputElement>(null);
+  // Set by a press of "My school isn't listed" (not by a resumed draft), so
+  // the field it reveals takes focus.
+  const [revealed, setRevealed] = useState(0);
+  useEffect(() => {
+    if (revealed) fieldRef.current?.focus();
+  }, [revealed]);
+  const other = school === "other";
   return (
     <Screen>
-      <ScreenHead title="Where do you study?" sub="Tap your school's logo." />
+      <ScreenHead title="Where do you study?" sub="Tap your school's logo, or tell us its name." />
       <ScreenBody className="gap-4.5">
-        <div className="grid w-full max-w-140 grid-cols-3 gap-3.5 max-[720px]:grid-cols-2">
-          <button
-            type="button"
-            data-testid="onboarding-school-bu"
-            className={cn(
-              SCHOOL_TILE,
-              "cursor-pointer font-semibold text-text [transition:border-color_var(--dur-fast)_var(--ease),background_var(--dur-fast)_var(--ease),transform_var(--dur-fast)_var(--ease)]",
-              "hover:-translate-y-0.5 hover:border-border-strong aria-pressed:border-accent aria-pressed:bg-accent-soft",
-            )}
-            aria-pressed={school === "bu"}
-            onClick={() => onSchool("bu")}
-          >
-            <div className={SCHOOL_LOGO}>
-              <img src="/art/onboarding/schools/bu-t.png" alt="" className="block h-[52%] w-auto max-w-[90%] object-contain" />
-            </div>
-            Boston University
-          </button>
-          {OTHER_SCHOOLS.map(([name, logo, h]) => (
-            // Not yet open: the name keeps a full-strength token (no opacity
-            // on text, WCAG AA); only the school's logo is faded and greyed.
-            <div key={name} data-soon="" className={cn(SCHOOL_TILE, "bg-bg-subtle font-medium text-text-muted shadow-none")}>
-              <div className={SCHOOL_LOGO}>
-                <img
-                  src={`/art/onboarding/schools/${logo}`}
-                  alt=""
-                  className="block w-auto max-w-full object-contain opacity-45 grayscale"
-                  style={{ height: h }}
-                />
-              </div>
-              {name}
-              <Chip>Coming soon</Chip>
-            </div>
-          ))}
-        </div>
+        <button
+          type="button"
+          data-testid="onboarding-school-bu"
+          className={cn(
+            SCHOOL_TILE,
+            "cursor-pointer font-semibold text-text [transition:border-color_var(--dur-fast)_var(--ease),background_var(--dur-fast)_var(--ease),transform_var(--dur-fast)_var(--ease)]",
+            "hover:-translate-y-0.5 hover:border-border-strong aria-pressed:border-accent aria-pressed:bg-accent-soft",
+          )}
+          aria-pressed={school === "bu"}
+          onClick={() => onSchool("bu")}
+        >
+          <div className={SCHOOL_LOGO}>
+            <img src="/art/onboarding/schools/bu-t.png" alt="" className="block h-[52%] w-auto max-w-[90%] object-contain" />
+          </div>
+          Boston University
+        </button>
         <Button
           variant="link"
           data-testid="onboarding-school-missing"
-          aria-expanded={missing}
-          aria-controls={panelId}
-          onClick={() => setMissing(m => !m)}
+          aria-pressed={other}
+          onClick={() => {
+            onSchool("other");
+            setRevealed(n => n + 1);
+          }}
         >
           My school isn&apos;t listed
         </Button>
-        <div id={panelId} aria-live="polite" className="w-full max-w-140">
-          {missing && (
-            <div
-              // It opens under the tiles, where a short window has no room: bring it into view.
-              ref={el => el?.scrollIntoView?.({ block: "nearest" })}
-              className={cn(PANEL, "flex flex-col gap-3 px-5 py-4 text-center")}
-              data-testid="onboarding-school-missing-panel"
-            >
-              <p className={EXPLAIN_BODY}>
-                Sapling is open to Boston University students for now. Join the beta list to hear when it
-                opens to more schools.
-              </p>
-              <div className="flex flex-wrap justify-center gap-2.5">
-                <a data-testid="onboarding-beta-link" className="btn btn--primary" href={BETA_LIST_HREF}>Join the beta list</a>
-                <Button data-testid="onboarding-school-sign-out" onClick={onSignOut}>Sign out</Button>
-              </div>
-            </div>
-          )}
-        </div>
+        {other && (
+          <div
+            // It opens under the tile, where a short window has no room: bring it into view.
+            ref={el => el?.scrollIntoView?.({ block: "nearest" })}
+            className="flex w-full max-w-110 flex-col gap-2"
+          >
+            <label htmlFor={fieldId} className={NAME_LABEL}>Your school&apos;s name</label>
+            <input
+              ref={fieldRef}
+              id={fieldId}
+              data-testid="onboarding-school-name"
+              className={NAME_FIELD}
+              value={schoolName}
+              maxLength={SCHOOL_NAME_MAX}
+              autoComplete="organization"
+              aria-describedby={noteId}
+              placeholder="Like University of Michigan"
+              onChange={e => onSchoolName(e.target.value)}
+            />
+            <p id={noteId} className={cn(NOTE, "text-left")} data-testid="onboarding-school-name-note">
+              You&apos;ll type in your own courses next. They&apos;re private to you.
+            </p>
+          </div>
+        )}
       </ScreenBody>
     </Screen>
   );

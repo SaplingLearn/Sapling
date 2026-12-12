@@ -7,11 +7,13 @@ import { CustomSelect } from "./CustomSelect";
 import { SearchField } from "@/components/ui/SearchField";
 import { useOverlayBehaviour } from "./Dialog";
 import { useLatestRequest } from "@/lib/useLatestRequest";
+import { showCatalog, useOwnSchoolName } from "@/lib/useOwnSchoolName";
 import { useToast } from "./ToastProvider";
 import {
   uploadDocumentStream,
   updateDocumentCategory,
   addCourse,
+  addCustomCourse,
   onboardingCoursesSearch,
   type EnrolledCourse,
   type OnboardingCourse,
@@ -118,6 +120,9 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   const [dragging, setDragging] = React.useState(false);
   const [courseQuery, setCourseQuery] = React.useState("");
   const [courseResults, setCourseResults] = React.useState<OnboardingCourse[]>([]);
+  // The (trimmed) query the results answer: "add it as your own course" is
+  // offered only once the search for what is in the box has come back empty.
+  const [courseResultsFor, setCourseResultsFor] = React.useState<string | null>(null);
   const [addingCourse, setAddingCourse] = React.useState(false);
   // Courses added inline this session (#186). `courses` is a read-only prop
   // the parent only refreshes via onComplete (fired at done/close), so a
@@ -143,6 +148,9 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   // lands in the next session.
   const session = React.useRef(0);
 
+  // Unmounting ends the session too: a late add then only refreshes the parent.
+  React.useEffect(() => () => { session.current++; }, []);
+
   React.useEffect(() => {
     if (!open) {
       session.current++;
@@ -151,26 +159,34 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
       setItems([]);
       setCourseQuery("");
       setCourseResults([]);
+      setCourseResultsFor(null);
       setExtraCourses([]);
+      // An add still running belongs to the closed session (it checks the token).
+      setAddingCourse(false);
     }
   }, [open, abortAll]);
 
   // Latest query wins (#769): an older in-flight search must not land after
   // a newer one and replace its results.
   const courseSearchReq = useLatestRequest();
+  // A student who typed their own school never searches the catalog here: what
+  // they type is offered as their own course. Unknown = the catalog, as before.
+  const ownSchool = !showCatalog(useOwnSchoolName(userId, open), courses);
   React.useEffect(() => {
     const run = courseSearchReq.begin();
-    if (!courseQuery.trim()) { setCourseResults([]); return; }
+    const q = courseQuery.trim();
+    if (!q || ownSchool) { setCourseResults([]); setCourseResultsFor(null); return; }
     const t = setTimeout(() => {
       onboardingCoursesSearch(courseQuery)
-        .then(r => { if (run.isCurrent()) setCourseResults(r.courses ?? []); })
-        .catch(() => { if (run.isCurrent()) setCourseResults([]); });
+        .then(r => { if (run.isCurrent()) { setCourseResults(r.courses ?? []); setCourseResultsFor(q); } })
+        // A failed search offers no "add as your own" either: it may well be listed.
+        .catch(() => { if (run.isCurrent()) { setCourseResults([]); setCourseResultsFor(null); } });
     }, 200);
     return () => {
       clearTimeout(t);
       courseSearchReq.cancel();
     };
-  }, [courseQuery, courseSearchReq]);
+  }, [courseQuery, courseSearchReq, ownSchool]);
 
   const allCourses = React.useMemo<CourseOption[]>(() => {
     const seen = new Set(courses.map(c => c.course_id));
@@ -330,7 +346,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
     setAddingCourse(true);
     try {
       const resp = await addCourse(userId, course.id);
-      toast.success(`Added ${course.course_code}`);
+      toast.success(`Added ${course.course_code || course.course_name}`);
       setCourseQuery("");
       setCourseResults([]);
       // Parent refreshes courses via onComplete (fired at done/close), so
@@ -346,9 +362,50 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
     }
   };
 
+  // "Add <typed text> as your own course": private to the student, typed text as its name.
+  // Focus moves once the add has rendered (focusAfterOwnAdd): the offer that
+  // was pressed is gone, and at the inline-add limit so is the search field.
+  const [focusAfterOwnAdd, setFocusAfterOwnAdd] = React.useState(0);
+  const addOwnCourseInline = async (name: string) => {
+    const at = session.current;
+    setAddingCourse(true);
+    try {
+      const resp = await addCustomCourse(userId, { course_code: "", course_name: name });
+      if (session.current !== at) {
+        // The modal closed (or reopened) while it ran: the course exists now,
+        // so the parent still refreshes, but this session's fields are not touched.
+        onComplete([]);
+        return;
+      }
+      toast.success(resp.already_existed ? `${name} is already in your courses` : `Added ${name}`);
+      setCourseQuery("");
+      setCourseResults([]);
+      setCourseResultsFor(null);
+      const courseId = resp.course_id;
+      setExtraCourses(prev => prev.some(c => c.course_id === courseId)
+        ? prev
+        : [...prev, { course_id: courseId, course_code: "", course_name: name }]);
+      setFocusAfterOwnAdd(n => n + 1);
+    } catch (err) {
+      if (session.current === at) toast.error(humanizeError(err, "Couldn't add that course. Try again."));
+    } finally {
+      if (session.current === at) setAddingCourse(false);
+    }
+  };
+  const courseSearchRef = React.useRef<HTMLInputElement | null>(null);
+  const ownCourseName = courseQuery.trim();
+  const offerOwnCourse = ownCourseName.length > 0
+    && (ownSchool || (courseResultsFor === ownCourseName && courseResults.length === 0));
+
   // Dialog's modal engine: portal readiness, scroll lock, focus in and
   // back out, Escape and the Tab trap, with this modal's own chrome.
   const { mounted, panelRef, onKeyDown: onOverlayKeyDown } = useOverlayBehaviour({ open, onClose: handleClose });
+
+  React.useEffect(() => {
+    if (!focusAfterOwnAdd) return;
+    // The search field if it is still drawn, else the panel itself.
+    (courseSearchRef.current ?? panelRef.current)?.focus();
+  }, [focusAfterOwnAdd, panelRef]);
 
   const allFinished = items.length > 0 && items.every(i => i.status !== "uploading" && i.status !== "pending");
 
@@ -436,11 +493,12 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
               <div className="label-micro mb-1.5">+ Add a course</div>
               <SearchField
                 testid="upload-modal-course-search"
-                label="Search courses to add"
+                inputRef={courseSearchRef}
+                label={ownSchool ? "Course to add" : "Search courses to add"}
                 size="sm"
                 value={courseQuery}
                 onChange={setCourseQuery}
-                placeholder="Search a course to add"
+                placeholder={ownSchool ? "Type a course's name" : "Search a course to add"}
               />
               {courseResults.length > 0 && (
                 <div className="mt-1.5 border border-border rounded-sm max-h-35 overflow-y-auto">
@@ -452,12 +510,30 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
                       onClick={() => addCourseInline(c)}
                       className="w-full py-[7px] px-3 text-sm flex justify-between items-center border-b border-b-border text-left"
                     >
-                      <span><strong>{c.course_code}</strong> · {c.course_name}</span>
+                      <span>{c.course_code && <><strong>{c.course_code}</strong> · </>}{c.course_name}</span>
                       <Icon name="plus" size={12} />
                     </button>
                   ))}
                 </div>
               )}
+              {/* Always mounted, so the offer is read out when it appears. */}
+              <div aria-live="polite">
+                {offerOwnCourse && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-text-muted">
+                    {!ownSchool && <span>No course matches.</span>}
+                    <button
+                      type="button"
+                      data-testid="upload-modal-course-add-own"
+                      className="btn btn--sm"
+                      disabled={addingCourse}
+                      onClick={() => void addOwnCourseInline(ownCourseName)}
+                    >
+                      <Icon name="plus" size={12} /> Add &ldquo;{ownCourseName}&rdquo; as your own course
+                    </button>
+                    <span className="text-xs">Only you will see it.</span>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

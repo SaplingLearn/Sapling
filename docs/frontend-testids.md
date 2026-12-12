@@ -201,10 +201,9 @@ Signed in only (2026-11-12): the middleware gates `/onboarding` like the shell.
 | `onboarding-blocked` / `onboarding-blocked-title` | the under-13 panel and its focused title |
 | `onboarding-blocked-sign-out` | the under-13 panel's "Sign out" |
 | `onboarding-school-bu` | the Boston University tile |
-| `onboarding-school-missing` | "My school isn't listed" (`aria-expanded`) |
-| `onboarding-school-missing-panel` | its answer: open to BU for now, the beta list, sign out |
-| `onboarding-beta-link` | "Join the beta list" (to the landing's `#newsletter`) |
-| `onboarding-school-sign-out` | the school panel's "Sign out" |
+| `onboarding-school-missing` | "My school isn't listed" (`aria-pressed`): picks another school and reveals the name field |
+| `onboarding-school-name` | "Your school's name" (focused when revealed); Next needs it non-empty. Saved as `school_name` |
+| `onboarding-school-name-note` | the line under it: the student types their own courses, private to them |
 | `onboarding-year-${year}` | one year choice (`freshman` … `other`) |
 | `onboarding-course-search` | course search field (Enter adds the top result) |
 | `onboarding-course-result-${course.id}` | one course search result |
@@ -212,7 +211,12 @@ Signed in only (2026-11-12): the middleware gates `/onboarding` like the shell.
 | `onboarding-course-search-error` / `onboarding-course-search-retry` | a failed search's message and its "Try again" |
 | `onboarding-course-search-empty` | "No courses match" (a search that worked and found nothing) |
 | `onboarding-course-search-status` | visually hidden live line with each search's outcome |
-| `onboarding-courses-later` | "My courses aren't listed — I'll add them later" (`aria-pressed`); saves no courses |
+| `onboarding-custom-course-toggle` | "Add a course that isn't listed" (`aria-expanded`), a Boston University student's way to the typed-course form (another school's student has the form open and no catalog search) |
+| `onboarding-custom-course-code` / `onboarding-custom-course-name` / `onboarding-custom-course-add` | the typed-course form (`components/CustomCourseForm.tsx`): code (optional), name, Add (Enter in either field adds). A typed course joins the picked list with a "Private" chip and an id `custom:<code>/<name>` (each part lowercased and URI-encoded); the save sends it in `custom_courses`, not `course_ids` |
+| `onboarding-custom-course-status` | the form's live line ("Added …", "You've added … already") |
+| `onboarding-courses-full` | live line under the add controls, empty until the picked list holds 20 courses (catalog and typed together): then it says so, unpicked results and the form's Add are disabled, and removing still works |
+| `onboarding-custom-course-private-note` | another school's note: courses added are private to the student |
+| `onboarding-courses-later` | "I'll add my courses later" (`aria-pressed`); saves no courses |
 | `onboarding-courses-later-note` | where to add them afterwards |
 | `onboarding-legal-body` | the Terms / Privacy document (scrollable region) |
 | `onboarding-legal-updated` | its "Last updated" date (the version accepted) |
@@ -253,6 +257,7 @@ With flag `guided_onboarding` on, the two explainer screens ("Your notes become 
 | `upload-modal-folder-input` | the hidden `webkitdirectory` input (use `setInputFiles(dir)`) |
 | `upload-modal-course-search` | "+ Add a course" search input |
 | `upload-modal-course-result-{courseId}` | a course search result |
+| `upload-modal-course-add-own` | "Add "<typed text>" as your own course", offered once the search for the typed text came back empty; makes a private course named by the text (`POST /api/graph/{uid}/courses/custom`) |
 | `upload-modal-file-row-{idx}` | a queued file row |
 | `upload-modal-file-remove-{idx}` | remove that row |
 | `upload-modal-file-reanalyze-{idx}` | "Re-analyze" (processed rows) |
@@ -738,6 +743,8 @@ never collide in the DOM.
 | `dashboard-course-row` | a course row button inside the key (click: zoom to the course, again to zoom out); carries `data-course-id` |
 | `dashboard-course-code` | a course row's code/name label inside the key — repeated per course with **no suffix** (deliberate deviation from the suffix rule above: journeys select a row by seeded content, `getByTestId(…).filter({ hasText })`, so no per-row identity is exposed) |
 | `dashboard-courses-manage` | the "Manage →" link in the "Courses" header of the course list (right column's mastery card) that opens the Courses & Semesters hub (the hub's own semester tabs are plain text buttons — journeys select them by role/name, e.g. "All semesters" / "Fall 2025") |
+| `manage-courses-search` / `manage-courses-add-term` | the Courses & Semesters hub's catalog search and its "Adding to <term>" line (`ManageCoursesModal.tsx`) |
+| `manage-courses-custom-code` / `manage-courses-custom-name` / `manage-courses-custom-add` / `manage-courses-custom-status` | the hub's "Add your own course" form (`components/CustomCourseForm.tsx`; "Add course"): a private course, `POST /api/graph/{uid}/courses/custom` into the add term. An own course's row reads "Private to you" |
 | `dashboard-resume-{sessionId}` | Today's plan session item — deep-links to `/learn?resume={sessionId}` (#164), suffixed with the session's own id per the stable-domain-id rule |
 | `dashboard-today-column` / `dashboard-streak` / `dashboard-plan` / `dashboard-mastery` | the sidebar layout's right column and its three cards (`dashboard/TodayColumn.tsx`) |
 | `dashboard-plan-progress` | the plan's "N of M done today" line |
@@ -1703,6 +1710,7 @@ no analytics).
 | --- | --- |
 | `settings-tab-${tab}` | a row of the section list on the left (`components/settings/SettingsNav.tsx`) — `tab` is the fixed key: `profile` / `cosmetics` / `preferences` / `notifications` / `plan` / `data` (in-page buttons on `/settings`, links to `/settings?tab=…` on `/settings/connections`), plus `connections`, the link to `/settings/connections` |
 | `settings-sign-out` | "Sign out" at the foot of the section list (hidden on a phone, where the Profile section shows its own) |
+| `settings-school-name` | Profile's "School" field (`components/settings/SchoolField.tsx`): the school the student typed, saved on blur as `school_name` through `PATCH /api/profile/{id}` (emptied = null); a school that comes from the student's courses is its placeholder |
 | `settings-save-status` | the one status line in the top bar: "Changes save automatically", or "Saving…" while any field's save is in flight |
 | `settings-layout` / `settings-font-size` / `settings-visibility` | a Preferences row's pick-one pill (`ui/Toggle`); each option is `${testid}-${value}` (`settings-font-size-large`, `settings-visibility-private`) |
 | `settings-getting-started-show` | Preferences' last row, "Getting started" (flag `guided_onboarding`; absent with it off): "Show again" clears what this device remembers for this student about the dashboard's Getting started card and the tours (closed, celebrated, Calendar seen, pointer shown), then goes to `/dashboard` |

@@ -12,7 +12,7 @@ from functools import partial
 from starlette.concurrency import run_in_threadpool
 
 from db.async_connection import apage_all
-from db.connection import page_all, rpc, table
+from db.connection import is_unique_violation, page_all, pg_quote_value, rpc, table
 from db.scope import runs_as_service
 from learning import bkt, evidence_replay
 from learning.evidence import (
@@ -83,6 +83,7 @@ def _reshape_enrollment(r: dict) -> dict:
             "course_name": course.get("course_name", ""),
             "department": course.get("department", ""),
             "description": course.get("description"),
+            "owner_user_id": course.get("owner_user_id"),
             # Free-text school retired in the academics split; school_id is unpopulated.
             "school": "",
         },
@@ -92,7 +93,8 @@ def _reshape_enrollment(r: dict) -> dict:
 _ENROLLED_COURSES_SELECT = (
     "id,offering_id,color,nickname,enrolled_at,"
     "course_offerings!inner(course_id,"
-    "courses!inner(course_code,course_name,department,description),terms!inner(label))"
+    "courses!inner(course_code,course_name,department,description,owner_user_id),"
+    "terms!inner(label))"
 )
 
 
@@ -410,10 +412,72 @@ def _skill_node_ids(graph: dict) -> list[str]:
     return [n["id"] for n in graph["nodes"] if not n.get("is_subject_root") and n.get("id")]
 
 
-def get_graph(user_id: str, semester: str | None = None, *, skill: bool = False) -> dict:
+#: Course ids per `in.(…)` read in :func:`_catalog_course_ids`.
+_OWNER_READ_BATCH = 50
+
+
+def _catalog_course_ids(course_ids: set[str]) -> set[str] | None:
+    """Of ``course_ids``, the catalog ones (no `owner_user_id`); None when the
+    read failed. Read as the service role: under a student's token RLS hides
+    other students' typed courses, which must read as owned, not as absent."""
+    from db.scope import service_scope
+
+    ids = sorted(c for c in course_ids if c)
+    catalog: set[str] = set()
+    try:
+        with service_scope():
+            for i in range(0, len(ids), _OWNER_READ_BATCH):
+                batch = ids[i:i + _OWNER_READ_BATCH]
+                rows = table("courses").select(
+                    "id,owner_user_id",
+                    filters={"id": f"in.({','.join(pg_quote_value(c) for c in batch)})"},
+                ) or []
+                catalog |= {r["id"] for r in rows if r.get("id") and not r.get("owner_user_id")}
+    except Exception:  # noqa: BLE001 — fail closed: only confirmed catalog courses show
+        logger.warning("graph: course owner read failed; showing confirmed catalog courses only",
+                       exc_info=True)
+        return None
+    return catalog
+
+
+def _without_owned_courses(enrolled_courses: list[dict], nodes: list) -> tuple[list[dict], list]:
+    """The enrolled courses and nodes with every course the student typed
+    (`courses.owner_user_id`, services/custom_courses.py) left out: what a
+    graph shows anyone but its owner. Edges follow the nodes.
+
+    Ownership is read for the courses the NODES (and enrollments) name, not
+    taken from the enrollments alone: a dropped typed course keeps its nodes
+    (`delete_course`), and a failed enrollment read is []. A failed owner read
+    shows only courses confirmed catalog (by the enrollment embed); a node
+    with no course is no course's and stays."""
+    nodes = nodes or []
+    named: set[str] = {
+        cid for cid in [*(n.get("course_id") for n in nodes),
+                        *(c.get("course_id") for c in enrolled_courses)]
+        if isinstance(cid, str) and cid
+    }
+    catalog = _catalog_course_ids(named) if named else set()
+    if catalog is None:
+        catalog = {
+            c.get("course_id") for c in enrolled_courses
+            if isinstance(c.get("courses"), dict) and "owner_user_id" in c["courses"]
+            and not c["courses"].get("owner_user_id")
+        }
+    return (
+        [c for c in enrolled_courses if c.get("course_id") in catalog],
+        [n for n in nodes if n.get("course_id") is None or n.get("course_id") in catalog],
+    )
+
+
+def get_graph(
+    user_id: str, semester: str | None = None, *, skill: bool = False,
+    others_view: bool = False,
+) -> dict:
     """The student's graph. `skill` (the graph route always asks for it) adds
     each concept's learner-model skill; internal readers leave it off and skip
-    the learner-state read."""
+    the learner-state read. `others_view`: the graph as shown or sent for
+    someone other than its owner (rooms, matching), so the courses the student
+    typed themselves, private to them, and their concepts are left out."""
     ensure_user_exists(user_id)
     enrolled_courses = _user_enrolled_courses(user_id)
     allowed_course_ids = _semester_course_ids(user_id, semester)
@@ -421,6 +485,8 @@ def get_graph(user_id: str, semester: str | None = None, *, skill: bool = False)
         table("graph_nodes").select("*", filters={"user_id": f"eq.{user_id}"}),
         allowed_course_ids,
     )
+    if others_view:
+        enrolled_courses, nodes = _without_owned_courses(enrolled_courses, nodes)
     edges_raw = table("graph_edges").select("*", filters={"user_id": f"eq.{user_id}"})
     event_rows = _node_events(nodes, user_id)
     week_deltas = _week_deltas(event_rows, _week_cutoff())
@@ -726,6 +792,9 @@ def _course_entry(group: tuple[str, dict, list[str], list[str]], node_count: int
         "department": course.get("department", ""),
         # the catalog's one-line blurb (courses.description; plaintext catalog data)
         "description": (course.get("description") or "").strip() or None,
+        # A course the student typed themselves (services/custom_courses.py):
+        # private to them; its code may be "".
+        "custom": bool(course.get("owner_user_id")),
         "color": r.get("color"),
         "nickname": r.get("nickname"),
         "term": r.get("term", ""),
@@ -785,9 +854,14 @@ def add_course(
     already-existed path: ``resolve_offering``'s conflict retry (migration
     0036) makes a lost create race land on the winner's offering.
     """
-    # Verify the abstract course exists in the catalog
-    course_check = table("courses").select("id", filters={"id": f"eq.{course_id}"})
-    if not course_check:
+    # Verify the abstract course exists in the catalog. Another student's
+    # owned course (services/custom_courses.py) answers exactly like an
+    # unknown id: it is theirs alone, and its existence is not ours to tell.
+    course_check = table("courses").select(
+        "id,owner_user_id", filters={"id": f"eq.{course_id}"},
+    )
+    owner = (course_check or [{}])[0].get("owner_user_id")
+    if not course_check or (owner and owner != user_id):
         return {"course_id": course_id, "error": "Course not found in catalog"}
 
     from services.academics import (
@@ -832,13 +906,31 @@ def add_course(
     if not offering_id:
         return {"course_id": course_id, "error": "No term available to enroll into"}
 
-    table("enrollments").insert({
-        "id": str(uuid.uuid4()),
-        "user_id": user_id,
-        "offering_id": offering_id,
-        "color": color,
-        "nickname": nickname,
-    })
+    try:
+        table("enrollments").insert({
+            "id": str(uuid.uuid4()),
+            "user_id": user_id,
+            "offering_id": offering_id,
+            "color": color,
+            "nickname": nickname,
+        })
+    except Exception as exc:
+        # UNIQUE (user_id, offering_id): a concurrent add of the same course
+        # (two tabs, a double click) enrolled first. That is this request's
+        # outcome too, answered as the no-retake path answers it.
+        if not is_unique_violation(exc):
+            raise
+        existing = table("enrollments").select(
+            "id", filters={"user_id": f"eq.{user_id}", "offering_id": f"eq.{offering_id}"},
+            limit=1,
+        )
+        if not existing:
+            raise
+        return {
+            "course_id": course_id,
+            "already_existed": True,
+            "term": (term_for_offering(offering_id) or {}).get("label", ""),
+        }
     _refresh_course_context(offering_id, user_id)
     return {"course_id": course_id, "already_existed": False}
 

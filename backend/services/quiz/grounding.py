@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 from db.connection import table
 from services import events_service, grounding
+from services.custom_courses import chunk_partition
 from services.quiz_v2 import RecentQuestion
 from services.rag_service import format_rag_context
 
@@ -62,7 +63,7 @@ def _course_row(course_id: str | None) -> CourseRow:
         return CourseRow()
     try:
         rows = table("courses").select(
-            "course_code,course_name", filters={"id": f"eq.{course_id}"}, limit=1
+            "course_code,course_name,id,owner_user_id", filters={"id": f"eq.{course_id}"}, limit=1
         )
     except Exception:
         logger.warning(
@@ -74,7 +75,9 @@ def _course_row(course_id: str | None) -> CourseRow:
         return CourseRow(failed=True)
     row = rows[0] if rows else {}
     return CourseRow(
-        code=(row.get("course_code") or None),
+        # The chunk partition (`custom_courses.chunk_partition`): the BU code,
+        # or a typed course's own ``custom:<id>``, never its typed code.
+        code=chunk_partition({"id": course_id, **row}) if row else None,
         name=(row.get("course_name") or None),
     )
 

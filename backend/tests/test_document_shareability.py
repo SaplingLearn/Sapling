@@ -193,7 +193,8 @@ class TestRouteWiring:
         assert decide.call_args.args == ("user-1",)
         kwargs = dict(decide.call_args.kwargs)
         screen = kwargs.pop("screen")
-        assert kwargs == {"shareability": "completed_work", "confidence": 0.42}
+        assert kwargs == {"shareability": "completed_work", "confidence": 0.42,
+                          "private_course": False}
         # The share screen always reaches the decision (services/share_screen.py).
         assert screen is not None
 

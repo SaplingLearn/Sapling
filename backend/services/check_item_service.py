@@ -180,6 +180,7 @@ from learning.params import (
 )
 from services.academics import course_offering_ids
 from services.chunk_visibility import COURSE_MATERIAL, SHARED, _share_flags, decide_visibility
+from services.custom_courses import offering_is_owned
 from services.chunker import chunk_document
 from services.encryption import (
     ENCRYPTED_COLUMNS,
@@ -1779,7 +1780,8 @@ def chunks_for_document(document_id: str) -> list[dict]:
 #: decide, and a block stored at upload would not survive a later loosening of
 #: the screen's rules (services/share_screen.py: a stored reason always wins).
 SOURCE_DOCUMENT_COLUMNS = (
-    "id,user_id,shareability,shareability_confidence,share_block_reason,extracted_text,index_status"
+    "id,user_id,shareability,shareability_confidence,share_block_reason,extracted_text,index_status,"
+    "offering_id"
 )
 
 
@@ -1802,6 +1804,8 @@ def document_is_item_source(row: dict) -> bool:
             shareability=row.get("shareability"),
             confidence=row.get("shareability_confidence"),
             screen=screen,
+            # The indexer's own rule: a course a student typed is private.
+            private_course=offering_is_owned(row.get("offering_id")),
         )
         == SHARED
     )

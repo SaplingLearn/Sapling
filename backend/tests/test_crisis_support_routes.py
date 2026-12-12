@@ -1913,6 +1913,9 @@ NOT_SCREENED: dict[str, str] = {
     "quiz POST /attempts/{attempt_id}/answer": "graded deterministically; owner decision (docs)",
     "quiz POST /submit": "the chosen options' labels, not text",
     "graph POST /{user_id}/courses": "a course colour",
+    "graph POST /{user_id}/courses/custom": (
+        "a typed course code and name: a course label like add-course's nickname; no model here"
+    ),
     "graph PATCH /{user_id}/courses/{course_id}/color": "a course colour",
     "graph POST /{user_id}/nodes": "adds a concept to the map; no model",
     "graph PATCH /{user_id}/nodes/{node_id}/color": "a concept colour",

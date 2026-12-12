@@ -300,6 +300,10 @@ export interface UserProfile {
   majors: string[];
   minors: string[];
   school: string | null;
+  /** The school the student typed (onboarding or Settings), when they are not
+   * at a school Sapling knows. Only on the student's own profile; also what
+   * PATCH /api/profile/{id} takes to change it (null or "" clears it). */
+  school_name?: string | null;
   roles: UserRole[];
   featured_achievements: UserAchievement[];
   equipped_cosmetics: EquippedCosmetics;
@@ -388,7 +392,10 @@ export interface GradebookSummary {
 // from GPA math); `credits` is null when the offering doesn't declare any.
 export interface GpaCourseRow {
   course_id: string;
+  /** "" for a course the student typed with no code: show course_name then. */
   course_code: string;
+  /** Not sent by every backend yet; the fallback label when there is no code. */
+  course_name?: string;
   semester: string;
   credits: number | null;
   percent: number | null;

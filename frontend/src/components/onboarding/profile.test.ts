@@ -64,6 +64,21 @@ describe('saveProfile', () => {
     expect(submitOnboardingProfile.mock.calls[1][0]).toMatchObject({ course_ids: [], under_18: true });
   });
 
+  it('sends typed courses apart from catalog ids, and the school name only for another school', async () => {
+    submitOnboardingProfile.mockResolvedValue({ ok: true });
+    const own = { id: 'custom:x', course_code: '', course_name: 'Writing Seminar', custom: true as const };
+    await saveProfile({ userId: 'u1', draft: { ...draft, school: 'bu', schoolName: 'Ignored', courses: [...draft.courses, own] }, under18: false });
+    expect(submitOnboardingProfile.mock.calls[0][0]).toMatchObject({
+      course_ids: ['c1'], custom_courses: [{ course_code: '', course_name: 'Writing Seminar' }], school_name: null,
+    });
+    await saveProfile({ userId: 'u1', draft: { ...draft, school: 'other', schoolName: '  Univ  of Michigan ', courses: [own] }, under18: false });
+    expect(submitOnboardingProfile.mock.calls[1][0]).toMatchObject({
+      course_ids: [], custom_courses: [{ course_code: '', course_name: 'Writing Seminar' }], school_name: 'Univ of Michigan',
+    });
+    await saveProfile({ userId: 'u1', draft: { ...draft, school: 'other', schoolName: 'Tufts', courses: [own], coursesLater: true }, under18: false });
+    expect(submitOnboardingProfile.mock.calls[2][0]).toMatchObject({ course_ids: [], custom_courses: [], school_name: 'Tufts' });
+  });
+
   it(`gives up after ${SAVE_TIMEOUT_MS / 1000} s, and aborts the request`, async () => {
     vi.useFakeTimers();
     let signal: AbortSignal | undefined;

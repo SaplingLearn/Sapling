@@ -518,33 +518,116 @@ describe("Onboarding: screens", () => {
     await waitFor(() => expect(signOut).toHaveBeenCalled());
   });
 
-  it("a school that isn't listed gets an honest answer, the beta list and a way out", async () => {
+  it("a school that isn't listed is named in a field, and Next needs the name", async () => {
     seedDraft("user_a", { ...AT_CONNECT, school: "", screen: 2, done: [0] });
     render(<Onboarding />);
     await screen.findByText("Where do you study?");
-    const toggle = screen.getByTestId("onboarding-school-missing");
+    // No beta list and no coming-soon tiles any more.
+    expect(document.querySelectorAll("[data-soon]")).toHaveLength(0);
+    expect(screen.queryByText(/open to Boston University students/)).toBeNull();
+    expect(screen.queryByTestId("onboarding-school-name")).toBeNull();
+    const missing = screen.getByTestId("onboarding-school-missing");
+    expect(missing.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(missing);
+    expect(missing.getAttribute("aria-pressed")).toBe("true");
+    const field = screen.getByTestId("onboarding-school-name");
+    expect(field).toHaveFocus();
+    expect(screen.getByLabelText("Your school's name")).toBe(field);
+    expect(continueBtn().disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "   " } });
+    expect(continueBtn().disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "University of Michigan" } });
+    expect(continueBtn().disabled).toBe(false);
+    // Boston University again hides the field, and is enough on its own.
+    fireEvent.click(screen.getByTestId("onboarding-school-bu"));
+    expect(screen.queryByTestId("onboarding-school-name")).toBeNull();
+    expect(continueBtn().disabled).toBe(false);
+  });
+
+  it("a student at another school types their courses, and the save sends them with the school", async () => {
+    seedDraft("user_a", {
+      ...AT_CONNECT, school: "other", schoolName: "  University of Michigan ", courses: [],
+      screen: COURSES_SCREEN, done: [0, 1, 2],
+    });
+    submitOnboardingProfile.mockResolvedValue({ ok: true, courses_linked: 2 });
+    render(<Onboarding />);
+    await screen.findByText("What are you taking this term?");
+    // No catalog: the form is all there is, and it says the courses are private.
+    expect(screen.queryByTestId("onboarding-course-search")).toBeNull();
+    expect(screen.getByTestId("onboarding-custom-course-private-note").textContent).toContain("private to you");
+    expect(continueBtn().disabled).toBe(true);
+    const code = screen.getByTestId("onboarding-custom-course-code");
+    const name = screen.getByTestId("onboarding-custom-course-name");
+    fireEvent.change(code, { target: { value: "CHEM 130" } });
+    fireEvent.change(name, { target: { value: "General Chemistry" } });
+    fireEvent.click(screen.getByTestId("onboarding-custom-course-add"));
+    expect(screen.getByTestId("onboarding-custom-course-status").textContent).toBe("Added CHEM 130.");
+    await waitFor(() => expect(code).toHaveFocus());
+    expect((name as HTMLInputElement).value).toBe("");
+    // Enter adds too, and does not leave the screen; a course needs no code.
+    fireEvent.change(name, { target: { value: "Writing Seminar" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    await waitFor(() => expect((name as HTMLInputElement).value).toBe(""));
+    expect(heading().textContent).toBe("What are you taking this term?");
+    // The same course again is not added twice.
+    fireEvent.change(code, { target: { value: "chem  130" } });
+    fireEvent.change(name, { target: { value: "general chemistry" } });
+    fireEvent.click(screen.getByTestId("onboarding-custom-course-add"));
+    await waitFor(() => expect(screen.getByTestId("onboarding-custom-course-status").textContent).toContain("already"));
+    const picked = screen.getByTestId("onboarding-courses-picked");
+    expect(picked.querySelectorAll("li")).toHaveLength(2);
+    expect(screen.getByLabelText("Remove Writing Seminar")).toBeTruthy();
+    expect(continueBtn().disabled).toBe(false);
+    for (let i = 0; i < 3; i++) fireEvent.click(continueBtn());
+    await agreeToLegal();
+    fireEvent.click(continueBtn());
+    await waitFor(() => expect(submitOnboardingProfile).toHaveBeenCalled());
+    const body = submitOnboardingProfile.mock.calls[0][0];
+    expect(body.course_ids).toEqual([]);
+    expect(body.school_name).toBe("University of Michigan");
+    expect(body.custom_courses).toEqual([
+      { course_code: "CHEM 130", course_name: "General Chemistry" },
+      { course_code: "", course_name: "Writing Seminar" },
+    ]);
+  });
+
+  it("holds at most 20 courses, catalog and typed together; removing is still allowed", async () => {
+    const twenty = Array.from({ length: 20 }, (_, i) => (
+      { id: `custom:/course%20${i}`, course_code: "", course_name: `Course ${i}`, custom: true }
+    ));
+    seedDraft("user_a", { ...AT_CONNECT, courses: twenty, screen: COURSES_SCREEN, done: [0, 1, 2] });
+    render(<Onboarding />);
+    await screen.findByText("What are you taking this term?");
+    expect(screen.getByTestId("onboarding-courses-full").textContent).toContain("20 courses");
+    const result = await screen.findByTestId("onboarding-course-result-c1");
+    expect((result as HTMLButtonElement).disabled).toBe(true);
+    // Enter in the search adds nothing either.
+    fireEvent.keyDown(screen.getByTestId("onboarding-course-search"), { key: "Enter" });
+    expect(screen.queryByTestId("onboarding-course-remove-c1")).toBeNull();
+    fireEvent.click(screen.getByTestId("onboarding-custom-course-toggle"));
+    fireEvent.change(screen.getByTestId("onboarding-custom-course-name"), { target: { value: "One more" } });
+    expect((screen.getByTestId("onboarding-custom-course-add") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("onboarding-course-remove-custom:/course%200"));
+    expect(screen.getByTestId("onboarding-courses-full").textContent).toBe("");
+    fireEvent.click(result);
+    expect(screen.getByTestId("onboarding-course-remove-c1")).toBeTruthy();
+  });
+
+  it("a Boston University student can add a course that isn't listed beside the catalog", async () => {
+    seedDraft("user_a", { ...AT_CONNECT, courses: [], screen: COURSES_SCREEN, done: [0, 1, 2] });
+    render(<Onboarding />);
+    await screen.findByText("What are you taking this term?");
+    expect(screen.getByTestId("onboarding-course-search")).toBeTruthy();
+    expect(screen.queryByTestId("onboarding-custom-course-name")).toBeNull();
+    const toggle = screen.getByTestId("onboarding-custom-course-toggle");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    const panel = screen.getByTestId("onboarding-school-missing-panel");
-    expect(panel.textContent).toContain("open to Boston University students for now");
-    expect(screen.getByTestId("onboarding-beta-link").getAttribute("href")).toBe("/#newsletter");
-    fireEvent.click(screen.getByTestId("onboarding-school-sign-out"));
-    await waitFor(() => expect(signOut).toHaveBeenCalled());
-  });
-
-  it("the coming-soon schools carry no opacity on their text", async () => {
-    seedDraft("user_a", { ...AT_CONNECT, screen: 2, done: [0] });
-    render(<Onboarding />);
-    await screen.findByText("Where do you study?");
-    // Only the logo is faded; the tile, and so its name, carries no opacity.
-    const tiles = [...document.querySelectorAll<HTMLElement>("[data-soon]")];
-    expect(tiles).toHaveLength(5);
-    for (const tile of tiles) {
-      expect(tile.style.opacity).toBe("");
-      expect(tile.className).not.toMatch(/(^|\s)opacity-/);
-      expect(tile.getAttribute("aria-disabled")).toBeNull();
-    }
+    fireEvent.change(screen.getByTestId("onboarding-custom-course-name"), { target: { value: "Directed Study" } });
+    fireEvent.click(screen.getByTestId("onboarding-custom-course-add"));
+    await waitFor(() => expect(screen.getByTestId("onboarding-custom-course-status").textContent).toBe("Added Directed Study."));
+    fireEvent.click(await screen.findByTestId("onboarding-course-result-c1"));
+    expect(screen.getByTestId("onboarding-courses-picked").querySelectorAll("li")).toHaveLength(2);
   });
 
   it("a failed course search says so and retries, never 'no matches'", async () => {
@@ -744,7 +827,7 @@ describe("Onboarding: screens", () => {
     expect(screen.queryByTestId("onboarding-course-remove-c1")).toBeNull();
   });
 
-  it("'My courses aren't listed' moves on with no courses, and saves none", async () => {
+  it("'I'll add my courses later' moves on with no courses, and saves none", async () => {
     seedDraft("user_a", { ...AT_CONNECT, courses: [COURSES[1]], screen: COURSES_SCREEN, done: [0, 1, 2] });
     submitOnboardingProfile.mockResolvedValue({ ok: true, courses_linked: 0 });
     render(<Onboarding />);
@@ -765,6 +848,7 @@ describe("Onboarding: screens", () => {
     fireEvent.click(continueBtn());
     await waitFor(() => expect(submitOnboardingProfile).toHaveBeenCalled());
     expect(submitOnboardingProfile.mock.calls[0][0].course_ids).toEqual([]);
+    expect(submitOnboardingProfile.mock.calls[0][0].custom_courses).toEqual([]);
   });
 
   it("legal screens show the published document, and need the end reached and the box ticked", async () => {
@@ -931,6 +1015,7 @@ describe("Onboarding: Finish", () => {
       {
         user_id: "user_a", first_name: "Ada", last_name: "Lovelace", year: "junior",
         majors: ["Computer Science"], minors: ["Statistics"], course_ids: ["c1"],
+        custom_courses: [], school_name: null,
         under_18: false, accepted_terms_version: TERMS_VERSION, accepted_privacy_version: PRIVACY_VERSION,
       },
       { signal: expect.any(AbortSignal) },
@@ -1425,8 +1510,8 @@ describe("Onboarding: guided (flag guided_onboarding)", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
     // The save is the classic flow's, key for key.
     expect(Object.keys(submitOnboardingProfile.mock.calls[0][0]).sort()).toEqual([
-      "accepted_privacy_version", "accepted_terms_version", "course_ids", "first_name", "last_name",
-      "majors", "minors", "under_18", "user_id", "year",
+      "accepted_privacy_version", "accepted_terms_version", "course_ids", "custom_courses", "first_name",
+      "last_name", "majors", "minors", "school_name", "under_18", "user_id", "year",
     ]);
     expect(markOnboarded.mock.invocationCallOrder[0]).toBeLessThan(replace.mock.invocationCallOrder[0]);
     expect(storedDraft()).toBeNull();

@@ -165,7 +165,8 @@ def _resolve_course(course: Course, term_id: str) -> tuple[ResolvedCourse, bool]
     so seeding never fails for lack of catalog."""
     rows = table("courses").select(
         "id,course_name",
-        filters={"course_code": f"eq.{course.code}"},
+        # Catalog courses only: a code a student typed is theirs alone.
+        filters={"course_code": f"eq.{course.code}", "owner_user_id": "is.null"},
         order="created_at.asc",
         limit=1,
     ) or []

@@ -130,7 +130,7 @@ function TranscriptBody({ report }: { report: GpaReport }) {
                 className="flex items-baseline justify-between gap-3 py-[5px] px-0 border-b border-b-border"
               >
                 <span className="mono text-sm text-text">
-                  {c.course_code}
+                  {c.course_code || c.course_name || ""}
                 </span>
                 <span className="flex items-baseline gap-3.5">
                   <span
