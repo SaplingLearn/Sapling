@@ -372,7 +372,8 @@ def test_structured_stream_serves_typeset_math_whichever_way_the_backslashes_cam
         assert not [1 for a, b in spans if a < len(text) < b], text
 
 
-def test_structured_stream_serves_dollars_for_a_turn_written_with_paren_delimiters():
+@pytest.mark.parametrize("chunk", [1, 4])
+def test_structured_stream_serves_dollars_for_a_turn_written_with_paren_delimiters(chunk):
     """Spec §13 A174: `\\(…\\)` / `\\[…\\]` from the model are rewritten to dollar
     delimiters at the repair seam, so the stream, `done.reply` and the saved
     message hold `$…$` / `$$…$$` only, and no token stops inside a span."""
@@ -389,25 +390,24 @@ def test_structured_stream_serves_dollars_for_a_turn_written_with_paren_delimite
         "question": r"What is $\theta \times \rho$ when $\theta \neq 0$?",
     }
     want = render_turn(served)
-    for chunk in (1, 4):
-        model, calls = _streamed_model([written], chunk=chunk)
-        persisted, usage = [], []
-        deps = _loop_deps(turn_limits("teach", Rung.H5, False))
-        events = asyncio.run(
-            collect_structured(
-                _loop_agent(), deps, model, lambda r, g, m: persisted.append(r) or {},
-                on_usage=usage.append,
-            )
+    model, calls = _streamed_model([written], chunk=chunk)
+    persisted, usage = [], []
+    deps = _loop_deps(turn_limits("teach", Rung.H5, False))
+    events = asyncio.run(
+        collect_structured(
+            _loop_agent(), deps, model, lambda r, g, m: persisted.append(r) or {},
+            on_usage=usage.append,
         )
-        types = [e.type for e in events]
-        assert calls["n"] == 1 and "retract" not in types and "error" not in types
-        assert _tokens(events) == want == events[-1].data["reply"]
-        assert persisted == [want] and usage[0].output == served
-        assert unrendered_math(want) == []
-        spans = math_spans(want).closed
-        for text in _shown_texts(events):
-            assert want.startswith(text) and "\\(" not in text and "\\[" not in text
-            assert not [1 for a, b in spans if a < len(text) < b], text
+    )
+    types = [e.type for e in events]
+    assert calls["n"] == 1 and "retract" not in types and "error" not in types
+    assert _tokens(events) == want == events[-1].data["reply"]
+    assert persisted == [want] and usage[0].output == served
+    assert unrendered_math(want) == []
+    spans = math_spans(want).closed
+    for text in _shown_texts(events):
+        assert want.startswith(text) and "\\(" not in text and "\\[" not in text
+        assert not [1 for a, b in spans if a < len(text) < b], text
 
 
 def test_structured_stream_an_escape_json_does_not_have_takes_one_output_retry():
