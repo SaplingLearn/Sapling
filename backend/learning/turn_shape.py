@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Annotated, Literal, Mapping, TypedDict, get_args
+from typing import Annotated, Any, Literal, Mapping, TypedDict, get_args
 
 from pydantic import Field
 
@@ -398,7 +398,7 @@ def turn_limits(
 # ── JSON-eaten LaTeX backslashes (spec §13 A174) ─────────────────────────────
 
 
-def repair_turn(out: Mapping[str, str]) -> dict:
+def repair_turn(out: Mapping[str, object]) -> dict[str, Any]:
     """A parsed turn (final or streamed partial) with the LaTeX backslashes the
     JSON parse ate put back in its text fields (turn_math.repair_escapes:
     `\\frac` written once arrives as FORM FEED + "rac"). Every other key —

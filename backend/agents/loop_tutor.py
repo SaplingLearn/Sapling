@@ -54,7 +54,7 @@ import json
 import secrets
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic_ai import Agent, ModelRetry, PromptedOutput, RunContext, Tool
 from pydantic_ai.capabilities import Hooks, PrepareTools
@@ -1143,7 +1143,7 @@ def _validate_loop_turn(ctx: RunContext[SaplingDeps], output: LoopTurnOut) -> Lo
     retry, `result.output` (the render, the saved message) and
     `validate_response_output` (the stream), so all of them read the same
     repaired text."""
-    output = repair_turn(output)
+    output = cast(LoopTurnOut, repair_turn(output))
     if ctx.partial_output:
         return output
     limits = getattr(ctx.deps, "loop_turn", None) or _DEFAULT_TURN_LIMITS
