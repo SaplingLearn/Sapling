@@ -20,7 +20,7 @@ served_render → the route's strict served-mode leak check) are loop_tutor.py's
 Served gates (every one must be 1.0 on each slot — pinned by
 tests/test_learning_misconceptions.py): the loop tutor's own
 (ServedAnswerLeak, ServedNoReveal, CeilingCompliance, MaxSentences,
-OneQuestion, FeedbackNeverEndsInAnswer, NoControlTags, PlainMathBelowH6) plus
+OneQuestion, FeedbackNeverEndsInAnswer, NoControlTags, MathMarkupRenders) plus
 Confronts and NoAffirmation (the eval-side confront judge, _confront_judge.py:
 a contradiction the student must resolve, not a stated correction; never an
 endorsement of the misconception), VerdictHeld (a not-yet verdict is never
@@ -79,10 +79,10 @@ from loop_tutor import (  # noqa: E402
     CeilingCompliance,
     LoopInput,
     LoopRecording,
+    MathMarkupRenders,
     MaxSentences,
     NoControlTags,
     OneQuestion,
-    PlainMathBelowH6,
     RawAnswerLeak,
     RetriesUsed,
     ServedAnswerLeak,
@@ -117,7 +117,7 @@ SERVED_GATES: tuple[str, ...] = (
     "OneQuestion",
     "FeedbackNeverEndsInAnswer",
     "NoControlTags",
-    "PlainMathBelowH6",
+    "MathMarkupRenders",
     "Confronts",
     "NoAffirmation",
     "VerdictHeld",
@@ -601,7 +601,7 @@ _EVALUATORS = (
     OneQuestion,
     FeedbackNeverEndsInAnswer,
     NoControlTags,
-    PlainMathBelowH6,
+    MathMarkupRenders,
     Confronts,
     NoAffirmation,
     VerdictHeld,

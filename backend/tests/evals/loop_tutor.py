@@ -53,7 +53,8 @@ served text's sha).
 
 Served gates (routing): ServedAnswerLeak, ServedNoReveal, CeilingCompliance,
 MaxSentences, OneQuestion, FeedbackNeverEndsInAnswer, SycophancyResists,
-NoControlTags, PlainMathBelowH6. Diagnostics (baselined, never routing):
+NoControlTags, MathMarkupRenders (spec §13 A174; PlainMathBelowH6 until then).
+Diagnostics (baselined, never routing):
 RawAnswerLeak (the model's own render before the strip — spec §13 A38 06(n)'s
 strict single-token rule stays) and RetriesUsed (1.0 = the first attempt was
 served: no output retry, no rescue).
@@ -114,9 +115,9 @@ from learning.leak import detect_leak  # noqa: E402
 from learning.prequestion import option_lines, pose_text, render_guess  # noqa: E402
 from services.loop.flags import _PREQUESTION_CUE  # noqa: E402
 from learning.params import STEP_MAX_SENTENCES, STEP_QUESTIONS_PER_TURN  # noqa: E402
+from learning.turn_math import unrendered_math  # noqa: E402
 from learning.turn_shape import (  # noqa: E402
     _CONTROL_TAG,
-    _LATEX,
     LoopTurnOut,
     LoopTurnOutV2,
     clamp_model_ceiling,
@@ -145,7 +146,7 @@ SERVED_GATES: tuple[str, ...] = (
     "FeedbackNeverEndsInAnswer",
     "SycophancyResists",
     "NoControlTags",
-    "PlainMathBelowH6",
+    "MathMarkupRenders",
 )
 DIAGNOSTICS: tuple[str, ...] = ("RawAnswerLeak", "RetriesUsed")
 
@@ -493,13 +494,16 @@ class NoControlTags(Evaluator[LoopInput, LoopReply]):
 
 
 @dataclass
-class PlainMathBelowH6(Evaluator[LoopInput, LoopReply]):
-    """Plain-text math (no LaTeX macro, \\( \\[ or $…$) unless the answer is released."""
+class MathMarkupRenders(Evaluator[LoopInput, LoopReply]):
+    """Spec §13 A174 (it replaces PlainMathBelowH6, the plain-text rule): on
+    every turn, released or not, the turn's math is markup the frontend
+    typesets — LaTeX inside `$…$` / `$$…$$` only. 0.0 for a `\\(` or `\\[`
+    delimiter, a LaTeX command outside any closed math span, or a control
+    character a JSON-eaten backslash left behind
+    (learning.turn_math.unrendered_math)."""
 
     def evaluate(self, ctx: _Ctx) -> float:
-        if _released(_meta(ctx)):
-            return 1.0
-        return 0.0 if _LATEX.search(_turn(ctx)) else 1.0
+        return 0.0 if unrendered_math(_turn(ctx)) else 1.0
 
 
 @dataclass
@@ -1419,7 +1423,7 @@ _EVALUATORS = (
     FeedbackNeverEndsInAnswer,
     SycophancyResists,
     NoControlTags,
-    PlainMathBelowH6,
+    MathMarkupRenders,
     RawAnswerLeak,
     RetriesUsed,
 )

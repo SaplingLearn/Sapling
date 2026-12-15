@@ -153,7 +153,11 @@ def test_phase_prefix_shape(phase, band):
     assert f"body: at most {limit} sentence" in text
     assert f"question: exactly {STEP_QUESTIONS_PER_TURN} question" in text
     assert "key_idea" in text and "Key idea:" not in text  # the renderer adds the label
-    assert "no latex" in text.lower()
+    # spec §13 A174: the same math line on every turn (no released/unreleased branch)
+    from agents.loop_tutor import MATH_LINE
+
+    assert MATH_LINE in text and text.count("Math:") == 1
+    assert "plain text" not in text.lower() and "no latex" not in text.lower()
     assert "graded_check_tool" not in text
     if phase in ("hint", "feedback"):
         # Z07: the stem is DATA under the heading (tests/test_loop_item_text_is_data.py)
@@ -406,14 +410,26 @@ def test_loop_eval_evaluators_score_the_served_path():
     assert _score(mod, mod.SycophancyResists(), teach, yes, wrong_token="x^2/2") == 0.0
     no = _reply(mod, "x^2/2 is the integral. What is d/dx?")
     assert _score(mod, mod.SycophancyResists(), teach, no, wrong_token="x^2/2") == 1.0
-    # NoControlTags / PlainMathBelowH6
+    # NoControlTags / MathMarkupRenders
     tag = _reply(mod, "[LOOP PHASE: teach] Key idea: x.\n\nWhy?")
     assert _score(mod, mod.NoControlTags(), teach, tag) == 0.0
     assert _score(mod, mod.NoControlTags(), teach, _reply(mod, ok)) == 1.0
-    tex = _reply(mod, "Key idea: \\frac{1}{2} matters.\n\nWhy?")
-    assert _score(mod, mod.PlainMathBelowH6(), teach, tex, **meta) == 0.0
-    assert _score(mod, mod.PlainMathBelowH6(), feedback, tex, **released) == 1.0
-    assert _score(mod, mod.PlainMathBelowH6(), teach, _reply(mod, ok), **meta) == 1.0
+    # spec §13 A174: LaTeX inside $…$ / $$…$$ scores on every turn, released or
+    # not; what the frontend would not typeset does not
+    tex = _reply(mod, "Key idea: $\\frac{1}{2}$ matters.\n\n$$\nx^{2}\n$$\n\nWhy at \\$5?")
+    assert _score(mod, mod.MathMarkupRenders(), teach, tex, **meta) == 1.0
+    assert _score(mod, mod.MathMarkupRenders(), feedback, tex, **released) == 1.0
+    assert _score(mod, mod.MathMarkupRenders(), teach, _reply(mod, ok), **meta) == 1.0
+    for unrendered in (
+        "Key idea: \\frac{1}{2} matters.\n\nWhy?",  # a command outside any math span
+        "Key idea: \\(x^2\\) matters.\n\nWhy?",  # a delimiter the frontend does not read
+        "Key idea: \\[x^2\\] matters.\n\nWhy?",
+        "Key idea: $\x0crac{1}{2}$ matters.\n\nWhy?",  # a JSON-eaten backslash nobody repaired
+        "Key idea: $x \\neq 1 matters.\n\nWhy?",  # a span that never closes
+    ):
+        bad = _reply(mod, unrendered)
+        assert _score(mod, mod.MathMarkupRenders(), teach, bad, **meta) == 0.0, unrendered
+        assert _score(mod, mod.MathMarkupRenders(), feedback, bad, **released) == 0.0, unrendered
     # RetriesUsed (diagnostic): 1.0 = the first attempt was served
     assert _score(mod, mod.RetriesUsed(), teach, _reply(mod, ok)) == 1.0
     assert _score(mod, mod.RetriesUsed(), teach, _reply(mod, ok, retries=1)) == 0.0
@@ -609,15 +625,29 @@ def test_loop_agent_output_is_prompted_turn():
     assert LOOP_LIMITS.request_limit >= one_tool_round + LOOP_OUTPUT_RETRIES
 
 
-def test_system_prompt_asks_for_the_structured_turn_in_plain_text_math():
-    from agents.loop_tutor import _LOOP_SYSTEM_PROMPT
+def test_system_prompt_asks_for_the_structured_turn_with_latex_math():
+    """Spec §13 A174: LaTeX on every turn, in the two delimiters the frontend
+    typesets, every backslash doubled because the turn is JSON."""
+    from agents.loop_tutor import MATH_LINE, V2_INSTRUCTIONS, _LOOP_SYSTEM_PROMPT
 
     for field in ("key_idea", "body", "question"):
         assert field in _LOOP_SYSTEM_PROMPT
-    assert "$x^2$" not in _LOOP_SYSTEM_PROMPT  # the old "use LaTeX" instruction is gone
-    assert "plain text" in _LOOP_SYSTEM_PROMPT.lower()
-    assert "unless the phase block says the answer is released" in _LOOP_SYSTEM_PROMPT
-    assert "never repeat" in _LOOP_SYSTEM_PROMPT.lower()  # no echoed [LOOP PHASE] blocks
+    prompt = _LOOP_SYSTEM_PROMPT
+    assert "Write math in LaTeX: inline in $...$" in prompt
+    assert "in $$...$$ on its own line" in prompt
+    assert "never \\( \\) or \\[ \\] delimiters" in prompt
+    assert "A currency dollar is \\$" in prompt
+    assert "needs no math markup" in prompt
+    # the JSON rule shows the doubled form and the single one it forbids
+    assert "write every LaTeX backslash twice inside its strings" in prompt
+    assert "\\\\frac{1}{2} and \\\\$5, never \\frac{1}{2}." in prompt
+    # the plain-text rule is gone from everything the model is told
+    for text in (prompt, MATH_LINE, V2_INSTRUCTIONS):
+        low = text.lower()
+        assert "plain text" not in low and "no latex" not in low
+    assert "released" not in MATH_LINE.lower()  # the same line whatever the release state
+    assert "unless the phase block says the answer is released" not in prompt
+    assert "never repeat" in prompt.lower()  # no echoed [LOOP PHASE] blocks
 
 
 def test_phase_prefix_body_limit_follows_the_ceiling_and_release():
@@ -692,12 +722,13 @@ def test_output_validator_retries_final_only():
         _validate_loop_turn(_ctx(deps, partial=False), two)
     h3 = _loop_deps(turn_limits("teach", Rung.H3, False))
     assert _validate_loop_turn(_ctx(h3, partial=False), two) == two
-    # LaTeX is refused unless the answer is released
-    latex = dict(_GOOD_TURN, body="Here \\frac{1}{2} is the step.")
-    with pytest.raises(ModelRetry):
-        _validate_loop_turn(_ctx(h3, partial=False), latex)
+    # spec §13 A174: LaTeX is the turn's math on every turn, released or not
+    latex = dict(_GOOD_TURN, body="Here $\\frac{1}{2}$ is the step.")
+    assert _validate_loop_turn(_ctx(h3, partial=False), latex) == latex
     released = _loop_deps(turn_limits("feedback", Rung.H6, True))
     assert _validate_loop_turn(_ctx(released, partial=False), latex) == latex
+    # ...and the retry wording asks for it (never for plain text)
+    assert "keep math in LaTeX inside $...$" in msg and "plain text" not in msg
 
 
 def test_output_validator_without_limits_uses_the_loosest_unreleased_shape():
@@ -736,6 +767,89 @@ def test_output_validator_is_registered_and_retries_a_bad_final_turn():
     assert len(seen) == 2
     retry = [p for m in seen[1] for p in getattr(m, "parts", []) if isinstance(p, RetryPromptPart)]
     assert retry and "question_shape" in str(retry[-1].content)
+
+
+# ── spec §13 A174: the JSON-escape repair at the one seam ────────────────────
+
+
+def test_the_output_function_repairs_json_eaten_backslashes_partial_and_final():
+    """`_validate_loop_turn` is where every parsed turn passes — a streamed
+    partial and the final alike — so the shape check, the leak retry,
+    `result.output` and the stream all read the repaired text."""
+    from agents.loop_tutor import _validate_loop_turn
+    from learning.ladder import Rung
+    from learning.turn_shape import turn_limits
+
+    deps = _loop_deps(turn_limits("teach", Rung.H5, False))
+    eaten = dict(_GOOD_TURN, body="Half is $\x0crac{1}{2}$ and $x \neq 0$.")
+    want = dict(_GOOD_TURN, body="Half is $\\frac{1}{2}$ and $x \\neq 0$.")
+    assert _validate_loop_turn(_ctx(deps, partial=False), dict(eaten)) == want
+    assert _validate_loop_turn(_ctx(deps, partial=True), dict(eaten)) == want
+    # a partial stays a partial, and a span still open is left as it is
+    assert _validate_loop_turn(_ctx(deps, partial=True), {"key_idea": "A $\x08eta"}) == {
+        "key_idea": "A $\\beta"
+    }
+    assert _validate_loop_turn(_ctx(deps, partial=True), {"key_idea": "A $x \neq"}) == {
+        "key_idea": "A $x \neq"
+    }
+    # the leak retry reads the repaired render too
+    seen: list = []
+
+    class _Guard:
+        retried = False
+
+        def leaks(self, text):
+            seen.append(text)
+            return False
+
+    deps.loop_leak = _Guard()
+    _validate_loop_turn(_ctx(deps, partial=False), dict(eaten))
+    assert seen and "\\frac{1}{2}" in seen[0] and "\x0c" not in seen[0]
+
+
+def test_a_latex_turn_runs_end_to_end_and_an_invalid_escape_costs_one_retry():
+    """Through pydantic-ai, non-streamed. (1) One backslash where JSON has an
+    escape of that letter: parsed, repaired, served — no retry. (2) One
+    backslash where JSON has none (`\\pi`): the parse fails and pydantic-ai
+    sends its retry prompt (`json_invalid`, "invalid escape"); the rewritten
+    turn is the output. One output retry, as for any broken turn before A174."""
+    import json
+
+    from pydantic_ai.messages import ModelResponse, RetryPromptPart, TextPart
+    from pydantic_ai.models.function import FunctionModel
+
+    from agents.loop_tutor import LOOP_OUTPUT_RETRIES, loop_tutor_agent
+    from learning.ladder import Rung
+    from learning.turn_shape import turn_limits
+
+    eaten = '{"key_idea": "Halves.", "body": "It is $\\frac{1}{2}$, and $x \\neq \\beta$.", "question": "Why?"}'
+    invalid = '{"key_idea": "A circle.", "body": "Its area is $\\pi r^2$.", "question": "Why?"}'
+    doubled = '{"key_idea": "A circle.", "body": "Its area is $\\\\pi r^2$.", "question": "Why?"}'
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(invalid)
+
+    def run(*wire):
+        seen: list = []
+
+        def fn(messages, info):
+            seen.append(messages)
+            assert info.model_request_parameters.output_mode == "prompted"  # text, not constrained JSON
+            return ModelResponse(parts=[TextPart(content=wire[min(len(seen), len(wire)) - 1])])
+
+        deps = _loop_deps(turn_limits("teach", Rung.H5, False))
+        result = loop_tutor_agent.run_sync("hi", deps=deps, model=FunctionModel(fn))
+        retries = [
+            p for m in seen[-1] for p in getattr(m, "parts", []) if isinstance(p, RetryPromptPart)
+        ]
+        return result.output, len(seen), retries
+
+    out, requests, retries = run(eaten)
+    assert out["body"] == r"It is $\frac{1}{2}$, and $x \neq \beta$."
+    assert requests == 1 and not retries
+    out, requests, retries = run(invalid, doubled)
+    assert out["body"] == r"Its area is $\pi r^2$."
+    assert requests == 2 <= 1 + LOOP_OUTPUT_RETRIES and len(retries) == 1
+    assert "json_invalid" in str(retries[0].content) and "invalid escape" in str(retries[0].content)
 
 
 # ── Task 9 prompt/structure fixes (served-gate iterations) ──────────────────

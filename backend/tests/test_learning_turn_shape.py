@@ -7,17 +7,23 @@ STEP_MAX_SENTENCES sentences, exactly STEP_QUESTIONS_PER_TURN question, a
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from learning import params
 from learning.ladder import Rung
+from learning.turn_math import math_spans
 from learning.turn_shape import (
     LoopTurnOut,
+    LoopTurnOutV2,
     TurnLimits,
+    TurnTemplate,
     clamp_model_ceiling,
     render_partial,
     render_turn,
+    repair_turn,
     sentences,
     turn_limits,
     validate_turn,
@@ -61,6 +67,45 @@ def test_sentences_blank_line_is_a_boundary_and_blank_text_is_empty():
 
 def test_sentences_closing_quote_stays_with_its_sentence():
     assert sentences('He said "stop." Then left.') == ['He said "stop."', "Then left."]
+
+
+# ── sentences: a math span is atomic (spec §13 A174) ─────────────────────────
+
+
+def test_punctuation_inside_math_ends_no_sentence():
+    assert sentences("Take $0.5$ of it. Then $n!$ grows. Is $f(x) = 2.$ the limit?") == [
+        "Take $0.5$ of it.",
+        "Then $n!$ grows.",
+        "Is $f(x) = 2.$ the limit?",
+    ]
+    # a terminator right before the closing delimiter, then a space
+    assert sentences("We get $a. b$ here. Done.") == ["We get $a. b$ here.", "Done."]
+    # a currency dollar is no span: the text splits as it always did
+    assert sentences("It costs \\$5. Then \\$6.") == ["It costs \\$5.", "Then \\$6."]
+    # ...and so does an unclosed dollar: it is not math, the text splits as before
+    assert sentences("It costs $5. Next one.") == ["It costs $5.", "Next one."]
+
+
+def test_a_display_block_is_not_a_sentence_of_its_own():
+    matrix = "$$\n\\begin{bmatrix} 1 & 2 \\\\ 3 & 4 \\end{bmatrix}\n$$"
+    body = f"Multiply rows by columns.\n\n{matrix}\n\nThen add the products."
+    assert sentences(body) == [f"Multiply rows by columns.\n\n{matrix}", "Then add the products."]
+    # ...so it does not count against the body's sentence limit
+    limits = turn_limits("teach", Rung.H3, answer_released=False)
+    assert limits.body_max_sentences == 2
+    assert validate_turn({**GOOD, "body": body}, limits) == []
+    three = body + " And check the size."
+    assert "body_sentences:3>2" in validate_turn({**GOOD, "body": three}, limits)
+    # a blank line INSIDE the block splits nothing
+    derivation = "Expand it.\n\n$$\na &= b\n\nc &= d\n$$\n\nThen compare."
+    assert len(sentences(derivation)) == 2
+    # a block that comes first belongs to the sentence after it; alone it is one
+    assert sentences(f"{matrix}\n\nRead its rows.") == [f"{matrix}\n\nRead its rows."]
+    assert sentences(matrix) == [matrix]
+    assert sentences("$x$") == ["$x$"]
+    # the rendered turn: five sentences plus a display block still fits the step bound
+    turn = {"key_idea": "A product has rows.", "body": body, "question": "What is row one?"}
+    assert len(sentences(render_turn(turn))) == 4 <= params.STEP_MAX_SENTENCES
 
 
 # ── render_turn ──────────────────────────────────────────────────────────────
@@ -124,9 +169,11 @@ def test_turn_limits_rejects_bad_phase_and_release_outside_feedback():
     with pytest.raises(ValueError, match="answer_released"):
         turn_limits("teach", Rung.H6, answer_released=True)
     limits = turn_limits("feedback", Rung.H6, answer_released=True)
-    assert isinstance(limits, TurnLimits) and limits.latex_ok and limits.ceiling == Rung.H6
+    assert isinstance(limits, TurnLimits) and limits.answer_released and limits.ceiling == Rung.H6
+    assert not turn_limits("feedback", Rung.H6, answer_released=False).answer_released
+    assert not hasattr(limits, "latex_ok")  # spec §13 A174: LaTeX is no longer gated
     with pytest.raises(AttributeError):
-        limits.latex_ok = False  # type: ignore[misc]  # frozen
+        limits.answer_released = False  # type: ignore[misc]  # frozen
 
 
 # ── validate_turn ────────────────────────────────────────────────────────────
@@ -200,26 +247,30 @@ def test_validate_turn_key_idea_is_one_sentence():
     assert "key_idea_sentences" in _codes(problems)
 
 
-def test_validate_turn_rejects_latex_below_h6():
-    limits = turn_limits("teach", Rung.H5, answer_released=False)
-    for body in (
-        r"The slope is \frac{1}{2} here.",
+def test_latex_is_allowed_on_every_turn():
+    """Spec §13 A174: the plain-text rule (A38 06(r), the `latex:<field>`
+    problem) is gone — LaTeX is the tutor's math on every phase, rung and
+    release state, in every field."""
+    bodies = (
+        r"The slope is $\frac{1}{2}$ here.",
         "The slope is $x^2$ here.",
-        r"Use \cdot to multiply.",
-    ):
-        assert "latex:body" in validate_turn({**GOOD, "body": body}, limits), body
-    # plain-text math and a lone dollar amount are fine
-    assert (
-        validate_turn({**GOOD, "body": "The slope is (x^2 - 1)/(x - 1) at $5 each."}, limits) == []
+        r"Use $a \cdot b$ to multiply.",
+        "Stack them.\n$$\n\\begin{bmatrix} 1 & 2 \\\\ 3 & 4 \\end{bmatrix}\n$$",
+        # plain-text math and a lone dollar amount stay fine
+        "The slope is (x^2 - 1)/(x - 1) at $5 each.",
     )
-
-
-def test_latex_allowed_when_released():
-    limits = turn_limits("feedback", Rung.H6, answer_released=True)
-    assert (
-        validate_turn({**GOOD, "body": r"So the slope is \frac{1}{2} and $x^2$ grows."}, limits)
-        == []
-    )
+    every = [turn_limits(phase, rung, False) for phase in ("teach", "hint", "feedback") for rung in Rung]
+    every.append(turn_limits("feedback", Rung.H6, answer_released=True))
+    for limits in every:
+        for body in bodies:
+            assert validate_turn({**GOOD, "body": body}, limits) == [], (limits, body)
+    math_everywhere = {
+        "key_idea": r"The slope of $x^{2}$ is $2x$.",
+        "body": r"Halve it: $\frac{1}{2}$.",
+        "question": r"What is the slope of $x^{2}$ at $x = 3$?",
+    }
+    problems = validate_turn(math_everywhere, turn_limits("teach", Rung.H5, False))
+    assert not [p for p in problems if p.startswith("latex")] and problems == []
 
 
 # ── LoopTurnOut is a pydantic-validatable TypedDict ──────────────────────────
@@ -261,12 +312,68 @@ def test_render_partial_waits_for_earlier_fields():
     assert render_partial({"key_idea": "Slope. ", "question": "Why? "}) == "Key idea: Slope."
 
 
-def test_render_partial_is_a_prefix_of_the_final_render():
-    final = {
+def test_render_partial_never_ends_inside_an_open_math_span():
+    """Spec §13 A174: the reader never sees raw `$\\frac{1}{`."""
+    k = {"key_idea": "Slope."}
+    assert render_partial({**k, "body": "Halve it. Then $\\frac{1}{"}) == "Key idea: Slope.\n\nHalve it."
+    # a terminator inside the open span is no cut point, whatever follows it
+    assert render_partial({**k, "body": "Halve it. So $f(x) = 2. Then m"}) == (
+        "Key idea: Slope.\n\nHalve it."
+    )
+    assert render_partial({**k, "body": "Halve it. So $f(x) = 2.$ Then m"}) == (
+        "Key idea: Slope.\n\nHalve it."
+    ), "closed, but its sentence is not complete yet"
+    assert render_partial({**k, "body": "Halve it. So $f(x) = 2.$ holds. Then m"}) == (
+        "Key idea: Slope.\n\nHalve it. So $f(x) = 2.$ holds."
+    )
+    # a display block opened after a blank line: shown only once it has closed
+    opened = "Stack them.\n\n$$\n\\begin{bmatrix} 1 & 2 \\\\ 3"
+    assert render_partial({**k, "body": opened}) == "Key idea: Slope.\n\nStack them."
+    closed = opened + " & 4 \\end{bmatrix}\n$$\n\nThen a"
+    assert render_partial({**k, "body": closed}) == "Key idea: Slope.\n\n" + closed[: -len("\n\nThen a")]
+    # a finished field is whole, open delimiter or not (the next field started)
+    assert render_partial({**k, "body": "It costs $5", "question": ""}) == (
+        "Key idea: Slope.\n\nIt costs $5"
+    )
+
+
+#: Turns whose math holds everything a sentence splitter trips on: decimals,
+#: "!" and "." inside spans, a display block with blank lines around and inside
+#: it, a currency dollar, a span that ends a field, math in every field.
+LATEX_TURNS = [
+    {
         "key_idea": "Limits describe approach at 3.5 units.",
         "body": "Look at values near the point, e.g. 2.9. Then compare sides.",
         "question": "What value do both sides approach?",
-    }
+    },
+    {
+        "key_idea": "The slope of $x^{2}$ at $x = 0.5$ is $1$.",
+        "body": "Halve it: $\\frac{1}{2}$. Then $n!$ grows, so $f(n) = n!.$ holds for \\$5.",
+        "question": "What is $\\frac{d}{dx} x^{2}$ at $x = 3.5$?",
+    },
+    {
+        "key_idea": "A matrix product pairs rows with columns.",
+        "body": (
+            "Write the product.\n\n$$\n\\begin{bmatrix} 1 & 2 \\\\ 3 & 4 \\end{bmatrix}"
+            "\\begin{bmatrix} x \\\\ y \\end{bmatrix}\n$$\n\nThen read row one. It gives $x + 2y$."
+        ),
+        "question": "What does row two give?",
+    },
+    {
+        "key_idea": "Expand before you compare $a.b$ terms",
+        "body": "$$\n(a + b)^{2} = a^{2} + 2ab + b^{2}\n\n(a - b)^{2} = a^{2} - 2ab + b^{2}\n$$",
+        "question": "Which term changes sign, in $(a - b)^{2}$?",
+    },
+    {
+        "key_idea": "It costs $5 here.",  # an unescaped currency dollar: never closed
+        "body": "Pay $5 now. Then $x$ more. Done.",  # ...and one that pairs with real math
+        "question": "How much is $x$?",
+    },
+]
+
+
+@pytest.mark.parametrize("final", LATEX_TURNS)
+def test_render_partial_is_a_prefix_of_the_final_render(final):
     full = render_turn(final)
     seen = ""
     order = ("key_idea", "body", "question")
@@ -278,6 +385,91 @@ def test_render_partial_is_a_prefix_of_the_final_render():
             assert full.startswith(text), (key, n, text)
             assert text.startswith(seen), (key, n)  # monotone: deltas only append
             seen = text
+            # spec §13 A174: what is shown never stops inside a math span of the
+            # final text — the reader never sees raw `$\frac{1}{`
+            cut = [(a, b) for a, b in math_spans(full).closed if a < len(text) < b]
+            assert not cut, (key, n, text)
+
+
+def _wire(turn: dict, *, doubled: bool) -> str:
+    """The JSON text a model sends for `turn`: every LaTeX backslash written
+    twice (as the prompt asks), or — `doubled=False` — ONCE, which JSON then
+    reads as an escape."""
+    text = json.dumps(turn)
+    return text if doubled else text.replace("\\\\", "\\")
+
+
+#: Turns whose every LaTeX command begins with b, f, n, r or t, so the same
+#: text with ONE backslash is still valid JSON — and parses to something else.
+EATEN_TURNS = [
+    {
+        "key_idea": r"Half of $\beta$ is $\frac{\beta}{2}$.",
+        "body": (
+            r"So $x \neq 0$ here. Then $2 \times 3 \to 6$, and \frac{1}{2} too."
+            "\nNext line starts here."
+        ),
+        "question": r"What is $\theta \times \rho$ when $\theta \neq 0$?",
+    },
+    {
+        "answer_verdict": "partly_correct",
+        "key_idea": r"Energy is $E = h\nu$.",
+        "body": (
+            "Stack it.\n\n"
+            r"$$E = h\nu \neq \frac{h}{\nu}$$"
+            "\n\n"
+            r"Then $\tan \theta$ and $(a\right)$ follow."
+        ),
+        "question": r"Why is $\nu \neq 0$?",
+    },
+]
+
+
+@pytest.mark.parametrize("turn", EATEN_TURNS)
+def test_a_streamed_json_turn_with_eaten_backslashes_renders_as_a_monotone_prefix(turn):
+    """The property the stream stands on, from the wire up: every prefix of
+    the model's JSON text, parsed as pydantic-ai parses a partial and repaired
+    at the one seam (`repair_turn`), renders to a prefix of the final served
+    text, growing monotonically — and no control character JSON left behind
+    is ever shown."""
+    template = TurnTemplate(answer_check="answer_verdict" in turn)
+    ta = TypeAdapter(LoopTurnOutV2)
+    eaten = _wire(turn, doubled=False)
+    assert json.loads(_wire(turn, doubled=True)) == turn
+    parsed = json.loads(eaten)
+    assert parsed != turn and set("".join(parsed.values())) & set("\x08\x0c\t\r")
+    # the repaired turn is exactly the turn a doubling model sends
+    assert repair_turn(ta.validate_json(eaten)) == turn
+    full = render_turn(turn, template)
+    seen = ""
+    for n in range(len(eaten) + 1):
+        try:
+            partial = ta.validate_json(eaten[:n], experimental_allow_partial="trailing-strings")
+        except ValidationError:
+            continue  # not parseable yet: pydantic-ai shows nothing for it either
+        text = render_partial(repair_turn(partial), template)
+        assert full.startswith(text), (n, text)
+        assert text.startswith(seen), (n, text, seen)  # monotone: deltas only append
+        assert not set(text) & set("\x08\x0c\t\r"), (n, text)
+        seen = text
+    assert seen and full.startswith(seen)
+    # the doubled wire streams to the same text
+    doubled = _wire(turn, doubled=True)
+    shown = [
+        render_partial(
+            repair_turn(ta.validate_json(doubled[:n], experimental_allow_partial="trailing-strings")),
+            template,
+        )
+        for n in range(1, len(doubled) + 1)
+    ]
+    assert all(full.startswith(s) for s in shown) and shown[-1] and shown == sorted(shown, key=len)
+
+
+def test_repair_turn_touches_text_fields_only_and_keeps_a_partial_partial():
+    assert repair_turn({}) == {}
+    assert repair_turn({"key_idea": "A $\x0crac{1}{2}$"}) == {"key_idea": "A $\\frac{1}{2}$"}
+    out = repair_turn({"answer_verdict": "correct", **GOOD})
+    assert out == {"answer_verdict": "correct", **GOOD}
+    assert list(out) == ["answer_verdict", "key_idea", "body", "question"], "key order is render order"
 
 
 # ── review round 3: below H4 no math of the model's own (provenance) ────────

@@ -306,6 +306,100 @@ def test_structured_stream_retract_on_retry():
     assert persisted == [render_turn(_TURN)]
 
 
+# ── spec §13 A174: LaTeX turns on the wire ───────────────────────────────────
+
+_TEX_TURN = {
+    "key_idea": r"Half of $\beta$ is $\frac{\beta}{2}$.",
+    "body": (
+        r"So $x \neq 0$ here. Stack it."
+        "\n\n"
+        r"$$\frac{1}{2} \times \theta \neq \frac{\theta}{3}$$"
+        "\n\n"
+        r"Then $2 \times 3 \to 6$ follows."
+    ),
+    "question": r"What is $\theta \times \rho$ when $\theta \neq 0$?",
+}
+
+
+def _shown_texts(events) -> list[str]:
+    """The text on the student's screen after each token (a retract clears it)."""
+    shown, out = "", []
+    for e in events:
+        if e.type == "retract":
+            shown = ""
+        elif e.type == "token":
+            shown += e.data["delta"]
+            out.append(shown)
+    return out
+
+
+@pytest.mark.parametrize("doubled", [True, False])
+@pytest.mark.parametrize("chunk", [1, 3, 7])
+def test_structured_stream_serves_typeset_math_whichever_way_the_backslashes_came(doubled, chunk):
+    """A model that doubles its LaTeX backslashes in the JSON and one that
+    writes each ONCE (JSON then reads `\\frac` as FORM FEED + "rac") stream and
+    save the same text: the repair sits at the one seam every parsed turn —
+    partial or final — passes (agents.loop_tutor._validate_loop_turn)."""
+    from learning.turn_math import math_spans
+
+    wire = json.dumps(_TEX_TURN)
+    if not doubled:
+        wire = wire.replace("\\\\", "\\")
+        assert set("".join(json.loads(wire).values())) & set("\x08\x0c\t"), "JSON really ate them"
+    model, calls = _streamed_model([wire], chunk=chunk)
+    persisted, usage = [], []
+    deps = _loop_deps(turn_limits("teach", Rung.H5, False))
+    events = asyncio.run(
+        collect_structured(
+            _loop_agent(), deps, model, lambda r, g, m: persisted.append(r) or {},
+            on_usage=usage.append,
+        )
+    )
+    want = render_turn(_TEX_TURN)
+    types = [e.type for e in events]
+    assert calls["n"] == 1 and "retract" not in types and "error" not in types
+    assert _tokens(events) == want
+    assert events[-1].type == "done" and events[-1].data["reply"] == want
+    assert persisted == [want], "the saved message is the repaired text"
+    assert usage[0].output == _TEX_TURN, "result.output is the repaired turn"
+    spans = math_spans(want).closed
+    shown = _shown_texts(events)
+    assert len(shown) >= 3, "sentence by sentence, not one blob"
+    for text in shown:
+        assert want.startswith(text)  # a prefix of the served text, growing
+        assert not set(text) & set("\x08\x0c\t\r"), text
+        # never a text that stops inside a math span (raw `$\frac{1}{`)
+        assert not [1 for a, b in spans if a < len(text) < b], text
+
+
+def test_structured_stream_an_escape_json_does_not_have_takes_one_output_retry():
+    """`\\pi` written with one backslash is not valid JSON at all. Measured on
+    pydantic-ai 1.107 (the turn is prompted TEXT, not constrained JSON, on
+    every Claude slot): the parse fails, the model gets a retry prompt naming
+    the invalid escape, and the corrected turn is served — one output retry,
+    exactly what a broken turn cost before A174. Text shown before the bad
+    escape is retracted like any superseded attempt."""
+    bad = '{"key_idea": "A circle has area.", "body": "It is $\\pi r^2$ here.", "question": "Why?"}'
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(bad)
+    good = {"key_idea": "A circle has area.", "body": r"It is $\pi r^2$ here.", "question": "Why?"}
+    model, calls = _streamed_model([bad, good])
+    persisted = []
+    deps = _loop_deps(turn_limits("teach", Rung.H5, False))  # H4+: an example of its own is allowed
+    events = asyncio.run(
+        collect_structured(_loop_agent(), deps, model, lambda r, g, m: persisted.append(r) or {})
+    )
+    types = [e.type for e in events]
+    assert calls["n"] == 2, "one retry, not a failed turn"
+    assert types.count("retract") == 1 and "error" not in types
+    assert events[types.index("retract")].data["reason"] == "retry"
+    # nothing of the unparseable attempt past its key idea was ever shown
+    before = _shown_texts(events[: types.index("retract")])
+    assert before and all(t == "Key idea: A circle has area." for t in before)
+    assert events[-1].type == "done" and events[-1].data["reply"] == render_turn(good)
+    assert persisted == [render_turn(good)]
+
+
 def test_structured_stream_fallback_before_first_token():
     """The fallback is handed the failed run's messages (PKG-07 review round 3,
     m2) so the caller can continue from them instead of replaying the turn."""
