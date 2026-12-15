@@ -16,6 +16,7 @@ import pytest
 from learning.turn_math import (
     MATH_FILLER,
     MathSpans,
+    dollar_delimiters,
     mask_math,
     math_spans,
     repair_escapes,
@@ -80,6 +81,87 @@ def test_mask_math_keeps_offsets_and_hides_what_is_inside():
     assert "2." not in masked and "b!" not in masked
     assert masked.endswith(" ends. Open $c."), "an open span is not masked: it is not math yet"
     assert mask_math("plain") == "plain"
+
+
+# ── one spelling of the delimiters ───────────────────────────────────────────
+
+
+def test_paren_and_bracket_delimiters_become_dollars():
+    assert dollar_delimiters(r"Take \(x^2\) now.") == "Take $x^2$ now."
+    # \[…\] is display math: a one-line $$…$$ is display to the frontend
+    assert dollar_delimiters(r"So \[\frac{1}{2}\] holds.") == r"So $$\frac{1}{2}$$ holds."
+    both = dollar_delimiters(r"Inline \(a\), then \[b\] and $c$.")
+    assert both == "Inline $a$, then $$b$$ and $c$."
+    assert _closed(both) == ["$a$", "$$b$$", "$c$"]
+    # nothing to do: the very same text
+    for same in ("", "plain", "$x$ and $$y$$", r"\$5 and \frac{1}{2}", "a ( b ) [ c ]"):
+        assert dollar_delimiters(same) == same
+
+
+def test_an_escaped_backslash_is_consumed_first_and_opens_nothing():
+    # the row gap of a matrix, and a literal backslash before a bracket
+    rows = r"$$\begin{bmatrix} 1 \\[2pt] 2 \\(3) \end{bmatrix}$$"
+    assert dollar_delimiters(rows) == rows
+    assert dollar_delimiters(r"a \\( b \\) c \\[ d \\]") == r"a \\( b \\) c \\[ d \\]"
+    # ...but a delimiter after a complete pair is still a delimiter
+    assert dollar_delimiters(r"a \\\(x\\\) b") == r"a \\$x\\$ b"
+    assert _closed(r"a \\$x\\$ b") == [r"$x\\$"]
+
+
+def test_rewritten_delimiters_never_fuse_with_a_neighbouring_dollar():
+    assert dollar_delimiters(r"\(a\)\(b\)") == "$a$ $b$"
+    assert dollar_delimiters(r"$a$\(b\)") == "$a$ $b$"
+    assert dollar_delimiters(r"\(a\)$b$") == "$a$ $b$"
+    assert dollar_delimiters(r"\[a\]\[b\]") == "$$a$$ $$b$$"
+    for text in (r"\(a\)\(b\)", r"$a$\(b\)", r"\(a\)$b$", r"\[a\]\[b\]"):
+        spans = math_spans(dollar_delimiters(text))
+        assert len(spans.closed) == 2 and spans.open_at is None, text
+
+
+def _one_char_at_a_time(text: str) -> str:
+    """The rule written the slow way: pairs first, then the four delimiters."""
+    out, i = [], 0
+    while i < len(text):
+        two = text[i : i + 2]
+        if two == "\\\\":
+            out.append(two)
+            i += 2
+        elif two in ("\\(", "\\)"):
+            out.append("$")
+            i += 2
+        elif two in ("\\[", "\\]"):
+            out.append("$$")
+            i += 2
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+def test_dollar_delimiters_is_idempotent_and_never_raises():
+    import random
+
+    rng = random.Random(174)
+    alphabet = ["\\", "(", ")", "[", "]", "$", " ", "\n", "x", "2", "{", "}", "^", "."]
+    for _ in range(3000):
+        text = "".join(rng.choice(alphabet) for _ in range(rng.randrange(0, 24)))
+        once = dollar_delimiters(text)
+        assert dollar_delimiters(once) == once, text
+        assert "delimiter" not in unrendered_math(once), text
+        # nothing but the delimiters changes (and the space that parts two runs)
+        assert once.replace(" ", "") == _one_char_at_a_time(text).replace(" ", ""), text
+
+
+def test_dollar_delimiters_is_stable_while_the_text_streams():
+    """Each prefix rewrites to a prefix of the final text, but for a lone
+    backslash at its very end (whose partner has not arrived)."""
+    text = r"A \(x\) then \[y \\[2pt] z\]\(w\)$v$ and \\( done \(u\)."
+    final = dollar_delimiters(text)
+    assert final == r"A $x$ then $$y \\[2pt] z$$ $w$ $v$ and \\( done $u$."
+    for n in range(len(text) + 1):
+        part = dollar_delimiters(text[:n])
+        settled = part[:-1] if part.endswith("\\") else part
+        assert final.startswith(settled), (n, part)
 
 
 # ── JSON-eaten LaTeX backslashes ─────────────────────────────────────────────
@@ -187,8 +269,10 @@ def test_unrendered_math_names_what_would_not_typeset():
     assert unrendered_math("Take $\\frac{1}{2}$ of \\$5.\n\n$$\nx^{2}\n$$") == []
     assert unrendered_math("plain words, x^2 even") == []
     assert unrendered_math("") == []
+    # a served turn holds dollar delimiters only: `dollar_delimiters` rewrote the rest
     assert unrendered_math("Use \\(x\\) here.") == ["delimiter"]
     assert unrendered_math("Use \\[x\\] here.") == ["delimiter"]
+    assert unrendered_math(dollar_delimiters("Use \\(x\\) and \\[y\\] here.")) == []
     assert unrendered_math("Rows $$a \\\\[2pt] b$$ here.") == [], "a row gap is no delimiter"
     assert unrendered_math("Half is \\frac{1}{2}.") == ["macro_outside_math"]
     assert unrendered_math("Open $\\frac{1}{2} never closes.") == ["macro_outside_math"]

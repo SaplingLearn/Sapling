@@ -464,6 +464,121 @@ def test_a_streamed_json_turn_with_eaten_backslashes_renders_as_a_monotone_prefi
     assert all(full.startswith(s) for s in shown) and shown[-1] and shown == sorted(shown, key=len)
 
 
+#: Spec §13 A174: turns written with the delimiters the prompt forbids, and the
+#: same turns as the student is served them. `\\[2pt]` is a row gap, not a
+#: delimiter; `\)\(` and `$c$\(d\)` must stay two spans.
+PAREN_TURNS = [
+    (
+        {
+            "key_idea": r"The slope of \(x^{2}\) at \(x = 0.5\) is \(1\).",
+            "body": (
+                r"Halve it: \(\frac{1}{2}\). Then stack it."
+                "\n\n"
+                r"\[\begin{bmatrix} 1 & 2 \\[2pt] 3 & 4 \end{bmatrix}\]"
+                "\n\n"
+                r"So \(f(n) = n!.\) holds."
+            ),
+            "question": r"What is \(\frac{d}{dx} x^{2}\) at \(x = 3.5\)?",
+        },
+        {
+            "key_idea": r"The slope of $x^{2}$ at $x = 0.5$ is $1$.",
+            "body": (
+                r"Halve it: $\frac{1}{2}$. Then stack it."
+                "\n\n"
+                r"$$\begin{bmatrix} 1 & 2 \\[2pt] 3 & 4 \end{bmatrix}$$"
+                "\n\n"
+                r"So $f(n) = n!.$ holds."
+            ),
+            "question": r"What is $\frac{d}{dx} x^{2}$ at $x = 3.5$?",
+        },
+    ),
+    (
+        {
+            "key_idea": r"Two spans side by side stay two: \(a\)\(b\).",
+            "body": r"Both $c$\(d\) and \(e\)$f$ work. And \[g. h\] is a block. Then \\( is text.",
+            "question": r"Which of \(a\) and \[b\] is inline?",
+        },
+        {
+            "key_idea": r"Two spans side by side stay two: $a$ $b$.",
+            "body": r"Both $c$ $d$ and $e$ $f$ work. And $$g. h$$ is a block. Then \\( is text.",
+            "question": r"Which of $a$ and $$b$$ is inline?",
+        },
+    ),
+]
+
+
+def _streams_as_a_monotone_prefix(partials, full: str, template=None) -> None:
+    """Every partial, repaired at the one seam and rendered, is a prefix of
+    `full`, only ever grows, shows no `\\(` / `\\[` and no eaten control
+    character, and never stops inside one of the served text's math spans."""
+    from learning.turn_shape import DEFAULT_TEMPLATE
+
+    template = template or DEFAULT_TEMPLATE
+    spans = math_spans(full).closed
+    seen = ""
+    for n, partial in partials:
+        text = render_partial(repair_turn(partial), template)
+        assert full.startswith(text), (n, text)
+        assert text.startswith(seen), (n, text, seen)
+        assert not set(text) & set("\x08\x0c\t\r"), (n, text)
+        bare = text.replace("\\\\", "")  # an escaped backslash is no delimiter
+        assert "\\(" not in bare and "\\[" not in bare, (n, text)
+        assert not [1 for a, b in spans if a < len(text) < b], (n, text)
+        seen = text
+    assert seen and full.startswith(seen)
+
+
+def _json_prefixes(wire: str, ta: TypeAdapter):
+    """(n, parsed partial) for every prefix of the JSON text pydantic-ai could
+    parse: what the stream is handed, one character at a time."""
+    for n in range(len(wire) + 1):
+        try:
+            yield n, ta.validate_json(wire[:n], experimental_allow_partial="trailing-strings")
+        except ValidationError:
+            continue
+
+
+@pytest.mark.parametrize("written, served", PAREN_TURNS)
+def test_a_turn_written_with_paren_delimiters_is_served_with_dollars(written, served):
+    """`repair_turn` makes the turn canonical, so the validator, the spans,
+    the stream and the saved message meet dollar delimiters only — and the
+    prefix property holds from the wire up, field by field and JSON character
+    by JSON character."""
+    from learning.turn_math import unrendered_math
+
+    assert repair_turn(written) == served
+    assert repair_turn(served) == served, "idempotent"
+    full = render_turn(served)
+    assert unrendered_math(full) == []
+    assert validate_turn(repair_turn(written), turn_limits("teach", Rung.H5, False)) == []
+    # field by field
+    order = ("key_idea", "body", "question")
+    by_field = []
+    for i, key in enumerate(order):
+        for n in range(len(written[key]) + 1):
+            partial = {k: written[k] for k in order[:i]}
+            partial[key] = written[key][:n]
+            by_field.append(((key, n), partial))
+    _streams_as_a_monotone_prefix(by_field, full)
+    # every prefix of the JSON text (each LaTeX backslash doubled, as the prompt asks)
+    wire = json.dumps(written)
+    _streams_as_a_monotone_prefix(_json_prefixes(wire, TypeAdapter(LoopTurnOutV2)), full)
+
+
+def test_a_paren_span_is_a_span_for_the_escape_repair_too():
+    """Delimiters first, then the escapes: `\\(x \\neq 0\\)` whose `\\neq` JSON
+    ate (the delimiters were doubled, the command was not) is still repaired,
+    and streams as a monotone prefix."""
+    wire = '{"key_idea": "Halves.", "body": "So \\\\(x \\neq 0\\\\) holds. Then \\\\[\\frac{1}{2}\\\\] too.", "question": "Why?"}'
+    parsed = json.loads(wire)
+    assert parsed["body"] == "So \\(x \neq 0\\) holds. Then \\[\x0crac{1}{2}\\] too."
+    served = {**parsed, "body": r"So $x \neq 0$ holds. Then $$\frac{1}{2}$$ too."}
+    assert repair_turn(parsed) == served
+    _streams_as_a_monotone_prefix(
+        _json_prefixes(wire, TypeAdapter(LoopTurnOutV2)), render_turn(served)
+    )
+
+
 def test_repair_turn_touches_text_fields_only_and_keeps_a_partial_partial():
     assert repair_turn({}) == {}
     assert repair_turn({"key_idea": "A $\x0crac{1}{2}$"}) == {"key_idea": "A $\\frac{1}{2}$"}

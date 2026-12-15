@@ -37,9 +37,11 @@ system prompt's Tone paragraph, the phase block's MATH_LINE, the retry
 wording). The turn is JSON as TEXT on every slot (`PromptedOutput`; native
 constrained JSON only on a tool-less Google request), so a LaTeX backslash the
 model writes once is read as a JSON escape: `_validate_loop_turn` repairs
-those on every parsed output, partial or final (`turn_shape.repair_turn`). An
-escape JSON does not have (`\\pi`) still fails the parse and takes an output
-retry, as before.
+those on every parsed output, partial or final (`turn_shape.repair_turn`),
+after rewriting a `\\(…\\)` / `\\[…\\]` the model wrote despite the prompt to
+`$…$` / `$$…$$`, so a served turn holds dollar delimiters only. An escape JSON
+does not have (`\\pi`) still fails the parse and takes an output retry, as
+before.
 
 The model slot is chosen per RUN, in code: services/loop/ asks
 learning.policy.model_tier for a tier and passes `tier_run_kwargs(tier)`
@@ -1138,7 +1140,8 @@ def _validate_loop_turn(ctx: RunContext[SaplingDeps], output: LoopTurnOut) -> Lo
     earns a retry naming what broke.
 
     Spec §13 A174: first, on every output — final AND streamed partial — the
-    LaTeX backslashes the JSON parse ate are put back (`repair_turn`). This is
+    turn is made canonical (`repair_turn`): `\\(…\\)` / `\\[…\\]` become dollar
+    delimiters and the LaTeX backslashes the JSON parse ate are put back. This is
     the one place a parsed turn passes on its way to the shape check, the leak
     retry, `result.output` (the render, the saved message) and
     `validate_response_output` (the stream), so all of them read the same

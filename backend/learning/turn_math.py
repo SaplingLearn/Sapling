@@ -26,8 +26,13 @@ control word (`_CONTROL_WORDS`); a newline in prose stays a newline. One case
 is ambiguous even there: a line of a display block may begin with e, u or i,
 which reads as `\\ne`, `\\nu`, `\\ni` (`_LINE_START_WORDS`); see `_keeps_lines`.
 
-`unrendered_math` names what in a served turn the frontend would not typeset
-(the eval gate MathMarkupRenders, tests/evals/loop_tutor.py).
+`dollar_delimiters` makes the turn canonical: a model that writes `\\(…\\)` or
+`\\[…\\]` despite the prompt has them rewritten to `$…$` and `$$…$$`, so
+everything downstream — the spans above, the leak scan, the saved message, the
+stream, the eval gate — only ever meets dollar delimiters.
+
+`unrendered_math` names what in a served turn would not typeset as the
+tutor's math (the eval gate MathMarkupRenders, tests/evals/loop_tutor.py).
 """
 
 from __future__ import annotations
@@ -200,21 +205,61 @@ def repair_escapes(text: str) -> str:
     return "".join(out).translate(_NEVER_PROSE)
 
 
-# ── what the frontend would not typeset ──────────────────────────────────────
+# ── one spelling of the delimiters ───────────────────────────────────────────
 
-_PAREN_DELIMITER = re.compile(r"(?<!\\)\\[()\[\]]")
+#: An escaped backslash (consumed first, so the "\\" of a row break "\\[2pt]"
+#: and of "\\(" opens nothing), or a `\(` `\)` `\[` `\]` delimiter.
+_PAIR_OR_PAREN = re.compile(r"\\\\|\\[()\[\]]")
+_AS_DOLLARS = {"\\(": "$", "\\)": "$", "\\[": "$$", "\\]": "$$"}
+
+
+def dollar_delimiters(text: str) -> str:
+    """`text` with `\\(…\\)` rewritten to `$…$` and `\\[…\\]` to `$$…$$` (a
+    one-line `$$…$$` is display math to the frontend). One left-to-right pass,
+    linear, never raises, idempotent. A `\\\\` pair is consumed first and left
+    alone. Where a rewritten delimiter would touch another dollar (`\\)\\(`,
+    `$x$\\(y\\)`) a space keeps the two runs apart, so they stay two spans.
+
+    Stable under streaming: a delimiter is rewritten the moment both its
+    characters are there, and what it opens is not shown until it closes."""
+    if not text or "\\" not in text:
+        return text
+    out: list[str] = []
+    at = 0
+    last = ""  # the last character written so far
+    for m in _PAIR_OR_PAREN.finditer(text):
+        dollars = _AS_DOLLARS.get(m.group())
+        if dollars is None:
+            continue  # an escaped backslash
+        before = text[at : m.start()]
+        last = before[-1:] or last
+        opens = m.group()[1] in "(["
+        if opens and last == "$":
+            dollars = " " + dollars
+        elif not opens and text[m.end() : m.end() + 1] == "$":
+            dollars += " "
+        out += (before, dollars)
+        last = dollars[-1]
+        at = m.end()
+    out.append(text[at:])
+    return "".join(out)
+
+
+# ── what would not typeset ───────────────────────────────────────────────────
+
 _CONTROL_WORD = re.compile(r"\\[A-Za-z]+")
 _CONTROL_CHAR = re.compile(r"[\x00-\x09\x0b-\x1f]")
 
 
 def unrendered_math(text: str) -> list[str]:
-    """Named reasons a served turn's math would not render ([] = it does):
-    `delimiter` (`\\(` `\\)` `\\[` `\\]`: the frontend typesets `$` spans only),
+    """Named reasons a served turn's math is not the tutor's canonical markup
+    ([] = it is): `delimiter` (a `\\(` `\\)` `\\[` `\\]` that `dollar_delimiters`
+    should have rewritten: a served turn holds dollar delimiters only),
     `control_char` (a JSON-eaten backslash nobody repaired) and
     `macro_outside_math` (a LaTeX command outside any closed `$` span)."""
     text = text or ""
     problems = []
-    if _PAREN_DELIMITER.search(text):
+    if dollar_delimiters(text) != text:
         problems.append("delimiter")
     if _CONTROL_CHAR.search(text):
         problems.append("control_char")

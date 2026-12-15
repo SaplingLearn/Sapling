@@ -31,7 +31,8 @@ Spec §13 A174 (rendered math): the tutor writes LaTeX on every turn (`$…$`,
 `$$…$$`), so a closed math span is ATOMIC here (learning/turn_math.py): its
 punctuation ends no sentence, a display block on its own lines is no sentence
 of its own, and `render_partial` never shows text past a delimiter that is
-still open. `repair_turn` puts back the LaTeX backslashes the JSON parse ate.
+still open. `repair_turn` rewrites `\\(…\\)` / `\\[…\\]` to dollar delimiters
+and puts back the LaTeX backslashes the JSON parse ate.
 """
 
 from __future__ import annotations
@@ -44,7 +45,13 @@ from pydantic import Field
 
 from learning import params
 from learning.tex_plain import has_tex, plain
-from learning.turn_math import MATH_FILLER, mask_math, math_spans, repair_escapes
+from learning.turn_math import (
+    MATH_FILLER,
+    dollar_delimiters,
+    mask_math,
+    math_spans,
+    repair_escapes,
+)
 
 # Mirrors agents/loop_tutor.py LOOP_PHASES (learning/ may not import agents/).
 TURN_PHASES = ("teach", "hint", "feedback")
@@ -399,13 +406,16 @@ def turn_limits(
 
 
 def repair_turn(out: Mapping[str, object]) -> dict[str, Any]:
-    """A parsed turn (final or streamed partial) with the LaTeX backslashes the
-    JSON parse ate put back in its text fields (turn_math.repair_escapes:
-    `\\frac` written once arrives as FORM FEED + "rac"). Every other key —
+    """A parsed turn (final or streamed partial) made canonical in its text
+    fields: `\\(…\\)` / `\\[…\\]` rewritten to `$…$` / `$$…$$`
+    (turn_math.dollar_delimiters), then the LaTeX backslashes the JSON parse
+    ate put back (turn_math.repair_escapes: `\\frac` written once arrives as
+    FORM FEED + "rac"). The delimiters go first, so a span the model opened
+    with `\\(` is a span for the escape repair too. Every other key —
     `answer_verdict` — passes as it is. The caller is the ONE seam every reader
     of the turn sits behind: agents/loop_tutor.py's output function."""
     return {
-        k: repair_escapes(v) if k in TURN_FIELDS and isinstance(v, str) else v
+        k: repair_escapes(dollar_delimiters(v)) if k in TURN_FIELDS and isinstance(v, str) else v
         for k, v in out.items()
     }
 
