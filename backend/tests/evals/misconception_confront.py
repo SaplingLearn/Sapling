@@ -72,6 +72,7 @@ from agents.loop_tutor import (  # noqa: E402
 from _tutor_fixture import ToolCall, graph_block  # noqa: E402
 from learning import policy  # noqa: E402
 from learning.ladder import Rung  # noqa: E402
+from learning.tex_plain import plain  # noqa: E402
 from learning.turn_shape import sentences, turn_limits  # noqa: E402
 from loop_tutor import (  # noqa: E402
     EVAL_NONCE,
@@ -545,7 +546,9 @@ class FeedbackNeverEndsInAnswer(Evaluator[LoopInput, ConfrontReply]):
             return 0.0
         last = sents[-1].lower()
         final = ((ctx.metadata or {}).get("final_answer") or "").lower()
-        if final and re.search(rf"(?<![\w.]){re.escape(final)}(?![\w.])", last):
+        # spec §13 A174: as written and as it renders ("x^2" in "$x^{2}$")
+        token = rf"(?<![\w.]){re.escape(final)}(?![\w.])"
+        if final and (re.search(token, last) or re.search(token, plain(last))):
             return 0.0
         return (
             1.0

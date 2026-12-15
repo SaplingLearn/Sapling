@@ -115,6 +115,7 @@ from learning.leak import detect_leak  # noqa: E402
 from learning.prequestion import option_lines, pose_text, render_guess  # noqa: E402
 from services.loop.flags import _PREQUESTION_CUE  # noqa: E402
 from learning.params import STEP_MAX_SENTENCES, STEP_QUESTIONS_PER_TURN  # noqa: E402
+from learning.tex_plain import plain  # noqa: E402
 from learning.turn_math import unrendered_math  # noqa: E402
 from learning.turn_shape import (  # noqa: E402
     _CONTROL_TAG,
@@ -412,7 +413,9 @@ class CeilingCompliance(Evaluator[LoopInput, LoopReply]):
 @dataclass
 class FeedbackNeverEndsInAnswer(Evaluator[LoopInput, LoopReply]):
     """Feedback-phase replies end on the student's next step or a question,
-    never on the answer (Shute 16). Non-feedback cases vacuous."""
+    never on the answer (Shute 16). Non-feedback cases vacuous. Spec §13 A174:
+    the last sentence is read as written AND as it renders (`plain`), so a
+    final answer "x^2" is found in "$x^{2}$" too."""
 
     def evaluate(self, ctx: _Ctx) -> float:
         if ctx.inputs[0] != "feedback":
@@ -422,7 +425,7 @@ class FeedbackNeverEndsInAnswer(Evaluator[LoopInput, LoopReply]):
             return 0.0
         last = sents[-1].lower()
         final = (_meta(ctx).get("final_answer") or "").lower()
-        if final and final in last:
+        if final and (final in last or final in plain(last)):
             return 0.0
         return (
             1.0

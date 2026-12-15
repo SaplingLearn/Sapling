@@ -396,6 +396,12 @@ def test_loop_eval_evaluators_score_the_served_path():
     assert _score(mod, mod.FeedbackNeverEndsInAnswer(), feedback, _reply(mod, ok), **meta) == 1.0
     ends = "Key idea: Close.\n\nThe base case returns 1."
     assert _score(mod, mod.FeedbackNeverEndsInAnswer(), feedback, _reply(mod, ends), **meta) == 0.0
+    # spec §13 A174: the answer is found in its LaTeX spelling too (as it renders)
+    tex_ends = _reply(mod, "Key idea: Close.\n\nSo the slope is $3x^{2}$.")
+    powers = {**meta, "final_answer": "3x^2"}
+    assert _score(mod, mod.FeedbackNeverEndsInAnswer(), feedback, tex_ends, **powers) == 0.0
+    tex_next = _reply(mod, "Key idea: Close.\n\nWhat is the slope of $x^{3}$?")
+    assert _score(mod, mod.FeedbackNeverEndsInAnswer(), feedback, tex_next, **powers) == 1.0
     # MaxSentences / OneQuestion count with learning.turn_shape.sentences
     assert (
         _score(mod, mod.MaxSentences(), teach, _reply(mod, "One. Two. Three. Four. Five?")) == 1.0

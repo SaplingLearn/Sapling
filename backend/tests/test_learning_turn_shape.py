@@ -526,6 +526,81 @@ def test_a_coefficient_counts_only_next_to_a_math_operator():
     assert invented_math(math_turn, "") == ["2x"]
 
 
+# ── spec §13 A174: the same expression in either spelling ────────────────────
+
+
+def _own(body: str, source: str) -> list[str]:
+    from learning.turn_shape import invented_math
+
+    return invented_math({"key_idea": "", "body": body, "question": "Why?"}, source)
+
+
+def test_a_latex_expression_of_the_models_own_is_invented():
+    """`x^{3}`, `3x^{2}` and `2 \\cdot x` are the atoms `x^3`, `3x^2` and `2x`:
+    a new one is invented in LaTeX exactly as it was in plain text."""
+    assert _own(r"For example, $x^{3}$ becomes $3x^{2}$.", "practise derivatives") == [
+        "x^3",
+        "3x^2",
+    ]
+    assert _own(r"Take the line $2 \cdot x + 3$.", "lines") == ["2x"]
+    assert _own(r"Take the line $2\times x + 3$.", "lines") == ["2x"]
+    assert _own(r"It is $O(n^{2})$.", "how fast is it") == ["n^2"]
+    # letters-only notation and prose stay what they were
+    assert _own(r"The rule turns $x^{n}$ into $n x^{n-1}$.", "") == []
+    assert _own(r"Think of 3d printing for \$5.", "") == []
+    # the same turn in plain text names the same atoms
+    assert _own("For example, x^3 becomes 3x^2.", "practise derivatives") == ["x^3", "3x^2"]
+
+
+@pytest.mark.parametrize(
+    "turn, source",
+    [
+        # copied from a PLAIN source into LaTeX
+        (r"So $x^{3}$ becomes $3x^{2}$.", "Differentiate x^3: it becomes 3x^2."),
+        (r"Start from $f(x) = 3x^{2} + 2x$.", "[CHECK ITEM] f(x) = 3x^2 + 2x"),
+        (r"Take $2 \cdot x + 3$.", "the line 2x + 3"),
+        (r"It is $O(n^{2})$.", "is it O(n^2) time"),
+        # copied from a LATEX source into plain text
+        ("So x^3 becomes 3x^2.", r"Differentiate $x^{3}$: it becomes $3x^{2}$."),
+        ("Take 2x + 3.", r"the line $2 \cdot x + 3$"),
+        # LaTeX to LaTeX, and plain to plain (as before A174)
+        (r"So $x^{3}$ becomes $3x^{2}$.", r"Differentiate $x^{3}$: it becomes $3x^{2}$."),
+        ("So x^3 becomes 3x^2.", "Differentiate x^3: it becomes 3x^2."),
+        # the same expression under another grouping
+        (r"Differentiate $e^{2x}$ first.", "what is the derivative of e^(2x)"),
+        (r"So $\frac{1}{2}x^{2}$ is the area.", "the integral is 1/2 x^2"),
+        (r"So $\frac{1}{2}x^{2}$ is the area.", "the integral is (1/2)x^2"),
+    ],
+)
+def test_an_expression_copied_in_either_spelling_is_given(turn, source):
+    assert _own(turn, source) == []
+    limits = turn_limits("teach", 3, False)
+    full = {"key_idea": "Restate it.", "body": turn, "question": "Why?"}
+    assert validate_turn(full, limits, source=source) == []
+
+
+@pytest.mark.parametrize(
+    "turn, source, own",
+    [
+        # a different expression is invented whichever way either side spells it
+        (r"So $x^{4}$ becomes $4x^{3}$.", "Differentiate x^3: it becomes 3x^2.", ["x^4", "4x^3"]),
+        ("So x^4 becomes 4x^3.", r"Differentiate $x^{3}$: it becomes $3x^{2}$.", ["x^4", "4x^3"]),
+        (r"Differentiate $e^{3x}$ first.", "what is the derivative of e^(2x)", ["e^3x"]),
+        # never given by a longer number or power that merely contains it
+        (r"Take $2x^{2}$ now.", "the item has 12x^2 in it", ["2x^2"]),
+        (r"Take $x^{2}$ now.", r"the item has $x^{25}$ in it", ["x^2"]),
+    ],
+)
+def test_a_new_expression_is_invented_in_either_spelling(turn, source, own):
+    assert _own(turn, source) == own
+    full = {"key_idea": "Restate it.", "body": turn, "question": "Why?"}
+    below = validate_turn(full, turn_limits("teach", 3, False), source=source)
+    assert below == ["invented_math:" + ",".join(own)]
+    # the gating is what it was: H4 and above, or a released answer, may
+    assert validate_turn(full, turn_limits("teach", 4, False), source=source) == []
+    assert validate_turn(full, turn_limits("feedback", 3, True), source=source) == []
+
+
 def test_the_tutors_own_earlier_turns_are_given_text():
     """Fix round 2: restating an expression the tutor itself served in an
     earlier turn is no invention (the validator's provenance includes the

@@ -43,6 +43,7 @@ from typing import Annotated, Literal, Mapping, TypedDict, get_args
 from pydantic import Field
 
 from learning import params
+from learning.tex_plain import has_tex, plain
 from learning.turn_math import MATH_FILLER, mask_math, math_spans, repair_escapes
 
 # Mirrors agents/loop_tutor.py LOOP_PHASES (learning/ may not import agents/).
@@ -479,16 +480,57 @@ def _math_atoms(text: str, *, in_context: bool = True) -> list[str]:
     return atoms
 
 
+# Spec §13 A174: the same expressions arrive as LaTeX — "x^{3}", "3x^{2}",
+# "2 \cdot x". `_as_shown` reads a text as it renders (tex_plain.plain), with a
+# LaTeX product of a number and a variable folded to the coefficient a plain
+# text writes ("2 \cdot x" is "2x"; a plain "2*x" is left as it always was).
+_TEX_PRODUCT = re.compile(r"(?<=[0-9])\s*\\(?:cdot|times)(?![A-Za-z])\s*(?=[A-Za-z])")
+# What one spelling of an expression adds that another leaves out: grouping
+# ("e^(2x)" for "e^{2x}"), an explicit product, a delimiter, and the gap a
+# plain text leaves after a fraction ("1/2 x^2" for "\frac{1}{2}x^{2}").
+_GROUPING = re.compile(r"[(){}*$]")
+_NUMBER_GAP = re.compile(r"(?<=[0-9])[ \t]+(?=[A-Za-z])")
+
+
+def _as_shown(text: str) -> str:
+    return plain(_TEX_PRODUCT.sub("", text or ""))
+
+
+def _stands_in(atom: str, squashed: str) -> bool:
+    """Whether `atom` stands in `squashed` as a whole expression (not inside a
+    longer number, name or power)."""
+    found = re.search(
+        r"(?<![A-Za-z0-9^.])" + re.escape(atom) + r"(?![A-Za-z0-9^]|\.[0-9])", squashed
+    )
+    return found is not None
+
+
 def invented_math(
     out: Mapping[str, str], source: str, fields: tuple[str, ...] = TURN_FIELDS
 ) -> list[str]:
     """The math expressions in the turn's served `fields` that `source`
     (everything the model was given: the prompt, the history, tool results)
     never wrote — an example or exercise of the model's own. Structural
-    provenance, no word list."""
-    given = set(_math_atoms(source, in_context=False))
+    provenance, no word list.
+
+    Spec §13 A174: an expression is the same expression in either spelling.
+    The turn is read as it renders (`_as_shown`: "$3x^{2}$" is "3x^2"); the
+    source is read both as written and as it renders, so an expression copied
+    from a plain item into LaTeX — or from a LaTeX turn into plain text — is
+    given, and a new one is invented whichever way it is spelled. A LaTeX
+    turn's expression is also given when the source holds it under a
+    different grouping ("e^(2x)" for "$e^{2x}$", "1/2 x^2" for
+    "$\\frac{1}{2}x^{2}$"). A turn and a source with no LaTeX are read exactly
+    as before. The names returned are the plain spellings."""
     text = " ".join((out.get(k) or "") for k in fields)
-    return [a for a in _math_atoms(text) if a not in given]
+    shown = _as_shown(source)
+    given = set(_math_atoms(source or "", in_context=False))
+    given.update(_math_atoms(shown, in_context=False))
+    own = [a for a in _math_atoms(_as_shown(text)) if a not in given]
+    if own and has_tex(text):
+        squashed = _NUMBER_GAP.sub("", _GROUPING.sub("", shown))
+        own = [a for a in own if not _stands_in(a, squashed)]
+    return own
 
 
 def validate_turn(
