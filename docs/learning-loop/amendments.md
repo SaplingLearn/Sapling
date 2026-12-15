@@ -710,14 +710,18 @@ honest-mastery rows took A157–A160. A166 and A167 are not assigned.
     turn passes (final and streamed partial). FORM FEED and BACKSPACE always;
     TAB, CR and LF only inside a closed math span and only when the letters
     after them complete a LaTeX control word. `\pi` written once is not valid
-    JSON: the parse fails and the turn takes one output retry, as before.
+    JSON: the parse fails and the turn takes one output retry, as before. The
+    same seam rewrites a `\(…\)` / `\[…\]` the model wrote anyway to
+    `$…$` / `$$…$$` (`dollar_delimiters`), so a served turn holds dollar
+    delimiters only.
   - **A math span is atomic.** `turn_shape.sentences`, the streamed prefix
     (`render_partial`) and the leak cut (`services/loop/guard.py`) read the
     text with closed spans masked, so punctuation inside math ends no
     sentence, a display block is no sentence of its own, and a partial never
     stops inside an open span.
   - **Evals.** The served gate `MathMarkupRenders` replaces
-    `PlainMathBelowH6`. The prompt hash moved, so every loop and confront
+    `PlainMathBelowH6`; the diagnostics `BackslashesDoubled` and `MathTypeset`
+    measure, and never route. The prompt hash moved, so every loop and confront
     recording fails closed until re-recorded
     (`backend/tests/evals/README.md`, the three-run procedure).
   Requested by Andres Lopez (2026-12-15); owner review in the PR.
