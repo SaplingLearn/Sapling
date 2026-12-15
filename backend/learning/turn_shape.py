@@ -47,6 +47,7 @@ from learning import params
 from learning.tex_plain import has_tex, plain
 from learning.turn_math import (
     MATH_FILLER,
+    definition_commands,
     dollar_delimiters,
     mask_math,
     math_spans,
@@ -547,7 +548,7 @@ def validate_turn(
     out: Mapping[str, str], limits: TurnLimits, *, source: str | None = None
 ) -> list[str]:
     """Named problems with a FINAL turn ([] = valid). Codes, "code:detail":
-    missing:<field>, control_tag:<field>,
+    missing:<field>, control_tag:<field>, tex_command:<field>,
     question_outside_question:<field>, key_idea_sentences:<n>>max,
     body_sentences:<n>>max, question_shape:<why>, answer_verdict:<why>, and —
     when `source` (what the model was given) is passed and the model ceiling
@@ -560,7 +561,11 @@ def validate_turn(
     ignored on every other turn — code never serves it there).
 
     Spec §13 A174: LaTeX is no problem on any turn (the `latex:<field>` code
-    is gone); sentences are counted with math spans atomic (`sentences`)."""
+    is gone); sentences are counted with math spans atomic (`sentences`). A
+    macro definition or low-level command is one (`tex_command:<field>`,
+    turn_math.DEFINITION_COMMANDS): a turn never needs `\\def` or `\\href`, a
+    definition hides an answer from the leak detector, and a `\\gdef` can
+    outlive its message in the frontend."""
     problems: list[str] = []
     served = TURN_FIELDS if limits.question else ("key_idea", "body")
     text = {k: (out.get(k) or "").strip() for k in TURN_FIELDS}
@@ -572,6 +577,8 @@ def validate_turn(
     for k in served:
         if _CONTROL_TAG.search(text[k]):
             problems.append(f"control_tag:{k}")
+        if definition_commands(text[k]):
+            problems.append(f"tex_command:{k}")
     for k in ("key_idea", "body"):
         if "?" in text[k]:
             problems.append(f"question_outside_question:{k}")
@@ -618,7 +625,11 @@ def render_partial(partial: Mapping[str, str], template: TurnTemplate = DEFAULT_
 
     Spec §13 A174: the last started field never contributes text past a math
     delimiter that is still open, nor a sentence cut inside a closed span
-    (`_completed_prefix`), so the prefix property holds for LaTeX turns too."""
+    (`_completed_prefix`), so the prefix property holds for LaTeX turns too.
+    A field that holds a macro definition or low-level command
+    (turn_math.definition_commands) stops the render at the last completed
+    sentence before it, finished field or not: the browser never typesets a
+    `\\gdef` the final validation is about to reject."""
     order = ((ANSWER_VERDICT_FIELD,) if template.answer_check else ()) + TURN_FIELDS
     parts: list[str] = []
     lead = ""
@@ -641,6 +652,13 @@ def render_partial(partial: Mapping[str, str], template: TurnTemplate = DEFAULT_
             parts.append(template.question_text)
             break
         raw = (partial[key] or "").lstrip()
+        held = definition_commands(raw)
+        if held:
+            # spec §13 A174: nothing is shown from a definition or low-level
+            # command on (`validate_turn` retries the final turn that holds
+            # it): the field counts as unfinished at the command, and no later
+            # field is reached
+            raw, later_started = raw[: held[0][0]], False
         done = raw.rstrip() if later_started else _completed_prefix(raw)
         if done:
             label = key == "key_idea" and template.label and not lead

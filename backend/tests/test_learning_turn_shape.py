@@ -579,6 +579,92 @@ def test_a_paren_span_is_a_span_for_the_escape_repair_too():
     )
 
 
+# ── spec §13 A174: no macro definitions, no low-level commands ───────────────
+
+
+def test_validate_turn_names_a_definition_or_low_level_command():
+    from learning.turn_math import DEFINITION_COMMANDS
+
+    limits = turn_limits("teach", Rung.H5, answer_released=False)
+    for name in sorted(DEFINITION_COMMANDS):
+        body = f"So $\\{name}" + r"{a}{b}$ holds."
+        assert validate_turn({**GOOD, "body": body}, limits) == ["tex_command:body"], name
+    hidden = r"So $\def\a{6x}\a^{2}$ is the slope."  # renders 6x², reads as nothing
+    assert validate_turn({**GOOD, "body": hidden}, limits) == ["tex_command:body"]
+    assert "tex_command:key_idea" in validate_turn({**GOOD, "key_idea": r"A $\gdef\x{1}$."}, limits)
+    assert "tex_command:question" in validate_turn(
+        {**GOOD, "question": r"What is $\let\a=\b \a$?"}, limits
+    )
+    # released or not, every phase: a turn never needs one
+    released = turn_limits("feedback", Rung.H6, answer_released=True)
+    assert validate_turn({**GOOD, "body": hidden}, released) == ["tex_command:body"]
+    # the whole control word only: ordinary LaTeX is no problem
+    fine = r"So $\left( \frac{a}{b} \right) \le c$ and $x \leftarrow y$."
+    assert validate_turn({**GOOD, "body": fine}, limits) == []
+    # a question that is never served is not judged (A121)
+    posing = turn_limits("teach", Rung.H3, False, question=False)
+    assert validate_turn({**GOOD, "question": r"$\def\a{1}$ why?"}, posing) == []
+
+
+#: Turns that hold a definition: (turn, what may be shown at most). Nothing
+#: from the command on is ever streamed, finished field or not.
+DEFINITION_TURNS = [
+    (
+        {
+            "key_idea": "The slope is a power.",
+            "body": r"Start here. Then $\gdef\a{6x}\a^{2}$ is the slope. And more.",
+            "question": "Why?",
+        },
+        "Key idea: The slope is a power.\n\nStart here.",
+    ),
+    (
+        {
+            "key_idea": r"The slope $\def\s{6x}\s$ is a power.",
+            "body": "Start here. And more.",
+            "question": "Why?",
+        },
+        "",
+    ),
+    (
+        {
+            "key_idea": "The slope is a power.",
+            "body": "Start here. And more.",
+            "question": r"What is \href{https://x.test}{this}?",
+        },
+        "Key idea: The slope is a power.\n\nStart here. And more.",
+    ),
+    (
+        {
+            "key_idea": "The slope is a power.",
+            "body": "One.\n\n$$\n\\newcommand{\\R}{\\mathbb{R}}\nx \\in \\R\n$$\n\nTwo.",
+            "question": "Why?",
+        },
+        "Key idea: The slope is a power.\n\nOne.",
+    ),
+]
+
+
+@pytest.mark.parametrize("turn, most", DEFINITION_TURNS)
+def test_a_partial_never_shows_a_definition_or_anything_after_it(turn, most):
+    """The stream stops at the last completed sentence before the command and
+    stays there, so the browser never typesets a `\\gdef` that the final
+    validation rejects. Still a monotone prefix of the final render."""
+    from learning.turn_math import DEFINITION_COMMANDS
+
+    assert any(p.startswith("tex_command") for p in validate_turn(turn, turn_limits("teach", 5, False)))
+    full = render_turn(turn)
+    assert full.startswith(most)
+    seen = ""
+    for n, partial in _json_prefixes(json.dumps(turn), TypeAdapter(LoopTurnOutV2)):
+        text = render_partial(repair_turn(partial))
+        assert most.startswith(text), (n, text)
+        assert text.startswith(seen), (n, text, seen)
+        assert not [w for w in DEFINITION_COMMANDS if "\\" + w in text], (n, text)
+        seen = text
+    assert seen == most
+    assert render_partial(turn) == most, "the whole turn as a partial: still held"
+
+
 def test_repair_turn_touches_text_fields_only_and_keeps_a_partial_partial():
     assert repair_turn({}) == {}
     assert repair_turn({"key_idea": "A $\x0crac{1}{2}$"}) == {"key_idea": "A $\\frac{1}{2}$"}

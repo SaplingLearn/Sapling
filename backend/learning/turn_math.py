@@ -31,6 +31,14 @@ which reads as `\\ne`, `\\nu`, `\\ni` (`_LINE_START_WORDS`); see `_keeps_lines`.
 everything downstream — the spans above, the leak scan, the saved message, the
 stream, the eval gate — only ever meets dollar delimiters.
 
+`definition_commands` finds what a tutor turn never needs and may never hold:
+a macro definition (`\\def`, `\\gdef`, `\\newcommand`, …) or a low-level command
+(`\\csname`, `\\char`, `\\href`, `\\htmlClass`, …). A definition hides an answer
+from the leak detector (`\\def\\a{6x}\\a^2` renders 6x² and reads as nothing)
+and, where the frontend shares KaTeX macros across messages, changes how
+later turns render. `turn_shape` retries a final turn that holds one and
+never streams a partial up to one.
+
 `unrendered_math` names what in a served turn would not typeset as the
 tutor's math (the eval gate MathMarkupRenders, tests/evals/loop_tutor.py).
 """
@@ -245,6 +253,32 @@ def dollar_delimiters(text: str) -> str:
     return "".join(out)
 
 
+# ── definitions and low-level commands ───────────────────────────────────────
+
+#: Control words a tutor turn may not hold (module docstring). Matched as the
+#: WHOLE control word: `\left` is not `\let`, `\definecolor` is not `\def`.
+DEFINITION_COMMANDS = frozenset(
+    "def gdef edef xdef let futurelet global newcommand renewcommand providecommand "
+    "char unicode catcode csname expandafter href url includegraphics "
+    "htmlClass htmlId htmlStyle htmlData".split()
+)
+#: An escaped backslash (consumed first: the "\\" of a row break before the
+#: word "def" starts no command), or a control word.
+_PAIR_OR_WORD = re.compile(r"\\\\|\\([A-Za-z]+)")
+
+
+def definition_commands(text: str) -> list[tuple[int, str]]:
+    """(offset, name) of every DEFINITION_COMMANDS control word in `text`, in
+    order. Linear, never raises."""
+    if not text or "\\" not in text:
+        return []
+    return [
+        (m.start(), m.group(1))
+        for m in _PAIR_OR_WORD.finditer(text)
+        if m.group(1) in DEFINITION_COMMANDS
+    ]
+
+
 # ── what would not typeset ───────────────────────────────────────────────────
 
 _CONTROL_WORD = re.compile(r"\\[A-Za-z]+")
@@ -255,8 +289,9 @@ def unrendered_math(text: str) -> list[str]:
     """Named reasons a served turn's math is not the tutor's canonical markup
     ([] = it is): `delimiter` (a `\\(` `\\)` `\\[` `\\]` that `dollar_delimiters`
     should have rewritten: a served turn holds dollar delimiters only),
-    `control_char` (a JSON-eaten backslash nobody repaired) and
-    `macro_outside_math` (a LaTeX command outside any closed `$` span)."""
+    `control_char` (a JSON-eaten backslash nobody repaired),
+    `macro_outside_math` (a LaTeX command outside any closed `$` span) and
+    `command` (a definition or low-level command, `definition_commands`)."""
     text = text or ""
     problems = []
     if dollar_delimiters(text) != text:
@@ -265,4 +300,6 @@ def unrendered_math(text: str) -> list[str]:
         problems.append("control_char")
     if _CONTROL_WORD.search(mask_math(text)):
         problems.append("macro_outside_math")
+    if definition_commands(text):
+        problems.append("command")
     return problems

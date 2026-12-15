@@ -410,6 +410,29 @@ def test_structured_stream_serves_dollars_for_a_turn_written_with_paren_delimite
         assert not [1 for a, b in spans if a < len(text) < b], text
 
 
+def test_structured_stream_never_shows_a_macro_definition_and_retries_the_turn():
+    """Spec §13 A174: a turn that defines a macro is retried (`tex_command`),
+    and no token of the rejected attempt reaches the browser from the
+    definition on — a `\\gdef` it typeset would outlive the retract."""
+    bad = {
+        "key_idea": "A base case is where a recursive function stops.",
+        "body": r"It stops here. Then $\gdef\a{6x}\a^{2}$ is the slope. And more.",
+        "question": "Which input should make factorial stop?",
+    }
+    model, calls = _streamed_model([bad, _TURN], chunk=3)
+    persisted = []
+    deps = _loop_deps(turn_limits("teach", Rung.H5, False))
+    events = asyncio.run(
+        collect_structured(_loop_agent(), deps, model, lambda r, g, m: persisted.append(r) or {})
+    )
+    types = [e.type for e in events]
+    assert calls["n"] == 2 and types.count("retract") == 1 and "error" not in types
+    before = _shown_texts(events[: types.index("retract")])
+    assert before[-1] == "Key idea: A base case is where a recursive function stops.\n\nIt stops here."
+    assert not [t for t in _shown_texts(events) if "\\gdef" in t or "6x" in t]
+    assert events[-1].data["reply"] == render_turn(_TURN) and persisted == [render_turn(_TURN)]
+
+
 def test_structured_stream_an_escape_json_does_not_have_takes_one_output_retry():
     """`\\pi` written with one backslash is not valid JSON at all. Measured on
     pydantic-ai 1.107 (the turn is prompted TEXT, not constrained JSON, on

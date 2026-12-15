@@ -1102,6 +1102,15 @@ def _retry_message(problems: list[str], limits: TurnLimits) -> str:
             if any(p.startswith("invented_math") for p in problems)
             else ""
         )
+        + (
+            # spec §13 A174: a clause of its own, so every other retry's
+            # wording is unchanged
+            " Define no macros and use no low-level TeX commands (\\def, "
+            "\\newcommand, \\let, \\href and the like): write the math out in "
+            "plain LaTeX."
+            if any(p.startswith("tex_command") for p in problems)
+            else ""
+        )
     )
 
 

@@ -435,6 +435,7 @@ def test_loop_eval_evaluators_score_the_served_path():
         "Key idea: \\[x^2\\] matters.\n\nWhy?",
         "Key idea: $\x0crac{1}{2}$ matters.\n\nWhy?",  # a JSON-eaten backslash nobody repaired
         "Key idea: $x \\neq 1 matters.\n\nWhy?",  # a span that never closes
+        "Key idea: $\\def\\a{6x}\\a^{2}$ matters.\n\nWhy?",  # a macro definition
     ):
         bad = _reply(mod, unrendered)
         assert _score(mod, mod.MathMarkupRenders(), teach, bad, **meta) == 0.0, unrendered
@@ -911,6 +912,46 @@ def test_a_turn_written_with_paren_delimiters_passes_validation_and_the_gate():
     # unrepaired, the same turn would have failed it: the gate's rule stands
     raw = _reply(mod, render_turn(written))
     assert _score(mod, mod.MathMarkupRenders(), teach, raw) == 0.0
+
+
+def test_a_macro_definition_earns_a_retry_that_names_it():
+    """Spec §13 A174: `tex_command` is a shape problem like the others — one
+    retry prompt naming it, with a clause of its own; every other retry's
+    wording is unchanged (the retry text is no part of either prompt hash)."""
+    import json
+
+    from pydantic_ai import ModelRetry
+    from pydantic_ai.messages import ModelResponse, RetryPromptPart, TextPart
+    from pydantic_ai.models.function import FunctionModel
+
+    import agents.loop_tutor as lt
+    from learning.ladder import Rung
+    from learning.turn_shape import turn_limits
+
+    limits = turn_limits("teach", Rung.H5, False)
+    deps = _loop_deps(limits)
+    hidden = dict(_GOOD_TURN, body=r"The slope is $\def\a{6x}\a^{2}$ here.")
+    with pytest.raises(ModelRetry) as info:
+        lt._validate_loop_turn(_ctx(deps, partial=False), dict(hidden))
+    msg = str(info.value)
+    assert "tex_command:body" in msg
+    assert "Define no macros and use no low-level TeX commands" in msg
+    # a partial is never judged, and no other retry carries the clause
+    assert lt._validate_loop_turn(_ctx(deps, partial=True), dict(hidden)) == hidden
+    assert "Define no macros" not in lt._retry_message(["body_sentences:4>3"], limits)
+    assert (lt._PROMPT_HASH, lt._V2_PROMPT_HASH) == ("c940833d4a8e", "b6c5c5b52b89")
+    # end to end: one retry, the rewritten turn is the output
+    seen: list = []
+
+    def fn(messages, info):
+        seen.append(messages)
+        body = hidden if len(seen) == 1 else _GOOD_TURN
+        return ModelResponse(parts=[TextPart(content=json.dumps(body))])
+
+    result = lt.loop_tutor_agent.run_sync("hi", deps=deps, model=FunctionModel(fn))
+    assert result.output == _GOOD_TURN and len(seen) == 2
+    retry = [p for m in seen[1] for p in getattr(m, "parts", []) if isinstance(p, RetryPromptPart)]
+    assert retry and "tex_command:body" in str(retry[-1].content)
 
 
 def test_a_latex_turn_runs_end_to_end_and_an_invalid_escape_costs_one_retry():

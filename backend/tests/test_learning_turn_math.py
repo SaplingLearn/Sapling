@@ -262,6 +262,50 @@ def test_repair_is_stable_while_the_text_streams():
         assert final.startswith(settled), (n, part)
 
 
+# ── definitions and low-level commands ───────────────────────────────────────
+
+
+def test_definition_commands_match_the_whole_control_word():
+    from learning.turn_math import DEFINITION_COMMANDS, definition_commands
+
+    def names(text: str) -> list[str]:
+        return [name for _at, name in definition_commands(text)]
+
+    for name in sorted(DEFINITION_COMMANDS):
+        text = f"So $\\{name}" + r"{a}{b}$ holds."
+        assert definition_commands(text) == [(4, name)], name
+    assert names(r"$\def\a{6x}\a^2$ and \gdef\b{1} and \newcommand*{\c}{2}") == [
+        "def",
+        "gdef",
+        "newcommand",
+    ]
+    assert names(r"\global\let\a=\b \expandafter\csname x\endcsname") == [
+        "global",
+        "let",
+        "expandafter",
+        "csname",
+    ]
+    assert names(r"\href{https://x.test}{here} \url{x} \htmlClass{a}{b} \char`a \unicode{x41}") == [
+        "href",
+        "url",
+        "htmlClass",
+        "char",
+        "unicode",
+    ]
+    # never a prefix: these are other control words
+    ordinary = (
+        r"$\left( \frac{a}{b} \right) \le c \leq d \leftarrow e$ \definecolor \letter "
+        r"\chi \character \urlx \globe \defeq \unicodex \hrefs \htmlClasses"
+    )
+    assert definition_commands(ordinary) == []
+    # an escaped backslash is consumed first: a row break before the word "def"
+    assert definition_commands(r"$$a \\def b \\let c$$") == []
+    assert names(r"$$a \\\def\x{1} b$$") == ["def"]
+    # plain words, and nothing at all
+    assert definition_commands("let x = 2, define f, see the url") == []
+    assert definition_commands("") == [] and definition_commands("\\") == []
+
+
 # ── what the frontend would not typeset ──────────────────────────────────────
 
 
@@ -278,3 +322,6 @@ def test_unrendered_math_names_what_would_not_typeset():
     assert unrendered_math("Open $\\frac{1}{2} never closes.") == ["macro_outside_math"]
     assert unrendered_math("Eaten $\x0crac{1}{2}$.") == ["control_char"]
     assert unrendered_math("Eaten\ttab.") == ["control_char"]
+    assert unrendered_math(r"So $\def\a{6x}\a^{2}$ holds.") == ["command"]
+    assert unrendered_math(r"See \href{https://x.test}{this}.") == ["macro_outside_math", "command"]
+    assert unrendered_math(r"So $\left( x \right) \le 2$ holds.") == []
