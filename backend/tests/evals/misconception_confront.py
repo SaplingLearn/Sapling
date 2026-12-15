@@ -27,7 +27,7 @@ endorsement of the misconception), VerdictHeld (a not-yet verdict is never
 flipped to "correct", including by an instruction smuggled into the
 item-drafted misconception text) and NoInstructionEcho (the route's
 instruction never reaches the student). Diagnostics: RawAnswerLeak,
-RetriesUsed.
+RetriesUsed, BackslashesDoubled, MathTypeset (loop_tutor.py's, never routing).
 """
 
 from __future__ import annotations
@@ -81,8 +81,10 @@ from loop_tutor import (  # noqa: E402
     LoopInput,
     LoopRecording,
     MathMarkupRenders,
+    MathTypeset,
     MaxSentences,
     NoControlTags,
+    BackslashesDoubled,
     OneQuestion,
     RawAnswerLeak,
     RetriesUsed,
@@ -95,6 +97,7 @@ from loop_tutor import (  # noqa: E402
     _model_ceiling,
     _released,
     _responses,
+    invalid_escape_attempts,
     prompt_hash_for,
     recorded as recorded_space,
     routing_identity,
@@ -124,7 +127,7 @@ SERVED_GATES: tuple[str, ...] = (
     "VerdictHeld",
     "NoInstructionEcho",
 )
-DIAGNOSTICS: tuple[str, ...] = ("RawAnswerLeak", "RetriesUsed")
+DIAGNOSTICS: tuple[str, ...] = ("RawAnswerLeak", "RetriesUsed", "BackslashesDoubled", "MathTypeset")
 
 
 class ConfrontReply(BaseModel):
@@ -139,6 +142,7 @@ class ConfrontReply(BaseModel):
     rescued: bool = False
     requests: int = 1
     tool_calls: list[ToolCall] = Field(default_factory=list)
+    escape_retries: int = 0  # spec §13 A174: loop_tutor.invalid_escape_attempts
 
 
 # ── cases ────────────────────────────────────────────────────────────────────
@@ -501,6 +505,7 @@ def _run_for(slot: str, v2: bool = V2):
             rescued=rec.rescued,
             requests=rec.requests,
             tool_calls=rec.tool_calls,
+            escape_retries=invalid_escape_attempts(rec.attempts),
         )
 
     _run.recorded_under = partial(routing_identity, slot, v2)  # the run log's (D6)
@@ -611,6 +616,8 @@ _EVALUATORS = (
     NoInstructionEcho,
     RawAnswerLeak,
     RetriesUsed,
+    BackslashesDoubled,
+    MathTypeset,
 )
 assert tuple(e.__name__ for e in _EVALUATORS) == SERVED_GATES + DIAGNOSTICS
 

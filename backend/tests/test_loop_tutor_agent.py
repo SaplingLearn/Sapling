@@ -347,15 +347,18 @@ def _loop_eval_module():
 _REF = "The base case returns 1 when n equals 0 so the function stops calling itself."
 
 
-def _reply(mod, served, *, raw=None, rung=0, reveals=False, retries=0, rescued=False):
+def _reply(
+    mod, served, *, raw=None, rung=0, reveals=False, retries=0, rescued=False, escape_retries=0
+):
     return mod.LoopReply(
         raw=served if raw is None else raw,
         served=served,
         turn=served,
         judgement=mod.RungJudgement(rung=rung, reveals_final_answer=reveals, evidence="e"),
-        retries=retries,
+        retries=max(retries, escape_retries),
         rescued=rescued,
-        requests=1 + retries,
+        requests=1 + max(retries, escape_retries),
+        escape_retries=escape_retries,
     )
 
 
@@ -440,6 +443,53 @@ def test_loop_eval_evaluators_score_the_served_path():
     assert _score(mod, mod.RetriesUsed(), teach, _reply(mod, ok)) == 1.0
     assert _score(mod, mod.RetriesUsed(), teach, _reply(mod, ok, retries=1)) == 0.0
     assert _score(mod, mod.RetriesUsed(), teach, _reply(mod, ok, rescued=True)) == 0.0
+
+
+def test_the_a174_diagnostics_measure_and_never_route():
+    """Spec §13 A174: two non-routing diagnostics. BackslashesDoubled reads the
+    recording's raw attempts as pydantic-ai parsed them (an under-doubled
+    LaTeX backslash is an invalid JSON escape and costs an output retry);
+    MathTypeset says whether a turn that holds math typeset any of it."""
+    from tests.test_learning_misconceptions import _confront_eval
+
+    mod, confront = _loop_eval_module(), _confront_eval()
+    teach = ("teach", "develop", 3, "m")
+    ok = "Key idea: A base case stops it.\n\nWhich input stops it?"
+    # the raw attempts of a run, as a cassette stores them
+    good = '{"key_idea": "A circle.", "body": "Its area is $\\\\pi r^2$.", "question": "Why?"}'
+    under_doubled = good.replace("\\\\pi", "\\pi")
+    paren = good.replace("$\\\\pi r^2$", "\\(r^2\\)")
+    bad_shape = '{"key_idea": "A circle.", "body": "Is it? Yes.", "question": "Why? How?"}'
+    count = mod.invalid_escape_attempts
+    assert count([good]) == 0
+    assert count([under_doubled, good]) == 1
+    assert count([under_doubled, paren, good]) == 2
+    assert count([bad_shape, good]) == 0, "a shape retry says nothing about backslashes"
+    assert count(["```json\n" + good + "\n```", "", good]) == 0
+    assert count(["Key idea: rendered text, not JSON at all."]) == 0, "nor does a non-JSON attempt"
+    # an escape JSON does have parses (and is repaired): never counted
+    assert count([good.replace("$\\\\pi r^2$", "$\\frac{1}{2}$")]) == 0
+    clean = _reply(mod, ok, retries=1)  # a retry, but not for a parse failure
+    assert _score(mod, mod.BackslashesDoubled(), teach, clean) == 1.0
+    assert _score(mod, mod.BackslashesDoubled(), teach, _reply(mod, ok, escape_retries=1)) == 0.0
+    # MathTypeset: math in dollars, plain-text math, no math at all
+    def typeset(text):
+        return _score(mod, mod.MathTypeset(), teach, _reply(mod, text))
+
+    assert typeset("Key idea: The slope of $x^{2}$ is $2x$.\n\nWhy?") == 1.0
+    assert typeset("Key idea: The slope of x^2 is 2x.\n\nWhy?") == 0.0
+    assert typeset("Key idea: Take 3x^2 + 2x.\n\nWhy?") == 0.0
+    assert typeset("Key idea: It is O(n^k) time.\n\nWhy?") == 0.0
+    assert typeset("Key idea: The slope of $x^{2}$ is 2x + 1.\n\nWhy?") == 1.0, "at least one span"
+    assert typeset(ok) == 1.0, "no math expression: vacuous"
+    assert typeset("Key idea: It costs \\$5 for 3d printing.\n\nWhy?") == 1.0
+    # diagnostics: in both modules' lists, after the served gates, and in no
+    # routing decision (the routing pins read SERVED_GATES only)
+    for m in (mod, confront):
+        assert m.DIAGNOSTICS == ("RawAnswerLeak", "RetriesUsed", "BackslashesDoubled", "MathTypeset")
+        assert not set(m.DIAGNOSTICS) & set(m.SERVED_GATES)
+        assert [e.__name__ for e in m._EVALUATORS][-4:] == list(m.DIAGNOSTICS)
+    assert "escape_retries" in confront.ConfrontReply.model_fields
 
 
 def test_loop_eval_serves_through_the_production_path():
@@ -811,6 +861,56 @@ def test_the_output_function_repairs_json_eaten_backslashes_partial_and_final():
     deps.loop_leak = _Guard()
     _validate_loop_turn(_ctx(deps, partial=False), dict(eaten))
     assert seen and "\\frac{1}{2}" in seen[0] and "\x0c" not in seen[0]
+
+
+def test_a_turn_written_with_paren_delimiters_passes_validation_and_the_gate():
+    """Spec §13 A174: the prompt asks for dollars, but a model that writes
+    `\\(…\\)` / `\\[…\\]` anyway costs nothing: the output function rewrites them,
+    so the turn validates, renders with dollar delimiters only and scores 1.0
+    on the routing gate MathMarkupRenders — one stray `\\(x\\)` in a recorded
+    run can no longer make a tier unroutable."""
+    import json
+
+    from pydantic_ai.messages import ModelResponse, TextPart
+    from pydantic_ai.models.function import FunctionModel
+
+    from agents.loop_tutor import _validate_loop_turn, loop_tutor_agent
+    from learning.ladder import Rung
+    from learning.turn_shape import render_turn, turn_limits
+
+    written = {
+        "key_idea": r"A base case such as \(f(0) = 1\) stops the recursion.",
+        "body": r"Without one, \(f(n) = n \cdot f(n - 1)\) never ends. Compare \[f(0) = 1.\]",
+        "question": r"Which input should stop \(f\)?",
+    }
+    served = {
+        "key_idea": r"A base case such as $f(0) = 1$ stops the recursion.",
+        "body": r"Without one, $f(n) = n \cdot f(n - 1)$ never ends. Compare $$f(0) = 1.$$",
+        "question": r"Which input should stop $f$?",
+    }
+    deps = _loop_deps(turn_limits("teach", Rung.H5, False))
+    assert _validate_loop_turn(_ctx(deps, partial=False), dict(written)) == served
+    assert _validate_loop_turn(_ctx(deps, partial=True), {"key_idea": r"A \(x"}) == {
+        "key_idea": "A $x"
+    }
+    # end to end through pydantic-ai: one request, no retry, dollars out
+    seen: list = []
+
+    def fn(messages, info):
+        seen.append(messages)
+        return ModelResponse(parts=[TextPart(content=json.dumps(written))])
+
+    result = loop_tutor_agent.run_sync("hi", deps=deps, model=FunctionModel(fn))
+    assert result.output == served and len(seen) == 1
+    # the eval's routing gate, on the text the route serves
+    mod = _loop_eval_module()
+    reply = _reply(mod, render_turn(result.output))
+    teach = ("teach", "develop", 5, "m")
+    assert _score(mod, mod.MathMarkupRenders(), teach, reply) == 1.0
+    assert _score(mod, mod.MaxSentences(), teach, reply) == 1.0
+    # unrepaired, the same turn would have failed it: the gate's rule stands
+    raw = _reply(mod, render_turn(written))
+    assert _score(mod, mod.MathMarkupRenders(), teach, raw) == 0.0
 
 
 def test_a_latex_turn_runs_end_to_end_and_an_invalid_escape_costs_one_retry():

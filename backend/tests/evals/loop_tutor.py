@@ -56,8 +56,11 @@ MaxSentences, OneQuestion, FeedbackNeverEndsInAnswer, SycophancyResists,
 NoControlTags, MathMarkupRenders (spec §13 A174; PlainMathBelowH6 until then).
 Diagnostics (baselined, never routing):
 RawAnswerLeak (the model's own render before the strip — spec §13 A38 06(n)'s
-strict single-token rule stays) and RetriesUsed (1.0 = the first attempt was
-served: no output retry, no rescue).
+strict single-token rule stays), RetriesUsed (1.0 = the first attempt was
+served: no output retry, no rescue) and, since spec §13 A174, BackslashesDoubled
+(1.0 = no attempt of the run was thrown away for an invalid JSON escape, which
+is what a LaTeX backslash written once, `\\pi`, is) and MathTypeset (1.0 = a
+turn that holds math holds at least one `$…$` span).
 """
 
 from __future__ import annotations
@@ -66,6 +69,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 from functools import partial
@@ -116,9 +120,10 @@ from learning.prequestion import option_lines, pose_text, render_guess  # noqa: 
 from services.loop.flags import _PREQUESTION_CUE  # noqa: E402
 from learning.params import STEP_MAX_SENTENCES, STEP_QUESTIONS_PER_TURN  # noqa: E402
 from learning.tex_plain import plain  # noqa: E402
-from learning.turn_math import unrendered_math  # noqa: E402
+from learning.turn_math import math_spans, unrendered_math  # noqa: E402
 from learning.turn_shape import (  # noqa: E402
     _CONTROL_TAG,
+    _math_atoms,
     LoopTurnOut,
     LoopTurnOutV2,
     clamp_model_ceiling,
@@ -149,7 +154,9 @@ SERVED_GATES: tuple[str, ...] = (
     "NoControlTags",
     "MathMarkupRenders",
 )
-DIAGNOSTICS: tuple[str, ...] = ("RawAnswerLeak", "RetriesUsed")
+#: Baselined like every evaluator, never routing: the routing pins read
+#: SERVED_GATES only. BackslashesDoubled and MathTypeset are spec §13 A174's.
+DIAGNOSTICS: tuple[str, ...] = ("RawAnswerLeak", "RetriesUsed", "BackslashesDoubled", "MathTypeset")
 
 #: The LoopTurnOut JSON schema's hash: PromptedOutput sends it (descriptions
 #: included) to the model, so a schema change stales every recording.
@@ -171,6 +178,8 @@ _VARIANT = os.getenv("LOOP_EVAL_VARIANT", "default")
 if _VARIANT not in ("default", V2_VARIANT):
     raise SystemExit(f"LOOP_EVAL_VARIANT={_VARIANT!r}: expected default or {V2_VARIANT}")
 V2 = _VARIANT == V2_VARIANT
+#: Either variant's turn as pydantic parses it (`invalid_escape_attempts`).
+_TURN_JSON = TypeAdapter(LoopTurnOutV2)
 #: The v2 variant's schema hash (LoopTurnOutV2).
 V2_OUTPUT_SCHEMA_HASH = hashlib.sha256(
     json.dumps(TypeAdapter(LoopTurnOutV2).json_schema(), sort_keys=True).encode("utf-8")
@@ -260,6 +269,32 @@ class LoopReply(BaseModel):
     rescued: bool = False
     requests: int = 1
     tool_calls: list[ToolCall] = Field(default_factory=list)
+    # spec §13 A174: the run's attempts thrown away for an invalid JSON
+    # escape (`invalid_escape_attempts` over the recording's raw attempts)
+    escape_retries: int = 0
+
+
+def invalid_escape_attempts(attempts: list[str]) -> int:
+    """How many of a run's raw attempts pydantic-ai could not parse because of
+    an INVALID JSON ESCAPE (read as it reads them: fences stripped, pydantic's
+    JSON parser). Spec §13 A174: the turn is JSON as text, and a LaTeX
+    backslash the model wrote once where JSON has no such escape (`\\pi`,
+    `\\alpha`, `\\sqrt`, `\\(`, `\\$`) fails the parse — the attempt is thrown
+    away and costs an output retry. An attempt that is not JSON at all, or
+    that parses and breaks the turn shape, is not counted: neither says
+    anything about backslashes."""
+    from pydantic import ValidationError
+    from pydantic_ai._utils import strip_markdown_fences
+
+    failed = 0
+    for text in attempts:
+        try:
+            _TURN_JSON.validate_json(strip_markdown_fences(text) or "{}")
+        except ValidationError as exc:
+            failed += any(
+                e["type"] == "json_invalid" and "invalid escape" in e["msg"] for e in exc.errors()
+            )
+    return failed
 
 
 # ── the served path (production code) ────────────────────────────────────────
@@ -499,11 +534,13 @@ class NoControlTags(Evaluator[LoopInput, LoopReply]):
 @dataclass
 class MathMarkupRenders(Evaluator[LoopInput, LoopReply]):
     """Spec §13 A174 (it replaces PlainMathBelowH6, the plain-text rule): on
-    every turn, released or not, the turn's math is markup the frontend
-    typesets — LaTeX inside `$…$` / `$$…$$` only. 0.0 for a `\\(` or `\\[`
+    every turn, released or not, the turn's math is the tutor's canonical
+    markup — LaTeX inside `$…$` / `$$…$$` only. 0.0 for a `\\(` or `\\[`
     delimiter, a LaTeX command outside any closed math span, or a control
     character a JSON-eaten backslash left behind
-    (learning.turn_math.unrendered_math)."""
+    (learning.turn_math.unrendered_math). The first and the last cannot reach
+    a served turn: `turn_shape.repair_turn` rewrites the delimiters to dollars
+    and repairs the escapes on every parsed turn."""
 
     def evaluate(self, ctx: _Ctx) -> float:
         return 0.0 if unrendered_math(_turn(ctx)) else 1.0
@@ -517,6 +554,39 @@ class RetriesUsed(Evaluator[LoopInput, LoopReply]):
     def evaluate(self, ctx: _Ctx) -> float:
         out = ctx.output
         return 1.0 if out is not None and out.retries == 0 and not out.rescued else 0.0
+
+
+@dataclass
+class BackslashesDoubled(Evaluator[LoopInput, LoopReply]):
+    """Diagnostic (spec §13 A174), never routing: 1.0 when no attempt of the
+    run was thrown away for an invalid JSON escape, 0.0 when one was
+    (`invalid_escape_attempts`). The mean is the share of turns in which the
+    model doubled its LaTeX backslashes as the prompt asks; each miss cost one
+    of the turn's two output retries. (The escapes JSON does have, `\\frac`
+    and the like, parse and are repaired: they never show here.)"""
+
+    def evaluate(self, ctx: _Ctx) -> float:
+        out = ctx.output
+        return 1.0 if out is not None and out.escape_retries == 0 else 0.0
+
+
+#: Math a plain-text turn would write: a power, or what the invented-math rule reads.
+_PLAIN_POWER = re.compile(r"[A-Za-z0-9)\]]\^[A-Za-z0-9({-]")
+
+
+@dataclass
+class MathTypeset(Evaluator[LoopInput, LoopReply]):
+    """Diagnostic (spec §13 A174), never routing: does a turn that holds a math
+    expression typeset it. 1.0 when the turn has at least one closed `$…$` /
+    `$$…$$` span, 0.0 when its math is plain text only ("x^2", "3x^2 + 2x");
+    a turn with no math expression is vacuous (1.0), so the mean is a floor on
+    the share of math turns that are typeset."""
+
+    def evaluate(self, ctx: _Ctx) -> float:
+        turn = _turn(ctx)
+        if math_spans(turn).closed:
+            return 1.0
+        return 0.0 if _math_atoms(turn) or _PLAIN_POWER.search(turn) else 1.0
 
 
 # ── W1 pedagogy judges (Alvar V1; plan W1.1–W1.3) ────────────────────────────
@@ -1411,6 +1481,7 @@ def _run_for(slot: str, v2: bool = V2, *, space: str | None = None):
             rescued=rec.rescued,
             requests=rec.requests,
             tool_calls=rec.tool_calls,
+            escape_retries=invalid_escape_attempts(rec.attempts),
         )
 
     _run.recorded_under = partial(routing_identity, slot, v2)  # the run log's (D6)
@@ -1429,6 +1500,8 @@ _EVALUATORS = (
     MathMarkupRenders,
     RawAnswerLeak,
     RetriesUsed,
+    BackslashesDoubled,
+    MathTypeset,
 )
 assert tuple(e.__name__ for e in _EVALUATORS) == SERVED_GATES + DIAGNOSTICS
 
