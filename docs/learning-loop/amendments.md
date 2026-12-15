@@ -713,7 +713,9 @@ honest-mastery rows took A157–A160. A166 and A167 are not assigned.
     JSON: the parse fails and the turn takes one output retry, as before. The
     same seam rewrites a `\(…\)` / `\[…\]` the model wrote anyway to
     `$…$` / `$$…$$` (`dollar_delimiters`), so a served turn holds dollar
-    delimiters only.
+    delimiters only. A macro definition or low-level command (`\def`,
+    `\newcommand`, `\href`, …; `turn_math.DEFINITION_COMMANDS`) is a retried
+    shape problem, `tex_command:<field>`, and is never streamed.
   - **A math span is atomic.** `turn_shape.sentences`, the streamed prefix
     (`render_partial`) and the leak cut (`services/loop/guard.py`) read the
     text with closed spans masked, so punctuation inside math ends no
