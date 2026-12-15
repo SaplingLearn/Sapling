@@ -1,0 +1,223 @@
+"""Math markup in the loop tutor's turn (spec §13 A174). Pure: stdlib only —
+no LLM, no I/O, nothing else of learning/ (turn_shape imports it).
+
+The tutor writes LaTeX on every turn: inline `$…$` and display `$$…$$`, the
+two delimiters the frontend typesets (remark-math). Three things follow.
+
+`math_spans` finds the CLOSED spans the way the frontend does: a run of
+dollars opens unless a backslash escapes it (`\\$` is a currency dollar), the
+next run of the same length closes it, and an inline span never crosses a
+blank line. A closed span is atomic for the turn's sentence splitter and
+streamed prefix (turn_shape) and for the leak cut (services/loop/guard.py):
+`mask_math` blanks it out, so punctuation inside math ends no sentence and is
+no cut point. `MathSpans.open_at` is the delimiter of a span the text has not
+closed yet: a streamed partial is never shown past it.
+
+`repair_escapes` undoes JSON's reading of a LaTeX backslash. The turn is a
+JSON object, and a backslash the model wrote ONCE inside a JSON string was
+read as a JSON escape: `\\frac` arrives as FORM FEED + "rac", `\\beta` as
+BACKSPACE + "eta", `\\text` as TAB + "ext", `\\right` as CR + "ight", `\\neq`
+as LF + "eq". (A backslash before any other letter — `\\pi`, `\\alpha`,
+`\\sqrt` — is not valid JSON: the parse fails and the turn is retried, as
+before A174.) FORM FEED and BACKSPACE are never prose, so they always get
+their backslash back. TAB, CR and LF are, so they get it back only inside a
+closed math span and only when the letters after them complete a LaTeX
+control word (`_CONTROL_WORDS`); a newline in prose stays a newline. One case
+is ambiguous even there: a line of a display block may begin with e, u or i,
+which reads as `\\ne`, `\\nu`, `\\ni` (`_LINE_START_WORDS`); see `_keeps_lines`.
+
+`unrendered_math` names what in a served turn the frontend would not typeset
+(the eval gate MathMarkupRenders, tests/evals/loop_tutor.py).
+"""
+
+from __future__ import annotations
+
+import re
+from typing import NamedTuple
+
+# ── math spans ───────────────────────────────────────────────────────────────
+
+_DOLLARS = re.compile(r"\$+")
+_BLANK_LINE = re.compile(r"\n[ \t]*\n")
+#: What a masked span is filled with: a private-use character, so it is no
+#: sentence punctuation, no whitespace, no letter and no dollar.
+MATH_FILLER = ""
+
+
+class MathSpans(NamedTuple):
+    #: (start, end) of every closed span, delimiters included, in order
+    closed: list[tuple[int, int]]
+    #: offset of the delimiter that opens a span the text never closes, or None
+    open_at: int | None
+
+
+def _escaped(text: str, at: int) -> bool:
+    """True when an odd number of backslashes sits right before `text[at]`."""
+    n = 0
+    while at - n > 0 and text[at - n - 1] == "\\":
+        n += 1
+    return n % 2 == 1
+
+
+def math_spans(text: str) -> MathSpans:
+    """The math spans of `text` (see the module docstring for the rules).
+
+    A delimiter that opens a span with no closer yet is reported as `open_at`
+    and ends the scan: everything after it may still become math. An inline
+    `$` whose paragraph ends (a blank line) before any closer is a literal
+    dollar and opens nothing."""
+    closed: list[tuple[int, int]] = []
+    runs = [(m.start(), m.end()) for m in _DOLLARS.finditer(text or "")]
+    i = 0
+    while i < len(runs):
+        start, end = runs[i]
+        if _escaped(text, start):
+            start += 1  # "\$": a literal dollar; the rest of the run may open
+        size = end - start
+        if size == 0:
+            i += 1
+            continue
+        closer = next(
+            (k for k in range(i + 1, len(runs)) if runs[k][1] - runs[k][0] == size), None
+        )
+        stop = runs[closer][0] if closer is not None else len(text)
+        if size == 1 and _BLANK_LINE.search(text, end, stop):
+            i += 1  # the paragraph ended first: a literal dollar
+            continue
+        if closer is None:
+            return MathSpans(closed, start)
+        closed.append((start, runs[closer][1]))
+        i = closer + 1
+    return MathSpans(closed, None)
+
+
+def mask_math(text: str, spans: MathSpans | None = None) -> str:
+    """`text` with every closed math span replaced by MATH_FILLER, offsets
+    unchanged: what a sentence splitter or a cut-point search reads."""
+    spans = spans or math_spans(text)
+    if not spans.closed:
+        return text
+    out, at = [], 0
+    for start, end in spans.closed:
+        out.append(text[at:start])
+        out.append(MATH_FILLER * (end - start))
+        at = end
+    out.append(text[at:])
+    return "".join(out)
+
+
+# ── JSON-eaten LaTeX backslashes ─────────────────────────────────────────────
+
+#: Never prose: a FORM FEED or BACKSPACE in a turn is a `\f…` / `\b…` command.
+_NEVER_PROSE = str.maketrans({"\x0c": "\\f", "\x08": "\\b"})
+#: The JSON escapes that are also prose, and the letter each one ate.
+_EATEN_LETTER = {"\t": "t", "\r": "r", "\n": "n"}
+_EATEN = re.compile(r"([\t\r\n])([A-Za-z]+)")
+_ANY_EATEN = re.compile(r"[\x08\x0c\t\r\n]")
+#: A LaTeX command or row break that survived the JSON parse: its writer
+#: doubled the backslash.
+_KEPT_BACKSLASH = re.compile(r"\\[A-Za-z\\]")
+
+#: The LaTeX control words (KaTeX's) that begin with t, r or n — the three
+#: letters whose JSON escape is also a character of prose.
+_CONTROL_WORDS = frozenset(
+    # t
+    "tag tan tanh tau tbinom text textbf textcolor textit textnormal textrm textsf "
+    "textstyle texttt tfrac therefore theta thetasym thickapprox thicksim thinspace "
+    "tilde times tiny to top triangle triangledown triangleleft trianglelefteq "
+    "triangleq triangleright trianglerighteq tt twoheadleftarrow twoheadrightarrow "
+    # r
+    "rangle rbrace rbrack rceil real reals restriction rfloor rgroup rho rhd right "
+    "rightarrow rightarrowtail rightharpoondown rightharpoonup rightleftarrows "
+    "rightleftharpoons rightrightarrows rightsquigarrow rightthreetimes rlap rm "
+    "rmoustache rtimes rule rvert "
+    # n
+    "nabla natural ncong ne nearrow neg negthickspace negthinspace neq newline "
+    "nexists ngeq ngeqslant ngtr ni nleftarrow nleftrightarrow nleq nleqslant nless "
+    "nmid nobreak nolimits nonumber normalsize not notag notin nparallel nprec "
+    "npreceq nrightarrow nshortmid nshortparallel nsim nsubseteq nsucc nsucceq "
+    "nsupseteq ntriangleleft ntrianglelefteq ntriangleright ntrianglerighteq nu "
+    "nvdash nwarrow".split()
+)
+#: Control words that are also "a newline, then a one-letter variable": a line
+#: of a display block may begin with e, u or i.
+_LINE_START_WORDS = frozenset({"ne", "nu", "ni"})
+
+
+def _eaten_word(m: re.Match) -> str | None:
+    """The control word an escape and the letters after it spell, or None."""
+    word = _EATEN_LETTER[m.group(1)] + m.group(2)
+    return word if word in _CONTROL_WORDS else None
+
+
+def _keeps_lines(span: str) -> bool:
+    """Whether a display span's newline before e, u or i is a real line break
+    (so `_LINE_START_WORDS` are left alone in it). No when anything else in the
+    span was eaten: its writer did not double. Otherwise yes when a backslash
+    survived in it (its writer did double) or when it is laid out over lines
+    (a newline that starts no control word). A one-line block with neither —
+    `$$E = h<LF>u$$` — was `\\nu`."""
+    if not span.startswith("$$"):
+        return False  # an inline span holds no line break
+    lines = False
+    for m in _ANY_EATEN.finditer(span):
+        if m.group() in "\x08\x0c":
+            return False
+        word = _EATEN.match(span, m.start())
+        spelled = _eaten_word(word) if word else None
+        if spelled is None:
+            lines = lines or m.group() == "\n"
+        elif spelled not in _LINE_START_WORDS:
+            return False
+    return lines or bool(_KEPT_BACKSLASH.search(span))
+
+
+def _repair_span(span: str) -> str:
+    keeps_lines = _keeps_lines(span)
+
+    def fix(m: re.Match) -> str:
+        word = _eaten_word(m)
+        if word is None or (keeps_lines and word in _LINE_START_WORDS):
+            return m.group(0)
+        return "\\" + word
+
+    return _EATEN.sub(fix, span)
+
+
+def repair_escapes(text: str) -> str:
+    """`text` (one field of a parsed turn) with the LaTeX backslashes JSON ate
+    put back (module docstring). Idempotent, and stable under streaming: a
+    FORM FEED or BACKSPACE is rewritten on sight, anything else only inside a
+    span that has closed."""
+    if not text or not _ANY_EATEN.search(text):
+        return text
+    out, at = [], 0
+    for start, end in math_spans(text).closed:
+        out.append(text[at:start])
+        out.append(_repair_span(text[start:end]))
+        at = end
+    out.append(text[at:])
+    return "".join(out).translate(_NEVER_PROSE)
+
+
+# ── what the frontend would not typeset ──────────────────────────────────────
+
+_PAREN_DELIMITER = re.compile(r"(?<!\\)\\[()\[\]]")
+_CONTROL_WORD = re.compile(r"\\[A-Za-z]+")
+_CONTROL_CHAR = re.compile(r"[\x00-\x09\x0b-\x1f]")
+
+
+def unrendered_math(text: str) -> list[str]:
+    """Named reasons a served turn's math would not render ([] = it does):
+    `delimiter` (`\\(` `\\)` `\\[` `\\]`: the frontend typesets `$` spans only),
+    `control_char` (a JSON-eaten backslash nobody repaired) and
+    `macro_outside_math` (a LaTeX command outside any closed `$` span)."""
+    text = text or ""
+    problems = []
+    if _PAREN_DELIMITER.search(text):
+        problems.append("delimiter")
+    if _CONTROL_CHAR.search(text):
+        problems.append("control_char")
+    if _CONTROL_WORD.search(mask_math(text)):
+        problems.append("macro_outside_math")
+    return problems
