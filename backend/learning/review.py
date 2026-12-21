@@ -410,16 +410,9 @@ def _due_flashcards(user_id: str, course_id: str | None, now: datetime) -> list[
     """Cards due now: `due_at` null (never scheduled — it enters the pool at
     S0, elapsed 0) or `due_at <= now`, filtered in SQL. A row with an invalid
     stability is skipped and logged."""
-    rows = (
-        table("flashcards").select(
-            _CARD_COLUMNS,
-            filters={
-                "user_id": f"eq.{user_id}",
-                "or": f"(due_at.is.null,due_at.lte.{now.isoformat()})",
-            },
-        )
-        or []
-    )
+    due_or_new = f"(due_at.is.null,due_at.lte.{now.isoformat()})"
+    filters = {"user_id": f"eq.{user_id}", "or": due_or_new}
+    rows = table("flashcards").select(_CARD_COLUMNS, filters=filters) or []
     due = []
     for row in rows:
         due_at = parse_ts(row.get("due_at"))
@@ -672,6 +665,7 @@ class _Selector:
         self.user_id, self.served_today, self.opened = user_id, served_today, opened
         self.history: dict[str, set[str]] = {}
 
+    @runs_as_service  # spec §13 A148: check_items is a service-only course asset, and the quiz's results block reaches this queue as the student
     def item(self, c: _Concept, now: datetime) -> ReviewItem | None:
         node = c.node
         key = _normalize_concept(node.get("concept_name") or "")

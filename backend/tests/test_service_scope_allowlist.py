@@ -171,6 +171,7 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("learning/review.py", "item_for_check", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
     ("learning/review.py", "_due_concepts", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
     ("learning/review.py", "_next_due_for_concept", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
+    ("learning/review.py", "item", "runs_as_service"): "check_items is a service-only course asset (A148); the quiz's results block (quiz_learning._servable_due_count) builds Study's due queue as the student",
     ("learning/prequestion_store.py", "store_answer", "runs_as_service"): "learning_prequestions is service-only (A148)",
     ("learning/prequestion_store.py", "stored_answer", "runs_as_service"): "learning_prequestions is service-only (A148)",
     ("learning/prequestion_store.py", "releases", "runs_as_service"): "learning_prequestions is service-only (A148)",
@@ -452,6 +453,16 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "M6 per-uploader cap: uploader ids of rows already retrieved for this reader, never text",
     ("services/rag_service.py", "_own_chunk_ids", "runs_as_service"):
         "own_only retrieval: uploader / contributor ids of rows already retrieved for this reader, never text",
+    # The scope="documents" read (study guides, quiz v2, tutor attachments):
+    # its three reads name what a student's token cannot (course_chunk_sources,
+    # `embedding`, `visibility`/`uploader_id`), so as the student it failed
+    # every time and the generators silently lost their passages.
+    ("services/rag_service.py", "_ledger_rows", "runs_as_service"):
+        "course_chunk_sources is service-only: chunk ids of documents the caller proved are the reader's own",
+    ("services/rag_service.py", "_chunk_embeddings", "runs_as_service"):
+        "embedding is not the student's column: vectors of those chunks, ranked in code, never text",
+    ("services/rag_service.py", "chunks_for_ids", "runs_as_service"):
+        "the #629 visibility rule for the ONE named reader, applied in code (shared, uploaded or contributed)",
     ("services/social_cache_service.py", "get_cached_summary", "runs_as_service"): "room_summaries cache",
     ("services/social_cache_service.py", "invalidate", "runs_as_service"): "room_summaries cache",
     ("services/social_cache_service.py", "save_summary", "runs_as_service"): "room_summaries cache",
