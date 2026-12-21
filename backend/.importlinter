@@ -97,6 +97,9 @@ ignore_imports =
     db.seed_showcase_loop -> services.encryption
     db.seed_showcase_loop -> services.encryption_canary
     db.seed_staging -> services.encryption
+    # The local dev flags skip a key this checkout's flag REGISTRY does not
+    # declare, so they read the registry itself, not a second list of keys.
+    db.seed_local_dev_flags -> services.feature_flags
     # The security range's personas (docs/security/sec-range.md) layer on the
     # rich seed and encrypt their account columns the same way.
     db.seed_sec_personas -> services.encryption
