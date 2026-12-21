@@ -213,7 +213,7 @@ def test_the_walk_finds_the_admin_routes(app):
     changing how included routers are stored)."""
     paths = {c.path for c in _admin_routes(app)}
     assert len(paths) > 40, sorted(paths)
-    assert {"/api/admin/flags", "/api/admin/jobs", "/api/admin/accounts/meta"} <= paths
+    assert {"/api/admin/flags", "/api/admin/accounts/meta"} <= paths
 
 
 def test_every_admin_route_depends_on_admin_service_route(app):

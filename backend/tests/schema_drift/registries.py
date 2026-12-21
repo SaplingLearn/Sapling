@@ -70,15 +70,6 @@ def _ciphertext_oracle() -> Iterator[CallSite]:
         yield _site("e2e_oracles/gather.py", "ciphertext_manifest", table, columns=(pk, column))
 
 
-def _staged_jobs() -> Iterator[CallSite]:
-    from services import document_jobs
-    from services.gradescope import jobs as gradescope_jobs
-
-    for file, spec in (("services/document_jobs.py", document_jobs.SPEC),
-                       ("services/gradescope/jobs.py", gradescope_jobs.SPEC)):
-        yield _site(file, "SPEC", spec.table, columns=("id", "stage", "job_id", spec.owner_column))
-
-
 def _tool_signal_probes() -> Iterator[CallSite]:
     from services import tool_signals
 
@@ -103,7 +94,6 @@ REGISTRIES: dict[str, Callable[[], Iterator[CallSite]]] = {
     "services.profile.full_export.SECTIONS": _full_export,
     "services.encryption.ENCRYPTED_COLUMNS": _encrypted_columns,
     "e2e_oracles.gather.ciphertext_manifest": _ciphertext_oracle,
-    "services.staged_jobs.Spec (document_jobs.SPEC, gradescope.jobs.SPEC)": _staged_jobs,
     "services.tool_signals._PROBES": _tool_signal_probes,
     "services.quiz_v2.store.SESSION_PATCH_COLS": _quiz_v2_session_patch,
 }

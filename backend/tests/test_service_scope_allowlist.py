@@ -35,8 +35,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("main.py", "/api/admin/documents admin_documents_router", "admin_service_route"):
         "stuck-index listing + forced re-index (index_* lease, shared chunks)",
     ("main.py", "/api/admin/email admin_email_router", "admin_service_route"): "email_* tables are service-only",
-    ("main.py", "/api/admin/jobs admin_jobs_router", "admin_service_route"):
-        "#116 queue depth + dead letters (jobs is service-only)",
     ("main.py", "/api/admin/passkeys admin_passkeys_router", "admin_service_route"):
         "Admin → Passkeys: every admin's passkeys (admin_passkeys is service-only)",
     ("main.py", "/api/auth/passkeys auth_passkeys_router", "service_route"):
@@ -309,8 +307,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "rewrites shared course_chunks visibility",
     ("services/chunk_visibility.py", "withdraw_document_chunks", "runs_as_service"):
         "rewrites shared course_chunks + ledgers",
-    ("services/jobs.py", "enqueue", "runs_as_service"):
-        "#116 job queue: jobs + enqueue_job are service-only; enqueued from request paths (refresh_course_context)",
     ("services/course_context_service.py", "_read_course_context", "runs_as_service"):
         "class aggregate behind a shared per-process cache",
     ("services/course_context_service.py", "update_course_context", "runs_as_service"):
@@ -319,20 +315,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "owns documents.index_* lease + shared course_chunks",
     ("services/document_indexing.py", "requeue_document", "runs_as_service"):
         "Trash restore resets documents.index_* (not granted to authenticated); caller checked ownership",
-    ("services/document_jobs.py", "stage_upload", "runs_as_service"):
-        "#116 document_uploads is service-only (bucket E): staged upload bytes",
-    ("services/document_jobs.py", "enqueue_process", "runs_as_service"):
-        "#116 jobs + document_uploads are service-only",
-    ("services/document_jobs.py", "take_back", "runs_as_service"): "#116 document_uploads stage swap",
-    ("services/document_jobs.py", "read_status", "runs_as_service"): "#116 document_uploads progress poll",
-    ("services/document_jobs.py", "read_result", "runs_as_service"): "#116 document_uploads outcome",
-    ("services/document_jobs.py", "job_status", "runs_as_service"): "#116 jobs is service-only",
-    ("services/document_jobs.py", "fail_if_running", "runs_as_service"):
-        "#116 document_uploads: record a dead-lettered job",
-    ("services/document_jobs.py", "clear_result", "runs_as_service"):
-        "#116 document_uploads: drop a delivered outcome",
-    ("services/document_jobs.py", "finish_inline", "runs_as_service"):
-        "#116 document_uploads: record an inline run's outcome",
     ("services/documents/library.py", "_restore_without_request_id", "runs_as_service"):
         "Trash restore that collides on documents_user_request_key clears documents.request_id "
         "(not granted to authenticated); caller checked ownership",
@@ -344,8 +326,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "#1087 uploaded originals: document_blobs / document_blob_blocks are service-only, and the "
         "upload's text reuse reads classmates' documents rows by blob_sha256 in the uploader's "
         "school (only the text of byte-identical files, re-sealed for the uploader's own row)",
-    ("services/documents_read.py", "saved_document", "runs_as_service"):
-        "#116 reads back the uploader's own row the worker saved (select * incl. index columns)",
     ("services/mail/service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",
     ("services/mail/service.py", "notification_opt_out_hashes", "runs_as_service"): "every user's opt-out",
     ("services/mail/service.py", "send_email", "runs_as_service"): "email_sends + the suppression tables",
@@ -388,19 +368,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "L5: upsert of the caller's own credentials row",
     ("services/gradescope/credentials.py", "delete_creds", "runs_as_service"):
         "L5: the caller disconnects their own Gradescope account",
-    ("services/gradescope/jobs.py", "stage_sync", "runs_as_service"):
-        "#116 gradescope_syncs is service-only (bucket E): staged sync",
-    ("services/gradescope/jobs.py", "enqueue_sync", "runs_as_service"):
-        "#116 jobs + gradescope_syncs are service-only",
-    ("services/gradescope/jobs.py", "take_back", "runs_as_service"): "#116 gradescope_syncs stage swap",
-    ("services/gradescope/jobs.py", "read_status", "runs_as_service"): "#116 gradescope_syncs outcome poll",
-    ("services/gradescope/jobs.py", "job_status", "runs_as_service"): "#116 jobs is service-only",
-    ("services/gradescope/jobs.py", "fail_if_running", "runs_as_service"):
-        "#116 gradescope_syncs: record a dead-lettered job",
-    ("services/gradescope/jobs.py", "finish_inline", "runs_as_service"):
-        "#116 gradescope_syncs: an inline run records its outcome",
-    ("services/gradescope/jobs.py", "latest_sync", "runs_as_service"):
-        "#116 gradescope_syncs: the status route's read (filtered to the caller)",
     ("services/legal.py", "record_acceptances", "service_scope"):
         "legal_acceptances is service-only (bucket E): the Terms/Privacy versions accepted at onboarding",
     ("services/ai_plans/limits.py", "daily_limit_usd", "runs_as_service"):
@@ -476,10 +443,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/quiz_v2/profiles.py", "profiles_for", "runs_as_service"):
         "chunk_profiles is service-only; the planner reads it for every student",
     ("services/quiz_v2/profiles.py", "save", "runs_as_service"):
-        "the profile job is the table's only writer",
+        "the chunk profiler is the table's only writer",
     ("services/quiz_v2/profiles.py", "unprofiled", "runs_as_service"):
         "the backfill's work list, over the same service-only table",
-    ("services/quiz_v2_profile_jobs.py", "profile_chunk", "runs_as_service"):
+    ("services/quiz_v2_chunk_profiles.py", "profile_chunk", "runs_as_service"):
         "reads any uploader's chunk to describe it; nothing is served from here",
     # Quiz v2 §3.1-3.4: the four quiz v2 tables are service-only (bucket E),
     # like quiz_attempts. Every read here filters on the owner's user_id (or

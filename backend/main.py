@@ -49,7 +49,6 @@ from routes.admin_analytics import router as admin_analytics_router
 from routes.admin_documents import router as admin_documents_router
 from routes.document_originals import router as document_originals_router
 from routes.admin_check_items import router as admin_check_items_router
-from routes.admin_jobs import router as admin_jobs_router
 from routes.admin_passkeys import router as admin_passkeys_router
 from routes.admin_llm import router as admin_llm_router
 from routes.admin_promos import router as admin_promos_router
@@ -105,6 +104,7 @@ from services.storage_service import (
     ensure_bucket_exists,
 )
 from services.check_item_service import shutdown_draft_pool
+from services.quiz_v2_chunk_profiles import shutdown_profile_pool
 from services.index_sweeper import start_sweeper, stop_sweeper
 from services.spend_alerts import start_spend_alerts, stop_spend_alerts
 from services.account_purge_sweeper import start_purge_sweeper, stop_purge_sweeper
@@ -286,6 +286,10 @@ async def _start(stack: AsyncExitStack) -> None:
     from services import learning_decisions
     stack.push_async_callback(_jev.aclose_clients)
     stack.push_async_callback(learning_decisions.shutdown_shadows)
+    # Quiz v2 chunk profiles (one model call per chunk an upload indexed) run
+    # on their own small pool: drop the queued ones at shutdown, for the same
+    # reason as the drafting below. Runs after it (registered before it).
+    stack.callback(shutdown_profile_pool)
     # A38 low-severity 4: drop queued check-item drafting (non-daemon workers,
     # each run up to FLEX_TIMEOUT_S) so a deploy's SIGTERM does not wait on it.
     # Registered LAST so it runs FIRST (A38 fix round, m8): before the event
@@ -668,9 +672,6 @@ app.include_router(flags_router,       prefix="/api/flags")
 # Mounted before the generic admin router so its /accounts paths win.
 app.include_router(admin_accounts_router, prefix="/api/admin/accounts", dependencies=_ADMIN_SVC)
 app.include_router(admin_account_sync_router, prefix="/api/admin/accounts", dependencies=_ADMIN_SVC)
-# #116: the job queue's depth and dead letters (`jobs` is service-only).
-# Mounted before the generic admin router so /jobs is never shadowed.
-app.include_router(admin_jobs_router,  prefix="/api/admin/jobs", dependencies=_ADMIN_SVC)
 app.include_router(admin_passkeys_router, prefix="/api/admin/passkeys", dependencies=_ADMIN_SVC)
 # #119: per-user LLM budgets + the outage-drill state. Before admin_router.
 app.include_router(admin_llm_router,   prefix="/api/admin/llm", dependencies=_ADMIN_SVC)

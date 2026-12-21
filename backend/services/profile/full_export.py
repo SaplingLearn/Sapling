@@ -87,7 +87,7 @@ NOT_INCLUDED: dict[str, str] = {
     "friendships / friend_requests": "These name other students.",
     "events / llm_usage": "Operational telemetry (page events, AI token counts). "
                           "Ask the Sapling team if you want a copy.",
-    "document_uploads / tutor_pending_sessions": "Short-lived processing state.",
+    "tutor_pending_sessions": "Short-lived processing state.",
 }
 
 

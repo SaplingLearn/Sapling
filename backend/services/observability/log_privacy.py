@@ -1,8 +1,7 @@
 """Process-wide log privacy: what stdout (Railway's log store) never gets.
 
-Both process entry points (``main.py``, ``worker/__main__.py``) run the root
-logger at INFO and call ``install()`` right after configuring logging. It
-does two things:
+The process entry point (``main.py``) runs the root logger at INFO and calls
+``install()`` right after configuring logging. It does two things:
 
 1. **Outbound URLs.** httpx logs every request it sends at INFO as
    ``HTTP Request: GET <full URL> "200 OK"``, query string included, and the

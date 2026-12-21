@@ -1,29 +1,39 @@
-"""Profiling a chunk on the job queue (spec §16.1, #116).
+"""Profiling a chunk for the quiz v2 planner (spec §16.1).
 
-One job per chunk, enqueued when a document finishes indexing. A chunk is
-small and the slot is Haiku on low effort, so a job is cheap; one job per
-DOCUMENT would be a single long-running task that loses a 400-chunk lecture
-pack to one timeout.
+One profile per chunk, scheduled when a document finishes indexing
+(`services/document_indexing.py`). A chunk is small and the slot is Haiku on
+low effort, so a profile is cheap; one task per DOCUMENT would be a single
+long-running task that loses a 400-chunk lecture pack to one timeout.
+
+The profiles run in this process, after the indexing pass that wrote the
+chunks, on a small bounded pool (`schedule_chunk_profiles`): never on the
+request's thread or the event loop. The job queue that used to carry them was
+dropped on 2026-12-20 (owner decision: not at that scale), and with no worker
+in production nothing had ever profiled a chunk.
 
 Flat beside `services/quiz_v2/` rather than inside it, as
 `services/quiz_learning.py` sits beside `services/quiz/`: the package is
-pure (no I/O, no model), and the queue handler is the opposite of that.
+pure (no I/O, no model), and this is the opposite of that.
 
-Three rules this inherits from the queue:
+The rules:
 
-- **Delivery is at least once**, so the handler is re-runnable: the write is
-  an upsert on the chunk id, and profiling a chunk twice produces the same
-  row.
-- **Payloads are plaintext ids only.** The chunk's text is read back here,
-  never put in `jobs.payload`.
-- **A failure is logged, not raised**, unless it is worth retrying. A chunk
-  that cannot be profiled leaves the planner with no affordances for it,
-  which routes its concept to `general` — a worse quiz, not a broken one.
+- **A re-run is safe**: the write is an upsert on the chunk id, and profiling
+  a chunk twice produces the same row.
+- **A failure is logged, not raised.** A chunk that cannot be profiled leaves
+  the planner with no affordances for it, which routes its concept to
+  `general` — a worse quiz, not a broken one.
+- **What a process does not finish is not retried**: the app's shutdown drops
+  the queued profiles (`shutdown_profile_pool`), and
+  `scripts/backfill_chunk_profiles.py` picks up whatever a run left.
 """
 
 from __future__ import annotations
 
+import contextvars
 import logging
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from agents import quiz_v2_profile
 from agents._run import run_agent_sync
@@ -31,76 +41,103 @@ from agents.deps import SaplingDeps
 from agents.usage import record_agent_usage
 from db.connection import table
 from db.scope import runs_as_service
-from services import encryption, jobs
+from services import encryption, llm_budget
 from services.academics import offering_course_id
 from services.encryption import decrypt_if_present
 from services.prompt_safety import wrap_document_input
+from services.request_context import acting_for
 from services.quiz_v2 import profiles
 
 logger = logging.getLogger(__name__)
 
-PROFILE_CHUNK_JOB = "quiz_v2.profile_chunk"
+#: The `request_id` prefix of a profile's agent run (its llm_usage rows).
+PROFILE_RUN = "quiz_v2.profile_chunk"
 
 #: How many of the course's concepts the profiler is shown. A prompt that is
 #: mostly a concept list stops being about the passage, and a course with more
 #: than this many has a graph too fine for one chunk to be placed in anyway.
 CONCEPTS_IN_PROMPT = 60
 
-#: Spec §16.1: profiles are refreshed when a document is re-indexed, so a
-#: job is deduped per chunk only while it is still waiting.
-def dedupe_key(chunk_id: str) -> str:
-    return f"{PROFILE_CHUNK_JOB}:{chunk_id}"
+#: Profiles run at once in one process. Each is one short Haiku call; two keep
+#: a big upload's profiles moving without crowding the request threadpool or
+#: the check-item drafting pool.
+PROFILE_WORKERS = 2
+
+_pool_instance: ThreadPoolExecutor | None = None
+_pool_lock = threading.Lock()
 
 
-def enqueue_for_chunks(
+def _pool() -> ThreadPoolExecutor:
+    global _pool_instance
+    with _pool_lock:
+        if _pool_instance is None:
+            _pool_instance = ThreadPoolExecutor(
+                max_workers=PROFILE_WORKERS, thread_name_prefix="chunk-profiles"
+            )
+        return _pool_instance
+
+
+def _background_allowed() -> bool:
+    """Profiles are scheduled only where they can run: real model mode and not
+    under pytest, as the lifespan sweepers decide (services/index_sweeper.py).
+    Function mode (the E2E lane) has never profiled a chunk, and its quiz
+    journeys are written against unprofiled chunks."""
+    from agents._providers import model_mode
+
+    return model_mode() == "real" and "pytest" not in sys.modules
+
+
+def _profile_for(chunk_id: str, user_id: str, course_id: str | None) -> None:
+    """One profile, run on the pool as post-response work for the uploader:
+    their llm_usage, never refused by the LLM budget (`background_work`)."""
+    with acting_for(user_id), llm_budget.background_work():
+        profile_chunk(chunk_id, user_id=user_id, course_id=course_id)
+
+
+def schedule_chunk_profiles(
     chunk_ids: list[str],
     *,
     user_id: str,
     course_id: str | None = None,
 ) -> int:
-    """Queue a profile for each chunk. Returns how many were queued.
+    """Profile each chunk on the pool. Returns how many were scheduled.
 
-    Never raises: this runs at the end of an indexing pass a student may be
-    watching, and a queue that is down must not fail their upload. Nothing
-    retries what was not queued — `scripts/backfill_chunk_profiles.py` picks
-    up whatever a run left, exactly as the check-item backfill does.
+    Never raises and never blocks: this runs at the end of an indexing pass a
+    student may be watching, and a profile is never worth failing their
+    upload. Nothing retries what was not scheduled —
+    `scripts/backfill_chunk_profiles.py` picks up whatever a run left, exactly
+    as the check-item backfill does.
     """
-    queued = 0
+    if not user_id or not _background_allowed():
+        return 0
+    scheduled = 0
     for chunk_id in dict.fromkeys(chunk_ids):
         if not chunk_id:
             continue
         try:
-            jobs.enqueue(
-                PROFILE_CHUNK_JOB,
-                {"chunk_id": chunk_id, "user_id": user_id, "course_id": course_id},
-                dedupe_key=dedupe_key(chunk_id),
-            )
-            queued += 1
-        except Exception:  # noqa: BLE001 - a dead queue must not fail an upload
-            logger.warning("quiz_v2: could not queue a profile for %s",
-                           chunk_id, exc_info=True)
-    if queued:
-        logger.info("quiz_v2: queued %d chunk profile(s)", queued)
-    return queued
+            # A fresh context: the pool thread must not inherit the indexing
+            # caller's request context.
+            _pool().submit(contextvars.Context().run, _profile_for, chunk_id, user_id, course_id)
+            scheduled += 1
+        except RuntimeError:  # the pool is shutting down with the app
+            logger.info("quiz_v2: profile pool closed; %s left for the backfill", chunk_id)
+            break
+    if scheduled:
+        logger.info("quiz_v2: scheduled %d chunk profile(s)", scheduled)
+    return scheduled
 
 
-@jobs.job_handler(PROFILE_CHUNK_JOB)
-def _run_profile_chunk_job(payload: dict) -> None:
-    """Worker side: read the chunk, ask the profiler, store the answer.
-
-    Only a malformed payload raises (as a permanent error, since retrying it
-    would fail the same way). Everything else — a deleted chunk, a model
-    that would not answer — completes the job: the row simply has no
-    profile, which the planner already handles.
-    """
-    payload = payload or {}
-    chunk_id = payload.get("chunk_id")
-    user_id = payload.get("user_id")
-    if not isinstance(chunk_id, str) or not chunk_id:
-        raise jobs.PermanentJobError(f"{PROFILE_CHUNK_JOB}: payload needs chunk_id")
-    if not isinstance(user_id, str) or not user_id:
-        raise jobs.PermanentJobError(f"{PROFILE_CHUNK_JOB}: payload needs user_id")
-    profile_chunk(chunk_id, user_id=user_id, course_id=payload.get("course_id"))
+def shutdown_profile_pool() -> None:
+    """Drop the queued profiles and let the pool go without waiting (the app's
+    shutdown hook): a deploy's SIGTERM must not wait on a lecture pack's worth
+    of model calls. A profile already running finishes or dies with the
+    process. Idempotent; a later indexing pass builds a new pool."""
+    global _pool_instance
+    with _pool_lock:
+        pool, _pool_instance = _pool_instance, None
+    if pool is not None:
+        pool.shutdown(wait=False, cancel_futures=True)
+        logger.info("quiz_v2: chunk profile pool shut down; queued profiles dropped")
 
 
 def _chunk_text(chunk_id: str) -> tuple[str, str | None, str | None] | None:
@@ -164,7 +201,7 @@ def profile_chunk(
 ) -> bool:
     """Profile one chunk and store it. Returns whether a row was written.
 
-    Shared by the job and the backfill, so there is one definition of what
+    Shared by the pool and the backfill, so there is one definition of what
     profiling a chunk means. Never raises: a chunk that cannot be profiled
     leaves the planner with no affordances for it, which routes its concept
     to `general` — a worse quiz, not a broken one.
@@ -175,8 +212,8 @@ def profile_chunk(
             logger.info("quiz_v2: %s has no text to profile", chunk_id)
             return False
         text, title, doc_course_id = found
-        # The queue sends no course (the indexer does not resolve one), so
-        # the chunk's own document decides it. Without it every profile
+        # The indexer sends no course (it does not resolve one), so the
+        # chunk's own document decides it. Without it every profile
         # carried no concepts and read as fitting every concept (§16.2).
         course_id = course_id or doc_course_id
         concepts = _course_concepts(course_id, user_id)
@@ -184,7 +221,7 @@ def profile_chunk(
             user_id=user_id,
             course_id=course_id,
             supabase=None,
-            request_id=f"{PROFILE_CHUNK_JOB}:{chunk_id}",
+            request_id=f"{PROFILE_RUN}:{chunk_id}",
             feature="quiz_v2_profile",
         )
         agent = quiz_v2_profile.build_agent()
@@ -234,9 +271,10 @@ def profiler_model() -> str | None:
 
 __all__ = [
     "CONCEPTS_IN_PROMPT",
-    "PROFILE_CHUNK_JOB",
-    "dedupe_key",
+    "PROFILE_RUN",
+    "PROFILE_WORKERS",
     "profiler_model",
-    "enqueue_for_chunks",
     "profile_chunk",
+    "schedule_chunk_profiles",
+    "shutdown_profile_pool",
 ]

@@ -560,7 +560,7 @@ def test_the_settings_activity_counts_what_claude_added(client, token, db):
 #: writes a quiz key, grades, or grounds a generator. None may read a note.
 GROUNDING_PATHS = (
     "services/document_indexing.py", "services/rag_service.py", "services/chunk_visibility.py",
-    "services/index_sweeper.py", "services/check_item_service.py", "services/check_item_jobs.py",
+    "services/index_sweeper.py", "services/check_item_service.py", "services/check_item_drafting.py",
     "services/quiz_learning.py", "services/varied_practice.py", "services/grounding",
     "services/quiz", "services/quiz_v2", "services/study_guides", "services/flashcards",
     "learning", "agents/check_items.py", "agents/check_items_verify.py",

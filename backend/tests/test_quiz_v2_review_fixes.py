@@ -234,8 +234,8 @@ def test_a_quiz_left_open_over_lunch_counts_its_cap():
 
 
 def test_a_chunk_profile_reads_its_course_from_its_document(monkeypatch):
-    """The queue sends no course, so every profile carried no concepts."""
-    from services import quiz_v2_profile_jobs as jobs_mod
+    """The indexer sends no course, so every profile carried no concepts."""
+    from services import quiz_v2_chunk_profiles as jobs_mod
 
     chunk = {"id": "ch1", "doc_id": "d1"}
     chunk["chunk_text"] = encrypt_if_present(

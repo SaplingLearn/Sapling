@@ -20,7 +20,7 @@ from services.tutor import _get_course_id_for_topic_sync as _get_course_id_for_t
 from services.tutor_sessions import stash_pending
 from services import academics
 from services.academics import require_course_enrollment, resolve_offering
-from services.check_item_jobs import draft_missing_for_course
+from services.check_item_drafting import draft_missing_for_course
 from services.graph_service import get_graph
 from services.guide_ask import GUIDE_ASK_ORIGIN, guide_ask_node, guide_ask_state
 from services.just_ask import JUST_ASK_ORIGIN, just_ask_state

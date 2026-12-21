@@ -18,11 +18,6 @@ first then finishes its own pipeline and has its insert refused with the 409
 `_existing_doc_by_request_id` or the pipeline: the real save, the real
 read-back and the real `run_document_agents` run, and `apply_graph_update` is
 counted where each caller looks it up.
-
-The queued path (`services/document_jobs.py`) is not changed and not covered
-here: its worker owns the upload row through an owner-fenced compare-and-swap
-before it merges, and duplicates of the request watch that row
-(tests/test_document_upload_jobs.py, tests/test_upload_request_key.py).
 """
 from __future__ import annotations
 
@@ -37,7 +32,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agents import document as document_agents
-from services import document_jobs as dj
 from services.documents import persistence
 from services.documents.persistence import DocumentSave, UploadNotSaved, UploadSuperseded
 from tests.split_patches import patch_documents
@@ -98,7 +92,6 @@ def _upload_env(docs: _Documents):
         enter(patch.object(docs, "insert", _insert))
         enter(patch_documents("_validate_user"))
         enter(patch_documents("require_course_enrollment", return_value=OFFERING))
-        enter(patch.object(dj, "flag_on", return_value=False))
         enter(patch_documents("extract_text_from_file", return_value=_text()))
         enter(patch_documents("table", side_effect=docs))
         for agent_patch in _agent_patches()[:3]:  # classifier, summary, concepts

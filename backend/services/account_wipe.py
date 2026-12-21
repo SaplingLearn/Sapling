@@ -7,7 +7,7 @@ and resets the gamification counters. It never deletes the `users` row.
 Deleted (directly, or through the FK cascades noted):
 
 * enrollments → gradebook_categories, assignments, gradescope_course_links,
-  topic_checklists (→ topic_checklist_progress), gradescope_syncs
+  topic_checklists (→ topic_checklist_progress)
 * documents — chunks withdrawn FIRST via `chunk_visibility.withdraw_document_chunks`,
   and the check items drafted from them retired
   (`check_item_service.retire_items_for_documents`, A23: a classmate is never
@@ -32,7 +32,7 @@ Deleted (directly, or through the FK cascades noted):
 * quiz_context
 * graph_nodes → graph_edges, node_mastery_events, note_concepts
 * xp_events, user_achievements
-* document_uploads, tutor_pending_sessions (in-flight work, never bundled)
+* tutor_pending_sessions (in-flight work, never bundled)
 * the learning loop, every row the student owns (owner decision: erase):
   learner_state, misconceptions (→ misconception_attempts), posttest_poses,
   posttest_skips, quiz_evidence_claims, learning_reveals, check_item_reports,
@@ -149,13 +149,9 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     ("graph_nodes", "id"),
     ("xp_events", "id"),
     ("user_achievements", "achievement_id"),
-    # #116 staged uploads (the queued pipeline's transient rows). Wiped, never
-    # copied: a staged upload is in-flight work, not account data — a finished
-    # one is already a `documents` row, which the bundle copies.
-    ("document_uploads", "id"),
     # #117 tutor sessions not yet started, and end/delete tombstones.
-    # Transient like document_uploads: wiped, never
-    # copied — a session someone chats in is a `sessions` row.
+    # Transient: wiped, never copied — a session someone chats in is a
+    # `sessions` row.
     ("tutor_pending_sessions", "session_id"),
 )
 
@@ -178,7 +174,6 @@ WIPED_BY_CASCADE: dict[str, str] = {
     "gradebook_categories": "enrollments",
     "assignments": "enrollments",
     "gradescope_course_links": "enrollments",
-    "gradescope_syncs": "enrollments",  # #116 queued-sync bookkeeping
     "topic_checklists": "enrollments",
     "topic_checklist_progress": "topic_checklists",
     "graph_edges": "graph_nodes",

@@ -1,21 +1,44 @@
 """One upload pipeline (#835): agents.document.run_document_agents.
 
-The streaming route, the `/upload/sync` twin (process_document) and the
-`document.process` worker all run the same steps; the route relays them as
-SSE progress events and a queued upload replays the worker's recorded stages
-as the SAME events (services/document_pipeline.py is the one vocabulary).
+The streaming route and the `/upload/sync` twin (process_document) run the
+same steps; the route relays them as SSE progress events
+(services/document_pipeline.py is the one vocabulary).
 """
 from __future__ import annotations
 
 import asyncio
 from contextlib import ExitStack
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from agents import document as doc_agents
-from services import document_jobs as dj
 from services import document_pipeline as dp
-from tests.test_document_upload_jobs import _agent_patches
+
+
+def _agent_patches(*, is_syllabus=False):
+    """The four document agents and the graph merge, stubbed: one lecture-notes
+    classification, a summary, one concept (`Backprop`), one merged concept.
+    Shared with the upload tests that drive the real pipeline."""
+    from agents.classifier import DocumentClassification
+    from agents.concept_extraction import Concept, ConceptList
+    from agents.summary import Summary
+
+    cls = DocumentClassification(category="lecture_notes", is_syllabus=is_syllabus,
+                                 confidence=0.9, rationale="t")
+    summary = Summary(headline="h", abstract="abstract.", key_points=["a", "b", "c"])
+    concepts = ConceptList(concepts=[Concept(name="Backprop", description="d", importance=0.9)])
+    return (
+        patch("agents.classifier.classifier_agent.run",
+              AsyncMock(return_value=SimpleNamespace(output=cls))),
+        patch("agents.summary.summary_agent.run",
+              AsyncMock(return_value=SimpleNamespace(output=summary))),
+        patch("agents.concept_extraction.concept_extraction_agent.run",
+              AsyncMock(return_value=SimpleNamespace(output=concepts))),
+        patch("agents.document.apply_concepts_to_graph", AsyncMock(return_value=1)),
+        patch("agents.document.record_agent_usage", side_effect=lambda r, **kw: r),
+    )
 
 
 def _steps(text="some text", *, is_syllabus=False):
@@ -28,9 +51,6 @@ def _steps(text="some text", *, is_syllabus=False):
 
     patches = list(_agent_patches(is_syllabus=is_syllabus))
     if is_syllabus:
-        from unittest.mock import AsyncMock, patch
-        from types import SimpleNamespace
-
         from agents.syllabus_extraction import SyllabusAssignments
 
         patches.append(patch(
@@ -80,23 +100,11 @@ def _dump(events):
     return [(e.type, e.step, e.message, e.data) for e in events]
 
 
-@pytest.mark.parametrize("is_syllabus", [False, True])
-def test_a_queued_upload_replays_exactly_the_streaming_routes_events(is_syllabus):
-    """The worker records each step as a stage (with its numbers in
-    `progress`); the watcher's events for those stages equal the inline
-    route's events for the same steps."""
-    steps, _ = _steps(is_syllabus=is_syllabus)
-    inline = [ev for s in steps for ev in dp.step_events(s)]
-
-    by = {s.name: s for s in steps}
-    progress = {"char_count": 9, "category": by[dp.CLASSIFIED].category,
-                "is_syllabus": by[dp.CLASSIFIED].is_syllabus,
-                "concept_count": by[dp.EXTRACTED].concept_count,
-                "merged_count": by[dp.MERGED].merged}
-    queued, _rank = dj.events_between(0, {"stage": dj.SAVING, "progress": progress})
-    # A queued upload also reports its own extraction first.
-    assert _dump(queued[:2]) == _dump([dp.extracting_text_event(), dp.extracted_text_event(9)])
-    assert _dump(queued[2:]) == _dump(inline)
+def test_extraction_has_its_own_pair_of_events():
+    assert _dump([dp.extracting_text_event(), dp.extracted_text_event(9)]) == [
+        ("progress", "extracting_text", "Extracting text from document...", None),
+        ("progress", "extracted_text", "Extracted 9 chars.", None),
+    ]
 
 
 def test_done_has_no_progress_events():

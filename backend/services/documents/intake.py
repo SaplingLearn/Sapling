@@ -8,8 +8,7 @@ upload can skip OCR.
 
 Both upload routes call :func:`take_original` once per new upload (never on
 an idempotent replay), right after the enrollment gate and before
-extraction; the queued worker calls :func:`take_original_sync` before its own
-extraction (services/document_jobs.py). The answer is an
+extraction (:func:`take_original_sync` is its threaded body). The answer is an
 :class:`OriginalIntake`:
 
 * ``sha256``: the original is stored for this school; the caller saves it on
@@ -25,8 +24,7 @@ hashing, no reads, so the upload is exactly what it was. Any failure on the
 way (database, R2) is also NOTHING, logged: the upload carries on as if no
 store were configured. The one answer that stops an upload is
 :class:`OriginalBlocked` (a takedown of these exact bytes), which the API
-answers 451 Unavailable For Legal Reasons (main.py) and the queued worker
-records as ``error_code = "blocked"``. A blocklist that cannot be read does
+answers 451 Unavailable For Legal Reasons (main.py). A blocklist that cannot be read does
 not refuse the upload, but nothing is stored for it either.
 """
 from __future__ import annotations

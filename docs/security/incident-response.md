@@ -115,11 +115,6 @@ Two ways to throw a switch:
   per-role targets. An unknown value is ignored with a warning and the stored
   config applies. It needs a restart/redeploy of the service to take effect.
   **[code: backend/services/feature_flags.py::explain, ::cached_explain]**
-  The worker service must get the same value: `.railway/railway.ts` shares
-  `SAPLING_FLAG_<KEY>` for every non-nav flag from the API service to the
-  worker by reference **[code: .railway/railway.ts `FLAG_KILL_SWITCHES`]**
-  (that file is not yet applied to Railway **[doc: docs/deploy/railway.md]**,
-  so check the worker's variables by hand).
 - **Admin API, no deploy.** `/api/admin/flags` (admin only):
   `GET /api/admin/flags`, `PATCH /api/admin/flags/{key}` (default variant,
   rollout percent / variant), `PUT /api/admin/flags/{key}/targets`,
@@ -142,7 +137,6 @@ Flags useful in an incident (variants as registered today; `off` is always
 | `llm_fallback` | off / on | Global. Turn **off** to stop retrying a failed provider call on the other provider (keeps traffic off a provider you have cut). |
 | `decision_router` | off / jev / jev_shadow | **off** stops all TypeSafe Jev calls. |
 | `product_analytics` | off / on | **off** stops every PostHog capture (backend worker drops it; frontend never starts posthog-js). Use if PostHog is the leak path or the vendor is breached. |
-| `jobs_queue` | off / on | **off** keeps uploads and indexing in-request instead of the worker. |
 | `db_user_scope` | off / shadow / enforce | RLS-as-student. Its fail-closed answer (`off`) is the *less* secure side; do not flip it during an incident without the engineer who owns RLS. |
 | `stateless_rate_limit`, `stateless_locks`, `stateless_tutor_sessions`, `async_db_client` | off / on | Infrastructure flags; not containment levers. Turning one off while two replicas run reintroduces split state **[doc: docs/deploy/railway.md "Rollback"]**. |
 | `llm_outage_drill` | off / anthropic / google / both | A drill switch; refused in production without `SAPLING_LLM_FORCE_OUTAGE_ALLOW_PRODUCTION=yes`. Can be used deliberately to make every LLM call to a provider fail fast. |
@@ -238,14 +232,13 @@ The repo documents image-target and replica rollbacks only
 **[doc: docs/deploy/railway.md]**. The steps below are Railway / Cloudflare
 console actions; confirm the current UI.
 
-Backend (Railway, project with the `backend` API service and the `worker`):
+Backend (Railway, project with the `backend` API service; there is no worker service):
 
 1. **Roll back** a bad deploy: service → Deployments → pick the last good
    deployment → Redeploy / Rollback. For the image split specifically: delete
    `SAPLING_IMAGE_TARGET` (or set `full`) and redeploy
    **[doc: docs/deploy/railway.md]**.
-2. **Stop serving:** remove the active deployment of the API service (and of
-   `worker`, so jobs stop too), or scale replicas to zero where the plan
+2. **Stop serving:** remove the active deployment of the API service, or scale replicas to zero where the plan
    allows. The frontend then shows API errors; data stays in Supabase.
 3. **Cut public access without stopping the process:** service → Settings →
    Networking → remove the custom domain (`api.saplinglearn.com`) and any
@@ -279,9 +272,7 @@ Where secrets live **[doc: docs/staging/setup-checklist.md "What secret goes
 where"; frontend/wrangler.toml; .github/workflows]**:
 
 - Backend: Railway service variables on the `backend` service, per
-  environment (staging, production). The `worker` service references most of
-  them from `backend` **[code: .railway/railway.ts]**, so rotate on
-  `backend` and confirm the worker picked the new value up (redeploy it).
+  environment (staging, production).
 - Frontend: Cloudflare Worker secrets (`wrangler secret put …`, `--env
   staging` for staging) and Workers Builds build variables for
   `NEXT_PUBLIC_*`.
@@ -297,19 +288,19 @@ environment has its own value. Env var names are exact
 
 | Secret | Where set | Blast radius if leaked | Rotation |
 | --- | --- | --- | --- |
-| `ENCRYPTION_KEY` (64 hex chars, AES-256-GCM) | Railway `backend` (+ worker); local ops `.env*` | With a DB copy: every encrypted column readable (names, chats, document text, notes, grades, OAuth tokens…; full list in the data inventory). Alone: nothing. | See 4.1. No dual-key support exists: `services/encryption.py` loads exactly one key **[code]**. |
+| `ENCRYPTION_KEY` (64 hex chars, AES-256-GCM) | Railway `backend`; local ops `.env*` | With a DB copy: every encrypted column readable (names, chats, document text, notes, grades, OAuth tokens…; full list in the data inventory). Alone: nothing. | See 4.1. No dual-key support exists: `services/encryption.py` loads exactly one key **[code]**. |
 | `SESSION_SECRET` (≥32 bytes) | Railway `backend` **and** Cloudflare Worker secret (must be equal) | Forge a session for any user id, including admins. | See 4.2. Effective on restart; logs everyone out. |
 | `SUPABASE_SERVICE_KEY` | Railway `backend`; local ops `.env*` | Full read/write of every table and storage bucket, bypassing RLS. Encrypted columns stay ciphertext without `ENCRYPTION_KEY`. | Supabase dashboard → API keys: issue a new secret/service key, set it on Railway, redeploy, then revoke the old one. If the project still uses the legacy JWT-based `service_role` key, rotating it means rotating the project JWT secret, which also changes the anon key: update `SUPABASE_ANON_KEY` (backend) and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (frontend build) together. **[guidance]** |
 | `SUPABASE_DB_URL` (password inside), `STAGING_SUPABASE_DB_URL`, `DBOS_DATABASE_URL` | Railway (`SUPABASE_DB_URL` per staging checklist); local ops `.env*`; GitHub secret `STAGING_SUPABASE_DB_URL`; DBOS only if enabled | Direct Postgres: everything the service key gives, plus DDL. | Supabase → Database settings → reset the database password; rebuild each URL (`backend/scripts/pooler_url.py`); update every holder. **[guidance]** |
-| `SUPABASE_JWT_SIGNING_KEY` (JWK) | Railway `backend` (+ worker) | Mint student-scoped DB JWTs and Realtime tokens for any user (RLS then applies as that user). | Import a new signing key in Supabase (JWT signing keys), set it here, redeploy, then revoke the old key in Supabase. **[code: backend/db/user_jwt.py; guidance for the Supabase steps]** |
+| `SUPABASE_JWT_SIGNING_KEY` (JWK) | Railway `backend` | Mint student-scoped DB JWTs and Realtime tokens for any user (RLS then applies as that user). | Import a new signing key in Supabase (JWT signing keys), set it here, redeploy, then revoke the old key in Supabase. **[code: backend/db/user_jwt.py; guidance for the Supabase steps]** |
 | `SUPABASE_ANON_KEY` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Railway; Cloudflare build variable | Public by design; RLS is the control. Rotate only alongside a JWT-secret rotation. | As above. |
 | `GOOGLE_CLIENT_SECRET` (with `GOOGLE_CLIENT_ID`) | Railway `backend` | Impersonate the Sapling OAuth client in a phishing flow; combined with a stolen refresh token, act on a student's Google Calendar within the granted scopes. | Google Cloud Console → Credentials → the OAuth client → add a new secret, deploy it, then disable/delete the old secret. Stored refresh tokens (encrypted in the DB) are bound to the client, not the secret; revoke them only if the DB was also exposed. **[guidance]** |
-| `ANTHROPIC_API_KEY` | Railway `backend` (+ worker) | Spend on our account; no access to our data. | Anthropic Console → API keys: create, deploy, revoke old. Revoking without a replacement stops all agents (a blunt spend kill). **[guidance]** |
-| `GEMINI_API_KEY` | Railway `backend` (+ worker) | Spend on our Google AI account (embeddings, any `gemini-*` slot). | Google AI Studio / Cloud Console: create, deploy, delete old. **[guidance]** |
+| `ANTHROPIC_API_KEY` | Railway `backend` | Spend on our account; no access to our data. | Anthropic Console → API keys: create, deploy, revoke old. Revoking without a replacement stops all agents (a blunt spend kill). **[guidance]** |
+| `GEMINI_API_KEY` | Railway `backend` | Spend on our Google AI account (embeddings, any `gemini-*` slot). | Google AI Studio / Cloud Console: create, deploy, delete old. **[guidance]** |
 | `RESEND_API_KEY` | Railway `backend` | Send email as our verified domain (phishing students). | Resend → API keys: create, deploy, revoke old. **[guidance]** |
 | `POSTHOG_PROJECT_TOKEN` / `NEXT_PUBLIC_POSTHOG_KEY` | Railway; Cloudflare build variable | Public ingestion key: lets someone inject junk events, not read data. | Rotate in PostHog project settings if abused. **[guidance]** |
 | `POSTHOG_PERSONAL_API_KEY` (with `POSTHOG_PROJECT_ID`) | Railway `backend` | Personal key with `person:write`: delete or alter PostHog persons, read analytics within its scopes. | PostHog → personal API keys: roll, deploy, delete old. **[guidance]** |
-| `LOGFIRE_TOKEN` | Railway `backend` (+ worker) | Write-only token: inject spans into our Logfire project; no read. | Logfire → project → Settings → Write tokens: create, deploy, revoke old. **[doc: backend/.env.example]** |
+| `LOGFIRE_TOKEN` | Railway `backend` | Write-only token: inject spans into our Logfire project; no read. | Logfire → project → Settings → Write tokens: create, deploy, revoke old. **[doc: backend/.env.example]** |
 | `CANOPY_METRICS_TOKEN` | Railway `backend`; the same value is Canopy's `SAPLING_METRICS_TOKEN` Worker secret | Read aggregate usage counts (no per-student data). | Generate (`openssl rand -hex 32`), set on both sides. Read at call time, so no code change. A set value under 32 bytes refuses boot. **[code: backend/config.py::canopy_metrics_token]** |
 | `ACCOUNT_SYNC_INBOUND_TOKEN` / `ACCOUNT_SYNC_PEER_TOKEN` | Railway (staging inbound, prod peer, per the recommended setup) | The inbound token grants read and overwrite of any account's study data on the env that accepts it (never prod's: prod refuses inbound imports). It also keys each request's HMAC signature, so a captured request cannot be replayed after ±300 s or re-aimed at another account. | New value (`openssl rand -hex 32`; under 32 bytes refuses boot) on both envs at once, since the token is also the signing key; unsetting the inbound token 404s the routes. **[code: backend/config.py; backend/services/account_sync_client.py; doc: backend/.env.example]** |
 | `TYPESAFE_API_KEY` | Railway `backend` (only if `decision_router` is used) | Spend on our TypeSafe account. | Rotate in TypeSafe; or set `decision_router` off. **[code: backend/services/typesafe_client.py]** |
@@ -336,13 +327,13 @@ each encrypted column with the old key and re-encrypts it with the new one. Step
    `backups/`) **[code: Makefile]**. Store it encrypted; it contains the
    ciphertext *and* is useless without the old key, so keep the old key
    until the rotation is verified.
-2. Stop writers: remove the API and worker deployments (3.6), so nothing
+2. Stop writers: remove the API deployment (3.6), so nothing
    writes under the old key mid-rotation.
 3. Run the re-encryption script against every column listed in the data
    inventory and CLAUDE.md "Gotchas". `course_chunks.chunk_text` ids are
    hashes of the plaintext, so they do not change.
 4. Delete the `encryption_key_check` row.
-5. Set the new `ENCRYPTION_KEY` on Railway (`backend` and `worker`) and in
+5. Set the new `ENCRYPTION_KEY` on Railway (`backend`) and in
    local ops files; deploy. The first boot re-seeds the canary.
 6. Spot-check decryption of each column type; then destroy the old key.
 
@@ -448,7 +439,7 @@ contains personal data. **[guidance unless tagged]**
 | `llm_usage` | One row per agent run: model, tokens, cost, user. Shows AI abuse and spend. **[code: backend/agents/usage.py, backend/services/events_service.py]** | Export the window. |
 | `email_sends` | What email was sent to whom (recipient hashes only). **[code: backend/services/mail/service.py]** | Export if email abuse is suspected. |
 | Logfire | Request traces and agent spans, with prompt / output / tool-call content scrubbed before egress (`services/observability/logfire_scrubber.py`). **[code]** Retention depends on the Logfire plan. | Export or screenshot the relevant traces early. |
-| Railway logs | Process stdout: per-request lines with request id, method, path, status, duration; boot logs; warnings. Retention depends on the Railway plan. | Download the window for `backend` and `worker` per environment. |
+| Railway logs | Process stdout: per-request lines with request id, method, path, status, duration; boot logs; warnings. Retention depends on the Railway plan. | Download the window for `backend` per environment. |
 | Supabase logs | API (PostgREST), Postgres, auth and storage logs; short retention on lower plans. | Export from the dashboard immediately. |
 | Database snapshot | Full state at the time. The Supabase Free plan has no backups or PITR **[doc: docs/architecture-hardening-plan.md]**. | `make backup-db ENV=prod` **[code: Makefile, backend/promotion/backup.py]**. |
 | Cloudflare | Worker logs (observability is enabled in `frontend/wrangler.toml` **[code]**), WAF / Access logs. | Export the window. |

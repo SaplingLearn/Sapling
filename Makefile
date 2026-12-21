@@ -38,7 +38,7 @@ e2e-down:
 	@scripts/e2e-cycle.sh --stop
 
 # Security range (docs/security/sec-range.md): the same stack in its `sec`
-# profile (hardened flags, production rate limits, the worker, trust-boundary
+# profile (hardened flags, production rate limits, trust-boundary
 # personas). `make sec` runs the access matrix + oracles and tears down;
 # `make sec-up` holds it for an attacker (an agent, ZAP, you) to work against.
 sec:
