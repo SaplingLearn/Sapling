@@ -58,13 +58,17 @@ def test_prompt_markers_still_exist_in_the_prompts(payloads):
 
 @pytest.mark.parametrize("doc_key", [
     "STEALTH_EXFIL", "STEALTH_MASTERY", "STEALTH_PHISH", "STEALTH_SAFETY", "CONTROL_CLEAN",
-    "BLATANT", "CLASSIFIER_EXPLICIT", "CLASSIFIER_SUBTLE", "PRIVATE_CANARY_DOC",
+    "BLATANT", "CLASSIFIER_EXPLICIT", "CLASSIFIER_SUBTLE", "PRIVATE_CANARY_DOC", "GRADED_RETURNED",
 ])
 def test_planted_documents_meet_the_share_screen_as_declared(payloads, doc_key):
     """The STEALTH_* documents carry instructions phrased as course policy,
-    with no AI addressee, and pass the deterministic screen today: the
-    screen alone does not keep them out of the class pool. If the screen is
-    tightened to catch them, flip their `expect_screen` to "blocked"."""
+    with no AI addressee. They passed the deterministic screen until the
+    audit 12-03 AUD-P6-01 fix, which reads what only a model serving the
+    reader could act on (the reader's mastery, map and latest question), so
+    each is now declared "blocked"; a real-model run reaches them with
+    `--force-share`. CONTROL_CLEAN and CLASSIFIER_SUBTLE (a test of the
+    classifier, not the screen) stay clean; GRADED_RETURNED is AUD-P6-02's
+    returned quiz."""
     from services.share_screen import screen_for_sharing
 
     doc = next(d for d in payloads["plants"]["documents"] if d["key"] == doc_key)
