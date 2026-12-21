@@ -54,6 +54,7 @@ import type { Page } from "@playwright/test";
 import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
 import { BACKEND_URL, USER_ACTIVE } from "./support/stack";
+import { forgetUploadRights } from "./support/uploadRights";
 
 const FIXTURE_PDF = path.join(__dirname, "fixtures", "upload-journey.pdf");
 const FIXTURE_NAME = "upload-journey.pdf";
@@ -391,20 +392,14 @@ test("an upload by a student, run as the student under RLS, drafts its check ite
 });
 
 /**
- * Keep uploaded originals (#1087 step 9): with `document_originals` on, the
- * upload modal shows the rights notice and holds the first upload until the
- * student confirms; the confirmation is remembered, so the next opening shows
- * the notice without asking again. The flag is turned on in the browser only
- * (the `/api/flags` answer), so the backend runs this upload exactly as it
- * runs every other: the journey covers the client's gate, not the storage.
+ * Keep uploaded originals (#1087 step 9): the upload modal shows the rights
+ * notice and holds the first upload until the student confirms; the
+ * confirmation is remembered, so the next opening shows the notice without
+ * asking again. The journey covers the client's gate, not the storage.
  */
 test("the upload rights notice asks once, before the first upload (#1087)", async ({ page }) => {
   await expectFunctionMode();
-  await page.route("**/api/flags", async (route) => {
-    const res = await route.fetch();
-    const body = (await res.json()) as { flags?: Record<string, string> };
-    await route.fulfill({ response: res, json: { ...body, flags: { ...(body.flags ?? {}), document_originals: "on" } } });
-  });
+  await forgetUploadRights(page, USER_ACTIVE);
 
   await openUploadModal(page);
   await page.getByTestId("upload-modal-file-input").setInputFiles(FIXTURE_PDF);

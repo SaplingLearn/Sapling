@@ -269,11 +269,11 @@ request (swept 2026-11-09):
 | course context | `services/course_context_service.py` (60 s TTL) | acceptable: cleared locally by the mutator, converges elsewhere within the TTL |
 | analytics consent | `services/analytics_consent.py` (TTL) | acceptable: an opt-out reaches the other replica within the TTL |
 | LLM budget status | `services/llm_budget.py` `_cache` (30 s TTL) | acceptable: the spend itself is in `llm_usage`; each replica may let a little past the line inside the TTL |
-| email notification opt-outs | `services/email_service.py` `_opt_out_cache` (60 s) | acceptable: the send dedupe (`email_sends`) and suppressions are in Postgres |
-| Resend request spacing | `services/email_service.py` `_next_slot` | per replica: two replicas sending at once can exceed Resend's 2 req/s; a 429 is retried once after its Retry-After. Broadcasts are admin-initiated and run on one replica |
+| email notification opt-outs | `services/mail/service.py` `_opt_out_cache` (60 s) | acceptable: the send dedupe (`email_sends`) and suppressions are in Postgres |
+| Resend request spacing | `services/mail/service.py` `_next_slot` | per replica: two replicas sending at once can exceed Resend's 2 req/s; a 429 is retried once after its Retry-After. Broadcasts are admin-initiated and run on one replica |
 | immutable lookups | `services/academics.py` (`offering_course_id`, `term_for_offering`), `services/growth.py` (`growth_stages`) | harmless: reference data that does not change at runtime |
 | in-flight background tasks | `services/documents/post_roll.py` `_POST_ROLL_TASKS`, `services/tutor_router.py` `_inflight` | harmless: per-process work, drained at shutdown; a lost post-roll index is re-driven by the sweeper |
-| event / PostHog queues | `services/events_service.py`, `services/posthog_client.py` | harmless: per-process buffers drained by their worker thread and at shutdown |
+| event / PostHog queues | `services/events_service.py`, `services/observability/posthog_client.py` | harmless: per-process buffers drained by their worker thread and at shutdown |
 | circuit breakers, outage drill log | `agents/_resilience.py` | harmless: each replica learns a provider outage on its own |
 | HTTP clients, minted user JWTs, Redis client, OCR models | `db/async_connection.py`, `services/typesafe_client.py`, `db/user_jwt.py`, `services/cache.py`, extraction backends | harmless: connection/compute caches, no shared truth |
 | db_user_scope tally | `db/scope_report.py` | harmless: the admin report reads the `events` table (`db_scope_divergences()`); the in-memory tally is this process's view only |

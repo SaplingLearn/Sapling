@@ -40,14 +40,6 @@ def store():
 
 
 @pytest.fixture
-def flag(monkeypatch):
-    on = {"value": True}
-    monkeypatch.setattr("services.feature_flags.flag_on",
-                        lambda key, uid: on["value"] and key == originals.FLAG_KEY)
-    return on
-
-
-@pytest.fixture
 def session(monkeypatch):
     who = {"user": "u1"}
     monkeypatch.setattr(route, "get_session_user_id", lambda request: who["user"])
@@ -62,7 +54,7 @@ def _put(db, *, school="school-1", data=DATA, mime="application/pdf"):
 
 
 @pytest.fixture
-def stored(db, store, flag, session):
+def stored(db, store, session):
     _put(db)
     db.doc("doc-1", blob_sha256=SHA, file_name="Week 3 – slides.pdf")
     return db
@@ -92,14 +84,14 @@ def test_another_user_gets_404(stored, session):
     assert r.json()["detail"] == "Original not found."
 
 
-def test_flag_off_is_404_and_reads_nothing(stored, flag):
-    flag["value"] = False
+def test_no_object_store_is_404_and_reads_nothing(stored):
+    blob_store.use(None)
     calls = len(stored.calls)
     assert client.get(URL).status_code == 404
     assert stored.calls[calls:] == []
 
 
-def test_a_document_without_an_original_is_404(db, store, flag, session):
+def test_a_document_without_an_original_is_404(db, store, session):
     db.doc("doc-1")
     assert client.get(URL).status_code == 404
 
@@ -145,7 +137,7 @@ def test_a_database_failure_is_a_safe_503(stored):
      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
     ("text/html\r\nSet-Cookie: x=1", "application/octet-stream"),
 ])
-def test_risky_types_are_attachments(db, store, flag, session, mime, expected_type):
+def test_risky_types_are_attachments(db, store, session, mime, expected_type):
     data = b"<html><script>alert(1)</script></html>"
     sha = _put(db, data=data, mime=mime)
     db.doc("doc-1", blob_sha256=sha, file_name="page.html")
@@ -162,14 +154,14 @@ def test_rendered_types_are_inline(mime):
         "inline; ")
 
 
-def test_a_document_moved_to_another_school_still_opens(db, store, flag, session):
+def test_a_document_moved_to_another_school_still_opens(db, store, session):
     _put(db, school="school-1")
     db.doc("doc-1", blob_sha256=SHA, offering_id="off-other")  # now school-2's course
     r = client.get(URL)
     assert r.status_code == 200 and r.content == DATA
 
 
-def test_its_own_school_is_preferred(db, store, flag, session):
+def test_its_own_school_is_preferred(db, store, session):
     _put(db, school="school-2")
     _put(db, school="school-1")
     db.doc("doc-1", blob_sha256=SHA)
@@ -185,7 +177,7 @@ def _list():
     return {d["id"]: d["has_original"] for d in asyncio.run(library.list_user_documents("u1"))}
 
 
-def test_has_original_is_true_only_where_the_bytes_are_held(db, store, flag):
+def test_has_original_is_true_only_where_the_bytes_are_held(db, store):
     _put(db)
     db.doc("kept", blob_sha256=SHA)
     db.doc("gone", blob_sha256="f" * 64)  # taken down or collected
@@ -195,16 +187,16 @@ def test_has_original_is_true_only_where_the_bytes_are_held(db, store, flag):
     assert _list() == {"kept": True, "gone": False, "none": False}
 
 
-def test_has_original_is_false_and_reads_nothing_with_the_flag_off(db, store, flag):
-    flag["value"] = False
+def test_has_original_is_false_and_reads_nothing_without_an_object_store(db, store):
     _put(db)
     db.doc("kept", blob_sha256=SHA)
+    blob_store.use(None)
     calls = len(db.calls)
     assert _list() == {"kept": False}
     assert not any(name == "document_blobs" for name, *_ in db.calls[calls:])
 
 
-def test_has_original_failure_still_lists(db, store, flag):
+def test_has_original_failure_still_lists(db, store):
     _put(db)
     db.doc("kept", blob_sha256=SHA)
     db.fail.add(("document_blobs", "select"))

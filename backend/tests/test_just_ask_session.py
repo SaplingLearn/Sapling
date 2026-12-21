@@ -34,7 +34,7 @@ def _start(*, extra=None, agent=None):
 def test_a_just_ask_session_teaches_on_no_planned_concept_with_no_greeting(gate_on, seams):
     """Tutor hierarchy (owner's call 3): a chat starts on the student's own
     message, so its start saves no greeting (tests/test_tutor_hierarchy.py)."""
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     r = _start()
     assert r.status_code == 200, r.text

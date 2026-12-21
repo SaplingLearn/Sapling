@@ -25,13 +25,13 @@ logging.basicConfig(
 )
 
 # Uvicorn's access log (stdout -> Railway logs) keeps the path, never the query
-# string: query parameters can carry student text. services/access_log.py.
-from services import access_log  # noqa: E402
+# string: query parameters can carry student text. services/observability/access_log.py.
+from services.observability import access_log  # noqa: E402
 
 access_log.install()
 # httpx logs each outbound URL at INFO (PostgREST query strings carry emails),
-# and validation tracebacks carry model output: services/log_privacy.py.
-from services import log_privacy  # noqa: E402
+# and validation tracebacks carry model output: services/observability/log_privacy.py.
+from services.observability import log_privacy  # noqa: E402
 
 log_privacy.install()
 
@@ -79,16 +79,17 @@ from db.scope import (
     admin_service_route,
     service_route,
 )
-from services.logfire_scrubber import (
+from services.observability.logfire_scrubber import (
     ALL_PATTERNS,
     PYDANTIC_AI_INSTRUMENTATION,
     QueryStringStripProcessor,
     scrub_value,
     strip_query_request_hook,
 )
-from services.ops_logging import install_accounting_logfire_bridge
-from services.ai_trace_privacy import content_free_tracer_provider
-from services import crisis_support, otel_fastapi_compat
+from services.observability.ops_logging import install_accounting_logfire_bridge
+from services.observability.ai_trace_privacy import content_free_tracer_provider
+from services.crisis import support as crisis_support
+from services.observability import otel_fastapi_compat
 from services.request_context import (
     RequestIDMiddleware,
     current_request_id,
@@ -103,7 +104,6 @@ from services.storage_service import (
     ICON_CONTENT_TYPES,
     ensure_bucket_exists,
 )
-from services.durable import init_dbos, shutdown_dbos
 from services.check_item_service import shutdown_draft_pool
 from services.index_sweeper import start_sweeper, stop_sweeper
 from services.spend_alerts import start_spend_alerts, stop_spend_alerts
@@ -113,7 +113,7 @@ from services.local_seed_watcher import (
     stop_watcher as stop_local_seed_watcher,
 )
 from services import typesafe_client
-from services import posthog_client
+from services.observability import posthog_client
 
 try:
     from recost.frameworks.fastapi import RecostMiddleware
@@ -128,7 +128,7 @@ recost_api_key = os.getenv("RECOST_API_KEY")
 # Logfire sends externally only if LOGFIRE_TOKEN is set. Operator acceptance
 # still requires reviewed capture settings, destination and delivery checks.
 #
-# No student content leaves the process (services/logfire_scrubber.py has the
+# No student content leaves the process (services/observability/logfire_scrubber.py has the
 # full story). Agent spans are instrumented WITHOUT content (prompts, outputs,
 # system instructions, tool arguments/results, exception messages), because
 # Logfire's scrubber exempts the standard GenAI message attributes; the
@@ -138,7 +138,7 @@ recost_api_key = os.getenv("RECOST_API_KEY")
 # names to the callback in addition to its built-in set (password, secret, ...).
 # URL attributes keep the path only (QueryStringStripProcessor). The agent
 # spans also go through the learning loop's content-free tracer provider
-# (services/ai_trace_privacy.py), which drops content the SDK still routes.
+# (services/observability/ai_trace_privacy.py), which drops content the SDK still routes.
 logfire.configure(
     send_to_logfire="if-token-present",
     service_name="sapling-backend",
@@ -176,7 +176,7 @@ install_accounting_logfire_bridge()
 # still tears down what already started, and shutdown unwinds in REVERSE start
 # order. Sinks (PostHog, the events worker) start first so they stop LAST —
 # after every producer that can still log_event (the seed watcher, the
-# sweeper, DBOS workflows, upload post-roll work, tutor-router decisions) has
+# sweeper, upload post-roll work) has
 # stopped or drained. Add a new resource by starting it AND registering its
 # teardown on the next line, at the position that keeps that order.
 @asynccontextmanager
@@ -249,27 +249,13 @@ async def _start(stack: AsyncExitStack) -> None:
     # the tutor-router drain below, whose decisions still use it.
     stack.push_async_callback(typesafe_client.aclose_clients)
     # #117: the async DB seam's per-loop httpx.AsyncClient (built lazily on
-    # first use, flag `async_db_client`); closed after every request-path
+    # first use); closed after every request-path
     # producer below has drained.
     from db import async_connection
     stack.push_async_callback(async_connection.aclose_clients)
-    # Let in-flight tutor-router decisions finish before the client and the
-    # events worker close: each one emits a decision.made row (bounded by the
-    # router's own backstop).
-    from services import tutor_router
-    stack.push_async_callback(tutor_router.drain_inflight)
-    # ADR 0011 / #154: construct + launch DBOS when DBOS_ENABLED=true; no-op
-    # passthrough otherwise. Fails loudly (raises) if the operator opted in
-    # and launch fails — see services/durable.py::init_dbos. Destroyed BEFORE
-    # the events worker stops: its workflows log events. Registered BEFORE
-    # init: a launch that raises part-way still gets destroyed (a no-op when
-    # nothing launched).
-    stack.callback(shutdown_dbos)
-    init_dbos()
     # #759: let in-flight upload post-roll tasks (indexing, course context)
-    # finish — bounded by drain_post_roll's own timeout. They log events and
-    # may touch DBOS-decorated code, so they drain before DBOS is destroyed
-    # (registered after it: the stack unwinds in reverse).
+    # finish — bounded by drain_post_roll's own timeout. They log events, so
+    # they drain before the events worker stops.
     from routes.documents import drain_post_roll
     stack.push_async_callback(drain_post_roll)
     # #482: drain the document indexing queue. Without this, a document whose
@@ -291,14 +277,10 @@ async def _start(stack: AsyncExitStack) -> None:
     # onto each Google account that signs in. Not started anywhere else.
     start_local_seed_watcher()
     stack.push_async_callback(stop_local_seed_watcher)
-    # #672: the decision seam's backends moved from env vars to the
-    # decision_router flag; say so if a deployment still sets the old ones.
-    from services import decisions
-    decisions.warn_removed_env()
     # PKG-15 (review minor 7): let in-flight Jev decision shadows finish (bounded)
     # so their decision.shadow + llm_usage rows reach the event drain, then close
-    # the Jev clients. Registered after the events worker and the tutor-router
-    # drain, so both run before either of those stops. No-ops when Jev never ran
+    # the Jev clients. Registered after the events worker, so they run before
+    # it stops. No-ops when Jev never ran
     # (function mode, or no TYPESAFE_API_KEY).
     from agents import _jev
     from services import learning_decisions
@@ -358,7 +340,7 @@ app = FastAPI(title="Sapling API", version="1.0.0", lifespan=_lifespan, **api_do
 # (extra_spans=False). No student content leaves the process on request spans.
 # Must run BEFORE instrument_fastapi: on FastAPI >= 0.138 the otel route
 # resolver raises AttributeError on any wrong-method request, turning every
-# 405 into a 500. See services/otel_fastapi_compat.py for the full analysis.
+# 405 into a 500. See services/observability/otel_fastapi_compat.py for the full analysis.
 otel_fastapi_compat.install_route_details_guard()
 
 logfire.instrument_fastapi(
@@ -717,8 +699,7 @@ app.include_router(internal_metrics_router, prefix="/api/internal", dependencies
 # Server-to-server account copy between staging and prod; own bearer token
 # (ACCOUNT_SYNC_INBOUND_TOKEN, unset -> 404), never auth_guard.
 app.include_router(internal_account_sync_router, prefix="/api/internal/account-sync", dependencies=_SVC)
-# Sapling MCP (Trov #163/#164, services/mcp/; all 404 while `mcp_connect` is
-# off). /api/mcp: the session routes (Settings' connection card, the OAuth
+# Sapling MCP (Trov #163/#164, services/mcp/). /api/mcp: the session routes (Settings' connection card, the OAuth
 # authorization endpoint and the consent page's read/decision), user-scoped;
 # the mcp_* tables are service-only and services/mcp/store.py runs as service.
 app.include_router(mcp_router,         prefix="/api/mcp")

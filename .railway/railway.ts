@@ -37,12 +37,10 @@ const DEFAULT_BRANCH = "main";
 /** Keep false until the runbook's step 6. */
 const MANAGE_API = false;
 /** API replicas (#117). Stays 1 until the LAST cut-over step: the first
- * `MANAGE_API = true` apply must keep one replica. Change it to 2 only after
- * the flags in docs/deploy/railway.md "Two API replicas" are on, in order
- * (stateless_rate_limit, stateless_locks, stateless_tutor_sessions;
- * async_db_client optional), as that section's final step. With any of them
- * off, a second replica splits that state per process (rate budgets double,
- * locks stop excluding, tutor sessions 404 on the other replica).
+ * `MANAGE_API = true` apply must keep one replica. Change it to 2 as the
+ * final step of docs/deploy/railway.md "Two API replicas". The state a second
+ * replica would split (rate budgets, locks, pending tutor sessions) is in
+ * Postgres since Trov 199 retired its three rollout flags.
  * Rollback = set this back to 1. Applies only with MANAGE_API. */
 const API_REPLICAS = 1;
 
@@ -103,13 +101,10 @@ const HANDLER_VARIABLES = [
   // services/document_indexing.py (document.index)
   "INDEX_MAX_ATTEMPTS",
   "INDEX_LEASE_SECONDS",
-  // services/durable.py (imported on the upload pipeline's path)
-  "DBOS_ENABLED",
-  "DBOS_DATABASE_URL",
   // services/events_service.py: handlers record events + LLM usage
   "EVENTS_LOGGING_ENABLED",
   "EVENTS_QUEUE_MAX",
-  // services/posthog_client.py + config.py: the usage mirror and erasure
+  // services/observability/posthog_client.py + config.py: the usage mirror and erasure
   "POSTHOG_PROJECT_TOKEN",
   "POSTHOG_HOST",
   "POSTHOG_API_HOST",
@@ -151,18 +146,11 @@ const HANDLER_VARIABLES = [
  * what the API was told to stop. The nav `hide_*` flags are left out: no job
  * reads them. backend/tests/test_railway_worker_env.py pins this list. */
 const FLAG_KILL_SWITCHES = [
-  "decision_router",
   "product_analytics",
   "llm_fallback",
   "jobs_queue",
   "llm_budget",
   "llm_outage_drill",
-  "async_db_client",
-  "stateless_rate_limit",
-  "stateless_locks",
-  "stateless_tutor_sessions",
-  // the "What's clicking?" feedback pulse (frontend only; shared so the switch reads the same everywhere)
-  "feedback_pulse",
   // services/spend_alerts.py: the API's hourly admin alert emails. No job
   // reads it; shared so the switch reads the same on every service.
   "spend_alerts",
@@ -186,21 +174,6 @@ const FLAG_KILL_SWITCHES = [
   // in the auth guard. No job reads it; shared so the switch reads the same
   // everywhere.
   "open_access",
-  // services/rag_service.py: own-term-first ordering of retrieved chunks. No
-  // job reads it today; shared so the switch reads the same everywhere.
-  "rag_term_preference",
-  // services/rag_service.py: the embedding cache (#1087). The worker's
-  // document.index job embeds chunks, so it reads it.
-  "embedding_cache",
-  // services/mcp/: the Sapling MCP (Claude connector), OAuth and /mcp. No job
-  // reads it; shared so the switch reads the same everywhere.
-  "mcp_connect",
-  // services/check_item_service.py: the stricter check-item key rule (Trov
-  // #174). The worker's check_items.document job drafts items, so it reads it.
-  "check_item_corroborated_keys",
-  // services/documents/originals.py (#1087): keeping uploaded originals. The
-  // worker's document.process keeps them too, so it reads it.
-  "document_originals",
   // services/documents/blob_gc.py (#1087): the daily GC of uploaded originals
   // (a step of the account purge pass). No job reads it; shared so the switch
   // reads the same on every service.

@@ -39,7 +39,6 @@ ignore_imports =
     # it. Moving request_context/auth_guard/feature_flags below db is a
     # separate refactor, not part of #118.
     db.async_connection -> services.request_context
-    db.async_connection -> services.feature_flags
     db.scope -> services.request_context
     db.scope -> services.auth_guard
     db.scope -> services.events_service
@@ -95,6 +94,9 @@ ignore_imports =
     db.seed_showcase_loop -> services.encryption
     db.seed_showcase_loop -> services.encryption_canary
     db.seed_staging -> services.encryption
+    # The local dev flags skip a key this checkout's flag REGISTRY does not
+    # declare, so they read the registry itself, not a second list of keys.
+    db.seed_local_dev_flags -> services.feature_flags
     # The security range's personas (docs/security/sec-range.md) layer on the
     # rich seed and encrypt their account columns the same way.
     db.seed_sec_personas -> services.encryption

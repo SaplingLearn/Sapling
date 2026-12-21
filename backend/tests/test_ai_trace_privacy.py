@@ -10,7 +10,7 @@ from logfire.testing import SimpleSpanProcessor, TestExporter
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import Status, StatusCode
 
-from services.ai_trace_privacy import ContentFreeTracerProvider
+from services.observability.ai_trace_privacy import ContentFreeTracerProvider
 
 
 @pytest.fixture

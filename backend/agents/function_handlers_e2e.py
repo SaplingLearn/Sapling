@@ -164,7 +164,6 @@ from agents.e2e_handlers.grader import (
     _grader_handler,
 )
 from agents.e2e_handlers.decisions import (
-    E2E_DECISION_ANSWERS,
     E2E_DECISION_CONFIDENCE,
     E2E_DECISION_YES_TOKEN,
     _OPTION_KEY_RE,

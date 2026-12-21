@@ -239,8 +239,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "sessions.close_json/close_phase are server-only; filter: id + user_id + close_json null",
     ("learning/learner_brief.py", "store_brief", "service_scope"):
         "sessions.loop_brief is server-only; filter: id + user_id",
-    ("services/tutor/pending.py", "_consume_pending", "service_scope"):
-        "materialises the caller's pending session (owner checked) with its server-only loop_state; ON CONFLICT DO NOTHING",
     ("services/tutor/messages.py", "save_message_sync", "service_scope"):
         "messages.activity_json is server-only; only a loop turn's reply carries it, on a session its handler checked",
     ("services/plans/store.py", "set_session_started", "service_scope"):
@@ -341,12 +339,12 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "school (only the text of byte-identical files, re-sealed for the uploader's own row)",
     ("services/documents_read.py", "saved_document", "runs_as_service"):
         "#116 reads back the uploader's own row the worker saved (select * incl. index columns)",
-    ("services/email_service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",
-    ("services/email_service.py", "notification_opt_out_hashes", "runs_as_service"): "every user's opt-out",
-    ("services/email_service.py", "send_email", "runs_as_service"): "email_sends + the suppression tables",
-    ("services/email_service.py", "suppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
-    ("services/email_service.py", "suppressions_for", "runs_as_service"): "a batch's read of the suppression tables",
-    ("services/email_service.py", "unsuppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
+    ("services/mail/service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",
+    ("services/mail/service.py", "notification_opt_out_hashes", "runs_as_service"): "every user's opt-out",
+    ("services/mail/service.py", "send_email", "runs_as_service"): "email_sends + the suppression tables",
+    ("services/mail/service.py", "suppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
+    ("services/mail/service.py", "suppressions_for", "runs_as_service"): "a batch's read of the suppression tables",
+    ("services/mail/service.py", "unsuppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
     ("services/events_service.py", "_flush_batch", "runs_as_service"): "events/llm_usage are service-only",
     ("services/events_service.py", "_flush_rows_individually", "runs_as_service"): "events/llm_usage",
     ("services/events_service.py", "_insert_late", "runs_as_service"): "events/llm_usage",
@@ -408,19 +406,19 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/profiles.py", "live_user_ids", "runs_as_service"):
         "other users' account state (deleted_at) for cross-user lists",
     ("services/request_limits.py", "_claim_db", "service_scope"):
-        "#117 stateless_rate_limit: rate_limit_hits + claim_rate_limit() are service-only",
+        "#117 rate limiter: rate_limit_hits + claim_rate_limit() are service-only",
     ("services/request_limits.py", "_aclaim_db", "service_scope"):
-        "#117 stateless_rate_limit: the async twin of _claim_db",
+        "#117 rate limiter: the async twin of _claim_db",
     ("services/request_limits.py", "_refund_db", "service_scope"):
-        "#117 stateless_rate_limit: deletes the call's own rate_limit_hits row",
+        "#117 rate limiter: deletes the call's own rate_limit_hits row",
     ("services/pg_lease.py", "_claim_db", "service_scope"):
-        "#117 stateless_locks: app_leases + claim_lease() are service-only",
+        "#117 pg_lease: app_leases + claim_lease() are service-only",
     ("services/pg_lease.py", "_renew_db", "service_scope"):
-        "#117 stateless_locks: renew_lease() extends the caller's own lease",
+        "#117 pg_lease: renew_lease() extends the caller's own lease",
     ("services/auth/handoff.py", "_consume_jti", "service_scope"):
         "sec2 M2: auth_handoff_consumptions + consume_auth_handoff() are service-only",
     ("services/pg_lease.py", "_release_db", "service_scope"):
-        "#117 stateless_locks: release_lease() drops the caller's own lease",
+        "#117 pg_lease: release_lease() drops the caller's own lease",
     ("services/tutor_sessions.py", "_store_row", "runs_as_service"):
         "#117 stateless_tutor_sessions: tutor_pending_sessions is service-only (bucket E)",
     ("services/tutor_sessions.py", "_astore_row", "runs_as_service"):

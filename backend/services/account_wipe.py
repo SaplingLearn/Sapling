@@ -153,8 +153,8 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     # copied: a staged upload is in-flight work, not account data — a finished
     # one is already a `documents` row, which the bundle copies.
     ("document_uploads", "id"),
-    # #117 tutor sessions not yet started, and end/delete tombstones (flag
-    # stateless_tutor_sessions). Transient like document_uploads: wiped, never
+    # #117 tutor sessions not yet started, and end/delete tombstones.
+    # Transient like document_uploads: wiped, never
     # copied — a session someone chats in is a `sessions` row.
     ("tutor_pending_sessions", "session_id"),
 )

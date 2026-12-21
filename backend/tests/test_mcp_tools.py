@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_mcp_foundation import USER, MemDB, connect, mcp_post
+from tests.test_mcp_foundation import USER, MemDB, connect
 
 BACKEND = Path(__file__).resolve().parents[1]
 OTHER = "user_other"
@@ -67,7 +67,6 @@ def events(monkeypatch):
 def client(monkeypatch, db, account, events):
     from fastapi.testclient import TestClient
 
-    monkeypatch.setenv("SAPLING_FLAG_MCP_CONNECT", "on")
     import main
 
     return TestClient(main.app)
@@ -553,15 +552,6 @@ def test_the_settings_activity_counts_what_claude_added(client, token, db):
     assert {a["kind"] for a in body["activity"]} == {"note", "deadline", "bug_report"}
     bug = next(a for a in body["activity"] if a["kind"] == "bug_report")
     assert bug["title"] == "Save note fails on long tags" and bug["href"] is None
-
-
-def test_every_tool_404s_while_the_flag_is_off(client, token, monkeypatch, db):
-    monkeypatch.setenv("SAPLING_FLAG_MCP_CONNECT", "off")
-    r = mcp_post(client, token, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                                 "params": {"name": "save_note",
-                                            "arguments": {"course_id": "c1", "title": "t", "body": "b"}}})
-    assert r.status_code == 404
-    assert db.rows["notes"] == []
 
 
 # ── grounding: the clean split ──────────────────────────────────────────────

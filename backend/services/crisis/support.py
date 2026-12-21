@@ -52,7 +52,7 @@ is AUTHENTICATED (`require_self` on the request's user id: a 401/403 for a
 stranger, before anything is read or recorded about them), then the
 `crisis_support` flag for this student (off by default: the route behaves
 exactly as before), then the one `safety.crisis_support_shown` event and the
-fixed response built from `services/crisis_support_copy.py`. The flag is read
+fixed response built from `services/crisis/support_copy.py`. The flag is read
 with `feature_flags.last_known_flag_on` (sec2 M11): while the flag store is
 unreadable it answers from the last snapshot this process read instead of
 failing closed, so an outage cannot silently stop a card the owner switched
@@ -85,10 +85,10 @@ from sse_starlette.sse import EventSourceResponse
 
 from db.connection import table
 from services import auth_guard
-from services import crisis_support_copy as crisis_copy
+from services.crisis import support_copy as crisis_copy
 from services import events_service
 from services.agent_events import SSE_CACHE_CONTROL, SaplingEvent, sapling_event_to_sse
-from services.crisis_detection import CrisisMatch, detect_any
+from services.crisis.detection import CrisisMatch, detect_any
 # Named `flag_on` here (the tests patch it); the store-outage behaviour is
 # `last_known_flag_on`'s (see the module doc).
 from services.feature_flags import last_known_flag_on as flag_on

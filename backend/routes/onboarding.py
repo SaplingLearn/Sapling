@@ -9,7 +9,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from db.connection import like_literal, pg_quote_value, table
 from db.scope import service_scope, service_route
 from models import OnboardingBody
-from services import crisis_support, legal
+from services import legal
+from services.crisis import support as crisis_support
 from services.academics import (
     CourseAtAnotherSchool,
     onboarding_term,

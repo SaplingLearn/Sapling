@@ -23,7 +23,7 @@ _SCOPE_ERRORS = ("ScopedAccessDenied", "ScopeUnavailable", "UnscopedQueryError")
 def _next_in_chain(exc: BaseException) -> BaseException | None:
     """The exception Python would print as this one's cause: the explicit
     ``__cause__``, else the implicit ``__context__`` unless ``raise ... from
-    None`` suppressed it (as services/log_privacy.py's chain walk does)."""
+    None`` suppressed it (as services/observability/log_privacy.py's chain walk does)."""
     if exc.__cause__ is not None:
         return exc.__cause__
     return None if exc.__suppress_context__ else exc.__context__

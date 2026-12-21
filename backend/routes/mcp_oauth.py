@@ -1,8 +1,7 @@
 """The public half of the Sapling MCP's OAuth 2.1 server (Trov #163/#164).
 
 No session: Claude's servers call these. Mounted at the root in main.py,
-service role (the mcp_* tables are service-only), and 404 while
-``mcp_connect`` is on for nobody. Each answers within a few database reads:
+service role (the mcp_* tables are service-only). Each answers within a few database reads:
 Claude gives discovery, registration and the token endpoint 10 seconds.
 
 * ``GET /.well-known/oauth-protected-resource[/mcp]`` (RFC 9728)
@@ -21,7 +20,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from services import feature_flags, mcp
+from services import mcp
 from services.abuse_limits import MCP_OAUTH_PUBLIC, MCP_OAUTH_PUBLIC_SHARED
 from services.request_limits import aenforce_abuse_limit, public_route_limit
 
@@ -33,9 +32,7 @@ MAX_REGISTRATION_BYTES = 32 * 1024
 
 
 async def _gate(request: Request) -> None:
-    """404 unless the flag is on for someone; then the public flood ceiling."""
-    if not await asyncio.to_thread(feature_flags.flag_on_for_anyone, mcp.FLAG):
-        raise HTTPException(status_code=404, detail="Not found")
+    """The public flood ceiling."""
     limit, key = public_route_limit(request, MCP_OAUTH_PUBLIC, MCP_OAUTH_PUBLIC_SHARED)
     await aenforce_abuse_limit(limit, key)
 

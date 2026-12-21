@@ -57,7 +57,7 @@ Privacy: **every PostHog event is attributed to a consenting student, or it
 is not sent** — there are no personless events. ``distinct_id`` is always a
 real ``users.id`` (``user_<google id>`` — opaque TEXT, not UUIDs) that
 ``analytics_consent.consent_for`` said ALLOWED for. Work with no actor (the
-sweeper, DBOS workflows, the document pipeline outside a request) sends
+sweeper, the document pipeline outside a request) sends
 nothing, so an opted-out student's out-of-request work can never leak as an
 anonymous event. Nothing is sent for a student who opted out
 (``user_settings.analytics_opt_out``), a soft-deleted account, an unknown id,

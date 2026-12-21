@@ -7,7 +7,7 @@ from typing import Optional
 
 from db.connection import SUPABASE_URL, SUPABASE_KEY, table
 from services import abuse_limits
-from services.email_shape import is_email_shape
+from services.mail.shape import is_email_shape
 from services.request_limits import enforce_abuse_limit, public_route_limit, read_within_limit_sync
 from services.upload_validation import DOCX, PDF, sniff_type
 

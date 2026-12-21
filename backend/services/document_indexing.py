@@ -12,9 +12,8 @@ callers share it — the streaming post-roll, `/upload/sync`, the sweeper
 three days later does the identical work. It owns every `index_status`
 transition; no caller writes that column.
 
-Durability comes from the status column, not DBOS. ADR 0011 keeps
-DBOS_ENABLED off in every deployed environment, so a DBOS workflow would buy
-nothing in production. The states are the constants below (PENDING ... EXHAUSTED);
+Durability comes from the status column (ADR 0011 never turned DBOS on in a
+deployed environment, and the shim was deleted, Trov ticket 199). The states are the constants below (PENDING ... EXHAUSTED);
 the columns are 20260921063714_document_index_status.sql's.
 """
 from __future__ import annotations

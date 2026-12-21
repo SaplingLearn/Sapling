@@ -235,7 +235,7 @@ def test_event_taxonomy_is_pinned():
         # (and the no-code pin) lives in test_social_rooms.py.
         "room.join_failed",
         # #640/#642 (ADR 0027): one row per typed-decision call. Emit
-        # coverage lives in test_decisions.py / test_tutor_router.py.
+        # coverage lives in test_decisions.py.
         # docs/safety/crisis-support.md: the crisis screen fired. Emit
         # coverage (and the no-content / no-PostHog pins) lives in
         # test_crisis_support_routes.py.
@@ -1351,7 +1351,7 @@ SECRET_MESSAGE = "my very private question about recursion and my grades"
 
 def test_consume_pending_emits_session_started(sink):
     from services.tutor.pending import _consume_pending
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     PENDING_SESSIONS["sess-p1"] = {
         "user_id": "u1",

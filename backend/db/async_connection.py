@@ -8,17 +8,13 @@ verb has a coroutine sibling on the SAME object::
 
 plus the module-level :func:`arpc` and :func:`apage_all` (an async generator).
 
-Rollout switch, flag ``async_db_client`` (server-only, design §3):
-
-* ``off`` (default) -- every ``a*`` method runs its sync sibling through
-  ``anyio.to_thread.run_sync``: the same client, the same 40-token limiter and
-  the same bytes on the wire as today, only reached from an ``async def``
-  without blocking the event loop.
-* ``on`` -- a native ``httpx.AsyncClient``, one per running event loop.
-
-Resolved once per request and memoized on the request's ``scope["state"]``
-(a cold flag snapshot is read off the loop). Outside
-a request it is ``off``: workers, scripts, seeds and the sweeper stay sync.
+Inside a request every ``a*`` verb uses a native ``httpx.AsyncClient``, one
+per running event loop (the ``async_db_client`` rollout flag graduated, Trov
+ticket 199). Outside a request (workers, scripts, seeds, the sweeper, which
+stay sync by design) it runs its sync sibling through
+``anyio.to_thread.run_sync``: the same client, the same 40-token limiter and
+the same bytes on the wire, only reached from an ``async def`` without
+blocking the event loop.
 
 What the native path shares with the sync one, so the two cannot drift:
 
@@ -68,11 +64,6 @@ if TYPE_CHECKING:  # the mixin's only host; a real base class would be circular
     from db.connection import SupabaseTable
 
 logger = logging.getLogger("sapling.db")
-
-FLAG_KEY = "async_db_client"
-ON = "on"
-#: Key on the request's ``scope["state"]``.
-MODE_KEY = "async_db_client_mode"
 
 #: Design §2.3: today's effective concurrency per replica (the threadpool caps
 #: the sync path at 40). Raise only when PostgREST's DB pool has headroom.
@@ -200,37 +191,14 @@ async def aclose_clients() -> None:
                 pass
 
 
-# ── Mode resolution (memoized per request, read off the loop) ──────────────
+# ── Mode + scope resolution ────────────────────────────────────────────────
 
 
-def _resolve_flag(subject: Optional[str]) -> str:
-    try:
-        from services.feature_flags import flag_variant
-
-        return flag_variant(FLAG_KEY, subject)
-    except Exception:
-        logger.warning("async_db_client: flag resolution failed; off", exc_info=True)
-        return "off"
-
-
-async def _native() -> bool:
-    """Whether this call takes the native AsyncClient (flag ``on``)."""
-    state = _scope.current_state()
-    if state is None:
-        return False  # outside a request: off until the flag graduates
-    mode = state.get(MODE_KEY)
-    if mode is None:
-        subject = _scope.current_db_subject()
-        from services.feature_flags import cached_explain
-
-        try:
-            res = cached_explain(FLAG_KEY, subject)
-        except Exception:
-            res = None
-        mode = res.variant if res is not None else await anyio.to_thread.run_sync(
-            _resolve_flag, subject)
-        state[MODE_KEY] = mode
-    return mode == ON
+def _native() -> bool:
+    """Whether this call takes the native AsyncClient: inside a request.
+    Outside one (workers, scripts, lifespan tasks) the sync verb runs on a
+    worker thread."""
+    return _scope.current_state() is not None
 
 
 def _headers(target: str) -> Optional[dict]:
@@ -285,7 +253,7 @@ class AsyncTableMixin:
         offset: Optional[int] = None,
         timeout: Optional[float] = None,  # noqa: ASYNC109 - httpx per-call timeout, as on the sync twin
     ) -> list:
-        if not await _native():
+        if not _native():
             return await _offload(self._sync.select, columns, filters=filters, order=order,
                                   limit=limit, offset=offset, timeout=timeout)
         c = _conn()
@@ -314,7 +282,7 @@ class AsyncTableMixin:
         offset: Optional[int] = None,
         timeout: Optional[float] = None,  # noqa: ASYNC109 - httpx per-call timeout, as on the sync twin
     ) -> tuple[list, int]:
-        if not await _native():
+        if not _native():
             return await _offload(self._sync.select_with_count, columns, filters=filters,
                                   order=order, limit=limit, offset=offset, timeout=timeout)
         c = _conn()
@@ -344,7 +312,7 @@ class AsyncTableMixin:
         return rows, total
 
     async def ainsert(self, data) -> list:
-        if not await _native():
+        if not _native():
             return await _offload(self._sync.insert, data)
         scoped = _headers(self.name)
         r = await _async_client().post(self.url, json=data, headers=_identity(None, scoped))
@@ -353,7 +321,7 @@ class AsyncTableMixin:
 
     async def aupdate(self, data: dict, filters: dict, *,
                       prefer_return_minimal: bool = False) -> list:
-        if not await _native():
+        if not _native():
             return await _offload(self._sync.update, data, filters,
                                   prefer_return_minimal=prefer_return_minimal)
         headers = {"Prefer": "return=minimal"} if prefer_return_minimal else None
@@ -373,7 +341,7 @@ class AsyncTableMixin:
         ignore_duplicates: bool = False,
         columns: Optional[str] = None,
     ) -> list:
-        if not await _native():
+        if not _native():
             return await _offload(self._sync.upsert, data, on_conflict,
                                   ignore_duplicates=ignore_duplicates, columns=columns)
         resolution = "ignore-duplicates" if ignore_duplicates else "merge-duplicates"
@@ -389,7 +357,7 @@ class AsyncTableMixin:
         return r.json()
 
     async def adelete(self, filters: dict) -> list:
-        if not await _native():
+        if not _native():
             return await _offload(self._sync.delete, filters)
         scoped = _headers(self.name)
         r = await _async_client().delete(self.url, params=filters,
@@ -403,7 +371,7 @@ async def arpc(function_name: str, params: dict, *, timeout: float | None = None
     as in ``rpc``: it bounds this one call instead of the client default."""
     c = _conn()
     kw: dict[str, Any] = {"timeout": timeout} if timeout is not None else {}
-    if not await _native():
+    if not _native():
         return await _offload(c.rpc, function_name, params, **kw)
     url = f"{c.REST_URL}/rpc/{function_name}"
     target = f"rpc/{function_name}"

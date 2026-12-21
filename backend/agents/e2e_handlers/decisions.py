@@ -1,5 +1,5 @@
 """The E2E decision handlers: the learning loop's decision seam (PKG-05b) and the
-typed decision seam the tutor router reads (#640, ADR 0027).
+typed decision seam (#640, ADR 0027).
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ from pydantic_ai.messages import (
     ToolCallPart,
 )
 
-from agents._decision_fixtures import DECISION_ANSWERS
 from agents._providers import register_function_handler
 from agents.e2e_handlers._common import _last_user_prompt_text, _structured_output
 
@@ -43,33 +42,13 @@ def _decision_handler(messages, info) -> ModelResponse:
 register_function_handler("learning_decision", _decision_handler)
 
 
-# ── Typed decision seam / tutor router (#640, ADR 0027) ─────────────────────
+# ── Typed decision seam (#640, ADR 0027) ────────────────────────────────────
 #
-# services/decisions.py runs the `decision` agent on the FunctionModel whenever
-# SAPLING_MODEL_MODE=function and the `decision_router` flag is on (any on
-# variant runs the `function` backend there; scripts/e2e-up.sh switches the
-# flag on for the lane), and the observe-only tutor router
-# (services/tutor_router.py) calls it once per student chat turn. Request-path (scheduled from the chat routes on the
-# request's own loop, not a post-response BackgroundTask), so it is registered
-# — unregistered, every tutor turn would log a handled
-# UnregisteredHandlerError and emit an all-defaults decision.
-#
-# Fixed answers for the router's five keys, every one ABOVE the default
-# confidence floor so the lane exercises the "answer applied" path rather than
-# the defaults path. They are deliberately the answers the router's safe
-# defaults would give anyway (retrieve, no rewrite, not graded, not an
-# injection) plus a complexity — and nothing acts on them (observe-only), so
-# no journey's visible behaviour depends on them. Emitted through the agent's
-# OUTPUT tool, validated by the real DecisionOutput schema. Pinned by
-# tests/test_e2e_function_handlers.py; keep in sync.
+# services/decisions.py runs the `decision` agent on the FunctionModel for any
+# non-off backend under SAPLING_MODEL_MODE=function. Its one caller, the
+# flashcard set suggest (services/flashcards/suggest.py), is request-path, so a
+# handler is registered: it answers no key, and every key falls to its safe
+# default (not included), so the lane gets the concepts a description NAMES
+# and never an error. Pinned by tests/test_e2e_function_handlers.py.
 
-# The constant lives in the side-effect-free agents/_decision_fixtures.py so
-# the showcase module can register the SAME answers without importing this one.
-# The E2E_* alias is kept on purpose: this module's constants are the names
-# specs and tests/test_e2e_function_handlers.py pin (the "byte-match to an
-# E2E_* constant" tell in CLAUDE.md).
-E2E_DECISION_ANSWERS = DECISION_ANSWERS
-
-register_function_handler(
-    "decision", _structured_output({"answers": E2E_DECISION_ANSWERS})
-)
+register_function_handler("decision", _structured_output({"answers": []}))
