@@ -22,7 +22,7 @@ from agents._providers import model_mode
 from db.connection import pg_quote_value, rpc, table
 from db.scope import runs_as_service
 from services import embedding_cache
-from services.chunk_visibility import SHARED, record_contributors
+from services.chunk_visibility import SHARED, record_contributors, shared_in_reader_school
 from services.encryption import bind, decrypt_if_present, encrypt_if_present
 from services.events_service import log_event
 from services.rag_context import (  # noqa: F401  (re-export: callers and tests import these from here)
@@ -833,8 +833,10 @@ def _own_chunk_ids(chunk_ids: list[str], user_id: str) -> set[str]:
 def chunks_for_ids(chunk_ids: list[str], *, user_id: str) -> list[dict]:
     """Resolve check-item `source_chunk_ids` for ONE named reader (spec
     A17/A18, invariant 29) — the by-id twin of `match_course_chunks`' #629
-    visibility rule: a row comes back only when it is shared, or `user_id`
-    uploaded it, or `user_id` is a recorded contributor. A chunk an opt-out
+    visibility rule: a row comes back only when `user_id` uploaded it or is a
+    recorded contributor, or it is shared AND passes the school rule
+    (`chunk_visibility.shared_in_reader_school`, the policy's
+    `chunk_in_reader_school`: this read runs as service). A chunk an opt-out
     has since made private to someone else is simply absent, so a stale id
     can never leak a classmate's text. `user_id` is required: every caller
     serves one student (no shared-only default, unlike retrieve_chunks).
@@ -850,19 +852,16 @@ def chunks_for_ids(chunk_ids: list[str], *, user_id: str) -> list[dict]:
     rows = table(_CHUNKS_TABLE).select(
         "id,course_id,chunk_text,visibility,uploader_id", filters={"id": in_ids}
     ) or []
-    closed = [
-        r["id"] for r in rows if r.get("visibility") != SHARED and r.get("uploader_id") != user_id
-    ]
+    others = {r["id"]: r.get("visibility") == SHARED for r in rows if r.get("uploader_id") != user_id}
+    schooled = shared_in_reader_school([c for c, shared in others.items() if shared], user_id)
+    closed = [c for c in others if c not in schooled]
     contributed: set[str] = set()
     if closed:
         in_closed = f"in.({','.join(pg_quote_value(c) for c in closed)})"
-        contributed = {
-            r["chunk_id"]
-            for r in table("course_chunk_contributors").select(
-                "chunk_id", filters={"chunk_id": in_closed, "user_id": f"eq.{user_id}"}
-            )
-            or []
-        }
+        hits = table("course_chunk_contributors").select(
+            "chunk_id", filters={"chunk_id": in_closed, "user_id": f"eq.{user_id}"}
+        ) or []
+        contributed = {r["chunk_id"] for r in hits}
     visible = {
         r["id"]: {
             "id": r["id"],
@@ -870,7 +869,7 @@ def chunks_for_ids(chunk_ids: list[str], *, user_id: str) -> list[dict]:
             "chunk_text": decrypt_if_present(r.get("chunk_text"), bind=bind(_CHUNKS_TABLE, "chunk_text", r)),
         }
         for r in rows
-        if r.get("visibility") == SHARED or r.get("uploader_id") == user_id or r["id"] in contributed
+        if r["id"] in schooled or r.get("uploader_id") == user_id or r["id"] in contributed
     }
     return [visible[c] for c in ids if c in visible]
 
