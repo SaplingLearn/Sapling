@@ -1,7 +1,7 @@
 /**
  * Figma capture recipes (docs/figma/inventory/). A recipe drives the app to
  * ONE inventory state on the showcase stack; its last act asserts the state is
- * on screen. The harness (../figma-capture.spec.ts) then hands the DOM to
+ * on screen. The harness (../tools/figma-capture.capture.ts) then hands the DOM to
  * Figma's capture.js.
  *
  * Rules for recipe authors:

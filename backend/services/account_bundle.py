@@ -53,7 +53,10 @@ converges on re-run, because every import starts with that wipe. Row ids are
 preserved — the target's copies of them were just wiped.
 
 Never copied: OAuth tokens, Sapling MCP grants (`mcp_connections`, `mcp_auth_codes`;
-the copied rows keep their provenance but not `mcp_connection_id`), roles, social (rooms/friendships), telemetry
+the copied rows keep their provenance but not `mcp_connection_id`), uploaded
+originals (`documents.blob_sha256` is dropped: the object lives in the source
+environment's bucket; `document_blobs` / `document_blob_blocks` are per-school
+and global, never per-user), roles, social (rooms/friendships), telemetry
 (events/llm_usage), feedback/issue reports, gradescope links (credentials do not
 move), cosmetics (`equipped_*`/`featured_*` ids), `avatar_url` (storage buckets
 differ), `course_chunks`, `check_items`, in-flight staging (`document_uploads`,
@@ -81,8 +84,6 @@ imported XP ledger, which is what `xp_service` treats them as (a cache of it).
 
 from __future__ import annotations
 
-import base64
-import binascii
 import json
 import logging
 import uuid
@@ -95,6 +96,11 @@ import httpx
 import config
 from db.connection import page_all, pg_quote_value, table
 from services import encryption
+from services.account_bundle_values import (  # the value walkers, pure
+    _looks_like_ciphertext,
+    _map_nested,
+    _strings,
+)
 from services.custom_courses import ensure_owned_course, set_owned_details, valid_credits
 from services.analytics_consent import clear_analytics_consent_cache
 from services.growth import level_for_xp
@@ -170,20 +176,6 @@ NESTED_ENCRYPTED: dict[str, dict[str, dict[str, str]]] = {
         "reasoning_encrypted": "reasoning_encrypted",
     }},
 }
-
-# base64(nonce || ciphertext || tag): 12-byte nonce + 16-byte GCM tag at least.
-_MIN_CIPHERTEXT_BYTES = 12 + 16
-
-
-def _looks_like_ciphertext(value: str) -> bool:
-    if encryption.is_v2(value):
-        return True
-    try:
-        raw = base64.b64decode(value, validate=True)
-    except (binascii.Error, ValueError):
-        return False
-    return len(raw) >= _MIN_CIPHERTEXT_BYTES
-
 
 def _binding(table_name: str, column: str, row: dict, where: str) -> encryption.Binding:
     try:
@@ -262,19 +254,6 @@ def _encrypt(kind: str, value: Any, binding: encryption.Binding) -> Any:
     return encryption.encrypt_if_present(value, bind=binding)
 
 
-def _strings(value: Any, path: str, skip_keys: Iterable[str]) -> Iterator[tuple[str, str]]:
-    """(path, string) for every string in a JSON value, except under `skip_keys`."""
-    if isinstance(value, str):
-        yield path, value
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            if key not in skip_keys:
-                yield from _strings(item, f"{path}.{key}", skip_keys)
-    elif isinstance(value, list):
-        for i, item in enumerate(value):
-            yield from _strings(item, f"{path}[{i}]", skip_keys)
-
-
 def _assert_no_unlisted_ciphertext(table_name: str, row: dict, listed: Iterable[str]) -> None:
     """Refuse our ciphertext anywhere ENCRYPTED and NESTED_ENCRYPTED do not
     name — a top-level column, or a value inside a JSON column.
@@ -304,18 +283,6 @@ def _assert_no_unlisted_ciphertext(table_name: str, row: dict, listed: Iterable[
                 f"{table_name}.{path} holds ciphertext but is not in account_bundle.ENCRYPTED "
                 "or NESTED_ENCRYPTED; add it there before copying accounts"
             )
-
-
-def _map_nested(value: Any, keys: Iterable[str], fn) -> Any:
-    """`value` with `fn(key, v)` applied to every non-null value under `keys`."""
-    if isinstance(value, dict):
-        return {
-            k: (fn(k, v) if k in keys and v is not None else _map_nested(v, keys, fn))
-            for k, v in value.items()
-        }
-    if isinstance(value, list):
-        return [_map_nested(v, keys, fn) for v in value]
-    return value
 
 
 def _nested_binding(table_name: str, column: str, path: str, row: dict,
@@ -985,6 +952,10 @@ def _target_row(name: str, row: dict, user_id: str, offering_map: dict, course_m
         out["course_id"] = course_map[src]
     if name == "documents":
         out.update(_DOCUMENT_INDEX_RESET)
+        # #1087: the kept original lives in THIS environment's bucket only,
+        # so the copy is not linked to one (the column is left out, which
+        # also imports into a target that does not have it yet).
+        out.pop("blob_sha256", None)
         # A soft-deleted document is never claimed by the sweeper anyway;
         # 'skipped' keeps it out of the admin unindexed list too.
         out["index_status"] = "skipped" if out.get("deleted_at") else "pending"

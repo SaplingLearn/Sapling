@@ -45,6 +45,13 @@ def local_env(monkeypatch):
 
 @pytest.fixture
 def db(local_env, monkeypatch):
+    return build_db(monkeypatch)
+
+
+def build_db(monkeypatch) -> MemoryDatabase:
+    """One new Google account beside the fixture accounts, every seed module
+    pointed at the same in-memory database (tests/test_local_seed_reseed.py
+    builds on it too)."""
     database = MemoryDatabase()
     for module in (rich, h, owner_seed, profiles, watcher):
         monkeypatch.setattr(module, "table", database.table)
@@ -69,14 +76,14 @@ def seeds(monkeypatch):
     """Record which accounts the watcher seeds, without running the seed."""
     seen = []
 
-    def fake_seed_owner(owner, *, report=True):
+    def fake_run_owner_seed(owner, *, on_stage=None, report=False, **_):
         assert report is False, "the watcher logs; it never prints the CLI summary"
         seen.append(owner["id"])
         # The real seed's last write, and what makes an account no longer a candidate.
         rich.table("users").update({"onboarding_completed": True}, filters={"id": f"eq.{owner['id']}"})
-        return 1
+        return {"source": "local_demo", "wiped": {}, "created": {"enrollments": 1}}
 
-    monkeypatch.setattr(rich, "seed_owner", fake_seed_owner)
+    monkeypatch.setattr(rich, "run_owner_seed", fake_run_owner_seed)
     return seen
 
 
@@ -116,7 +123,11 @@ def test_a_new_google_account_gets_the_sample_dataset(db):
     assert watcher.scan_once() == 1
     assert len(_enrolled(db, GOOGLE)) == 5
     assert db.rows["users"][0]["onboarding_completed"] is True
-    assert watcher.status_for(GOOGLE) == {"state": "ready"}
+    status = watcher.status_for(GOOGLE)
+    assert status["state"] == "ready" and status["source"] == "local_demo"
+    # The SeedResult of the run this process finished (seed-unification §2).
+    assert status["result"]["source"] == "local_demo" and status["result"]["wiped"] == {}
+    assert status["result"]["created"]["enrollments"] == 5
 
 
 def test_a_new_google_account_gets_the_study_dataset_before_it_is_ready(db, monkeypatch):
@@ -126,14 +137,16 @@ def test_a_new_google_account_gets_the_study_dataset_before_it_is_ready(db, monk
 
     def spy(owner_id, **kwargs):
         onboarded_when_applied.append(db.rows["users"][0]["onboarding_completed"])
-        assert watcher.status_for(owner_id) == {"state": "seeding"}
+        status = watcher.status_for(owner_id)
+        assert status["state"] == "seeding" and status["source"] == "local_demo"
+        assert status["stage"] == "coursework" and status["started_at"].endswith("Z")
         return real(owner_id, **kwargs)
 
     monkeypatch.setattr(study, "apply", spy)
     assert watcher.scan_once() == 1
     assert onboarded_when_applied == [False]
     assert len(_study_guides(db, GOOGLE)) > 1
-    assert watcher.status_for(GOOGLE) == {"state": "ready"}
+    assert watcher.status_for(GOOGLE)["state"] == "ready"
 
 
 def test_a_failing_study_seed_does_not_hold_the_account_back(db, monkeypatch, caplog):
@@ -145,7 +158,7 @@ def test_a_failing_study_seed_does_not_hold_the_account_back(db, monkeypatch, ca
     monkeypatch.setattr(study, "apply", refused)
     with caplog.at_level("WARNING"):
         assert watcher.scan_once() == 1
-    assert watcher.status_for(GOOGLE) == {"state": "ready"}
+    assert watcher.status_for(GOOGLE)["state"] == "ready"
     assert watcher._failures == {}
     assert len(_enrolled(db, GOOGLE)) == 5 and _study_guides(db, GOOGLE) == []
     [warning] = caplog.records
@@ -172,8 +185,9 @@ def test_an_already_seeded_account_is_left_alone_after_a_restart(db, monkeypatch
     watcher._reset()  # a backend restart forgets everything in-process
     db.writes.clear()
     calls = []
-    real = rich.seed_owner
-    monkeypatch.setattr(rich, "seed_owner", lambda owner, **kw: calls.append(owner) or real(owner, **kw))
+    real = rich.run_owner_seed
+    monkeypatch.setattr(rich, "run_owner_seed",
+                        lambda owner, **kw: calls.append(owner) or real(owner, **kw))
 
     assert watcher.scan_once() == 0
     assert calls == []
@@ -256,28 +270,32 @@ def test_one_failing_account_does_not_stop_the_others(db, monkeypatch):
     db.rows["users"].append(_account(GOOGLE_2))
     seen = []
 
-    def half_broken(owner, *, report=True):
+    def half_broken(owner, **_):
         seen.append(owner["id"])
         if owner["id"] == GOOGLE:
             raise RuntimeError("boom")
         rich.table("users").update({"onboarding_completed": True}, filters={"id": f"eq.{owner['id']}"})
-        return 1
+        return {"source": "local_demo", "wiped": {}, "created": {}}
 
-    monkeypatch.setattr(rich, "seed_owner", half_broken)
-    assert watcher.scan_once() == 1
+    monkeypatch.setattr(rich, "run_owner_seed", half_broken)
+    assert watcher.scan_once(now=0) == 1
     assert sorted(seen) == [GOOGLE, GOOGLE_2]
-    assert watcher.status_for(GOOGLE) == {"state": "failed", "error": "RuntimeError: boom"}
-    assert watcher.status_for(GOOGLE_2) == {"state": "ready"}
+    assert watcher.status_for(GOOGLE, now=0) == {
+        "state": "failed", "source": "local_demo", "error": "RuntimeError: boom",
+        "error_detail": "RuntimeError: boom", "attempt": 1,
+        "retry_in_s": watcher.BACKOFF_BASE_SECONDS,
+    }
+    assert watcher.status_for(GOOGLE_2)["state"] == "ready"
 
 
 def test_a_failing_account_backs_off_instead_of_hot_looping(db, monkeypatch):
     attempts = []
 
-    def broken(owner, *, report=True):
+    def broken(owner, **_):
         attempts.append(owner["id"])
         raise RuntimeError("still broken")
 
-    monkeypatch.setattr(rich, "seed_owner", broken)
+    monkeypatch.setattr(rich, "run_owner_seed", broken)
     watcher.scan_once(now=0)
     watcher.scan_once(now=1)
     watcher.scan_once(now=watcher.BACKOFF_BASE_SECONDS - 1)
@@ -293,7 +311,7 @@ def test_a_failing_account_backs_off_instead_of_hot_looping(db, monkeypatch):
 
 
 def test_the_backoff_is_capped(db, monkeypatch):
-    monkeypatch.setattr(rich, "seed_owner", lambda owner, **kw: (_ for _ in ()).throw(RuntimeError("x")))
+    monkeypatch.setattr(rich, "run_owner_seed", lambda owner, **kw: (_ for _ in ()).throw(RuntimeError("x")))
     now = 0.0
     for _ in range(20):
         watcher.scan_once(now=now)
@@ -303,7 +321,7 @@ def test_the_backoff_is_capped(db, monkeypatch):
 
 def test_a_failure_that_then_succeeds_reports_ready(db, monkeypatch):
     calls = []
-    real = rich.seed_owner
+    real = rich.run_owner_seed
 
     def flaky(owner, **kw):
         calls.append(1)
@@ -311,10 +329,11 @@ def test_a_failure_that_then_succeeds_reports_ready(db, monkeypatch):
             raise RuntimeError("transient")
         return real(owner, **kw)
 
-    monkeypatch.setattr(rich, "seed_owner", flaky)
+    monkeypatch.setattr(rich, "run_owner_seed", flaky)
     watcher.scan_once(now=0)
     watcher.scan_once(now=watcher.BACKOFF_BASE_SECONDS)
-    assert watcher.status_for(GOOGLE) == {"state": "ready"}
+    assert watcher.status_for(GOOGLE)["state"] == "ready"
+    assert watcher._failures == {}
 
 
 def test_a_failed_listing_is_a_quiet_zero(local_env, monkeypatch, seeds):
@@ -546,7 +565,7 @@ def test_status_ready_for_an_onboarded_account(client, db):
 
 def test_status_ready_once_a_failed_account_is_onboarded_anyway(client, db, monkeypatch):
     """'Continue anyway' then finishing onboarding by hand ends the wait too."""
-    monkeypatch.setattr(rich, "seed_owner", lambda owner, **kw: (_ for _ in ()).throw(RuntimeError("x")))
+    monkeypatch.setattr(rich, "run_owner_seed", lambda owner, **kw: (_ for _ in ()).throw(RuntimeError("x")))
     watcher.scan_once()
     assert _status(client).json()["state"] == "failed"
     db.rows["users"][0]["onboarding_completed"] = True
@@ -563,13 +582,19 @@ def test_status_pending_nudges_the_watcher(client, db, monkeypatch):
 
 
 def test_status_seeding(client, db, monkeypatch):
-    watcher._seeding = GOOGLE
-    assert _status(client).json() == {"state": "seeding"}
+    assert watcher._claim(GOOGLE, "local_demo", reseed=False)
+    watcher._stage_recorder(GOOGLE)("courses")
+    body = _status(client).json()
+    assert body == {"state": "seeding", "stage": "courses", "source": "local_demo",
+                    "started_at": body["started_at"]}
+    assert body["started_at"].endswith("Z")
 
 
 def test_status_ready_after_the_watcher_seeded(client, db):
     watcher.scan_once()
-    assert _status(client).json() == {"state": "ready"}
+    body = _status(client).json()
+    assert body["state"] == "ready" and body["source"] == "local_demo"
+    assert set(body["result"]) == {"source", "wiped", "created"}
 
 
 def test_status_ready_for_an_account_seeded_by_an_earlier_process(client, db):
@@ -579,9 +604,42 @@ def test_status_ready_for_an_account_seeded_by_an_earlier_process(client, db):
 
 
 def test_status_failed_carries_the_error(client, db, monkeypatch):
-    def broken(owner, *, report=True):
+    def broken(owner, **_):
         raise RuntimeError("seed exploded")
 
-    monkeypatch.setattr(rich, "seed_owner", broken)
+    monkeypatch.setattr(rich, "run_owner_seed", broken)
     watcher.scan_once()
-    assert _status(client).json() == {"state": "failed", "error": "RuntimeError: seed exploded"}
+    body = _status(client).json()
+    assert body["state"] == "failed" and body["error"] == "RuntimeError: seed exploded"
+    assert body["attempt"] == 1 and 0 < body["retry_in_s"] <= watcher.BACKOFF_BASE_SECONDS
+
+
+def test_a_finished_reseed_worker_leaves_a_newer_claim_alone(monkeypatch):
+    """Its run released its own claim and another reseed claimed the account
+    before the worker's cleanup: that claim stays until its own run ends."""
+    def run_then_reclaimed(user_id, *_a, **_k):
+        with watcher._state_lock:
+            watcher._runs.pop(user_id)
+        assert watcher._claim(user_id, "cs", reseed=True)
+
+    monkeypatch.setattr(watcher, "_run", run_then_reclaimed)
+    assert watcher._claim(GOOGLE, "local_demo", reseed=True)
+    watcher._reseed_worker(GOOGLE, "local_demo")
+    assert watcher._runs[GOOGLE].source == "cs"
+
+
+def test_a_successful_run_replaces_the_failure_while_it_still_holds_the_claim(monkeypatch):
+    """A poll sees the claim or the new result, never the failure the run replaced."""
+    seen = []
+    real_release = watcher._release_locked
+
+    def release(user_id, run):
+        seen.append((user_id in watcher._failures, user_id in watcher._results))
+        real_release(user_id, run)
+
+    monkeypatch.setattr(watcher, "_release_locked", release)
+    monkeypatch.setattr(watcher, "_clear_account_cache", lambda _uid: None)
+    watcher._record_failure(GOOGLE, "local_demo", RuntimeError("no"), reseed=True, now=0.0)
+    assert watcher._claim(GOOGLE, "local_demo", reseed=True)
+    assert watcher._run(GOOGLE, "local_demo", lambda _stage: {}, reseed=True, now=0.0) is True
+    assert seen[0] == (False, True) and GOOGLE not in watcher._runs

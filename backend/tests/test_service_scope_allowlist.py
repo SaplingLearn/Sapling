@@ -333,15 +333,20 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "(not granted to authenticated); caller checked ownership",
     ("services/documents/persistence.py", "_persist_document", "service_scope"):
         "the upload's documents insert carries the server's share decision (shareability, its "
-        "confidence, share_block_reason) and the index_* queue columns; routes passed require_self",
+        "confidence, share_block_reason), the index_* queue columns and the kept original's "
+        "blob_sha256 (#1087); routes passed require_self",
+    ("services/documents/originals.py", "_svc", "service_scope"):
+        "#1087 uploaded originals: document_blobs / document_blob_blocks are service-only, and the "
+        "upload's text reuse reads classmates' documents rows by blob_sha256 in the uploader's "
+        "school (only the text of byte-identical files, re-sealed for the uploader's own row)",
     ("services/documents_read.py", "saved_document", "runs_as_service"):
         "#116 reads back the uploader's own row the worker saved (select * incl. index columns)",
-    ("services/email_service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",
-    ("services/email_service.py", "notification_opt_out_hashes", "runs_as_service"): "every user's opt-out",
-    ("services/email_service.py", "send_email", "runs_as_service"): "email_sends + the suppression tables",
-    ("services/email_service.py", "suppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
-    ("services/email_service.py", "suppressions_for", "runs_as_service"): "a batch's read of the suppression tables",
-    ("services/email_service.py", "unsuppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
+    ("services/mail/service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",
+    ("services/mail/service.py", "notification_opt_out_hashes", "runs_as_service"): "every user's opt-out",
+    ("services/mail/service.py", "send_email", "runs_as_service"): "email_sends + the suppression tables",
+    ("services/mail/service.py", "suppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
+    ("services/mail/service.py", "suppressions_for", "runs_as_service"): "a batch's read of the suppression tables",
+    ("services/mail/service.py", "unsuppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
     ("services/events_service.py", "_flush_batch", "runs_as_service"): "events/llm_usage are service-only",
     ("services/events_service.py", "_flush_rows_individually", "runs_as_service"): "events/llm_usage",
     ("services/events_service.py", "_insert_late", "runs_as_service"): "events/llm_usage",

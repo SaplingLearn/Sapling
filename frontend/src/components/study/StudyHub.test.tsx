@@ -1698,6 +1698,23 @@ describe("StudyHub's Pick up row and exam-day forecast", () => {
     expect(names[2]).toMatch(/^Start: Ask Clov/);
   });
 
+  it("after a finished quiz, the quiz card starts a new one, not the old one's results", async () => {
+    vi.mocked(fetchQuizV2Resume).mockResolvedValue(null as never);
+    vi.mocked(fetchQuizV2History).mockResolvedValue({ sessions: [{
+      id: "done1", course_id: "c1", title: "Recursion quiz", status: "completed",
+      answered: 10, correct: 7, concepts: [],
+      created_at: new Date(2026, 10, 8, 9).toISOString(), completed_at: new Date(2026, 10, 8, 9, 10).toISOString(),
+    }] } as never);
+    renderHub();
+    await hubLoaded();
+    const row = await screen.findByRole("region", { name: "Pick up where you left off" });
+    await waitFor(() => expect(within(row).getAllByRole("link")).toHaveLength(3));
+    const quiz = within(row).getAllByRole("link")[0];
+    expect(quiz.getAttribute("aria-label")).toMatch(/^Start: .* quiz$/);
+    expect(quiz.getAttribute("href")).not.toContain("done1");
+    expect(quiz.textContent).toContain("Last score 70%");
+  });
+
   it("keeps three cards when quiz and Clov are hidden, and reads neither", async () => {
     vi.mocked(listAttempts).mockResolvedValue({ total: 0, limit: 100, offset: 0, attempts: [] });
     flagState.hideQuiz = true;

@@ -1,4 +1,5 @@
-"""Phase 4 (#118) code-size ratchet: complexity and route-file length can only go down.
+"""Phase 4 (#118) code-size ratchet: complexity, route-file length and backend
+source-file length (Trov ticket 190) can only go down.
 
 The real checks measure the backend tree against ``code_size_baseline.json``
 (logic in ``scripts/code_size_ratchet.py``). The rest pins the ratchet's own
@@ -7,7 +8,8 @@ into a no-op.
 
 When a real check fails:
   * a NEW offender: split the function / move the route's logic into a service
-    module (docs/design/domain-modules.md). Do not add a baseline entry.
+    module (docs/design/domain-modules.md) / split the file into modules. Do
+    not add a baseline entry.
   * a baselined entry GREW: shrink it back under its ceiling. If that is
     genuinely impossible in this change, raising the number in the JSON is a
     hand edit the reviewer has to accept.
@@ -69,6 +71,16 @@ def test_no_route_file_exceeds_its_line_ceiling(baseline):
     assert not problems, _fail_message(problems, "Route-file length")
 
 
+def test_no_source_file_exceeds_its_line_ceiling(baseline):
+    """No backend source file outside tests/ and routes/ over 800 lines, except
+    the ones baselined at their current length (which may only shrink)."""
+    current = ratchet.measure_source_file_lines(ROOT)
+    problems = ratchet.compare(
+        baseline["source_file_lines"], current, ratchet.SOURCE_FILE_MAX_LINES
+    )
+    assert not problems, _fail_message(problems, "Source-file length")
+
+
 def _warn_slack(slack: list[str], what: str) -> None:
     """Slack only warns. Failing on it would let two independently-green PRs
     that each shrink a file leave main red (each lowers the JSON to a number
@@ -90,6 +102,11 @@ def test_complexity_baseline_slack_is_reported(baseline, complexity):
 def test_route_file_baseline_slack_is_reported(baseline):
     current = ratchet.measure_route_file_lines(ROOT)
     _warn_slack(ratchet.shrinkable(baseline["route_file_lines"], current), "route-file")
+
+
+def test_source_file_baseline_slack_is_reported(baseline):
+    current = ratchet.measure_source_file_lines(ROOT)
+    _warn_slack(ratchet.shrinkable(baseline["source_file_lines"], current), "source-file")
 
 
 def test_slack_warns_instead_of_failing():
@@ -121,6 +138,7 @@ def test_threshold_is_the_complexity_target():
     under 15. The functions still above 15 are baselined and may only shrink."""
     assert ratchet.max_complexity(ROOT) == 15
     assert ratchet.ROUTE_FILE_MAX_LINES == 600
+    assert ratchet.SOURCE_FILE_MAX_LINES == 800
 
 
 def test_ruff_exempts_exactly_the_exempt_dirs_from_c901():
@@ -294,6 +312,34 @@ def test_measure_route_file_lines_only_counts_routes_over_the_limit(tmp_path):
     }
 
 
+def test_measure_source_file_lines_counts_source_outside_tests_and_routes(tmp_path):
+    """Every backend .py file counts, wherever it sits, except the top-level
+    tests/ and routes/ (routes have their own tighter limit) and directories
+    that are not our source."""
+    _write(tmp_path, "main.py", "x = 1\n" * 6)
+    _write(tmp_path, "services/big.py", "x = 1\n" * 7)
+    _write(tmp_path, "services/pkg/deep.py", "x = 1\n" * 9)
+    _write(tmp_path, "services/small.py", "x = 1\n" * 5)
+    _write(tmp_path, "services/tests/nested.py", "x = 1\n" * 8)
+    _write(tmp_path, "services/data.json", "1\n" * 50)
+    _write(tmp_path, "tests/test_huge.py", "x = 1\n" * 50)
+    _write(tmp_path, "routes/huge.py", "x = 1\n" * 50)
+    _write(tmp_path, "venv/lib/site.py", "x = 1\n" * 50)
+    _write(tmp_path, ".venv/lib/site.py", "x = 1\n" * 50)
+    _write(tmp_path, "scripts/tool/node_modules/x/gyp.py", "x = 1\n" * 50)
+    assert ratchet.measure_source_file_lines(tmp_path, limit=5) == {
+        "main.py": 6,
+        "services/big.py": 7,
+        "services/pkg/deep.py": 9,
+        "services/tests/nested.py": 8,
+    }
+
+
+def test_measure_source_file_lines_counts_a_last_line_without_a_newline(tmp_path):
+    _write(tmp_path, "services/x.py", "x = 1\n" * 5 + "y = 2")
+    assert ratchet.measure_source_file_lines(tmp_path, limit=5) == {"services/x.py": 6}
+
+
 def test_measure_complexity_skips_test_code(tmp_path):
     """tests/ is excluded from the ruff run itself (an unparseable test file
     would raise if it were linted then discarded); only the top-level tests/
@@ -309,11 +355,20 @@ def test_measure_complexity_skips_test_code(tmp_path):
     }
 
 
-def _shrink_fixture(tmp_path, baseline_complexity: dict, branches: int) -> None:
+def _shrink_fixture(
+    tmp_path, baseline_complexity: dict, branches: int, source_file_lines: dict | None = None
+) -> None:
     _write(tmp_path, "ruff.toml", "[lint.mccabe]\nmax-complexity = 3\n")
     _write(tmp_path, "services/x.py", _branchy("f", branches))
     (tmp_path / "routes").mkdir()
-    ratchet.write_baseline({"complexity": baseline_complexity, "route_file_lines": {}}, tmp_path)
+    ratchet.write_baseline(
+        {
+            "complexity": baseline_complexity,
+            "route_file_lines": {},
+            "source_file_lines": source_file_lines or {},
+        },
+        tmp_path,
+    )
 
 
 def test_shrink_lowers_the_baseline_and_exits_clean(tmp_path, capsys):
@@ -330,6 +385,21 @@ def test_shrink_reports_what_it_cannot_fix(tmp_path, capsys):
     assert ratchet.main(["--shrink", "--root", str(tmp_path)]) == 1
     assert ratchet.load_baseline(tmp_path)["complexity"] == {"services/x.py::f": 4}
     assert "services/x.py::f: 7 is over its baselined ceiling of 4" in capsys.readouterr().out
+
+
+def test_shrink_lowers_a_source_file_entry_and_never_adds_one(tmp_path, monkeypatch, capsys):
+    """A baselined file that shrank is lowered; one that crossed the limit
+    without an entry stays a failure --shrink will not paper over."""
+    monkeypatch.setattr(ratchet, "SOURCE_FILE_MAX_LINES", 5)
+    _shrink_fixture(tmp_path, {}, branches=1, source_file_lines={"services/old.py": 20})
+    _write(tmp_path, "services/old.py", "x = 1\n" * 8)
+    assert ratchet.main(["--shrink", "--root", str(tmp_path)]) == 0
+    assert ratchet.load_baseline(tmp_path)["source_file_lines"] == {"services/old.py": 8}
+
+    _write(tmp_path, "services/new.py", "x = 1\n" * 9)
+    assert ratchet.main(["--shrink", "--root", str(tmp_path)]) == 1
+    assert ratchet.load_baseline(tmp_path)["source_file_lines"] == {"services/old.py": 8}
+    assert "services/new.py: 9 is over the limit of 5 (new)" in capsys.readouterr().out
 
 
 def test_measure_complexity_refuses_a_file_it_cannot_parse(tmp_path):

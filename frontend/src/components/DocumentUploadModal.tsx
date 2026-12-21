@@ -19,7 +19,7 @@ import {
   type OnboardingCourse,
   type UploadEvent,
 } from "@/lib/api";
-import { humanizeError } from "@/lib/errorMessage";
+import { humanizeError, readableError } from "@/lib/errorMessage";
 import { cn } from "@/lib/cn";
 import { libraryNext } from "@/lib/libraryNext";
 import { useIsNavHidden } from "@/lib/useNavHidden";
@@ -29,6 +29,8 @@ import { FOLDER_INPUT_PROPS, filesFromDrop, skippedMessage, sortUploadable, type
 import { useCrisisSupport } from "@/components/safety/CrisisSupportCard";
 import { crisisSupportIn } from "@/lib/crisisSupport";
 import { UploadStageBar } from "@/components/upload/UploadStageBar";
+import { UploadRightsNotice } from "@/components/upload/UploadRightsNotice";
+import { useUploadRights } from "@/lib/upload/uploadRights";
 import { cappedNoteOf, conceptNamesOf, doingFor, isUploadStep } from "@/lib/upload/stages";
 
 const MAX_FILES = 5;
@@ -119,6 +121,9 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   const treeHidden = isNavHidden("/tree");
   const quizHidden = isNavHidden("/quiz");
   const [items, setItems] = React.useState<UploadItem[]>([]);
+  // The rights notice (flag `document_originals`): asked once per account,
+  // before the first upload; re-read each time the modal opens.
+  const rights = useUploadRights(userId, open);
   const [dragging, setDragging] = React.useState(false);
   const [courseQuery, setCourseQuery] = React.useState("");
   // The query as typed now, for an add that finishes after more typing.
@@ -303,7 +308,9 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
       if (reason) {
         settle({ status: "aborted", error: reason === "timeout" ? TIMEOUT_MESSAGE : CANCELLED_MESSAGE });
       } else {
-        const errorMsg = String((err as { message?: unknown } | null)?.message || err);
+        // A refusal before the stream opens (e.g. a file that was taken down)
+        // is an ApiError whose body carries the server's `detail`: show that.
+        const errorMsg = readableError(err, "Upload failed. Try again.");
         settle({ status: "error", error: errorMsg });
         toast.error(`Upload failed: ${errorMsg}`);
       }
@@ -314,6 +321,8 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   };
 
   const startAll = () => {
+    if (!rights.ready) return;
+    rights.remember();
     items.filter(i => i.status === "pending").forEach(i => { void startUpload(i); });
   };
 
@@ -692,6 +701,12 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
           </div>
         </div>
 
+        {rights.show && (
+          <div className="px-5 pb-3">
+            <UploadRightsNotice rights={rights} testid="upload-modal-rights" />
+          </div>
+        )}
+
         <div className="flex justify-between items-center py-3 px-5 border-t border-t-border">
           <div className="text-sm text-text-muted">
             {items.length} file{items.length === 1 ? "" : "s"} queued
@@ -705,7 +720,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
               <button
                 data-testid="upload-modal-submit"
                 className="btn btn--sm btn--primary"
-                disabled={items.length === 0 || items.every(i => i.status !== "pending")}
+                disabled={items.length === 0 || items.every(i => i.status !== "pending") || !rights.ready}
                 onClick={startAll}
               >
                 <Icon name="upload" size={12} /> Start upload

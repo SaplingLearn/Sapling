@@ -7,7 +7,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import config
-from services import email_service, spend_alerts
+from services import spend_alerts
+from services.mail import service as email_service
 
 NOON = datetime(2026, 11, 14, 12, 0, tzinfo=timezone.utc)
 

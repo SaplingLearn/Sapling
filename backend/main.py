@@ -25,13 +25,13 @@ logging.basicConfig(
 )
 
 # Uvicorn's access log (stdout -> Railway logs) keeps the path, never the query
-# string: query parameters can carry student text. services/access_log.py.
-from services import access_log  # noqa: E402
+# string: query parameters can carry student text. services/observability/access_log.py.
+from services.observability import access_log  # noqa: E402
 
 access_log.install()
 # httpx logs each outbound URL at INFO (PostgREST query strings carry emails),
-# and validation tracebacks carry model output: services/log_privacy.py.
-from services import log_privacy  # noqa: E402
+# and validation tracebacks carry model output: services/observability/log_privacy.py.
+from services.observability import log_privacy  # noqa: E402
 
 log_privacy.install()
 
@@ -40,12 +40,14 @@ from routes import promo_card
 from routes.profile import router as profile_router
 from routes.tutor_artifacts import router as tutor_artifacts_router
 from routes.auth_handoff import router as auth_handoff_router
+from routes.auth_local_seed import router as auth_local_seed_router
 from routes.auth_passkeys import router as auth_passkeys_router
 from routes.admin_flags import router as admin_flags_router
 from routes.flags import router as flags_router
 from routes.admin import router as admin_router
 from routes.admin_analytics import router as admin_analytics_router
 from routes.admin_documents import router as admin_documents_router
+from routes.document_originals import router as document_originals_router
 from routes.admin_check_items import router as admin_check_items_router
 from routes.admin_jobs import router as admin_jobs_router
 from routes.admin_passkeys import router as admin_passkeys_router
@@ -69,6 +71,7 @@ from services import ai_budget
 from services.quiz import config as quiz_config, errors as quiz_errors
 from services.feature_flags import nav_feature_gate, nav_feature_path_gate
 from services.llm_budget import LLMBudgetExceeded
+from services.documents.errors import OriginalBlocked
 from db.scope import (
     ScopeUnavailable,
     ScopedAccessDenied,
@@ -76,16 +79,17 @@ from db.scope import (
     admin_service_route,
     service_route,
 )
-from services.logfire_scrubber import (
+from services.observability.logfire_scrubber import (
     ALL_PATTERNS,
     PYDANTIC_AI_INSTRUMENTATION,
     QueryStringStripProcessor,
     scrub_value,
     strip_query_request_hook,
 )
-from services.ops_logging import install_accounting_logfire_bridge
-from services.ai_trace_privacy import content_free_tracer_provider
-from services import crisis_support, otel_fastapi_compat
+from services.observability.ops_logging import install_accounting_logfire_bridge
+from services.observability.ai_trace_privacy import content_free_tracer_provider
+from services.crisis import support as crisis_support
+from services.observability import otel_fastapi_compat
 from services.request_context import (
     RequestIDMiddleware,
     current_request_id,
@@ -110,7 +114,7 @@ from services.local_seed_watcher import (
     stop_watcher as stop_local_seed_watcher,
 )
 from services import typesafe_client
-from services import posthog_client
+from services.observability import posthog_client
 
 try:
     from recost.frameworks.fastapi import RecostMiddleware
@@ -125,7 +129,7 @@ recost_api_key = os.getenv("RECOST_API_KEY")
 # Logfire sends externally only if LOGFIRE_TOKEN is set. Operator acceptance
 # still requires reviewed capture settings, destination and delivery checks.
 #
-# No student content leaves the process (services/logfire_scrubber.py has the
+# No student content leaves the process (services/observability/logfire_scrubber.py has the
 # full story). Agent spans are instrumented WITHOUT content (prompts, outputs,
 # system instructions, tool arguments/results, exception messages), because
 # Logfire's scrubber exempts the standard GenAI message attributes; the
@@ -135,7 +139,7 @@ recost_api_key = os.getenv("RECOST_API_KEY")
 # names to the callback in addition to its built-in set (password, secret, ...).
 # URL attributes keep the path only (QueryStringStripProcessor). The agent
 # spans also go through the learning loop's content-free tracer provider
-# (services/ai_trace_privacy.py), which drops content the SDK still routes.
+# (services/observability/ai_trace_privacy.py), which drops content the SDK still routes.
 logfire.configure(
     send_to_logfire="if-token-present",
     service_name="sapling-backend",
@@ -355,7 +359,7 @@ app = FastAPI(title="Sapling API", version="1.0.0", lifespan=_lifespan, **api_do
 # (extra_spans=False). No student content leaves the process on request spans.
 # Must run BEFORE instrument_fastapi: on FastAPI >= 0.138 the otel route
 # resolver raises AttributeError on any wrong-method request, turning every
-# 405 into a 500. See services/otel_fastapi_compat.py for the full analysis.
+# 405 into a 500. See services/observability/otel_fastapi_compat.py for the full analysis.
 otel_fastapi_compat.install_route_details_guard()
 
 logfire.instrument_fastapi(
@@ -555,6 +559,23 @@ async def llm_budget_exceeded_handler(request: Request, exc: LLMBudgetExceeded):
     return JSONResponse(status_code=exc.status_code, content=content, headers=headers)
 
 
+# #1087: an upload of bytes on the takedown blocklist (document_blob_blocks),
+# raised before anything is stored or extracted, by either upload route
+# (services/documents/intake.py). 451 Unavailable For Legal Reasons.
+class _CodedHTTPException(StarletteHTTPException):
+    """An HTTP answer with a typed `error.code` in its body (error_content)."""
+
+    def __init__(self, status_code: int, detail: str, code: str):
+        super().__init__(status_code=status_code, detail=detail)
+        self.code = code
+
+
+@app.exception_handler(OriginalBlocked)
+async def original_blocked_handler(request: Request, exc: OriginalBlocked):
+    return await http_exception_handler(
+        request, _CodedHTTPException(OriginalBlocked.STATUS, exc.detail, OriginalBlocked.CODE))
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     logging.getLogger("main").exception("Unhandled exception")
@@ -638,14 +659,18 @@ app.include_router(extract.router,     prefix="/api/extract")
 # Auth: user-scoped except the endpoints routes/auth.py marks service itself
 # (the OAuth callback's user upserts, POST /test-login — every Playwright
 # journey signs in through it — /pending/* and /logout). GET /me, /local-seed
-# and /realtime-token run as the student under `enforce`.
+# (routes/auth_local_seed.py) and /realtime-token run as the student under `enforce`.
 app.include_router(auth.router,        prefix="/api/auth")
+# The developer's LOCAL sample data (404 on any other backend): user-scoped too.
+app.include_router(auth_local_seed_router, prefix="/api/auth")
 # sec2 M2: the BFF's single-use OAuth handoff exchange (server to server, no session).
 app.include_router(auth_handoff_router, prefix="/api/auth", dependencies=_SVC)
 # Admin passkeys (the admin step-up itself): outside /api/admin, each handler
 # checks the admin role; admin_passkeys / admin_passkey_challenges are service-only.
 app.include_router(auth_passkeys_router, prefix="/api/auth/passkeys", dependencies=_SVC)
 app.include_router(documents.router,   prefix="/api/documents")
+# #1087: a student's own uploaded original (documents.py is at its line cap).
+app.include_router(document_originals_router, prefix="/api/documents")
 app.include_router(flashcards.router,  prefix="/api/flashcards", dependencies=nav_feature_gate("/api/flashcards"))
 app.include_router(study_guide.router, prefix="/api/study-guide", dependencies=nav_feature_gate("/api/study-guide"))
 app.include_router(study_router,       prefix="/api/study", dependencies=nav_feature_gate("/api/study"))

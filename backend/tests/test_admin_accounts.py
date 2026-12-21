@@ -105,6 +105,38 @@ def test_meta_shape(state, monkeypatch):
     assert major["courses"] == [{"code": c.code, "name": c.name} for c in PACK.courses]
 
 
+def test_meta_majors_are_seed_sources(state, monkeypatch):
+    monkeypatch.setattr(admin_accounts, "is_local_backend", lambda: False)
+    body = state.client.get(f"{BASE}/meta").json()
+    [major] = body["majors"]
+    assert set(major) == {"key", "kind", "label", "blurb", "courses", "contents", "local_only"}
+    assert major["kind"] == "major" and major["local_only"] is False
+    assert major["contents"]["concepts"] == sum(len(c.concepts) for c in PACK.courses)
+    assert body["sources"] == body["majors"]
+
+
+def test_meta_lists_the_local_demo_on_a_local_backend(state, monkeypatch):
+    demo = {"key": "local_demo", "kind": "demo", "label": "Sapling demo", "blurb": "Demo.",
+            "courses": [], "contents": {"concepts": 3}, "local_only": True}
+    monkeypatch.setattr(admin_accounts, "is_local_backend", lambda: True)
+    monkeypatch.setattr(admin_accounts.sources, "local_demo_source", lambda: demo)
+    body = state.client.get(f"{BASE}/meta").json()
+    assert [s["key"] for s in body["sources"]] == [PACK.key, "local_demo"]
+    assert [m["key"] for m in body["majors"]] == [PACK.key]
+
+
+def test_meta_survives_a_local_demo_that_cannot_be_described(state, monkeypatch):
+    def broken():
+        raise AttributeError("module 'db.seed_local_rich' has no attribute 'demo_contents'")
+
+    monkeypatch.setattr(admin_accounts, "is_local_backend", lambda: True)
+    monkeypatch.setattr(admin_accounts.sources, "local_demo_source", broken)
+    r = state.client.get(f"{BASE}/meta")
+    assert r.status_code == 200
+    assert [s["key"] for s in r.json()["sources"]] == [PACK.key]
+    assert [m["key"] for m in r.json()["majors"]] == [PACK.key]
+
+
 def test_meta_without_a_sync_client_reports_unconfigured(state, monkeypatch):
     monkeypatch.setitem(sys.modules, "services.account_sync_client", None)  # ImportError
     body = state.client.get(f"{BASE}/meta").json()

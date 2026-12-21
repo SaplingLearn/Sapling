@@ -1587,7 +1587,7 @@ const PRESHELL: RecipeBook = {
       await mockJson(page, "/api/auth/local-seed", { state: "pending" });
       await page.goto("/setting-up");
       await visible(page, "setup-gate");
-      await text(page, "Setting up your sample data…");
+      await text(page, "Waiting to start");
     },
   },
   "setting-up/failed": {

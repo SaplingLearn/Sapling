@@ -200,6 +200,8 @@ AUTHENTICATED_COLUMNS_EXCEPT: dict[tuple[str, str], frozenset[str]] = {
     ("documents", "INSERT"): frozenset({
         "check_items_status", "check_items_at",
         "source", "mcp_connection_id", "review_state",
+        # + the uploaded original's link (20261214235250_document_originals.sql, #1087)
+        "blob_sha256",
     }),
 }
 

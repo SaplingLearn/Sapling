@@ -20,6 +20,37 @@ class ConceptScanFailed(DocumentError):
     """Writing the scanned concepts to the graph failed (500)."""
 
 
+class OriginalBlocked(DocumentError):
+    """The uploaded bytes are on the takedown blocklist (``document_blob_blocks``,
+    #1087): nothing was stored or extracted. Answered 451 Unavailable For
+    Legal Reasons (main.py), the status for content withheld after a legal
+    demand such as a DMCA notice; the queued worker records ``blocked``."""
+
+    DETAIL = (
+        "This file can't be uploaded to Sapling. It was removed after a "
+        "copyright or policy notice."
+    )
+    STATUS = 451
+    CODE = "original_blocked"
+
+
 class MoveUnavailable(DocumentError):
     """A course move could not take the document's chunks out of the course
     it is leaving; nothing was written, and trying again finishes it (503)."""
+
+
+class OriginalNotFound(DocumentError):
+    """No original to hand this user (#1087): the document is missing, not
+    theirs, in the Trash, has no kept original, the store no longer holds it,
+    or the `document_originals` flag is off for them. Always 404, never 403,
+    so the answer never says whether a document exists."""
+
+    DETAIL = "Original not found."
+
+
+class OriginalUnavailable(DocumentError):
+    """The original could not be read right now (database, object store or
+    decryption failure). 503 with a fixed message; the cause is logged by
+    type only."""
+
+    DETAIL = "Couldn't open the original right now. Please try again in a moment."

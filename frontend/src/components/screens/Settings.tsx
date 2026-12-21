@@ -21,6 +21,7 @@ import { QuizV2PrefsSection } from "./QuizV2PrefsSection";
 import { AiPlanSection } from "../settings/AiPlanSection";
 import { SectionHeader } from "../settings/SectionHeader";
 import { SchoolField } from "../settings/SchoolField";
+import { DeveloperReseedCard } from "../settings/DeveloperReseedCard";
 import { NO_LISTED_SCHOOL_ERROR, visibilityHelp, visibilityOptions } from "../settings/visibility";
 import { useListedSchool } from "@/lib/useOwnSchoolName";
 import { useUser } from "@/context/UserContext";
@@ -625,6 +626,8 @@ export function Settings() {
                 }}
                 saving={analyticsSaving}
               />
+
+              <DeveloperReseedCard />
 
               <div className="mt-7 pt-6 border-t border-t-border">
                 <h3 className="text-md font-semibold m-0 mb-1">Delete account</h3>

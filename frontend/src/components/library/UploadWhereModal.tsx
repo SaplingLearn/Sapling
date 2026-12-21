@@ -16,9 +16,11 @@ import React from "react";
 
 import { useOverlayBehaviour } from "@/components/Dialog";
 import { ConceptSprout } from "@/components/upload/ConceptSprout";
+import { UploadRightsNotice } from "@/components/upload/UploadRightsNotice";
 import { UploadStageBar } from "@/components/upload/UploadStageBar";
 import { sproutConcepts } from "@/lib/upload/sprout";
 import { doingFor } from "@/lib/upload/stages";
+import { useUploadRights } from "@/lib/upload/uploadRights";
 import type { DocFolder } from "@/lib/types";
 import type { EnrolledCourse } from "@/lib/api";
 import { FMT, FMT_FALLBACK, courseLabel, courseLabelWithName } from "./libraryModel";
@@ -46,6 +48,8 @@ export function guessCourse(files: File[], courses: EnrolledCourse[]): string | 
 }
 
 export interface UploadWhereModalProps {
+  /** Whose confirmation the rights notice remembers (`lib/upload/uploadRights.ts`). */
+  userId: string;
   rows: UploadRow[];
   courses: EnrolledCourse[];
   folders: DocFolder[];
@@ -299,7 +303,7 @@ function uploadState(rows: UploadRow[], started: boolean, busy: boolean, finishe
 
 export function UploadWhereModal(props: UploadWhereModalProps) {
   const {
-    rows, courses, folders, courseId, onCourseId, folderId, onFolderId, suggested,
+    userId, rows, courses, folders, courseId, onCourseId, folderId, onFolderId, suggested,
     started, busy, finished, onConfirm, onRetry, onCancelRow, onClose, closing,
   } = props;
 
@@ -308,6 +312,15 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
   // sits inside the Library panel and animates itself. Escape is off while an
   // upload runs, for the same reason the scrim click is.
   const { panelRef, onKeyDown } = useOverlayBehaviour({ open: true, onClose, dismissible: !busy });
+
+  // The rights notice (flag `document_originals`): asked once per account,
+  // before the first upload; the dialog mounts per upload, so it starts fresh.
+  const rights = useUploadRights(userId);
+  const confirm = React.useCallback(() => {
+    if (!rights.ready) return;
+    rights.remember();
+    onConfirm();
+  }, [rights, onConfirm]);
 
   const course = courses.find(c => c.course_id === courseId);
   const grown = React.useMemo(() => sproutConcepts(rows), [rows]);
@@ -385,6 +398,7 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
                 folderId={folderId}
                 onPick={onFolderId}
               />
+              <UploadRightsNotice rights={rights} testid="library-upload-rights" className="mt-3.5" />
             </div>
           )}
 
@@ -393,9 +407,9 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
               started={started}
               busy={busy}
               finished={finished}
-              canConfirm={!!courseId}
+              canConfirm={!!courseId && rights.ready}
               cta={n === 1 ? "Add to Library" : `Add ${n} to Library`}
-              onConfirm={onConfirm}
+              onConfirm={confirm}
               onClose={onClose}
             />
           </div>

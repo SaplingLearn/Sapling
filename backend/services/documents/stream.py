@@ -360,11 +360,13 @@ async def upload_event_stream(
     deps: SaplingDeps,
     queued: bool,
     extracted_text: str | None,
+    blob_sha256: str | None = None,
 ):
     """The streaming upload's SSE frames (POST /api/documents/upload; #118:
     was the route's nested ``event_stream``). Emits status/progress/result/
     error events while the pipeline runs, then a final 'done' status with the
-    persisted document_id once side-effects complete."""
+    persisted document_id once side-effects complete. ``blob_sha256``: the
+    kept original (#1087, services/documents/intake.py), saved on the row."""
     try:
         yield sapling_event_to_sse(SaplingEvent(
             type="status", step="start",
@@ -475,6 +477,7 @@ async def upload_event_stream(
             user_id=user_id, offering_id=offering_id, filename=filename,
             request_id=request_id, course_id=course_id, extracted_text=extracted_text,
             page_count=lambda: page_count_of(file_bytes, filename, content_type or ""),
+            blob_sha256=blob_sha256,
         )
     except LLMBudgetExceeded as e:
         # #119: the per-user LLM budget refused the upload before the

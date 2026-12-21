@@ -80,7 +80,7 @@ renders the element.
 | Local sample-data hold screen | `setup` | `frontend/src/app/setting-up/page.tsx` (where a new account waits after signing in to a LOCAL backend while the sample dataset is copied onto it, #715) |
 | Onboarding | `onboarding` | `frontend/src/components/screens/Onboarding.tsx` (the first-run funnel, rendered bare outside `(shell)`) and the pieces it was split into under `frontend/src/components/onboarding/` (`screens.tsx`, `CourseStep.tsx`, `LegalStep.tsx`, `ConsentSheet.tsx`, `chrome.tsx`, `ScreenHead.tsx`) |
 | Legal pages | `legal` | `frontend/src/components/legal/LegalDocumentPage.tsx` (the `/terms` and `/privacy` body, rendered from `src/lib/legal/documents.ts`) |
-| Upload modal | `upload-modal` | `frontend/src/components/DocumentUploadModal.tsx` |
+| Upload modal | `upload-modal` | `frontend/src/components/DocumentUploadModal.tsx` (+ the rights notice `src/components/upload/UploadRightsNotice.tsx`, shared with the Library's upload dialog; its prefix is passed in) |
 | Tutor | `tutor` | `frontend/src/components/chat/ChatPanel.tsx` (rendered by `screens/Learn.tsx`; + the session-resume rows in `src/components/screens/Learn.tsx` itself) |
 | Quiz | `quiz` | `frontend/src/components/quiz/**` — `QuizScreen.tsx` (route root + error card) switching on phase between `home/QuizHome.tsx` (+ `AdjustDialog`/`TopicList`/`LiveNeighbourhood`/`QuizSettings`), `question/QuizQuestion.tsx` (+ `AskPanel`/`LeaveDialog`) and `results/QuizResults.tsx` (+ `MissedList`); the ids on the shared `ui/` primitives and `graph/ConceptNeighbourhood.tsx` are passed in from those files as a `testid` prop (#537) |
 | Quiz v2 | `quiz-v2` | `frontend/src/components/quizV2/**` — the `/quiz` home is `list/QuizzesPage.tsx`; the session is `QuizV2Screen.tsx` inside `QuizV2Root.tsx`, switching between `builder/QuizV2Builder.tsx`, `QuizV2Setup.tsx` (+ `setup/TypePicker.tsx`, `ConceptCard.tsx`, `SettingsRail.tsx`), `QuizV2Loading.tsx`, `QuizV2Session.tsx` (+ `types/`, `SessionChrome.tsx`, `Feedback.tsx`), `QuizV2Summary.tsx` and `QuizV2States.tsx`; `QuizV2ResumeRail.tsx` renders on the Study hub's rail. Behind the `quiz_v2` flag, chosen by `components/quiz/QuizRoute.tsx`; it shares no id with `quiz` |
@@ -269,6 +269,8 @@ With flag `guided_onboarding` on, the two explainer screens ("Your notes become 
 | `upload-modal-cancel` | footer "Cancel" |
 | `upload-modal-submit` | footer "Start upload" |
 | `upload-modal-done` | footer "Done" (replaces submit once every row finished) |
+| `upload-modal-rights` | the upload rights notice above the footer (flag `document_originals`, #1087; `upload/UploadRightsNotice.tsx`): what Sapling does with an uploaded file. Absent while the flag is off |
+| `upload-modal-rights-confirm` | its required checkbox, "I have the right to upload these files for my own study." Shown only before this account's first upload on this device (remembered in localStorage, `lib/upload/uploadRights.ts`); `upload-modal-submit` stays disabled until it is ticked |
 
 ### `tutor`
 
@@ -1277,6 +1279,7 @@ under its Saved toggle).
 | `library-upload-where` | the "Where Does This Belong?" dialog: course + folder pickers, then the files' live progress. `data-upload` says where the upload stands: `pick`, `reading` (a file still in flight), `done` (every file settled and at least one in) or `failed` (every file failed); the Library tour's last step shows only on `done` |
 | `library-upload-confirm` | that dialog's "Add to Library" button (disabled until a course is picked) |
 | `library-upload-done` | that dialog's "Done" button once the upload has started (disabled while any file is still working) |
+| `library-upload-rights` / `library-upload-rights-confirm` | that dialog's upload rights notice under the folder picker and its required checkbox (flag `document_originals`, #1087; the same `upload/UploadRightsNotice.tsx` and rules as `upload-modal-rights`): `library-upload-confirm` stays disabled until the box is ticked, and the box is asked only before the account's first upload |
 | `library-guides` | header "Study Guide" link to the Study Guides home |
 | `library-search` | header search input |
 | `library-course-switcher` | the scope heading and its menu: All Documents, each course, No Course, Trash |
@@ -1285,6 +1288,7 @@ under its Saved toggle).
 | `library-doc-{docId}` | one document row (list view) / tile (panel view); its subtitle is the summary |
 | `library-doc-menu` | a document's menu (summary, key concepts, actions) |
 | `library-detail-scan` / `library-detail-delete` | that menu's concept scan and delete |
+| `library-doc-original` | that menu's "View original" link: the uploaded file, `GET /api/documents/doc/{id}/original`, in a new tab (#1087). Only while flag `document_originals` is on and the document has `has_original` |
 | `library-bulk-reveal` / `library-bulk-bar` / `library-bulk-menu` | the selection bar for checked rows and its menu |
 | `library-empty` / `library-empty-trash` | the empty state / "Empty Trash" |
 | `library-skeleton` | the first-load skeleton |

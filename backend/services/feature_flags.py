@@ -41,7 +41,6 @@ import hashlib
 import logging
 import math
 import os
-import re
 import threading
 import time
 from dataclasses import dataclass
@@ -69,7 +68,7 @@ class FlagDef:
 #: Main-nav features an admin can hide (sidebar + top nav, and the route
 #: redirects to /dashboard). "on" HIDES, so the fail-closed "off" leaves the
 #: feature visible. Frontend twin: frontend/src/lib/navFeatures.ts. The API
-#: side is NAV_FEATURE_API at the bottom of this module (#771).
+#: side is NAV_FEATURE_API in services/nav_feature_gates.py (#771).
 NAV_FEATURES: tuple[tuple[str, str], ...] = (
     ("tutor", "Tutor"), ("quiz", "Quiz"), ("study", "Study"),
     ("library", "Library"), ("calendar", "Calendar"),
@@ -144,16 +143,16 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # docs/safety/crisis-support.md: the crisis-support path. On: a student
     # message that states suicidal ideation, self-harm or acute danger gets
     # the fixed resources card INSTEAD of a model turn, on every surface
-    # services/crisis_support.py lists. Server-only: the client renders the
+    # services/crisis/support.py lists. Server-only: the client renders the
     # card whenever a response carries one. SHIPS OFF until the owner has
-    # reviewed the copy (services/crisis_support_copy.py).
+    # reviewed the copy (services/crisis/support_copy.py).
     FlagDef("crisis_support", ("off", "on"),
             "Crisis-support path: a student message stating suicidal ideation, "
             "self-harm or acute danger gets a fixed card with crisis resources "
             "(988, Crisis Text Line, campus counseling, 911) instead of a model "
             "turn, on every tutor, learning-loop, notes and flashcard AI surface. "
             "Keep OFF until the owner has reviewed the copy in "
-            "services/crisis_support_copy.py (checklist: "
+            "services/crisis/support_copy.py (checklist: "
             "docs/safety/crisis-support.md).", False),
     # #119: cross-provider LLM fallback (agents/_providers.py). Resolved
     # GLOBALLY (user_id=None — the model layer never sees a student), so only
@@ -361,6 +360,17 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "student's own term: chunks sourced only from another term of the "
             "same course rank after same-term, own and catalog chunks. Nothing "
             "is hidden.", False),
+    # #1087 step 4: the embedding cache (services/embedding_cache.py,
+    # table `embedding_cache`). On: indexing looks every chunk's plaintext
+    # sha256 up first and embeds only the misses; shared-visibility passes
+    # store what they embedded. Real model mode only (function mode never
+    # reads it). Global (user_id=None). A cache failure is a miss, never a
+    # failed index. Off = every chunk embedded, as before. Server-only. Kill
+    # switch: SAPLING_FLAG_EMBEDDING_CACHE=off.
+    FlagDef("embedding_cache", ("off", "on"),
+            "Indexing reuses the stored embedding of identical chunk text "
+            "(any course, any upload) instead of embedding it again. Global: "
+            "per-user rules and rollouts do not apply.", False),
     # Trov #174 (F2): the blind key solve confirms a check item's key agrees
     # with its passages, not that the passages are right. On, a key counts as
     # verified only when two independent course-material documents (from
@@ -371,6 +381,31 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # drafting time (`check_item_service._corroboration_holds`). Off =
     # byte-identical writes. Server-only. Kill switch:
     # SAPLING_FLAG_CHECK_ITEM_CORROBORATED_KEYS=off.
+    # #1087 (services/documents/originals.py): keep the file a student
+    # uploads, encrypted in R2 once per school (bytes deduped by sha256 within
+    # the school), link it on `documents.blob_sha256`, and reuse the extracted
+    # text of identical bytes already uploaded in the same school instead of
+    # running OCR again. Off: no hash, no store call, no new column written;
+    # uploads are exactly as before. Per user (the uploader), so targets and
+    # rollouts apply. Client-visible: the upload dialog's rights notice and
+    # the Library's "View original" read it (useFlag). The R2 credentials
+    # (ORIGINALS_R2_*, services/blob_store.py) are read only once it is on
+    # for someone; unset, nothing is stored. Kill switch:
+    # SAPLING_FLAG_DOCUMENT_ORIGINALS=off.
+    FlagDef("document_originals", ("off", "on"),
+            "Keep uploaded originals: store each uploaded file encrypted (once "
+            "per school), link it to the document, and reuse the text already "
+            "read from identical files in the same school.", True),
+    # #1087 (services/documents/blob_gc.py): the daily GC of uploaded
+    # originals, a step of the account purge pass. Deletes the R2 objects (and
+    # their document_blobs rows) that no document, live or in the Trash,
+    # links any more, past a 24 h grace. Global (user_id=None). Default off,
+    # no seed row: an admin turns it on once R2 is configured. Kill switch:
+    # SAPLING_FLAG_DOCUMENT_BLOB_GC=off. Server-only.
+    FlagDef("document_blob_gc", ("off", "on"),
+            "Daily job: delete uploaded originals (R2 objects) that no document, "
+            "live or in the Trash, links any more, after a 24 h grace. Global: "
+            "per-user rules and rollouts do not apply.", False),
     FlagDef("check_item_corroborated_keys", ("off", "on"),
             "Check items: a key counts as verified only when its cited passages "
             "come from two course-material documents by different uploaders; "
@@ -1135,165 +1170,14 @@ def require_flag(key: str):
     return _dependency
 
 
-#: The backend half of the ``hide_<feature>`` flags (#771): the API routers a
-#: hidden feature's pages use, mounted in main.py with
-#: ``require_feature_visible``. A hidden feature used to stay fully callable —
-#: the flags were enforced only by the frontend nav. Each router is listed
-#: under the ONE flag that hides it; ``exempt`` names the (method, path regex)
-#: pairs another visible surface still calls, so hiding one feature never
-#: breaks another. A ``hide_*`` flag absent here is deliberately not enforced
-#: on the API (``NAV_FEATURES_NOT_ENFORCED`` says why).
-NAV_FEATURE_API: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
-    "hide_quiz": {
-        # Tree and the Study hub show the student's recent attempts.
-        "/api/quiz": (("GET", r"/attempts"),),
-        # Quiz v2's own router (docs/design/quiz-v2.md §7). Mounted
-        # separately from /api/quiz so Phase 4 can move it to that prefix
-        # without changing what hide_quiz covers.
-        "/api/quiz/v2": (
-            # The Study hub's "Resume quiz" card. It lives on a surface Quiz
-            # does not own, and a student who hid Quiz still has a half-done
-            # session they should be able to finish — hiding the nav row is
-            # not the same as discarding their work.
-            ("GET", r"/resume"),
-        ),
-    },
-    # /api/study is the Study hub's own (daily goal + minutes).
-    "hide_study": {"/api/flashcards": (), "/api/study-guide": (), "/api/study": ()},
-    "hide_calendar": {
-        "/api/calendar": (
-            # The dashboard's upcoming-deadlines card.
-            ("GET", r"/upcoming/[^/]+"),
-            # The Study hub's exam tabs and deadlines, and the Flashcards
-            # page's exam tags.
-            ("GET", r"/all/[^/]+"),
-            # The Study hub's "+ Add Exam or Deadline".
-            ("POST", r"/save"),
-            # The Study hub's Exams and Deadlines editor (edit, remove).
-            ("PATCH", r"/assignments/[^/]+"),
-            ("DELETE", r"/assignments/[^/]+"),
-        ),
-    },
-    "hide_social": {
-        # Friends are on every profile page (ProfileView), not just Social.
-        "/api/social": (("*", r"/friends(/.*)?"),),
-    },
-    "hide_achievements": {
-        # The quiz results screen shows the XP/streak delta.
-        "/api/gamification": (("GET", r"/me"),),
-    },
-    # /api/gradescope stays: Settings > Connected accounts manages it.
-    "hide_grades": {"/api/gradebook": ()},
-    "hide_notetaker": {"/api/notes": ()},
-}
-
-NAV_FEATURES_NOT_ENFORCED: dict[str, str] = {
-    "hide_tutor": "the quiz Ask panel streams through the tutor's chat/session "
-                  "endpoints and the dashboard lists sessions; the learning "
-                  "loop's /api/learn/loop also serves quiz-ask sessions, Study's "
-                  "daily review and the delayed post-test (hide_study gates "
-                  "Study's paths of it: NAV_FEATURE_PATHS)",
-    "hide_library": "/api/documents backs the shared upload modal (Calendar) and "
-                    "Study's document list",
-    "hide_course_planner": "the page is static; it calls no API",
-}
-
-
-#: #866 Z37: paths of a router SHARED by several surfaces that only a hidden
-#: feature's page calls — the opposite of an exemption list. Study's daily
-#: review (DueQueue) and retention check (RetentionCheck) run on
-#: /api/learn/loop, which the Tutor, the quiz Ask panel and the Dashboard also
-#: call, so hide_study 404s just these. Left visible on purpose: /review/summary
-#: (the Tutor's due pill), /review/active (the loop probe every page runs) and
-#: /posttest/due (the Dashboard card and the nav badge read it; whether those
-#: should also hide under hide_study is the frontend's F5 call).
-#:
-#: hide_achievements: /api/profile is the whole profile surface, but its
-#: achievements reads and the "feature these" write belong to the Achievements
-#: page and the unlock popup alone, so a hidden Achievements stops answering
-#: them rather than only dropping out of the nav.
-NAV_FEATURE_PATHS: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
-    "hide_study": {
-        "/api/learn/loop": (
-            ("GET", r"/review/next"),
-            ("POST", r"/review/answer"),
-            ("POST", r"/posttest/(start|answer|shown)"),
-        ),
-    },
-    "hide_achievements": {
-        "/api/profile": (
-            ("GET", r"/[^/]+/achievements"),
-            ("POST", r"/[^/]+/featured-achievements"),
-        ),
-    },
-}
-
-
-def require_feature_paths_visible(flag: str, prefix: str):
-    """Router dependency for NAV_FEATURE_PATHS: 404 on the listed paths when
-    the ``hide_<feature>`` flag hides the feature for the session user;
-    every other path of the router is untouched."""
-    gated = tuple(
-        (method, re.compile(re.escape(prefix) + pattern + r"/?$"))
-        for method, pattern in NAV_FEATURE_PATHS[flag][prefix]
-    )
-
-    def _dependency(request: Request) -> None:
-        path = request.url.path
-        if not any((m == "*" or m == request.method) and rx.match(path) for m, rx in gated):
-            return  # not a gated path: no read of any kind
-        from services.auth_guard import get_session_user_id
-        try:
-            uid = get_session_user_id(request)
-        except HTTPException:
-            uid = None
-        if flag_variant(flag, uid) == "on":
-            raise HTTPException(status_code=404, detail="Not found")
-    return _dependency
-
-
-def nav_feature_path_gate(prefix: str) -> list:
-    """``include_router(dependencies=...)`` for a shared router: the
-    ``require_feature_paths_visible`` gate of every flag that lists paths of
-    ``prefix`` in NAV_FEATURE_PATHS."""
-    from fastapi import Depends
-
-    return [
-        Depends(require_feature_paths_visible(flag, prefix))
-        for flag, routers in NAV_FEATURE_PATHS.items()
-        if prefix in routers
-    ]
-
-
-def require_feature_visible(flag: str, prefix: str):
-    """Router dependency for a ``hide_<feature>`` flag: 404 when the flag hides
-    the feature for the session user, except on the ``NAV_FEATURE_API``
-    exemptions for ``prefix``. Fail-closed "off" (an unreadable store) means
-    visible, exactly as the nav reads it."""
-    exempt = tuple(
-        (method, re.compile(re.escape(prefix) + pattern + r"/?$"))
-        for method, pattern in NAV_FEATURE_API[flag][prefix]
-    )
-
-    def _dependency(request: Request) -> None:
-        path = request.url.path
-        if any((m == "*" or m == request.method) and rx.match(path) for m, rx in exempt):
-            return
-        from services.auth_guard import get_session_user_id
-        try:
-            uid = get_session_user_id(request)
-        except HTTPException:
-            uid = None
-        if flag_variant(flag, uid) == "on":
-            raise HTTPException(status_code=404, detail="Not found")
-    return _dependency
-
-
-def nav_feature_gate(prefix: str) -> list:
-    """``include_router(dependencies=...)`` for the router mounted at
-    ``prefix``: the ``require_feature_visible`` gate of the ``hide_*`` flag
-    that lists it in NAV_FEATURE_API."""
-    from fastapi import Depends
-
-    flag = next(f for f, routers in NAV_FEATURE_API.items() if prefix in routers)
-    return [Depends(require_feature_visible(flag, prefix))]
+#: The ``hide_<feature>`` API gates (#771) live in services/nav_feature_gates.py;
+#: re-exported here, where main.py and the tests import them.
+from services.nav_feature_gates import (  # noqa: E402,F401  (re-export)
+    NAV_FEATURE_API,
+    NAV_FEATURE_PATHS,
+    NAV_FEATURES_NOT_ENFORCED,
+    nav_feature_gate,
+    nav_feature_path_gate,
+    require_feature_paths_visible,
+    require_feature_visible,
+)

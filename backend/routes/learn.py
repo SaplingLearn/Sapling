@@ -16,7 +16,7 @@ from fastapi import APIRouter, Query, Request
 
 import services.tutor as tutor_service
 from db.scope import service_route
-from services import crisis_support
+from services.crisis import support as crisis_support
 from models import StartSessionBody, ChatBody, RenameSessionBody
 from routes._docs import same_doc
 from services.quiz_ask import quoted_question_texts

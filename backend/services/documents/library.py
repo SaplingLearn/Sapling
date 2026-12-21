@@ -151,12 +151,29 @@ async def _hydrate(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return docs
 
 
+async def read_owned_document(document_id: str, user_id: str, columns: str = "id") -> dict | None:
+    """The document's ``columns`` when it is this user's and not in the
+    Trash, else None. The one ownership read behind the routes' 404
+    (`routes/documents.py::_require_owned_document`) and the original's
+    download (`original_access.py`)."""
+    docs = await table("documents").aselect(
+        columns,
+        filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}", "deleted_at": "is.null"},
+        limit=1,
+    )
+    return docs[0] if docs else None
+
+
 async def list_user_documents(user_id: str) -> list[dict]:
     """The user's live documents, newest first, decrypted, each with the
-    abstract ``course_id`` its offering belongs to."""
+    abstract ``course_id`` its offering belongs to and ``has_original``
+    (`original_access.attach_has_original`, #1087)."""
     docs = await _read_documents(
         {"user_id": f"eq.{user_id}", "deleted_at": "is.null"}, "created_at.desc")
     docs = await _hydrate(docs)
+    from services.documents.original_access import attach_has_original
+
+    await attach_has_original(user_id, docs)
     # W8.1c: stamp concept_notes with graph node ids when names match, so
     # Library can pass conceptIds into libraryNext. One graph_nodes read for
     # the whole list; not persisted on the documents row. Live rows only: the

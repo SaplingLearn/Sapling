@@ -344,3 +344,48 @@ def test_direct_sql_with_no_token_is_not_held_to_it(world):
         "UPDATE documents SET shareability = 'personal_notes', index_status = 'failed', "
         "offering_id = 'dsc-off-2' WHERE id = 'dsc-doc-a' RETURNING id")
     assert (err, len(rows)) == (None, 1)
+
+
+# ── documents.blob_sha256 (20261214235250_document_originals.sql, #1087) ────
+
+_SHA = "a" * 64
+
+
+def test_a_student_cannot_set_or_change_the_original_link(world):
+    """Which stored original a document is linked to is the server's to say:
+    the student's token holds no column grant for it, and the trigger refuses
+    the change if one ever comes back."""
+    _as(world, _api(A))
+    rows, err = _try(world, f"UPDATE documents SET blob_sha256 = '{_SHA}' WHERE id = 'dsc-doc-a' RETURNING id")
+    assert (rows, err) == ([], DENIED)
+    rows, err = _try(
+        world,
+        f"INSERT INTO documents (id, user_id, offering_id, file_name, category, blob_sha256) "
+        f"VALUES ('dsc-blob', '{A}', 'dsc-off-1', 'b.pdf', 'other', '{_SHA}') RETURNING id")
+    assert (rows, err) == ([], DENIED)
+    _as_owner(world)
+    world.execute("GRANT INSERT (blob_sha256), UPDATE (blob_sha256) ON public.documents TO authenticated")
+    _as(world, _api(A))
+    rows, err = _try(world, f"UPDATE documents SET blob_sha256 = '{_SHA}' WHERE id = 'dsc-doc-a' RETURNING id")
+    assert (rows, err) == ([], DENIED)
+    rows, err = _try(
+        world,
+        f"INSERT INTO documents (id, user_id, offering_id, file_name, category, blob_sha256) "
+        f"VALUES ('dsc-blob', '{A}', 'dsc-off-1', 'b.pdf', 'other', '{_SHA}') RETURNING blob_sha256")
+    assert err is None
+    assert rows[0]["blob_sha256"] is None
+
+
+def test_the_service_role_links_an_original(world):
+    _as_service(world)
+    rows, err = _try(
+        world, f"UPDATE documents SET blob_sha256 = '{_SHA}' WHERE id = 'dsc-doc-a' RETURNING blob_sha256")
+    assert err is None
+    assert rows[0]["blob_sha256"] == _SHA
+
+
+def test_the_blob_tables_are_service_only(world):
+    for t in ("document_blobs", "document_blob_blocks"):
+        _as(world, _api(A))
+        rows, err = _try(world, f"SELECT * FROM {t}")
+        assert (rows, err) == ([], DENIED), t

@@ -427,35 +427,34 @@ class TestDecideVisibility:
                 "u1", shareability="course_material", confidence=0.9, screen=CLEAN
             ) == SHARED
 
-    def test_completed_work_is_private_even_from_a_consenting_student(self):
-        """The AC: a classmate must never be served this student's answers. The
-        consent flag is about sharing the COURSE's material, not about
-        publishing their homework."""
+    @pytest.mark.parametrize(
+        ("opted_in", "shareability", "confidence"),
+        [
+            # The AC: a classmate must never be served this student's answers.
+            # The consent flag is about sharing the COURSE's material, not
+            # about publishing their homework.
+            pytest.param(
+                True, "completed_work", 1.0,
+                id="completed_work_even_from_a_consenting_student",
+            ),
+            pytest.param(True, "personal_notes", 1.0, id="personal_notes_by_default"),
+            # Both gates have to pass, and the #629 consent gate is the second.
+            pytest.param(
+                False, "course_material", 0.9,
+                id="course_material_from_an_opted_out_student",
+            ),
+            # Neither an enum widened upstream nor a garbled value may default
+            # to shareable: the fallback has to be the closed one.
+            pytest.param(True, "public_domain", 1.0, id="an_unknown_shareability_value"),
+        ],
+    )
+    def test_is_private(self, opted_in, shareability, confidence):
         from services.share_screen import CLEAN
         from services.chunk_visibility import PRIVATE, decide_visibility
 
-        with patch("services.chunk_visibility.table", side_effect=self._opted(True)):
+        with patch("services.chunk_visibility.table", side_effect=self._opted(opted_in)):
             assert decide_visibility(
-                "u1", shareability="completed_work", confidence=1.0, screen=CLEAN
-            ) == PRIVATE
-
-    def test_personal_notes_are_private_by_default(self):
-        from services.share_screen import CLEAN
-        from services.chunk_visibility import PRIVATE, decide_visibility
-
-        with patch("services.chunk_visibility.table", side_effect=self._opted(True)):
-            assert decide_visibility(
-                "u1", shareability="personal_notes", confidence=1.0, screen=CLEAN
-            ) == PRIVATE
-
-    def test_course_material_from_an_opted_out_student_is_still_private(self):
-        """Both gates have to pass, and the #629 consent gate is the second."""
-        from services.share_screen import CLEAN
-        from services.chunk_visibility import PRIVATE, decide_visibility
-
-        with patch("services.chunk_visibility.table", side_effect=self._opted(False)):
-            assert decide_visibility(
-                "u1", shareability="course_material", confidence=0.9, screen=CLEAN
+                "u1", shareability=shareability, confidence=confidence, screen=CLEAN
             ) == PRIVATE
 
     def test_a_low_confidence_classification_is_private(self):
@@ -494,17 +493,6 @@ class TestDecideVisibility:
         with patch("services.chunk_visibility.table", side_effect=self._opted(True)):
             assert decide_visibility(
                 "u1", shareability="course_material", confidence=None, screen=CLEAN
-            ) == PRIVATE
-
-    def test_an_unknown_shareability_value_is_private(self):
-        """Neither an enum widened upstream nor a garbled value may default to
-        shareable — the fallback has to be the closed one."""
-        from services.share_screen import CLEAN
-        from services.chunk_visibility import PRIVATE, decide_visibility
-
-        with patch("services.chunk_visibility.table", side_effect=self._opted(True)):
-            assert decide_visibility(
-                "u1", shareability="public_domain", confidence=1.0, screen=CLEAN
             ) == PRIVATE
 
     def test_consent_is_not_read_when_the_document_is_unshareable(self):

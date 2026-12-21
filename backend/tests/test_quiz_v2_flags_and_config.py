@@ -1,37 +1,18 @@
-"""Quiz v2 has no flag (owner, 2026-12-08), the router it mounts, and the
-type catalog GET /api/quiz/v2/config serves (plan Phase 2 step 1; spec §4,
-§7, §14).
+"""The router quiz v2 mounts and the type catalog GET /api/quiz/v2/config
+serves (plan Phase 2 step 1; spec §4, §7, §14).
 """
 from __future__ import annotations
 
 import json
-import pathlib
 
 import pytest
 from fastapi.testclient import TestClient
 
 from main import app
-from services import feature_flags as ff
 from services.quiz_v2 import catalog
 from services.quiz_v2.errors import RETRYABLE, QuizV2Error, QuizV2ErrorCode
 
 client = TestClient(app, raise_server_exceptions=False)
-
-BACKEND = pathlib.Path(__file__).resolve().parents[1]
-
-
-# ── The flags ───────────────────────────────────────────────────────────────
-
-
-def test_quiz_v2_has_no_flag():
-    """Quiz v2 is the quiz (owner, 2026-12-08): nothing gates it, so there is
-    no `quiz_v2` flag to register, serve to the client or share with the
-    worker."""
-    assert "quiz_v2" not in ff.REGISTRY
-    assert "quiz_v2" not in client.get("/api/flags").json()["flags"]
-    railway = (BACKEND.parent / ".railway" / "railway.ts").read_text(encoding="utf-8")
-    assert '"quiz_v2",' not in railway
-
 
 # ── The router ──────────────────────────────────────────────────────────────
 

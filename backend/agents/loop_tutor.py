@@ -86,7 +86,7 @@ from learning.turn_shape import (
 )
 # neutralise_control_tags moved to services.prompt_safety (PKG-09 reopen): the learner
 # brief (learning/, which never imports agents/) neutralises the same tags.
-from services.crisis_support_copy import MODEL_SAFETY_PROMPT
+from services.crisis.support_copy import MODEL_SAFETY_PROMPT
 from services.prompt_safety import INJECTION_GUARD_PROMPT, neutralise_control_tags, wrap_untrusted
 
 Phase = Literal["teach", "hint", "feedback"]

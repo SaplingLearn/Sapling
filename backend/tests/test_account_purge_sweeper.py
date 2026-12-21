@@ -361,7 +361,7 @@ def test_the_rls_lockdown_lane_knows_the_rpc():
 def erasures(monkeypatch):
     """The reconciliation's two seams: the `users` read and the PostHog
     erasure. The `posthog_erasure_sweep` flag is on (as seeded)."""
-    from services import posthog_client
+    from services.observability import posthog_client
 
     monkeypatch.setenv("SAPLING_FLAG_POSTHOG_ERASURE_SWEEP", "on")
     state = {"rows": [], "selects": [], "sent": [], "fail": None}
@@ -497,7 +497,7 @@ def test_the_reconciliation_is_skipped_while_another_replica_holds_its_lease(
 def test_the_reconciliation_holds_its_own_lease_and_lets_it_go(monkeypatch, leases, erasures):
     monkeypatch.setenv("SAPLING_FLAG_STATELESS_LOCKS", "on")
     held_during: list[bool] = []
-    from services import posthog_client
+    from services.observability import posthog_client
 
     monkeypatch.setattr(posthog_client, "reconcile_erasures",
                         lambda ids: held_during.append(

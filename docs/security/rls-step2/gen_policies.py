@@ -118,6 +118,7 @@ BUCKETS = {
         "email_broadcasts", "email_sends", "email_suppressions", "newsletter_emails",
         "job_applications", "encryption_key_check", "schema_migrations", "jobs",
         "document_uploads",
+        "document_blobs", "document_blob_blocks", "embedding_cache",  # #1087
         "llm_budgets",
         "rate_limit_hits", "feature_flags_version",
         "tutor_pending_sessions",

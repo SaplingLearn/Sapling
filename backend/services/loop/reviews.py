@@ -20,7 +20,8 @@ from learning.loop_state_store import LoopStateConflict
 from services.loop.posed import _ts
 from learning.help_ledger import mark_graded, record_posed
 from models import ReviewAnswerBody
-from services import ai_budget, crisis_support
+from services import ai_budget
+from services.crisis import support as crisis_support
 from services.academics import user_offering_ids_for_course
 from services.check_item_service import get_check_item
 

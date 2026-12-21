@@ -333,6 +333,24 @@ def claim_binding(claim: str) -> Binding:
     return Binding(TOKEN_CLAIMS, claim, "claims")
 
 
+#: Objects sealed outside the database: a document's uploaded original in the
+#: R2 bucket (#1087, services/documents/originals.py). Not a column, so not in
+#: ENCRYPTED_COLUMNS (no backfill, no ciphertext oracle sample, no account
+#: bundle: the bytes never leave their environment's bucket).
+ORIGINAL_OBJECTS = "document_originals"
+
+
+def object_binding(storage_key: str) -> Binding:
+    """Binding for an object stored outside the database, keyed by its whole
+    storage key (``originals/{school_scope}/{sha256}``). The key names the
+    school and the hash, so a sealed original opens only under the key it was
+    written to: copied or renamed to another school's or another hash's key,
+    it reads as a mismatch, like a moved column value."""
+    if not storage_key:
+        raise MissingRowKey(f"{ORIGINAL_OBJECTS}: empty storage key")
+    return Binding(ORIGINAL_OBJECTS, "object", storage_key)
+
+
 #: Ciphertexts stored INSIDE a plaintext jsonb column rather than as a column
 #: of their own: (table, column, path). Not in ENCRYPTED_COLUMNS (a real
 #: column's registry); bound with `nested_bind`. The AAD backfill re-seals them

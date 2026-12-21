@@ -3,8 +3,10 @@
 A pack is pure, static, hand-authored content: no ids, no dates, no catalog
 UUIDs. `seeder.py` turns it into rows for one account on whatever environment
 it runs in — resolving courses by `code`, offerings in the current term, and
-dates as day offsets from that term's `start_date`. Keeping the pack free of
-environment facts is what lets the same pack seed local, staging and prod.
+dates as day offsets from the seed day (`due_in_days`, `days_ago`; the older
+`due_offset_days` counts from the term's `start_date`). Keeping the pack free
+of environment facts is what lets the same pack seed local, staging and prod,
+on any day of any term, with work coming up in the next two weeks.
 
 Validation here is the contract every pack is tested against
 (tests/test_account_seed_packs.py), so a malformed pack fails CI, not an
@@ -20,6 +22,9 @@ AssignmentType = Literal["homework", "exam", "quiz", "project", "reading", "othe
 RelationshipType = Literal["prerequisite", "builds_on", "related", "part_of"]
 DocumentCategory = Literal["syllabus", "lecture_notes", "study_guide", "reading", "slides"]
 SessionMode = Literal["socratic", "expository"]
+QuizState = Literal["done", "open", "abandoned"]
+GuideGoal = Literal["practice", "review", "exam_prep"]  # DB CHECK (study_guides_durable)
+GuideDepth = Literal["cram", "standard", "deep"]
 
 
 class Concept(BaseModel):
@@ -53,10 +58,15 @@ class Assignment(BaseModel):
     title: str
     category: str  # Category.name in the same course
     type: AssignmentType
-    #: Days after the current term's start_date. The seeder grades only
-    #: assignments whose due date is already past on seed day, so "earned"
-    #: on a future item is ignored (it stays upcoming/ungraded).
-    due_offset_days: int = Field(ge=0, le=130)
+    #: Days from the SEED DAY (negative = already due). Every pack uses this,
+    #: so the gradebook has a past and the dashboard has work coming up on
+    #: whatever day a seed runs. A past date is never put before the term's
+    #: start. An assignment due in the future is never graded, so it carries
+    #: no `points_earned`.
+    due_in_days: int | None = Field(default=None, ge=-120, le=90)
+    #: The older form: days after the current term's start_date. Graded only
+    #: once past due on seed day ("earned" on a future item is ignored).
+    due_offset_days: int | None = Field(default=None, ge=0, le=130)
     points_possible: float = Field(gt=0)
     points_earned: float | None = None
     is_midterm: bool = False  # the study guide targets this one
@@ -65,7 +75,19 @@ class Assignment(BaseModel):
     def _earned_le_possible(self):
         if self.points_earned is not None and not 0 <= self.points_earned <= self.points_possible:
             raise ValueError(f"{self.title}: points_earned out of range")
+        if (self.due_in_days is None) == (self.due_offset_days is None):
+            raise ValueError(f"{self.title}: give exactly one of due_in_days / due_offset_days")
+        if self.due_in_days is not None and self.due_in_days >= 0 and self.points_earned is not None:
+            raise ValueError(f"{self.title}: an assignment not yet due has no points_earned")
         return self
+
+
+class Unit(BaseModel):
+    """One part of the course (the Study hub's roadmap column): the outline
+    groups the course's concepts under two to four of these."""
+
+    name: str = Field(min_length=3, max_length=80)
+    concepts: list[str] = Field(min_length=1)  # Concept.names, in teaching order
 
 
 class Note(BaseModel):
@@ -91,6 +113,24 @@ class Document(BaseModel):
 class Flashcard(BaseModel):
     front: str
     back: str
+    #: The Concept.name whose deck the card is in (flashcards.topic, which the
+    #: Study hub and the Flashcards page count a concept's cards by). Its
+    #: review state follows the concept's mastery tier. None = a course-wide
+    #: card with no review history.
+    concept: str | None = None
+
+
+class CardSet(BaseModel):
+    """A saved flashcard set (flashcard_sets): concept names and options; it
+    owns no cards."""
+
+    name: str = Field(min_length=3, max_length=80)
+    concepts: list[str] = Field(min_length=1, max_length=100)  # Concept.names
+    #: Assignment.title in the same course the set is for, or None.
+    exam: str | None = None
+    only_due: bool = False
+    shuffle: bool = True
+    days_ago: int = Field(default=3, ge=0, le=30)
 
 
 class StudyGuideTopic(BaseModel):
@@ -102,6 +142,17 @@ class StudyGuideTopic(BaseModel):
 class StudyGuide(BaseModel):
     overview: str
     topics: list[StudyGuideTopic] = Field(min_length=2)
+    goal: GuideGoal = "exam_prep"
+    depth: GuideDepth = "standard"
+    #: The Concept.names the midterm covers, for a guide whose topics list
+    #: prose rather than concept names (the outline links the midterm to
+    #: these). Empty = the topics' entries that ARE concept names.
+    exam_concepts: list[str] = Field(default_factory=list)
+
+    def covered(self, names: set[str]) -> set[str]:
+        """The concepts the midterm covers, of ``names``."""
+        listed = self.exam_concepts or [n for t in self.topics for n in t.concepts]
+        return {n for n in listed if n in names}
 
 
 class QuizQuestion(BaseModel):
@@ -122,8 +173,20 @@ class QuizAttempt(BaseModel):
     difficulty: Literal["easy", "medium", "hard"]
     days_ago: int = Field(ge=0, le=60)
     questions: list[QuizQuestion] = Field(min_length=3, max_length=5)
-    #: Indexes into `questions` the student got right.
+    #: Indexes into `questions` the student got right (of those answered).
     correct: list[int]
+    #: done = submitted and scored. open = started today and not finished,
+    #: so the quiz page offers to resume it. abandoned = left unfinished at
+    #: least two days ago (stamped abandoned a day after it started).
+    state: QuizState = "done"
+
+    @model_validator(mode="after")
+    def _state_fits_the_day(self):
+        if self.state == "open" and self.days_ago != 0:
+            raise ValueError("an open quiz attempt was started today (days_ago=0)")
+        if self.state == "abandoned" and self.days_ago < 2:
+            raise ValueError("an abandoned quiz attempt is at least two days old")
+        return self
 
 
 class ChatMessage(BaseModel):
@@ -137,6 +200,11 @@ class TutorSession(BaseModel):
     mode: SessionMode
     summary_bullets: list[str] = Field(min_length=2, max_length=5)
     messages: list[ChatMessage] = Field(min_length=4, max_length=8)
+    #: Whole days before the seed day. A session today (0) started a little
+    #: while ago, so its messages are the Study hub's tutor minutes today.
+    days_ago: int = Field(default=3, ge=0, le=30)
+    #: False = still open (no ended_at, no recap yet).
+    ended: bool = True
 
 
 # ── Quiz v2 state (docs/design/quiz-v2.md §3) ───────────────────────────────
@@ -264,6 +332,39 @@ class QuizV2Seed(BaseModel):
         return self
 
 
+def _study_layer_problems(course: Course, names: set[str]) -> list[str]:
+    """What does not resolve in a course's flashcards, sets, units and tutor."""
+    titles = {a.title for a in course.assignments}
+    problems = [f"flashcard concept {f.concept}" for f in course.flashcards
+                if f.concept is not None and f.concept not in names]
+    problems += [f"card set concept {c}" for s in course.card_sets for c in s.concepts
+                 if c not in names]
+    problems += [f"card set exam {s.exam}" for s in course.card_sets
+                 if s.exam is not None and s.exam not in titles]
+    if not course.tutor_sessions:
+        problems.append("a course needs a tutor session")
+    problems += [f"study guide exam concept {c}" for c in course.study_guide.exam_concepts
+                 if c not in names]
+    midterm = next((a.title for a in course.assignments if a.is_midterm), None)
+    covered = course.study_guide.covered(names)
+    problems += [f"card set {s.name!r} names {c}, which the midterm does not cover"
+                 for s in course.card_sets if s.exam == midterm and covered
+                 for c in s.concepts if c not in covered]
+    if course.units:
+        if not covered:
+            problems.append("an outline needs the concepts the midterm covers")
+        grouped = [c for u in course.units for c in u.concepts]
+        problems += [f"unit concept {c}" for c in grouped if c not in names]
+        if sorted(grouped) != sorted(names):
+            problems.append("units must hold every concept exactly once")
+        unit_names = {u.name.casefold() for u in course.units}
+        if len(unit_names) != len(course.units) or unit_names & {n.casefold() for n in names}:
+            problems.append("unit names must be distinct from each other and from concepts")
+        if not 2 <= len(course.units) <= 4:
+            problems.append("an outline has two to four units")
+    return problems
+
+
 def _session_problems(s: QuizV2SeedSession) -> list[str]:
     """What is incoherent about one seeded session (the states §9 allows)."""
     problems: list[str] = []
@@ -313,11 +414,23 @@ class Course(BaseModel):
     notes: list[Note] = Field(min_length=2, max_length=3)
     documents: list[Document] = Field(min_length=2, max_length=3)
     flashcards: list[Flashcard] = Field(min_length=6, max_length=10)
+    #: Saved flashcard sets.
+    card_sets: list[CardSet] = Field(default_factory=list, max_length=4)
+    #: The outline's units (topic_checklists): every concept in exactly one.
+    #: Empty = no outline is seeded for the course.
+    units: list[Unit] = Field(default_factory=list, max_length=4)
     study_guide: StudyGuide
     quizzes: list[QuizAttempt] = Field(min_length=2, max_length=3)
-    session: TutorSession
+    #: The course's tutor history: `session` (the older single form) and/or
+    #: `sessions`; `tutor_sessions` is both, oldest form first.
+    session: TutorSession | None = None
+    sessions: list[TutorSession] = Field(default_factory=list, max_length=4)
     #: Optional: only the pack that needs Quiz v2 frames declares it.
     quiz_v2: QuizV2Seed | None = None
+
+    @property
+    def tutor_sessions(self) -> list[TutorSession]:
+        return ([self.session] if self.session else []) + list(self.sessions)
 
     @model_validator(mode="after")
     def _references_resolve(self):
@@ -345,6 +458,7 @@ class Course(BaseModel):
                          if r.concept not in names]
             problems += [f"quiz_v2 mastery_before {c}" for s in self.quiz_v2.sessions
                          for c in s.mastery_before if c not in names]
+        problems += _study_layer_problems(self, names)
         if sum(1 for a in self.assignments if a.is_midterm) != 1:
             problems.append("exactly one assignment must be is_midterm")
         if abs(sum(c.weight for c in self.categories) - 1.0) > 1e-6:
@@ -360,6 +474,8 @@ class Course(BaseModel):
 class MajorPack(BaseModel):
     key: str = Field(pattern=r"^[a-z_]+$")  # "cs", "business", ...
     label: str  # "Computer Science" — written to user_profiles.majors
+    #: One sentence the seed picker shows under the label (SeedSource.blurb).
+    blurb: str = Field(default="", max_length=200)
     year: str = "Sophomore"
     #: Four courses is the house semester; five is allowed because a real
     #: schedule can pair four-credit courses with two-credit ones (the

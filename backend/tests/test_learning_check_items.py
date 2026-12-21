@@ -361,10 +361,11 @@ class TestQuestionHash:
         assert question_hash("What is a base case?") != question_hash("What is a recursive case?")
 
     def test_version_tag_is_part_of_identity_and_item_id_is_course_keyed(self, monkeypatch):
-        from learning import checks
+        from learning import check_models, checks
 
         before = checks.question_hash("x")
-        monkeypatch.setattr(checks, "CHECK_HASH_VERSION", "v999")
+        # question_hash reads the version where it is defined (check_models).
+        monkeypatch.setattr(check_models, "CHECK_HASH_VERSION", "v999")
         assert checks.question_hash("x") != before
         assert checks.item_id("c1", "k1", "h") == checks.item_id("c1", "k1", "h")
         assert checks.item_id("c1", "k1", "h") != checks.item_id("c1", "k2", "h")
@@ -1554,7 +1555,7 @@ class TestRepairAndOptions:
         linear here: each removal joins the text around the gap, a whole-text
         copy per marker that is quadratic but cheap, and is not the re-read
         this test is about."""
-        from learning import checks
+        from learning import check_repair, checks
         from learning.checks import repair_draft
 
         def repair(text):
@@ -1574,7 +1575,7 @@ class TestRepairAndOptions:
 
         assert_linear(markers, repair, 8_000, counts=("steps",))
         text = markers(8_000)
-        monkeypatch.setattr(checks, "_CHUNK_MARKER", CountedMarker())
+        monkeypatch.setattr(check_repair, "_CHUNK_MARKER", CountedMarker())
         fixed, repairs = repair(text)
         assert sum(read) <= len(text), sum(read)
         assert "[chunk" not in fixed.reference_answer

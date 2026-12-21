@@ -218,7 +218,7 @@ def _clear_lru_caches():
     if oauth_state is not None:
         oauth_state.clear_consumed_oauth_nonces()
     # The crisis card's once-a-day event keys (note chat). Only if imported.
-    crisis_support = sys.modules.get("services.crisis_support")
+    crisis_support = sys.modules.get("services.crisis.support")
     if crisis_support is not None:
         crisis_support.clear_once_a_day()
     # spec §13 A126: the per-process "retention check due" cache
@@ -246,7 +246,7 @@ def _clear_lru_caches():
     if oauth_state is not None:
         oauth_state.clear_consumed_oauth_nonces()
     # The crisis card's once-a-day event keys (note chat). Only if imported.
-    crisis_support = sys.modules.get("services.crisis_support")
+    crisis_support = sys.modules.get("services.crisis.support")
     if crisis_support is not None:
         crisis_support.clear_once_a_day()
     loop_posttest = sys.modules.get("services.loop.posttest")
@@ -293,6 +293,9 @@ def _llm_budget_off(request, monkeypatch):
     # `rag_term_preference` likewise: read on a retrieval that named its
     # reader. tests/test_rag_term_preference.py turns it on per test.
     monkeypatch.setenv("SAPLING_FLAG_RAG_TERM_PREFERENCE", "off")
+    # `embedding_cache` (#1087) likewise: read on every real-mode indexing
+    # pass. tests/test_embedding_cache.py turns it on per test.
+    monkeypatch.setenv("SAPLING_FLAG_EMBEDDING_CACHE", "off")
     # `check_item_corroborated_keys` (Trov #174) likewise: read on every
     # check-item write. tests/test_check_item_course_material_sources.py
     # exercises the rule directly.
@@ -656,7 +659,7 @@ def _refuse_jev(_request):
 
 
 def _refuse_email(*_args, **_kwargs):
-    raise UnstubbedEmailEgress("unstubbed email egress: patch services.email_service._client")
+    raise UnstubbedEmailEgress("unstubbed email egress: patch services.mail.service._client")
 
 
 def _refusing_resend_client() -> MagicMock:
@@ -806,7 +809,7 @@ def _hermetic_egress_floor():
     import httpx
     import httpx2
     from agents import _jev
-    from services import email_service
+    from services.mail import service as email_service
 
     llm = _llm_egress_targets()
     live = LiveEgress(
@@ -884,13 +887,29 @@ def _hermetic_supabase_client(request, monkeypatch, _hermetic_egress_floor):
 
 
 @pytest.fixture(autouse=True)
+def _hermetic_blob_store(monkeypatch):
+    """No test may reach R2 (#1087, services/blob_store.py). A developer's
+    .env can carry real ORIGINALS_R2_* values, so they are blanked: the store
+    is "not configured" unless a test installs one (`blob_store.use(
+    MemoryBlobStore())`); the override is dropped after every test."""
+    from services import blob_store
+
+    for name in ("ORIGINALS_R2_ACCOUNT_ID", "ORIGINALS_R2_ACCESS_KEY_ID",
+                 "ORIGINALS_R2_SECRET_ACCESS_KEY", "ORIGINALS_R2_BUCKET"):
+        monkeypatch.delenv(name, raising=False)
+    blob_store.reset_for_tests()
+    yield
+    blob_store.reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
 def _hermetic_email_transport(monkeypatch):
     """No test may send real email. A developer's .env can carry a real
     RESEND_API_KEY (config.py load_dotenv()s it), so force the kill switch on
     and cut the Resend client: a test that wants the send path patches both
     back explicitly (see tests/test_email_service.py)."""
     import config
-    from services import email_service
+    from services.mail import service as email_service
 
     monkeypatch.setattr(config, "RESEND_API_KEY", "")
     monkeypatch.setattr(email_service, "_client", _refusing_resend_client())

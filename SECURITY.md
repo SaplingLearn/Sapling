@@ -405,7 +405,7 @@ All backends are lazy-imported to keep cold start sub-second. Failures degrade D
 
 `RequestIDMiddleware` (`backend/services/request_context.py`, installed in `backend/main.py`) emits one line per request with the request id, method, URL **path** (never the full URL, so no query string), status and duration. It does **not** log request or response bodies, emails, names, tokens, or any decrypted column. Errors include the exception class name and traceback only; error responses carry the request id (`X-Request-ID`) for correlation. The uvicorn access log drops query strings too, so a token passed as `?auth_token=` never reaches process logs.
 
-**Logfire** (`LOGFIRE_TOKEN`; unset = no egress) receives FastAPI request traces and Pydantic AI agent spans, scrubbed before they leave the process (`backend/services/logfire_scrubber.py`, wired in `backend/main.py`):
+**Logfire** (`LOGFIRE_TOKEN`; unset = no egress) receives FastAPI request traces and Pydantic AI agent spans, scrubbed before they leave the process (`backend/services/observability/logfire_scrubber.py`, wired in `backend/main.py`):
 
 - Agents are instrumented with `include_content=False`, so prompts, model output, system instructions and tool-call arguments/results are not captured at all; any other content attribute the scrubber is routed is replaced whole by `[redacted, type:…, length:…, sha256:…]`: a length and a content fingerprint, never the content.
 - URL query strings are stripped from span attributes (a span processor plus the FastAPI request hook).
@@ -466,7 +466,7 @@ Security-relevant packages currently in use:
 | CORS                  | Configured frontend origin + localhost | `backend/main.py`                                      |
 | TLS                   | Cloudflare Workers edge termination    | `frontend/wrangler.toml`                               |
 | Uploads               | Type + size validation, no raw persist | `backend/routes/documents.py`, `backend/services/storage_service.py` |
-| Logging               | No PII / token / body / query-string logging; Logfire spans scrubbed | `backend/services/request_context.py`, `backend/services/logfire_scrubber.py`, `backend/main.py` |
+| Logging               | No PII / token / body / query-string logging; Logfire spans scrubbed | `backend/services/request_context.py`, `backend/services/observability/logfire_scrubber.py`, `backend/main.py` |
 
 ---
 

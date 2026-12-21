@@ -19,7 +19,9 @@ import { clearReadCache } from './readCache';
  *
  * Deliberately NOT here: onboarding's under-13 memory
  * (`sapling_age_gate_until:<user id>`, components/onboarding/age.ts). It is
- * per account already, and signing out and back in must not reset it.
+ * per account already, and signing out and back in must not reset it. Nor
+ * the upload rights confirmation (`sapling.upload-rights.v1:<user id>`,
+ * lib/upload/uploadRights.ts), for the same reason.
  */
 
 /** localStorage keys holding one account's data or choices. */

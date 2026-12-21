@@ -16,8 +16,8 @@ from __future__ import annotations
 import asyncio
 import json
 
-from services import crisis_support
-from services import crisis_support_copy as crisis_copy
+from services.crisis import support as crisis_support
+from services.crisis import support_copy as crisis_copy
 from tests import test_crisis_support_routes as _routes
 from tests.test_crisis_support_routes import _note_start, _sse_events, client
 

@@ -12,7 +12,12 @@ Deleted (directly, or through the FK cascades noted):
   and the check items drafted from them retired
   (`check_item_service.retire_items_for_documents`, A23: a classmate is never
   served an item drafted from a withdrawn upload), then any private
-  `course_chunks` still carrying `uploader_id = user`
+  `course_chunks` still carrying `uploader_id = user`. A document's kept
+  original (#1087: `documents.blob_sha256` → `document_blobs`, one object
+  per school and hash, shared by every document with the same bytes) is not
+  the student's row: deleting the documents unlinks it, and the originals GC
+  (`services/documents/blob_gc.py`, a step of the daily account purge pass)
+  removes an object once no document, live or in the Trash, links it.
 * notes → note_concepts
 * flashcards
 * flashcard_sets (saved selections; they own no cards)
@@ -311,6 +316,18 @@ def _delete_keys(name: str, keys: list[str], *, key: str = "id",
     return len(keys)
 
 
+def _enrollment_assignments(user_id: str) -> int:
+    """The assignments the enrollments' delete cascades to, counted before it
+    so the wipe's answer matches the review's (`account_summary`)."""
+    ids = _owned_keys("enrollments", user_id)
+    return sum(
+        sum(1 for _ in page_all(table("assignments"), "id",
+                                filters={"enrollment_id": _in_list(ids[i:i + _BATCH])},
+                                order="id"))
+        for i in range(0, len(ids), _BATCH)
+    )
+
+
 def _delete_owned(name: str, user_id: str, key: str = "id") -> int:
     """Delete every row `user_id` owns in `name`; returns the rows deleted.
 
@@ -460,8 +477,9 @@ def _delete_owned_courses(user_id: str, keep: frozenset[str]) -> int:
 def wipe_account_data(user_id: str, *, keep_courses: Iterable[str] = ()) -> dict[str, int]:
     """Delete `user_id`'s account data and reset its counters; keep the account.
 
-    Returns rows deleted per table (directly issued deletes only; FK cascades
-    such as assignments or messages are not counted). Raises `ValueError` for
+    Returns rows deleted per table (directly issued deletes, plus the
+    assignments the enrollments cascade to; other FK cascades such as
+    messages are not counted). Raises `ValueError` for
     a blank id and `AccountWipeIncomplete` when a chunk withdrawal failed.
     ``keep_courses``: owned courses (`courses.owner_user_id`) the wipe leaves
     standing (the account copy's import, which resolved them already).
@@ -474,6 +492,7 @@ def wipe_account_data(user_id: str, *, keep_courses: Iterable[str] = ()) -> dict
     # dependants (gradebook, assignments, gradescope links, topic checklists)
     # all cascade from it. syllabus_doc_id → documents is SET NULL, so this
     # order also never leaves an enrollment pointing at a deleted document.
+    counts["assignments"] = _enrollment_assignments(user_id)
     counts["enrollments"] = _delete_owned("enrollments", user_id)
     counts.update(_wipe_documents(user_id))
     counts.update(_erase_loop_records(user_id))

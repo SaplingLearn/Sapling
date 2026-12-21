@@ -183,6 +183,12 @@ export interface Document {
   check_items_status?: CheckItemsStatus | null;
   /** Set only on the Trash read. */
   deleted_at?: string | null;
+  /**
+   * Sapling kept the uploaded file (flag `document_originals`, #1087), so the
+   * owner can open it again (`documentOriginalUrl`). Absent = false: older
+   * documents and uploads made while the flag was off have no original.
+   */
+  has_original?: boolean;
 }
 
 /** A named box inside a course that holds documents. */
@@ -461,7 +467,7 @@ export type InviteStatus = "queued" | "sent" | "skipped" | "failed" | "suppresse
 
 /** GET /api/admin/email/status. When `configured` is false, emails are recorded but not sent. */
 /** One personalization variable an admin can write in a broadcast as
- *  `{{key}}` or `{{key|fallback}}` (backend services/email_variables.py). */
+ *  `{{key}}` or `{{key|fallback}}` (backend services/mail/variables.py). */
 export interface EmailVariable {
   key: string;
   label: string;
@@ -604,16 +610,55 @@ export interface AdminAccountMajorCourse {
   name: string;
 }
 
-export interface AdminAccountMajor {
+// ── Seeds (docs/design/seed-unification.md) ─────────────────────────────────
+// One source type, one result and one set of stages for the cloud (admin
+// Account tools) and local (hold screen, Settings → Developer) seeds.
+
+/** What a source WILL write, by kind; a key is omitted when 0. `upcoming` =
+ *  assignments due within the next 14 days (a subset of `assignments`). */
+export type SeedContentKey =
+  | 'concepts' | 'documents' | 'assignments' | 'flashcards' | 'flashcard_sets'
+  | 'quizzes' | 'study_guides' | 'tutor_sessions' | 'upcoming';
+export type SeedContents = Partial<Record<SeedContentKey, number>>;
+
+/** Everything that can fill an account: a major's pack, or the local demo. */
+export interface SeedSource {
+  /** Pack key, or "local_demo". */
   key: string;
+  kind: 'major' | 'demo';
   label: string;
+  /** One sentence. Absent from an older backend. */
+  blurb?: string;
   courses: AdminAccountMajorCourse[];
+  /** Absent from an older backend. */
+  contents?: SeedContents;
+  local_only?: boolean;
+}
+
+export type SeedStageKey = 'prepare' | 'wipe' | 'courses' | 'coursework' | 'study' | 'finish';
+
+/** What a seed run did, rows per table. `major` is the cloud's back-compat
+ *  twin of `source`. */
+export interface SeedResult {
+  source?: string;
+  major?: string;
+  wiped: AccountTableCounts;
+  created: AccountTableCounts;
+}
+
+/** A major as `/meta` lists it: still `key/label/courses` for old clients,
+ *  plus the SeedSource fields from a current backend. */
+export interface AdminAccountMajor extends Omit<SeedSource, 'kind'> {
+  kind?: SeedSource['kind'];
 }
 
 export interface AdminAccountsMeta {
   /** This backend's APP_ENV ("local" | "staging" | "production" | …). */
   env: string;
   majors: AdminAccountMajor[];
+  /** Every source this environment offers. Absent from an older backend:
+   *  fall back to `majors`. */
+  sources?: SeedSource[];
   sync: {
     configured: boolean;
     /** The peer's APP_ENV; null when not configured or the peer is unreachable. */
@@ -626,10 +671,8 @@ export type AccountTableCounts = Record<string, number>;
 
 export type AccountCopyDirection = "push" | "pull";
 
-export interface AdminSeedAccountResult {
+export interface AdminSeedAccountResult extends SeedResult {
   major: string;
-  wiped: AccountTableCounts;
-  created: AccountTableCounts;
 }
 
 export interface AdminWipeAccountResult {

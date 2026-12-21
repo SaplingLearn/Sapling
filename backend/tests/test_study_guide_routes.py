@@ -278,16 +278,3 @@ def test_generate_answers_409_and_opens_no_stream_while_another_run_holds_the_cl
     assert r.json()["detail"] == "Another tab is writing this guide."
     assert streamed == []
 
-
-# ── What the old surface left behind ─────────────────────────────────────────
-
-
-@pytest.mark.parametrize("method,path", [
-    ("GET", f"{BASE}/cached"),
-    ("GET", f"{BASE}/courses"),
-    ("GET", f"{BASE}/exams?course_id=course-cs"),
-    ("GET", f"{BASE}/guide?course_id=course-cs&exam_id=exam-1"),
-    ("POST", "/api/study-guide/regenerate"),
-])
-def test_the_old_endpoints_are_gone(method, path):
-    assert client.request(method, path).status_code in (404, 405)

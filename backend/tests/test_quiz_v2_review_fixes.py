@@ -250,3 +250,156 @@ def test_a_chunk_profile_reads_its_course_from_its_document(monkeypatch):
                         lambda offering_id: "course-bio" if offering_id == "off1" else None)
     text, title, course_id = jobs_mod._chunk_text("ch1")
     assert (text, title, course_id) == ("Meiosis I separates homologues.", "Lecture 4", "course-bio")
+
+
+# ── the answer's mastery lines are the wire's shape ─────────────────────────
+
+
+class _State:
+    """What `shown_mastery` reads off a learner state."""
+
+    def __init__(self, p_known, opps=1, n_strong_unassisted=0):
+        self.p_known = p_known
+        self.opps = opps
+        self.n_strong_unassisted = n_strong_unassisted
+
+
+class _Mapped:
+    def __init__(self, *node_ids):
+        self.evidence = [type("E", (), {"node_id": n})() for n in node_ids]
+
+
+NAMES = {"n1": "Recursion", "n2": "Control Flow", "n3": "Loops"}
+
+
+def _commit(monkeypatch, *, before, after, changes, named=None, calls=None):
+    """`wire._commit_evidence`'s closure over a fake writer and fake reads."""
+    from services import graph_service
+
+    calls = calls if calls is not None else []
+    monkeypatch.setattr(wire, "LEARNING_SYSTEM", True)
+
+    def _named(user_id, node_ids):
+        calls.append(("named", list(node_ids)))
+        return [{"concept_id": n, "name": NAMES[n], "mastery": before[n]} for n in node_ids]
+
+    def _write(user_id, update, course_id):
+        calls.append(("write", list(update)))
+        if isinstance(changes, Exception):
+            raise changes
+        return changes
+
+    def _states(user_id, node_ids):
+        calls.append(("states", list(node_ids)))
+        if isinstance(after, Exception):
+            raise after
+        return {n: after[n] for n in node_ids if n in after}
+
+    monkeypatch.setattr(wire, "_named_concepts", named or _named)
+    monkeypatch.setattr(graph_service, "apply_graph_update", _write)
+    monkeypatch.setattr(wire, "_read_states", _states)
+    return wire._commit_evidence("u1", "c1"), calls
+
+
+def test_the_answers_mastery_lines_are_shown_mastery_one_per_concept(monkeypatch):
+    """`apply_graph_update` reports raw belief by concept NAME, one change per
+    observation. The line is the SHOWN number by id: a first answer starts at
+    0 (never the prior) and a mastered concept ends at exactly 1."""
+    commit, calls = _commit(
+        monkeypatch,
+        before={"n1": 0.0, "n2": 0.6},
+        after={"n1": _State(0.4), "n2": _State(0.985, n_strong_unassisted=3)},
+        changes=[
+            {"concept": "Recursion", "before": 0.35, "after": 0.38},
+            {"concept": "Recursion", "before": 0.38, "after": 0.4},   # a second part
+            {"concept": "Control Flow", "before": 0.6, "after": 0.97},
+        ],
+    )
+    assert commit(_Mapped("n1", "n1", "n2")) == [
+        {"concept_id": "n1", "name": "Recursion", "before": 0.0, "after": 0.4},
+        {"concept_id": "n2", "name": "Control Flow", "before": 0.6, "after": 1.0},
+    ]
+    # One heavy read, before the write; only learner state after it.
+    assert calls == [("named", ["n1", "n2"]), ("write", ["evidence"]),
+                     ("states", ["n1", "n2"])]
+
+
+def test_a_concept_whose_evidence_was_skipped_has_no_line(monkeypatch):
+    commit, calls = _commit(
+        monkeypatch, before={"n1": 0.2, "n3": 0.5}, after={"n1": _State(0.3)},
+        changes=[{"concept": "Recursion", "before": 0.2, "after": 0.3}],
+    )
+    assert commit(_Mapped("n3", "n1")) == [
+        {"concept_id": "n1", "name": "Recursion", "before": 0.2, "after": 0.3}]
+    assert calls[-1] == ("states", ["n1"])
+
+
+def test_no_change_reads_no_state(monkeypatch):
+    commit, calls = _commit(monkeypatch, before={"n1": 0.2}, after={}, changes=[])
+    assert commit(_Mapped("n1")) == []
+    assert [c[0] for c in calls] == ["named", "write"]
+
+
+def test_a_failed_read_before_the_write_does_not_skip_the_evidence(monkeypatch, caplog):
+    def explode(user_id, node_ids):
+        raise RuntimeError("graph down")
+
+    commit, calls = _commit(
+        monkeypatch, before={}, after={}, named=explode,
+        changes=[{"concept": "Recursion", "before": 0.2, "after": 0.3}],
+    )
+    with caplog.at_level("WARNING", logger="routes.quiz_v2"):
+        assert commit(_Mapped("n1")) == []
+    assert calls == [("write", ["evidence"])]
+    assert "before an answer's evidence" in caplog.text
+
+
+def test_a_failed_read_after_the_write_answers_no_lines(monkeypatch, caplog):
+    commit, calls = _commit(
+        monkeypatch, before={"n1": 0.2}, after=RuntimeError("db down"),
+        changes=[{"concept": "Recursion", "before": 0.2, "after": 0.3}],
+    )
+    with caplog.at_level("WARNING", logger="routes.quiz_v2"):
+        assert commit(_Mapped("n1")) == []
+    assert ("write", ["evidence"]) in calls
+    assert "after an answer's evidence" in caplog.text
+
+
+def test_a_failed_evidence_write_still_raises(monkeypatch):
+    commit, _calls = _commit(monkeypatch, before={"n1": 0.2}, after={},
+                             changes=RuntimeError("commit refused"))
+    with pytest.raises(RuntimeError, match="commit refused"):
+        commit(_Mapped("n1"))
+
+
+# ── a report says what it changed ───────────────────────────────────────────
+
+
+def _report(monkeypatch, void_evidence):
+    monkeypatch.setattr(items, "_item", lambda item_id, user_id: {
+        "id": item_id, "session_id": "s1", "type": "mc", "question_hash": "h1"})
+    monkeypatch.setattr(items.store, "log_item_event", lambda **kw: None)
+    monkeypatch.setattr(items.telemetry, "reported", lambda **kw: None)
+    return items.report("qi_1", user_id="u1", reason="wrong_key",
+                        void_evidence=void_evidence)
+
+
+def test_a_refused_void_does_not_claim_the_item_left_mastery(monkeypatch, caplog):
+    """Every quiz item's void is refused today (A123 needs a staff retire), so
+    the answer still counts and the response must not say otherwise."""
+    def refuse(_hash):
+        raise RuntimeError("The check item is not retired")
+
+    with caplog.at_level("ERROR", logger=items.logger.name):
+        out = _report(monkeypatch, refuse)
+    assert out["reported"] is True
+    assert out["evidence_voided"] is False
+    assert out["excluded_from_mastery"] is False
+    assert "NOT voided" in caplog.text
+
+
+@pytest.mark.parametrize("voided", [True, False])
+def test_a_void_that_was_not_refused_keeps_the_claim(monkeypatch, voided):
+    out = _report(monkeypatch, lambda _hash: voided)
+    assert out["evidence_voided"] is voided
+    assert out["excluded_from_mastery"] is True

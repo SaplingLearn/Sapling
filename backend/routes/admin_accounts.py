@@ -25,9 +25,10 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 import config
+from db.seed_helpers import is_local_backend
 from services.account_bundle import account_exists
 from services.account_ops_lock import AccountBusy, account_op
-from services.account_seed import seeder
+from services.account_seed import seeder, sources
 from services.account_summary import summarize_account
 from services.account_wipe import AccountWipeIncomplete, wipe_account_data
 from services.admin_audit import log_admin_action
@@ -88,18 +89,28 @@ def _sync_status() -> dict:
         return dict(_NO_SYNC)
 
 
+def _seed_sources() -> list[dict]:
+    """Every seed source this environment offers (docs/design/
+    seed-unification.md §1): the majors, then, on a developer's local stack,
+    the local demo dataset. The demo is described by the local seed; if it
+    cannot be, /meta still lists the majors."""
+    found = sources.seed_sources(local=False)
+    if is_local_backend():
+        try:
+            found.append(sources.local_demo_source())
+        except Exception:  # noqa: BLE001 — /meta must render even if the demo cannot be described
+            logger.warning("account tools: the local demo source is unavailable", exc_info=True)
+    return found
+
+
 @router.get("/meta")
 def account_tools_meta(request: Request):
+    """``majors`` keeps its key/label/courses (older clients) and is the major
+    SeedSources; ``sources`` is every source, the local demo included."""
     require_admin(request)
-    majors = [
-        {
-            "key": pack.key,
-            "label": pack.label,
-            "courses": [{"code": c.code, "name": c.name} for c in pack.courses],
-        }
-        for pack in seeder.packs().values()
-    ]
-    return {"env": config.APP_ENV, "majors": majors, "sync": _sync_status()}
+    found = _seed_sources()
+    majors = [s for s in found if s["kind"] == "major"]
+    return {"env": config.APP_ENV, "majors": majors, "sources": found, "sync": _sync_status()}
 
 
 @router.get("/{user_id}/summary")

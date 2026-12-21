@@ -46,7 +46,7 @@ WORKER_PATH_MODULES = (
     "services/chunk_visibility.py",
     "services/durable.py",
     "services/events_service.py",
-    "services/posthog_client.py",
+    "services/observability/posthog_client.py",
     "services/analytics_consent.py",
     "services/feature_flags.py",
     "services/jobs.py",
@@ -57,6 +57,8 @@ WORKER_PATH_MODULES = (
     "services/concept_prereqs.py",
     "services/ai_budget.py",
     "agents/check_items*.py",
+    # #1087: document.process keeps the upload's original (R2)
+    "services/blob_store.py",
 )
 
 #: Read in those modules but not on a worker's path, or not the API's to share.

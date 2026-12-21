@@ -195,6 +195,7 @@ def _persist_document(
     char_count: int | None = None,
     extracted_text: str | None = None,
     page_count: int | None = None,
+    blob_sha256: str | None = None,
 ) -> tuple[str, dict]:
     """Insert a documents row from an orchestrator result.
 
@@ -207,6 +208,12 @@ def _persist_document(
     replay detection. ``course_id``/``char_count`` only feed the
     document.processed observability event (#117); they are not persisted
     on the row.
+
+    ``blob_sha256`` IS persisted when given: the sha256 of the uploaded
+    original kept for the document's school (#1087,
+    services/documents/intake.py). Server-decided like the share columns, so
+    it is only ever written here, as the service role; None (flag off, store
+    not configured, any failure) leaves the column out of the insert.
 
     ``page_count`` IS persisted (the Library's Pages column); it is counted
     from the uploaded bytes by `services/documents/page_count.py` and is None
@@ -294,6 +301,8 @@ def _persist_document(
     }
     if request_id:
         row["request_id"] = request_id
+    if blob_sha256:
+        row["blob_sha256"] = blob_sha256
     # `page_count` is the one column this insert may still be ahead of
     # (`_DROPPABLE_COLUMNS`): when PostgREST says it is absent, retry once
     # without it. Gated on the error BODY naming that column (`_missing_column`),
@@ -413,6 +422,8 @@ class DocumentSave:
     extracted_text: str
     #: Counted from the uploaded bytes, only when the row is about to be saved.
     page_count: Callable[[], int | None]
+    #: The kept original's sha256 (#1087, services/documents/intake.py), or None.
+    blob_sha256: str | None = None
     doc_id: str | None = None
     #: The saved row, as `_persist_document` returns it (plaintext shape).
     row: dict | None = None
@@ -446,6 +457,7 @@ class DocumentSave:
                 request_id=self.request_id, course_id=self.course_id,
                 char_count=len(self.extracted_text),
                 extracted_text=self.extracted_text, page_count=self.page_count(),
+                blob_sha256=self.blob_sha256,
             )
         except Exception as exc:
             # Superseded only when the unique key refused the insert. Any

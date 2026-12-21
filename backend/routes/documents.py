@@ -94,9 +94,10 @@ from services.documents.scan import (  # noqa: F401  (re-export, #118)
 )
 from services.documents.library import (  # noqa: F401  (re-export, #118)
     _courses_for_offerings, hard_delete_document, list_trashed_documents,
-    list_user_documents, restore_document, soft_delete_document, update_document_row,
+    list_user_documents, read_owned_document, restore_document, soft_delete_document,
+    update_document_row,
 )
-from services.documents import folders as folders_service, library_api
+from services.documents import folders as folders_service, library_api, take_original
 from services.documents.page_count import page_count_of
 from services.documents.stream import abandon_upload, spawn_upload_post_roll, upload_event_stream
 
@@ -153,12 +154,7 @@ async def _session_or_self(user_id: str | None, request: Request) -> str:
 
 async def _require_owned_document(document_id: str, user_id: str) -> None:
     """404 unless the document is this user's and not soft-deleted."""
-    docs = await table("documents").aselect(
-        "id",
-        filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}", "deleted_at": "is.null"},
-        limit=1,
-    )
-    if not docs:
+    if await read_owned_document(document_id, user_id) is None:
         raise HTTPException(status_code=404, detail="Document not found.")
 
 
@@ -348,9 +344,10 @@ async def upload_document_sync(
     # #116: with `jobs_queue` on for the uploader, extraction runs on the
     # worker (document_jobs); off, it runs here exactly as before.
     queued = await asyncio.to_thread(document_jobs.should_queue, user_id, len(file_bytes))
-    extracted_text = None if queued else await asyncio.to_thread(  # #117: OCR off the loop
+    original = await take_original(user_id, offering_id, file_bytes, content_type)  # #1087 (451)
+    extracted_text = original.text or (None if queued else await asyncio.to_thread(  # #117
         _extract_text_or_422, file_bytes, filename, content_type,
-    )
+    ))
 
     # ── AI: orchestrator (parallel workers + tool-driven graph update) ────────
     # #117: one document.upload per accepted upload attempt — AFTER the
@@ -403,7 +400,7 @@ async def upload_document_sync(
     # the top would have been; a client that goes away after the save began
     # does not take the merge and the syllabus save with it (`abandon_upload`).
     save = DocumentSave(
-        user_id=user_id, offering_id=offering_id, filename=filename,
+        user_id=user_id, offering_id=offering_id, filename=filename, blob_sha256=original.sha256,
         request_id=request_id, course_id=course_id, extracted_text=extracted_text,
         page_count=lambda: page_count_of(file_bytes, filename, file.content_type or ""),
     )
@@ -510,7 +507,8 @@ async def upload_document(
     # A replayed upload (same X-Request-ID, already saved) never queues.
     queued = False if existing else await asyncio.to_thread(
         document_jobs.should_queue, user_id, len(file_bytes))
-    extracted_text: str | None = (
+    original = await take_original(user_id, offering_id, file_bytes, content_type, skip=bool(existing))
+    extracted_text: str | None = original.text or (
         None if OCR_ASYNC_ENABLED or existing or queued
         else await asyncio.to_thread(  # #117: OCR off the event loop
             _extract_text_or_422, file_bytes, filename, content_type,
@@ -523,7 +521,7 @@ async def upload_document(
             existing=existing, user_id=user_id, course_id=course_id,
             offering_id=offering_id, request_id=request_id, filename=filename,
             content_type=content_type, file_bytes=file_bytes, deps=deps,
-            queued=queued, extracted_text=extracted_text,
+            queued=queued, extracted_text=extracted_text, blob_sha256=original.sha256,
         )),
         headers={"Cache-Control": SSE_CACHE_CONTROL},
     )

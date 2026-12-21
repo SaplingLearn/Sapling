@@ -1481,17 +1481,17 @@ def _add_optional_journal_fields(event_row: dict, ev: Evidence, row_seeds: dict)
         event_row["seeds"] = row_seeds
     if ev.student_confidence is not None:
         # Spec §13 A127: the student's stated confidence, beside the
-        # grader's `confidence` (never the same column). Absent when none
-        # was stated, so an evidence row without one is the row it was
-        # before A127 — its plan, and its operation's fingerprint, unchanged.
+        # grader's `confidence` (never the same column). Absent when none was
+        # stated, so that row's plan and fingerprint are what they were.
         event_row["student_confidence"] = ev.student_confidence
     if ev.multi_concept:
         # Spec §13 A141: the row a multi-concept item graded says so in the
-        # journal itself — the item's own row may later be withdrawn (A23)
-        # or retired (A123), and the item statistics must still tell it
-        # from the apex's own items. Absent on every other row, so its
-        # plan, and its operation's fingerprint, are unchanged.
+        # journal itself: the item's own row may later be withdrawn (A23) or
+        # retired (A123), and the item statistics must still tell it from the
+        # apex's own items. Absent on every other row (plan unchanged).
         event_row["multi_concept"] = True
+    # A162: the quiz v2 question type and part; absent on the loop's rows.
+    event_row.update(ev.model_dump(include={"surface_type", "part_index"}, exclude_none=True))
     provenance = planning_observation(ev)
     if provenance is not None:
         event_row["planning_observation"] = provenance
