@@ -483,8 +483,12 @@ function renderGraphLayers({
         onHoverCourse={setGraphHoverCourse}
         zoomRequest={zoomRequest}
       />
+      {/* Top-left, under the colour toggle: this is the phone's graph card,
+          where the tier legend along the foot spans the width and the key
+          in the bottom-right corner sat on top of it. */}
       <CoursesKey
         courseProgress={courseProgress}
+        placement="top-left"
         activeCourseId={keyHoverCourse ?? graphHoverCourse}
         onHoverCourse={setKeyHoverCourse}
         selectedCourseId={zoomedCourse}

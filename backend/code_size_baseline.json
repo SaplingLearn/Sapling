@@ -27,7 +27,7 @@
     "learning/answer_guard.py": 1813,
     "learning/params.py": 962,
     "learning/policy.py": 907,
-    "learning/review.py": 1609,
+    "learning/review.py": 1608,
     "models/__init__.py": 1462,
     "scripts/learning_release_verify.py": 959,
     "scripts/security/clov_injection_suite.py": 1059,
@@ -56,6 +56,6 @@
     "services/quiz_v2/sessions.py": 1300,
     "services/quiz_v2/store.py": 947,
     "services/quiz_v2/wire.py": 2466,
-    "services/rag_service.py": 1339
+    "services/rag_service.py": 1338
   }
 }

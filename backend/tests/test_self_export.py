@@ -78,9 +78,13 @@ class Recording(FakeDB):
     def __init__(self, base: FakeDB):
         super().__init__(base.data)
         self.read: list[str] = []
+        self.scopes: list[tuple[str, bool]] = []
 
     def table(self, name):
+        from db.scope import in_service_scope
+
         self.read.append(name)
+        self.scopes.append((name, in_service_scope()))
         return super().table(name)
 
 
@@ -178,6 +182,57 @@ def test_undecryptable_value_is_marked_not_fatal(db):
     _, doc = _export(A)
     note = next(n for n in doc["tables"]["notes"] if n["id"] == f"note-{A}")
     assert note["body"] == full_export.UNREADABLE
+
+
+def test_section_reads_run_as_the_service_role(db):
+    """Since every request runs as the student (#1105), a student-token read of
+    a service-only table (learner_state, misconceptions, posttest_*, …) is a
+    403, and the E2E export came out cut off at learner_state. The section
+    reads run as the service role (the user_id filter scopes them); the
+    catalog name lookups stay on the student's token."""
+    _export(A)
+    sections = {s.name for s in full_export.SECTIONS}
+    as_student = [n for n, svc in db.scopes if n in sections and not svc]
+    assert as_student == []
+    assert {"learner_state", "misconceptions", "posttest_poses"} <= {
+        n for n, svc in db.scopes if svc}
+    assert all(not svc for n, svc in db.scopes if n in ("courses", "course_offerings"))
+
+
+def _failing_at(db, monkeypatch, failing: str):
+    real = db.table
+
+    def table(name):
+        if name == failing:
+            raise RuntimeError(f"{name} refused")
+        return real(name)
+
+    monkeypatch.setattr(full_export, "table", table)
+
+
+def test_a_mid_stream_failure_ends_the_body_unterminated(db, monkeypatch, caplog):
+    """After the first chunk the 200 is sent; a failing read must not raise
+    into Starlette (which then tries a 500 on a started response). The body
+    ends where it failed, unterminated, so the client's parse fails."""
+    _failing_at(db, monkeypatch, "learner_state")
+    with caplog.at_level("ERROR", logger=full_export.__name__):
+        text = "".join(full_export.stream_export(A, {"user": {"id": A}}))
+    assert '"learner_state":[' in text and '"not_included"' not in text
+    with pytest.raises(ValueError):
+        json.loads(text)
+    assert "failed mid-stream" in caplog.text
+
+
+def test_route_mid_stream_failure_is_a_200_that_does_not_parse(db, monkeypatch):
+    import routes.profile as profile_module
+
+    monkeypatch.setattr(profile_module, "_export_account_data",
+                        lambda uid: {"user": {"id": uid}})
+    _failing_at(db, monkeypatch, "learner_state")
+    r = _client().post(f"/api/profile/{A}/export")
+    assert r.status_code == 200
+    with pytest.raises(ValueError):
+        json.loads(r.text)
 
 
 def test_every_bundle_table_is_exported():
