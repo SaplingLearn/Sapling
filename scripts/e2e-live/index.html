@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E2E live</title>
+<link rel="icon" href="data:,">
+<!--
+  The E2E live view's page (served by scripts/e2e-live/server.mjs). Vanilla
+  JS, no network beyond its own server: one Server-Sent Events stream
+  (/events) carries a snapshot and then batches of changes; frames are <img>
+  reloads with a cache-busting query when the server says a new one landed.
+-->
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --line: #e3e2de; --text: #1f2328; --muted: #5d636b;
+    --ok: #1a7f37; --ok-bg: #dcf3e2; --err: #b42318; --err-bg: #fde7e4; --warn: #8a5a00; --warn-bg: #fff3cd;
+    --skip: #6b7280; --phase: #2f5fb3; --accent: #2f5fb3; --code-bg: #f2f1ee; --shadow: 0 1px 2px rgba(0,0,0,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171a; --panel: #1d2024; --line: #30343a; --text: #e6e7e9; --muted: #a0a6ae;
+      --ok: #5fd07e; --ok-bg: #173323; --err: #ff8a80; --err-bg: #3a1d1b; --warn: #f2c14e; --warn-bg: #3a3017;
+      --skip: #9aa1aa; --phase: #8fb2ff; --accent: #8fb2ff; --code-bg: #15171a; --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  code, pre, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 16px; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+  h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  .pill { padding: 2px 10px; border-radius: 999px; font-weight: 600; font-size: 12.5px; background: var(--code-bg); color: var(--muted); }
+  .pill.running { background: var(--code-bg); color: var(--phase); }
+  .pill.pass { background: var(--ok-bg); color: var(--ok); }
+  .pill.fail { background: var(--err-bg); color: var(--err); }
+  .stats { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); }
+  .stats b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .n-ok { color: var(--ok) !important; } .n-err { color: var(--err) !important; } .n-skip { color: var(--skip) !important; }
+  .conn { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+  .conn.down { color: var(--err); }
+  .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; display: flex; margin-top: 8px; }
+  .bar span { display: block; height: 100%; transition: width .4s ease; }
+  .bar .p { background: var(--ok); } .bar .f { background: var(--err); } .bar .s { background: var(--skip); }
+  main { padding: 14px 16px 40px; max-width: 1600px; margin: 0 auto; display: grid; gap: 14px; }
+  section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); min-width: 0; }
+  section.panel > h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+  section.panel > h2 .count { color: var(--text); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 8px; box-shadow: var(--shadow); min-width: 0; }
+  .card.fail { border-color: var(--err); }
+  .card .head { display: flex; align-items: baseline; gap: 8px; }
+  .card .head b { font-size: 15px; }
+  .card .head .slot { color: var(--muted); }
+  .card .head .verdict { margin-left: auto; }
+  .phase { color: var(--phase); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .current { min-height: 2.9em; color: var(--muted); overflow-wrap: anywhere; }
+  .current .t { color: var(--text); }
+  .frame { aspect-ratio: 16 / 9; background: var(--code-bg); border-radius: 6px; overflow: hidden; display: grid; place-items: center; color: var(--muted); font-size: 12.5px; cursor: zoom-in; border: 1px solid var(--line); }
+  .frame img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .mini { height: 5px; margin-top: 0; }
+  .meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  details.raw summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+  details.raw pre { max-height: 320px; overflow: auto; background: var(--code-bg); padding: 8px; border-radius: 6px; margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .failures { display: grid; gap: 0; }
+  .failure { padding: 12px; border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+  .failure:first-child { border-top: 0; }
+  .failure .title { font-weight: 600; overflow-wrap: anywhere; }
+  .failure .loc { color: var(--err); }
+  .failure .sub { color: var(--muted); font-size: 12.5px; }
+  .failure pre { background: var(--code-bg); padding: 8px; border-radius: 6px; overflow: auto; max-height: 280px; margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .failure pre.msg { color: var(--err); }
+  .failure .shots { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  .failure .shots img { width: 220px; max-width: 32vw; border-radius: 6px; border: 1px solid var(--line); cursor: zoom-in; }
+  .failure a { color: var(--accent); }
+  .empty { color: var(--muted); padding: 12px; }
+  .two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; }
+  @media (max-width: 900px) { .two { grid-template-columns: minmax(0, 1fr); } .failure { grid-template-columns: minmax(0, 1fr); } .failure .shots { align-items: flex-start; } }
+  .feedwrap { position: relative; }
+  .feed { height: 420px; overflow: auto; padding: 6px 0; }
+  .feed div { padding: 1px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .feed .u { color: var(--muted); display: inline-block; min-width: 3.2em; }
+  .feed .tm { color: var(--muted); margin-right: 6px; }
+  .lv-error { color: var(--err); background: var(--err-bg); }
+  .lv-warn { color: var(--warn); }
+  .lv-ok { color: var(--ok); }
+  .lv-phase { color: var(--phase); }
+  .lv-skip { color: var(--skip); }
+  .resume { position: absolute; right: 16px; bottom: 12px; display: none; }
+  .resume.on { display: block; }
+  button, select { font: inherit; font-size: 12.5px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+  h2 select { margin-left: auto; text-transform: none; letter-spacing: 0; }
+  .berr { border-top: 1px solid var(--line); padding: 8px 12px; }
+  .berr:first-child { border-top: 0; }
+  .berr .sub { color: var(--muted); font-size: 12.5px; }
+  .berr pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--err); max-height: 220px; overflow: auto; }
+  .backend { max-height: 420px; overflow: auto; }
+  .final { padding: 12px 16px; border-radius: 8px; font-weight: 600; display: none; }
+  .final.on { display: block; }
+  .final.pass { background: var(--ok-bg); color: var(--ok); }
+  .final.fail { background: var(--err-bg); color: var(--err); }
+  dialog { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 96vh; }
+  dialog::backdrop { background: rgba(0,0,0,.7); }
+  dialog img { max-width: 96vw; max-height: 92vh; display: block; border-radius: 6px; }
+  dialog p { color: #fff; margin: 6px 0 0; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>E2E live</h1>
+    <span id="state" class="pill">connecting…</span>
+    <div class="stats">
+      <span><b id="s-done">0</b> / <b id="s-total">?</b> tests</span>
+      <span><b id="s-pass" class="n-ok">0</b> passed</span>
+      <span><b id="s-fail" class="n-err">0</b> failed</span>
+      <span><b id="s-skip" class="n-skip">0</b> skipped</span>
+      <span>elapsed <b id="s-elapsed">–</b></span>
+      <span>ETA <b id="s-eta">–</b></span>
+      <span id="s-build"></span>
+    </div>
+    <span id="conn" class="conn">…</span>
+  </div>
+  <div class="bar" id="bar"><span class="p"></span><span class="f"></span><span class="s"></span></div>
+</header>
+<main>
+  <div id="final" class="final"></div>
+  <div class="cards" id="cards"></div>
+  <section class="panel">
+    <h2>Failures <span class="count" id="f-count">0</span></h2>
+    <div class="failures" id="failures"><div class="empty">No failures so far.</div></div>
+  </section>
+  <div class="two">
+    <section class="panel">
+      <h2>What happened <select id="filter" aria-label="Show lines from"><option value="">all</option></select></h2>
+      <div class="feedwrap">
+        <div class="feed mono" id="feed" aria-live="off"></div>
+        <button class="resume" id="resume" type="button">↓ new lines</button>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Backend errors <span class="count" id="b-count">0</span></h2>
+      <div class="backend" id="backend"><div class="empty">None so far.</div></div>
+    </section>
+  </div>
+</main>
+<dialog id="zoom"><img alt=""><p></p></dialog>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const span = (s) => {
+  if (s == null || !isFinite(s)) return "–";
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return h ? `${h}h${String(m).padStart(2, "0")}m` : `${m}m${String(r).padStart(2, "0")}s`;
+};
+const clock = (t) => new Date(t).toLocaleTimeString([], { hour12: false });
+
+let S = null;           // the run, as the server last described it
+let skew = 0;           // server clock − this clock
+const cards = new Map(); // unit id → its card's elements
+let filter = "";
+let follow = true;
+
+// ── the stream ─────────────────────────────────────────────────────────────
+function connect() {
+  const es = new EventSource("/events");
+  es.addEventListener("snapshot", (e) => {
+    S = JSON.parse(e.data);
+    skew = S.now - Date.now();
+    $("conn").textContent = "live";
+    $("conn").className = "conn";
+    rebuild();
+  });
+  es.onmessage = (e) => {
+    if (!S) return;
+    for (const op of JSON.parse(e.data).ops) apply(op);
+    render();
+  };
+  es.onerror = () => {
+    $("conn").textContent = S && S.endedAt ? "server gone (the run is over)" : "reconnecting…";
+    $("conn").className = "conn down";
+  };
+}
+
+function apply([kind, a, b]) {
+  switch (kind) {
+    case "addUnit": S.units[a.id] = a; S.order.push(a.id); S.raw[a.id] = []; addCard(a.id); addFilter(a); break;
+    case "unit": Object.assign(S.units[a], b); break;
+    case "run": Object.assign(S, a); break;
+    case "feed": S.feed.push(a); appendFeed(a); break;
+    case "failure": S.failures.push(a); addFailure(a); break;
+    case "backend": S.backend.push(a); addBackend(a); break;
+    case "raw": { const r = S.raw[a]; r.push(...b); if (r.length > 800) r.splice(0, r.length - 800); rawDirty.add(a); break; }
+  }
+}
+
+// ── building the page ──────────────────────────────────────────────────────
+function rebuild() {
+  $("cards").textContent = "";
+  cards.clear();
+  const sel = $("filter");
+  sel.length = 1;
+  for (const id of S.order) { addCard(id); addFilter(S.units[id]); rawDirty.add(id); }
+  $("failures").textContent = "";
+  for (const f of S.failures) addFailure(f);
+  $("backend").textContent = "";
+  for (const b of S.backend) addBackend(b);
+  redrawFeed();
+  render();
+}
+
+function addFilter(u) {
+  const o = el("option", "", u.label);
+  o.value = u.id;
+  $("filter").append(o);
+}
+
+function addCard(id) {
+  const c = {};
+  c.root = el("div", "card");
+  const head = el("div", "head");
+  c.label = el("b"); c.slot = el("span", "slot"); c.verdict = el("span", "pill verdict");
+  head.append(c.label, c.slot, c.verdict);
+  c.phase = el("div", "phase");
+  c.bar = el("div", "bar mini");
+  c.bar.innerHTML = '<span class="p"></span><span class="f"></span><span class="s"></span>';
+  c.meta = el("div", "meta");
+  c.count = el("span"); c.time = el("span");
+  c.meta.append(c.count, c.time);
+  c.current = el("div", "current");
+  c.frame = el("div", "frame", "no frame yet");
+  c.frame.title = "Click to enlarge";
+  c.frame.onclick = () => { const u = S.units[id]; if (u.frameAt) zoom(`/frame/${encodeURIComponent(id)}?t=${u.frameAt}`, `${u.label} — live frame`); };
+  c.img = null;
+  c.raw = el("details", "raw");
+  c.raw.append(el("summary", "", "raw log"));
+  c.pre = el("pre");
+  c.raw.append(c.pre);
+  c.raw.ontoggle = () => { if (c.raw.open) { rawDirty.add(id); render(); } };
+  c.root.append(head, c.phase, c.bar, c.meta, c.current, c.frame, c.raw);
+  $("cards").append(c.root);
+  cards.set(id, c);
+}
+
+function setBar(bar, p, f, s, total) {
+  const t = Math.max(total || 0, p + f + s, 1);
+  const [a, b, d] = bar.children;
+  a.style.width = `${(100 * p) / t}%`; b.style.width = `${(100 * f) / t}%`; d.style.width = `${(100 * s) / t}%`;
+}
+
+function unitVerdict(u) {
+  if (u.result) {
+    const bad = u.result.pw !== 0 || u.result.or !== 0;
+    const why = bad ? [u.result.pw !== 0 ? "tests" : "", u.result.or !== 0 ? "oracles" : ""].filter(Boolean).join(" + ") + " failed" : "passed";
+    return [bad ? "fail" : "pass", why];
+  }
+  if (S.endedAt) {
+    if (S.mode === "single" && S.exit !== null) return [S.exit === 0 ? "pass" : "fail", S.exit === 0 ? "passed" : `exit ${S.exit}`];
+    return [u.failed ? "fail" : "", "ended"];
+  }
+  if (u.failed) return ["fail", `${u.failed} failed`];
+  return ["running", u.current ? "testing" : "running"];
+}
+
+// ── rendering what changed ─────────────────────────────────────────────────
+const rawDirty = new Set();
+let queued = false;
+function render() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; draw(); });
+}
+
+function eta(now) {
+  // A sharded run has a plan: each shard's planned seconds against how long
+  // its tests have run. Any unit also has its pace so far times what is left;
+  // with both, the mean. The run's ETA is its slowest unit's.
+  let worst = null;
+  for (const id of S.order) {
+    const u = S.units[id];
+    if (u.result || u.pwStatus) continue;
+    let left = null;
+    if (u.planned) left = u.testsStart ? u.planned.seconds - (now - u.testsStart) / 1000 : u.planned.seconds + 60;
+    const start = u.testsStart || u.firstTestAt;
+    if (u.total && u.done >= 3 && start) {
+      const byPace = ((now - start) / 1000 / u.done) * (u.total - u.done);
+      left = left === null ? byPace : (left + byPace) / 2;
+    }
+    if (left !== null) worst = Math.max(worst ?? 0, left, 0);
+  }
+  return worst;
+}
+
+function draw() {
+  if (!S) return;
+  const now = Date.now() + skew;
+  let p = 0, f = 0, s = 0, done = 0, total = 0, knownTotal = true;
+  for (const id of S.order) {
+    const u = S.units[id];
+    if (u.current && !u.firstTestAt) u.firstTestAt = u.current.startedAt;
+    p += u.passed; f += u.failed; s += u.skipped; done += u.done;
+    if (u.total == null) knownTotal = false; else total += u.total;
+    drawCard(id, u, now);
+  }
+  if (!S.order.length) knownTotal = false;
+  $("s-done").textContent = done; $("s-total").textContent = knownTotal ? total : "?";
+  $("s-pass").textContent = p; $("s-fail").textContent = f; $("s-skip").textContent = s;
+  $("s-elapsed").textContent = span(((S.endedAt || now) - S.startedAt) / 1000);
+  $("s-eta").textContent = S.endedAt ? "done" : span(eta(now));
+  $("s-build").textContent = S.build ? (S.build.status === null ? "· building the frontend…" : S.build.status === 0 ? "· frontend built" : "· frontend build FAILED") : "";
+  setBar($("bar"), p, f, s, knownTotal ? total : done);
+  const st = $("state");
+  if (S.endedAt) {
+    const ok = S.exit === 0;
+    st.textContent = S.exit === null ? "ended" : ok ? "passed" : `failed — exit ${S.exit}`;
+    st.className = `pill ${ok ? "pass" : "fail"}`;
+    const fin = $("final");
+    fin.className = `final on ${ok ? "pass" : "fail"}`;
+    fin.textContent = S.exit === null
+      ? `The run ended without an exit code (killed?) after ${span((S.endedAt - S.startedAt) / 1000)}: ${p} passed, ${f} failed, ${s} skipped.`
+      : `The run ${ok ? "passed" : "failed"} (exit ${S.exit}) in ${span((S.endedAt - S.startedAt) / 1000)}: ${p} passed, ${f} failed, ${s} skipped.`;
+    document.title = `${ok ? "✓" : "✗"} E2E live`;
+  } else {
+    st.textContent = f ? `running — ${f} failed` : "running";
+    st.className = `pill ${f ? "fail" : "running"}`;
+    document.title = `${f ? "✗ " : ""}${done}/${knownTotal ? total : "?"} E2E live`;
+  }
+  for (const id of rawDirty) {
+    const c = cards.get(id);
+    if (c && c.raw.open) {
+      const atEnd = c.pre.scrollTop + c.pre.clientHeight >= c.pre.scrollHeight - 20;
+      c.pre.textContent = S.raw[id].join("\n");
+      if (atEnd) c.pre.scrollTop = c.pre.scrollHeight;
+    }
+  }
+  rawDirty.clear();
+}
+
+function drawCard(id, u, now) {
+  const c = cards.get(id);
+  if (!c) return;
+  c.label.textContent = S.mode === "single" ? "E2E cycle" : u.label;
+  c.slot.textContent = u.slot ? `slot ${u.slot} · :${3100 + u.slot}` : "";
+  const [cls, text] = unitVerdict(u);
+  c.verdict.className = `pill verdict ${cls}`;
+  c.verdict.textContent = text;
+  c.root.classList.toggle("fail", cls === "fail");
+  c.phase.textContent = u.result || S.endedAt ? "finished" : u.phase;
+  c.phase.title = u.phase;
+  setBar(c.bar, u.passed, u.failed, u.skipped, u.total);
+  c.count.textContent = `${u.done}/${u.total ?? "?"} · ${u.passed} ✓ ${u.failed} ✘ ${u.skipped} –${u.backendErrors ? ` · ${u.backendErrors} backend error${u.backendErrors > 1 ? "s" : ""}` : ""}`;
+  c.time.textContent = u.planned ? `planned ${span(u.planned.seconds)}` : "";
+  if (u.current) {
+    c.current.textContent = "";
+    c.current.append(el("span", "t", u.current.title), el("br"),
+      el("span", "mono", `${u.current.file}:${u.current.line} · ${span((now - u.current.startedAt) / 1000)}${u.current.retry ? ` · retry ${u.current.retry}` : ""}`));
+  } else {
+    c.current.textContent = u.result || S.endedAt ? "" : u.done ? "between tests…" : "no test running yet";
+  }
+  if (u.frameAt && c.frameAt !== u.frameAt) {
+    c.frameAt = u.frameAt;
+    if (!c.img) { c.img = el("img"); c.img.alt = `${u.label}: what its browser shows`; c.frame.textContent = ""; c.frame.append(c.img); }
+    c.img.src = `/frame/${encodeURIComponent(id)}?t=${u.frameAt}`;
+  }
+}
+
+// ── the feed ───────────────────────────────────────────────────────────────
+const feed = $("feed");
+function feedLine(item) {
+  const d = el("div", `lv-${item.level}`);
+  d.append(el("span", "tm", clock(item.t)));
+  if (S.order.length > 1) d.append(el("span", "u", item.unit ? `#${item.unit}` : "run"));
+  d.append(document.createTextNode(item.text));
+  return d;
+}
+function appendFeed(item) {
+  if (filter && item.unit !== filter && item.unit !== null) return;
+  feed.append(feedLine(item));
+  while (feed.childElementCount > 1500) feed.firstElementChild.remove();
+  if (follow) feed.scrollTop = feed.scrollHeight;
+  else $("resume").classList.add("on");
+}
+function redrawFeed() {
+  feed.textContent = "";
+  const frag = document.createDocumentFragment();
+  for (const item of S.feed.slice(-1500)) if (!filter || item.unit === filter || item.unit === null) frag.append(feedLine(item));
+  feed.append(frag);
+  follow = true;
+  feed.scrollTop = feed.scrollHeight;
+  $("resume").classList.remove("on");
+}
+feed.addEventListener("scroll", () => {
+  follow = feed.scrollTop + feed.clientHeight >= feed.scrollHeight - 30;
+  if (follow) $("resume").classList.remove("on");
+});
+$("resume").onclick = () => { follow = true; feed.scrollTop = feed.scrollHeight; $("resume").classList.remove("on"); };
+$("filter").onchange = (e) => { filter = e.target.value; redrawFeed(); };
+
+// ── failures and backend errors ────────────────────────────────────────────
+function unitName(id) { return S.mode === "single" ? "" : `${S.units[id]?.label ?? `shard ${id}`} · `; }
+
+function addFailure(f) {
+  const box = $("failures");
+  if (box.querySelector(".empty")) box.textContent = "";
+  $("f-count").textContent = S.failures.length;
+  const row = el("div", "failure");
+  const body = el("div");
+  body.append(el("div", "title", f.title));
+  const loc = el("div", "sub");
+  loc.append(document.createTextNode(`${unitName(f.unit)}${clock(f.t)} · `), el("span", "mono loc", `${f.file ?? "?"}:${f.line ?? "?"}`),
+    document.createTextNode(` · ${f.status}${f.duration ? ` after ${(f.duration / 1000).toFixed(1)}s` : ""}`));
+  body.append(loc);
+  for (const e of f.errors || []) {
+    if (e.file && (e.file !== f.file || e.line !== f.line)) body.append(el("div", "sub mono", `at ${e.file}:${e.line}${e.column ? `:${e.column}` : ""}`));
+    body.append(el("pre", "msg", e.message));
+    if (e.snippet) body.append(el("pre", "", e.snippet));
+  }
+  const links = el("div", "sub");
+  for (const v of f.videos || []) { const a = el("a", "", `▶ ${v.name}`); a.href = v.url; a.target = "_blank"; links.append(a, document.createTextNode("  ")); }
+  if (f.trace) links.append(el("span", "mono", `trace: npx playwright show-trace ${f.trace}`));
+  if (links.childNodes.length) body.append(links);
+  const shots = el("div", "shots");
+  for (const sh of f.screenshots || []) {
+    const img = el("img");
+    img.src = sh.url; img.alt = `${sh.name}: ${f.title}`; img.loading = "lazy";
+    img.onclick = () => zoom(sh.url, `${f.title} — ${sh.name}`);
+    // A later Playwright run in the same output directory clears it.
+    img.onerror = () => img.replaceWith(el("div", "sub", `${sh.name}: no longer on disk`));
+    shots.append(img);
+  }
+  row.append(body, shots);
+  box.prepend(row);
+}
+
+function addBackend(b) {
+  const box = $("backend");
+  if (box.querySelector(".empty")) box.textContent = "";
+  $("b-count").textContent = S.backend.length;
+  const row = el("div", "berr");
+  row.append(el("div", "sub", `${unitName(b.unit)}${clock(b.t)}${b.test ? ` · during ${b.test}` : " · between tests"}`));
+  row.append(el("pre", "", b.lines.join("\n")));
+  box.prepend(row);
+}
+
+// ── zoom ───────────────────────────────────────────────────────────────────
+function zoom(src, caption) {
+  const d = $("zoom");
+  d.querySelector("img").src = src;
+  d.querySelector("p").textContent = caption;
+  d.showModal();
+}
+$("zoom").onclick = () => $("zoom").close();
+
+setInterval(render, 1000); // the clocks tick; nothing is fetched
+connect();
+</script>
+</body>
+</html>
