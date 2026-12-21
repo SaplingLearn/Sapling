@@ -18,12 +18,11 @@ Design guarantees:
   fingerprint (``content_fp``); the raw string is never enqueued or persisted.
 * **Kill switch.** ``EVENTS_LOGGING_ENABLED=false`` turns both helpers into
   no-ops.
-* **PostHog mirror (ADR 0028).** ``log_event`` is also the ONE place events
-  reach PostHog (``services/posthog_client.mirror_event``): same event name,
-  same payload, ``distinct_id`` = the user id, behind the same kill switch,
-  and only for users who have not opted out (``analytics_consent``).
-  Routes never call PostHog themselves, so there is exactly one taxonomy —
-  this one. The mirror is a non-blocking enqueue onto the PostHog seam's own
+* **PostHog mirror (ADR 0028).** ``log_event`` is also the ONE place events reach PostHog
+  (``services/observability/posthog_client.mirror_event``): same event name, same payload,
+  ``distinct_id`` = the user id, behind the same kill switch, and only for users who have
+  not opted out (``analytics_consent``). Routes never call PostHog themselves,
+  so there is exactly one taxonomy — this one. The mirror is a non-blocking enqueue onto the PostHog seam's own
   queue (consent is decided on its worker, never here) and is inert when
   PostHog is off (tests, E2E, no token). ``log_llm_usage`` likewise mirrors
   each usage row as a content-free ``$ai_generation``.
@@ -251,7 +250,7 @@ review.session_started        usage     session_id, offering_id (a daily review 
 review.served                 usage     kind (flashcard / check), n, budget_min, retention_target
 review.graded                 usage     kind, correct, rating
 flag.changed                  audit     key, field, before, after
-safety.crisis_support_shown   system    surface (services/crisis_support.SURFACES), category
+safety.crisis_support_shown   system    surface (services/crisis/support.SURFACES), category
                                         (acute_danger / suicidal_ideation / self_harm), tier
                                         (explicit / mention) — a student message matched the
                                         crisis screen and got the resources card instead of a
@@ -327,8 +326,9 @@ from typing import Any, Optional
 
 from db.connection import table
 from db.scope import runs_as_service
-from services import llm_pricing, posthog_client
+from services import llm_pricing
 from services.fingerprint import fingerprint_text
+from services.observability import posthog_client
 from services.request_context import current_acting_user, current_request_id
 
 logger = logging.getLogger("sapling.events")
@@ -600,7 +600,7 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # the dataset the routing-accuracy and Jev-agreement reviews are run over.
     # docs/safety/crisis-support.md: a student message matched the crisis
     # screen and got the resources card instead of a model turn
-    # (services/crisis_support.py). category="system", like decision.made:
+    # (services/crisis/support.py). category="system", like decision.made:
     # the server emits it about a turn, so it is not counted as activity.
     # Payload surface / category / tier: enums only; never the message,
     # never even a content fingerprint. NOT mirrored to PostHog

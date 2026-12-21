@@ -46,7 +46,7 @@ WORKER_PATH_MODULES = (
     "services/chunk_visibility.py",
     "services/durable.py",
     "services/events_service.py",
-    "services/posthog_client.py",
+    "services/observability/posthog_client.py",
     "services/analytics_consent.py",
     "services/feature_flags.py",
     "services/jobs.py",

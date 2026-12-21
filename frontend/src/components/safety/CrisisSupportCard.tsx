@@ -6,7 +6,7 @@
  * backend's crisis screen fired on what the student typed, or BESIDE a notes
  * action's result when the note itself matched. Not an error: no red, no
  * alert role, no "something went wrong". Every string comes from the
- * payload — the wording lives in backend/services/crisis_support_copy.py
+ * payload — the wording lives in backend/services/crisis/support_copy.py
  * alone.
  *
  * `CrisisSupportCard` sits in a conversation (ChatPanel, the quiz's Ask
@@ -26,7 +26,7 @@ import styles from "./CrisisSupportCard.module.css";
 /**
  * A resource link opens in a new tab when it is a web page; tel:/sms: links
  * hand off to the phone app instead. The hrefs are the payload's (the copy
- * lives in backend/services/crisis_support_copy.py), never configuration.
+ * lives in backend/services/crisis/support_copy.py), never configuration.
  */
 const WEB_PROTOCOL = "https:";
 

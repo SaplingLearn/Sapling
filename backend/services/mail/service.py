@@ -688,7 +688,7 @@ def send_in_background(background_tasks, **kwargs) -> None:
 
 
 def queue_waitlist_confirmation(background_tasks, email: str) -> None:
-    from services import email_templates
+    from services.mail import templates as email_templates
 
     try:
         subject, html, text = email_templates.waitlist_confirmation(
@@ -708,7 +708,7 @@ def queue_waitlist_confirmation(background_tasks, email: str) -> None:
 
 
 def queue_waitlist_approved(background_tasks, email: str, first_name: Optional[str] = None) -> None:
-    from services import email_templates
+    from services.mail import templates as email_templates
 
     try:
         subject, html, text = email_templates.waitlist_approved(
@@ -767,7 +767,7 @@ def queue_welcome(
     stamps `users.welcomed_at` there), so a `skipped`/`failed` welcome is
     retried on a later sign-in, and the `welcome:<user_id>` dedupe key keeps
     it to one delivery."""
-    from services import email_templates
+    from services.mail import templates as email_templates
 
     try:
         subject, html, text = email_templates.welcome(

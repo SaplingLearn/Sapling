@@ -129,7 +129,7 @@ def test_a_named_user_wins_and_no_actor_stays_anonymous(usage_sink):
 def test_posthog_actor_fallback_stays_request_only():
     """acting_for attributes usage rows; it must NOT turn every personless
     PostHog capture in a job into one attributed to the job's student."""
-    from services import posthog_client
+    from services.observability import posthog_client
 
     with request_context.acting_for("user_job"):
         assert request_context.current_session_user() is None

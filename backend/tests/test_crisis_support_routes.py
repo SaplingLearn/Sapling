@@ -1,5 +1,5 @@
 """The crisis-support path on every student-facing AI surface
-(services/crisis_support.py; docs/safety/crisis-support.md).
+(services/crisis/support.py; docs/safety/crisis-support.md).
 
 For each surface, with the `crisis_support` flag ON a crisis message gets the
 fixed card and the route does nothing else: zero model calls, zero database
@@ -37,8 +37,10 @@ from pydantic_ai import Agent
 
 import db.connection as dbconn
 from main import app
-from services import ai_budget, crisis_support, events_service, llm_budget, posthog_client
-from services import crisis_support_copy as crisis_copy
+from services import ai_budget, events_service, llm_budget
+from services.crisis import support as crisis_support
+from services.observability import posthog_client
+from services.crisis import support_copy as crisis_copy
 from services.feature_flags import REGISTRY
 from services.tutor_sessions import PENDING_SESSIONS
 from tests.split_patches import setattr_loop
@@ -474,7 +476,7 @@ def test_an_imported_deck_is_cleaned_up_whatever_it_says(flag, model_calls, sink
 def test_an_unauthenticated_cleanup_is_refused_before_any_card_is_read(flag, monkeypatch):
     """Auth comes first: a stranger's 10,000-card deck costs no screening."""
     from routes import flashcards as flashcard_routes
-    from services import crisis_detection
+    from services.crisis import detection as crisis_detection
 
     flag("on")
     detect = MagicMock(side_effect=AssertionError("screened before auth"))

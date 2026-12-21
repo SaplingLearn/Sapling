@@ -4,8 +4,8 @@ PURE and DETERMINISTIC: no I/O, no model call, no logging of the text. One
 function answers one question — does this text say, in the student's own
 words, that they may be in danger? `detect(text)` returns a `CrisisMatch`
 (category + which list matched) or None. The route-side path that acts on a
-match (flag, event, the fixed response) is `services/crisis_support.py`; the
-words the student then sees are in `services/crisis_support_copy.py`.
+match (flag, event, the fixed response) is `services/crisis/support.py`; the
+words the student then sees are in `services/crisis/support_copy.py`.
 
 What it is NOT: a model screen. It reads phrases, so it misses indirect
 language ("I just want everything to stop", "I won't be a problem much
@@ -86,7 +86,7 @@ How matching works (every list below is a regex over `normalize(text)`):
    says "I want to die"') matches like the student's own words would: no
    pattern can tell a quoted patient from a student quoting themselves.
    What a match in a stored note leads to (the card shown ALONGSIDE the
-   result, never instead of it) is `services/crisis_support.py`'s business.
+   result, never instead of it) is `services/crisis/support.py`'s business.
 
 Phrases are word-bounded: a pattern never matches inside a longer word.
 
