@@ -4,7 +4,7 @@ CI installs requirements.lock with --require-hashes. The Dockerfile used to
 install the bare requirements.txt, so `genai-prices` 0.1.x floated into the
 deployed image while CI pinned 0.0.66, and every `llm_usage` row recorded 0
 tokens for two months (#689). The image now installs requirements.lock with
---require-hashes, as CI does, and the worker image's OCR stack on top of it
+--require-hashes, as CI does, and the full image's OCR stack on top of it
 under constraints derived from the lock (scripts/lock_constraints.py). These
 tests keep that wiring from silently regressing. They read files only: no
 network, no docker.
@@ -254,7 +254,7 @@ _DOCKERFILE = read("Dockerfile")
 def _stages(text: str) -> dict[str, str]:
     """Each named build stage's text, from its FROM to the next (#116).
 
-    The image is multi-stage (api / heavy / worker / full); the ordering rules
+    The image is multi-stage (api / heavy / full); the ordering rules
     below hold WITHIN the stage that installs torch, not across the file, where
     the api stage's lock COPY legitimately comes first. Lines before the first
     FROM (the global ARG) belong to no stage.
@@ -424,22 +424,21 @@ def test_the_default_image_is_still_the_full_one():
     last_from = re.findall(r"^FROM\s+(.+)$", _DOCKERFILE, re.MULTILINE)[-1].strip()
     # `:-full`: an EMPTY build argument (a Railway variable set to "") is full too.
     assert last_from == "${SAPLING_IMAGE_TARGET:-full}"
-    assert {"api", "heavy", "worker", "full"} <= set(_STAGES)
+    assert {"api", "heavy", "full"} <= set(_STAGES)
+    assert "worker" not in _STAGES  # the job worker went with the queue (2026-12-20)
     assert re.search(r"^FROM heavy AS full$", _STAGES["full"], re.MULTILINE)
-    assert re.search(r"^FROM heavy AS worker$", _STAGES["worker"], re.MULTILINE)
     assert 'CMD ["uvicorn", "main:app"' in _STAGES["full"]
-    assert 'CMD ["python", "-m", "worker"]' in _STAGES["worker"]
 
 
 def test_an_unknown_image_target_fails_the_build_with_a_clear_message():
     """The `target-check` stage validates the argument (empty = full) and the
     last stage depends on it, so a typo fails in that stage with a message
-    naming the three targets instead of as an image pull of `FROM <typo>`."""
+    naming the two targets instead of as an image pull of `FROM <typo>`."""
     check = _STAGES["target-check"]
     assert re.search(r"^ARG SAPLING_IMAGE_TARGET$", check, re.MULTILINE)
     assert '"${SAPLING_IMAGE_TARGET:-full}"' in check
-    assert re.search(r"api\|worker\|full\)", check)
-    assert "use api, worker or full" in check and "exit 1" in check
+    assert re.search(r"api\|full\)", check)
+    assert "use api or full" in check and "exit 1" in check
     final = _STAGES["<final:${SAPLING_IMAGE_TARGET:-full}>"]
     assert "COPY --from=target-check /sapling-image-target" in final
     # The check is the FIRST stage, so a sequential builder runs it before it
@@ -454,7 +453,7 @@ def test_an_unknown_image_target_fails_the_build_with_a_clear_message():
     # ("No such file or directory"); a temp file is what the stage actually
     # does anyway, and it asserts the same thing on every platform.
     import tempfile
-    for value, ok, written in [("", True, "full"), ("worker", True, "worker"),
+    for value, ok, written in [("", True, "full"), ("worker", False, None),
                                ("api", True, "api"), ("ful", False, None)]:
         with tempfile.TemporaryDirectory() as tmp:
             out = pathlib.Path(tmp, "sapling-image-target")
@@ -467,7 +466,7 @@ def test_an_unknown_image_target_fails_the_build_with_a_clear_message():
             if ok:
                 assert out.read_text(encoding="utf-8").strip() == written
             else:
-                assert "use api, worker or full" in r.stderr
+                assert "use api or full" in r.stderr
 
 
 def test_the_api_image_has_no_torch_ocr_or_chromium():

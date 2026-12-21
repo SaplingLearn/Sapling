@@ -184,9 +184,9 @@ export interface Document {
   /** Set only on the Trash read. */
   deleted_at?: string | null;
   /**
-   * Sapling kept the uploaded file (flag `document_originals`, #1087), so the
-   * owner can open it again (`documentOriginalUrl`). Absent = false: older
-   * documents and uploads made while the flag was off have no original.
+   * Sapling kept the uploaded file (#1087), so the owner can open it again
+   * (`documentOriginalUrl`). Absent = false: older documents, and uploads to
+   * a backend with no object store, have no original.
    */
   has_original?: boolean;
 }
@@ -467,7 +467,7 @@ export type InviteStatus = "queued" | "sent" | "skipped" | "failed" | "suppresse
 
 /** GET /api/admin/email/status. When `configured` is false, emails are recorded but not sent. */
 /** One personalization variable an admin can write in a broadcast as
- *  `{{key}}` or `{{key|fallback}}` (backend services/email_variables.py). */
+ *  `{{key}}` or `{{key|fallback}}` (backend services/mail/variables.py). */
 export interface EmailVariable {
   key: string;
   label: string;
@@ -740,7 +740,7 @@ export interface Note {
   last_summary_at: string | null;
   created_at: string;
   updated_at: string;
-  /** Who wrote it: the app, or Claude through the MCP (flag `mcp_connect`).
+  /** Who wrote it: the app, or Claude through the MCP.
    *  Optional until every backend sends it; absent reads as "app". */
   source?: 'app' | 'mcp';
   /** A note Claude saved asks for review (`pending`) until it is kept. */

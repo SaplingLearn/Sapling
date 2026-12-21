@@ -313,7 +313,7 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
   // upload runs, for the same reason the scrim click is.
   const { panelRef, onKeyDown } = useOverlayBehaviour({ open: true, onClose, dismissible: !busy });
 
-  // The rights notice (flag `document_originals`): asked once per account,
+  // The rights notice: asked once per account,
   // before the first upload; the dialog mounts per upload, so it starts fresh.
   const rights = useUploadRights(userId);
   const confirm = React.useCallback(() => {

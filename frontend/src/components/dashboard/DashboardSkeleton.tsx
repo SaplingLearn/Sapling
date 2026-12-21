@@ -13,24 +13,28 @@ import { SkeletonBlock as B } from "../SkeletonBlock";
  * useIsMobile), not by `useIsMobile`, so the route's loading.tsx, rendered on
  * the server before any JS, already paints the right one.
  *
- * `sidebar` (the default, and the only layout the server can know) is the
- * graph stage (DashboardStage) on a desktop, and on a phone the hero, the
- * knowledge map card and the Today column (TodayColumn's `column` variant).
- * `topnav` is the top-nav layout's three columns (Dashboard.tsx
- * renderLegacyGrid): My courses + Upcoming, the hero and the map, then the
- * week, the stats and Learn next; a phone gets the tabs and the courses tab.
+ * On a desktop it is the graph stage (DashboardStage), and on a phone the
+ * hero, the knowledge map card and the Today column (TodayColumn's `column`
+ * variant).
  */
-export function DashboardSkeleton({ variant = "sidebar" }: { variant?: "sidebar" | "topnav" }) {
+export function DashboardSkeleton() {
   return (
     <div
       className="min-h-full flex flex-col"
       data-testid="dashboard-skeleton"
-      data-variant={variant}
       role="status"
       aria-busy="true"
       aria-label="Loading your dashboard"
     >
-      {variant === "topnav" ? <TopNavLayout /> : <SidebarLayout />}
+      <Stage />
+      <div className="md:hidden pt-2 px-5 pb-4 grid gap-4 grid-cols-[1fr] [align-items:start]">
+        <div className="flex flex-col gap-3.5 min-w-0 min-h-0 self-stretch">
+          <Hero />
+          <PhoneActions />
+          <GraphCard />
+        </div>
+        <Today stage={false} />
+      </div>
     </div>
   );
 }
@@ -44,21 +48,6 @@ function Line({ className, bar }: { className?: string; bar: string }) {
   );
 }
 
-function SidebarLayout() {
-  return (
-    <>
-      <Stage />
-      <div className="md:hidden pt-2 px-5 pb-4 grid gap-4 grid-cols-[1fr] [align-items:start]">
-        <div className="flex flex-col gap-3.5 min-w-0 min-h-0 self-stretch">
-          <Hero />
-          <PhoneActions />
-          <GraphCard coursesKey />
-        </div>
-        <Today stage={false} />
-      </div>
-    </>
-  );
-}
 
 /** DashboardStage: the graph on the warm wash, the greeting top-left, the
  *  actions and the cards top-right, the count and the tier key bottom-left,
@@ -121,7 +110,7 @@ const STAGE_SMALL = [
   "left-[22.7%] top-[50%]", "left-[34.6%] top-[54.6%]", "left-[41%] top-[64.6%]", "left-[14%] top-[79.7%]",
   "left-[64.5%] top-[48%]", "left-[73.6%] top-[55.9%]", "left-[86.1%] top-[58.7%]", "left-[55.5%] top-[81.7%]",
 ];
-/** The same in the knowledge-map card (phone, top-nav layout). */
+/** The same in the knowledge-map card (phone). */
 const CARD_COURSES = ["left-[28.3%] top-[25.2%]", "left-[71.3%] top-[25.8%]", "left-[35%] top-[73%]", "left-[78.1%] top-[66%]"];
 const CARD_SMALL = [
   "left-[18.4%] top-[16.9%]", "left-[12.9%] top-[27.3%]", "left-[30.6%] top-[11.2%]", "left-[44.8%] top-[11.8%]", "left-[40.5%] top-[42.4%]",
@@ -146,15 +135,13 @@ function Nodes({ courses, small }: { courses: string[]; small: string[] }) {
   );
 }
 
-/** renderHeroBlock: the greeting, then the quote (one line; two on a phone).
- *  `centered` is the top-nav layout's desktop hero. */
-function Hero({ centered = false }: { centered?: boolean }) {
-  const line = centered ? "md:justify-center" : undefined;
+/** renderHeroBlock: the greeting, then the quote (one line; two on a phone). */
+function Hero() {
   return (
     <div className="py-3.5 px-1 md:pt-1.5 md:px-0 md:pb-4.5">
-      <Line className={cn("h-9.75 md:h-12", line)} bar="w-70 h-6.5 md:w-93 md:h-8" />
+      <Line className="h-9.75 md:h-12" bar="w-70 h-6.5 md:w-93 md:h-8" />
       <div className="mt-2">
-        <Line className={cn("h-5.5", line)} bar="w-full max-w-120 h-3" />
+        <Line className="h-5.5" bar="w-full max-w-120 h-3" />
         <Line className="h-5.25 md:hidden" bar="w-48 h-3" />
       </div>
     </div>
@@ -172,32 +159,22 @@ function PhoneActions() {
   );
 }
 
-/** The course chips in the map card's header (top-nav layout). */
+/** Four course codes' widths (the courses key, the course rows). */
 const CHIP_CODES = ["w-8.5", "w-12.5", "w-10", "w-12.5"];
 
 /** renderGraphCard: the header, then the map with KnowledgeGraph's own
- *  controls (the colour toggle, the zoom stack, the tier key) and, in the
- *  sidebar layout, the courses key. */
-function GraphCard({ chips = false, coursesKey = false }: { chips?: boolean; coursesKey?: boolean }) {
+ *  controls (the colour toggle, the zoom stack, the tier key) and the
+ *  courses key. */
+function GraphCard() {
   return (
     <div className="flex flex-col gap-4 min-w-0 flex-1 min-h-0">
       <div className="card p-0 overflow-hidden relative min-h-105 flex flex-col flex-1">
         <div className="flex items-center justify-between py-4 px-5.5 border-b border-b-border">
-          {/* With the chips beside it, a phone wraps the title onto three
-              lines and the chips two to a row, the button under them. */}
           <div>
             <Line className="h-5" bar="w-32 h-2.5" />
-            <Line className="mt-0.5 h-5.75" bar={cn("w-63 h-4", chips && "max-md:w-28")} />
-            {chips && <Line className="md:hidden h-5.75" bar="w-24 h-4" />}
-            {chips && <Line className="md:hidden h-5.75" bar="w-16 h-4" />}
+            <Line className="mt-0.5 h-5.75" bar="w-63 h-4" />
           </div>
-          <div className={cn("flex gap-2.5 flex-wrap items-center", chips && "max-md:max-w-46")}>
-            {chips && CHIP_CODES.map((w, i) => (
-              <div key={i} className="flex items-center gap-1.5 h-5.25 py-0.5 px-1">
-                <B className="size-2.5 rounded-full" />
-                <B className={cn("h-2", w)} />
-              </div>
-            ))}
+          <div className="flex gap-2.5 flex-wrap items-center">
             <B className="w-8.5 h-6" />
           </div>
         </div>
@@ -207,17 +184,15 @@ function GraphCard({ chips = false, coursesKey = false }: { chips?: boolean; cou
           <B className="absolute right-3 top-3 w-8.75 h-21.75" />
           {/* The tier key wraps to two rows on a phone; beside the courses
               key it stops short of it, as its words do. */}
-          <B className={cn("absolute left-3 bottom-3 h-12.75 md:w-86 md:h-7.75", coursesKey ? "w-61" : "w-81")} />
-          {coursesKey && (
-            <div className="absolute bottom-3.5 right-3.5 py-1.5 px-2 flex flex-col gap-px">
-              {CHIP_CODES.map((w, i) => (
-                <div key={i} className="flex items-center gap-1.75 py-0.75 h-6">
-                  <B className="size-2.25 rounded-full" />
-                  <B className={cn("h-2.5", w)} />
-                </div>
-              ))}
-            </div>
-          )}
+          <B className="absolute left-3 bottom-3 h-12.75 w-61 md:w-86 md:h-7.75" />
+          <div className="absolute bottom-3.5 right-3.5 py-1.5 px-2 flex flex-col gap-px">
+            {CHIP_CODES.map((w, i) => (
+              <div key={i} className="flex items-center gap-1.75 py-0.75 h-6">
+                <B className="size-2.25 rounded-full" />
+                <B className={cn("h-2.5", w)} />
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>
@@ -322,92 +297,3 @@ function CourseRow({ code, className }: { code: string; className?: string }) {
   );
 }
 
-/** The top-nav layout (renderLegacyGrid). On a phone: the tabs, the hero and
- *  the map, then the courses tab; the right column is desktop-only. */
-function TopNavLayout() {
-  return (
-    <>
-      <div className="md:hidden flex gap-1.5 pt-3.5 px-5 pb-0">
-        <B className="flex-1 h-9" />
-        <B className="flex-1 h-9" />
-      </div>
-      <div className="grid gap-4 min-h-0 pt-2 px-5 pb-4 grid-cols-[1fr] [align-items:start] flex-[0_0_auto] md:pt-4.5 md:px-8 md:pb-6 md:grid-cols-[minmax(--spacing(60),--spacing(70))_minmax(0,1fr)_minmax(--spacing(60),--spacing(75))] md:items-stretch md:flex-1">
-        <div className="flex flex-col gap-3.5 min-w-0 min-h-0 self-stretch">
-          <Hero centered />
-          <PhoneActions />
-          <GraphCard chips />
-        </div>
-
-        <div className="md:order-first flex flex-col gap-4 min-w-0">
-          <div className="card p-(--pad-lg)">
-            <LegacyHead button="w-38" bar="w-28" />
-            {CHIP_CODES.map((w, i) => <CourseRow key={i} code={w} className="mb-3" />)}
-          </div>
-          <div className="card p-(--pad-lg)">
-            <LegacyHead button="w-20.5" bar="w-15" />
-            <Line className="h-4.5" bar="w-36 h-2.5" />
-          </div>
-        </div>
-
-        <div className="max-md:hidden flex flex-col gap-4 min-w-0">
-          <div className="py-0 px-0.5 flex justify-end gap-2 min-h-7">
-            <B className="h-8.5 w-30.5" />
-          </div>
-          <div className="card p-(--pad-lg)">
-            <Line className="h-5 mb-2" bar="w-16 h-2.5" />
-            <div className="h-12.75 mb-3.5 flex flex-col justify-evenly">
-              <B className="w-full h-3.5" />
-              <B className="w-3/5 h-3.5" />
-            </div>
-            <div className="grid grid-cols-[repeat(7,_1fr)] gap-1.5">
-              {WEEK.map((d) => (
-                <div key={d}>
-                  <Line className="h-4 justify-center" bar="w-3.5 h-2" />
-                  <div className="mt-1.5 h-7.5 grid place-items-center">
-                    <B className="size-6" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="card p-0 grid grid-cols-[1fr_1fr]">
-            {["w-16", "w-17"].map((w) => (
-              <div key={w} className="p-(--pad-md) border-r border-r-border min-w-0">
-                <Line className="h-5" bar={cn("h-2.5", w)} />
-                <Line className="mt-0.5 h-9.75" bar="w-5 h-6.5" />
-                <Line className="mt-0.5 h-4" bar="w-18 h-2" />
-              </div>
-            ))}
-          </div>
-          <div className="card p-(--pad-lg)">
-            <Line className="h-5 mb-3" bar="w-17 h-2.5" />
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="flex items-start gap-2.5 w-full py-2.5 px-3 rounded-md bg-bg-subtle mb-1.5">
-                <B className="size-3.5 mt-0.5 shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <Line className="h-4.75" bar="w-32 h-3" />
-                  <Line className="h-4" bar="w-full h-2" />
-                  <Line className="h-4.25" bar="w-2/5 h-2" />
-                </div>
-                <B className="size-3 mt-0.5 shrink-0" />
-              </div>
-            ))}
-            <div className="flex gap-1.5 mt-2.5">
-              <B className="flex-1 h-7.5" />
-            </div>
-          </div>
-        </div>
-      </div>
-    </>
-  );
-}
-
-/** A top-nav card header: the label, then a small ghost button's text. */
-function LegacyHead({ button, bar }: { button: string; bar: string }) {
-  return (
-    <div className="flex justify-between items-center mb-3">
-      <Line className="h-5" bar="w-16 h-2.5" />
-      <Line className={cn("h-7.5 justify-end px-2.5", button)} bar={cn("h-2.5", bar)} />
-    </div>
-  );
-}

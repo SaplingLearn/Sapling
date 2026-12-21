@@ -1,9 +1,9 @@
-"""Grouping for the admin db_user_scope report (`GET /api/admin/analytics/db-scope`).
+"""Grouping for the admin RLS refusal report (`GET /api/admin/analytics/db-scope`).
 
-docs/security/db-user-scope-rollout.md: the "read the report" step. The route
+docs/security/db-user-scope-rollout.md §1. The route
 groups the db.* events every worker wrote to ``events`` by one key —
 :func:`key_of`, the same normalisation ``db/scope_report.py`` uses for this
-process's in-memory tally, so one divergence has one key in both views.
+process's in-memory tally, so one refusal has one key in both views.
 
 Two sources for the same groups:
 
@@ -27,32 +27,15 @@ _RAW_FIELDS = ("event_type", "kind", "mode", "method", "route", "table", "op",
 _SAMPLE_RIDS = 3
 
 
-def _as_int(value) -> int:
-    try:
-        return int(value) if value is not None else 0
-    except (TypeError, ValueError):
-        return 0
-
-
 def key_of(event_type: str, payload: dict) -> tuple:
     """The grouping key for one db.* event row — `scope_report.key_of`, the
     same key the in-process tally uses. Rows written before the report
     existed carry no kind/method/op (and `error` where newer rows carry
     `status`); derive what they imply."""
     status = payload.get("status", payload.get("error"))
-    kind = payload.get("kind")
-    if not kind:
-        if event_type == "db.unscoped_query":
-            kind = "no_subject"
-        elif event_type == "db.rls_denied":
-            kind = "denied"
-        elif status is not None:
-            kind = "error"
-        else:
-            svc, scp = _as_int(payload.get("service_count")), _as_int(payload.get("scoped_count"))
-            kind = "fewer_rows" if scp < svc else "more_rows" if scp > svc else "different_ids"
-    mode = payload.get("mode") or {"db.rls_shadow_divergence": "shadow",
-                                   "db.rls_denied": "enforce"}.get(event_type, "?")
+    kind = payload.get("kind") or {"db.unscoped_query": "no_subject",
+                                   "db.rls_denied": "denied"}.get(event_type, "?")
+    mode = payload.get("mode") or scope_report.MODE
     # Same defaults as scope_report.record: "?" for an unknown method/route/
     # target/op, None for an absent status/code.
     return scope_report.key_of({

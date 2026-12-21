@@ -2749,8 +2749,6 @@ LEGACY_MASTERY_SYMBOLS = ("mastery_delta", "MASTERY_DELTA_PER", "get_mastery_tie
 INV21_TEST_FILES_NAMING_THE_DORMANT_FUNCTION = frozenset({
     "tests/integration/test_rls_lockdown_db.py",
     "tests/integration/test_rls_policies_db.py",
-    "tests/test_db_scope_report.py",
-    "tests/test_db_user_scope.py",
     # main's schema hardening (#989, L6) revokes the dormant function from
     # `authenticated` and pins that (and its search_path) in these.
     "tests/integration/test_permission_narrowings_db.py",

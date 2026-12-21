@@ -21,7 +21,7 @@ afterEach(async () => {
 
 // jsdom 29 under Vitest exposes no `window.localStorage` (it is simply
 // undefined, even at a non-opaque origin), so components that persist prefs
-// there — useLayoutPref, useActiveSemester — explode in DOM tests. Install a
+// there — useActiveSemester — explode in DOM tests. Install a
 // plain in-memory Storage per test file when the environment has a window but
 // no localStorage. Real browsers are unaffected; node-env tests skip this.
 if (typeof window !== "undefined" && !window.localStorage) {

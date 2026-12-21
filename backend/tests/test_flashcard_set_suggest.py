@@ -54,12 +54,6 @@ def wired(monkeypatch):
         return None
 
     monkeypatch.setattr(suggest, "acheck_rate_limit", allow)
-
-    # `decision_router` is off for the student unless a test turns it on.
-    async def flag_off(_user_id):
-        return (decisions.OFF, decisions.OFF)
-
-    monkeypatch.setattr(suggest.decisions, "router_backends_off_loop", flag_off)
     return SimpleNamespace(graph=graph, monkeypatch=monkeypatch)
 
 
@@ -279,34 +273,10 @@ def test_route_answers_the_rate_limit_with_429_and_retry_after(monkeypatch):
 
 # ── which model sees the student's words ─────────────────────────────────────
 
-def _router_flag(monkeypatch, result):
-    async def flag(_user_id):
-        if isinstance(result, Exception):
-            raise result
-        return result
-
-    monkeypatch.setattr(suggest.decisions, "router_backends_off_loop", flag)
-
-
-def test_jev_is_asked_only_for_a_student_the_decision_router_flag_opts_in(wired):
+def test_the_students_words_never_go_to_jev(wired):
     fake, calls = _answers({})
     wired.monkeypatch.setattr(suggest.decisions, "decide", fake)
-    _router_flag(wired.monkeypatch, (decisions.JEV, decisions.FLASH_LITE))
-    run(suggest.suggest_flashcard_set("u1", "everything for the quiz"))
-    assert {c["backend"] for c in calls} == {decisions.JEV}
-
-
-@pytest.mark.parametrize("flag", [
-    (decisions.OFF, decisions.OFF),
-    (decisions.FLASH_LITE, decisions.JEV),   # Jev as a shadow is not "on Jev"
-    (decisions.FUNCTION, decisions.OFF),
-    decisions.FlagUnreadable("store"),
-    RuntimeError("thread hop"),
-])
-def test_without_that_flag_the_students_words_never_go_to_jev(wired, flag):
-    fake, calls = _answers({})
-    wired.monkeypatch.setattr(suggest.decisions, "decide", fake)
-    _router_flag(wired.monkeypatch, flag)
     out = run(suggest.suggest_flashcard_set("u1", "everything for the quiz"))
     assert calls and {c["backend"] for c in calls} == {decisions.FLASH_LITE}
     assert out["considered"] == 3
+

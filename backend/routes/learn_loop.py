@@ -46,7 +46,8 @@ from models import (
 )
 from pydantic import ValidationError
 
-from services import abuse_limits, crisis_support
+from services import abuse_limits
+from services.crisis import support as crisis_support
 from services.ai_budget import enforce_rate_limit
 from services.request_limits import AbuseLimit, aenforce_abuse_limit
 from services.auth_guard import guard_off_loop

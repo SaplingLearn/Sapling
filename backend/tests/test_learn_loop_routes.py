@@ -985,7 +985,7 @@ def test_status_names_why_a_goal_session_planned_each_concept(gate_on, seams, mo
 
 
 def test_status_of_a_lazy_session_is_a_fresh_state(gate_on, seams):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     seams.scope.side_effect = HTTPException(status_code=404, detail="Session not found")
     PENDING_SESSIONS["s-lazy"] = {"user_id": "u1"}
@@ -3085,7 +3085,7 @@ def test_start_session_stashes_pending_with_loop_flag(gate_on, seams):
     session contract is unchanged (the model opener of a quiz-ask session,
     which teaches from its first turn, is pinned in tests/test_quiz_ask_session.py)."""
     from learning.turn_shape import LOOP_PROBE_OPENER
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     agent = MagicMock()
     agent.run = AsyncMock(side_effect=AssertionError("the probe-phase opener ran the model"))
@@ -3147,7 +3147,7 @@ def test_a_topic_only_session_lands_on_the_enrolled_offering(gate_on, seams, enr
     to the offering the student is enrolled in, and no current-term offering is
     resolved (or created) for it. Not enrolled: the current-term resolution,
     never a gate."""
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     topic_p, offering_p, graph_p = _opener_patches()
     with (
@@ -3170,7 +3170,7 @@ def test_a_topic_only_session_lands_on_the_enrolled_offering(gate_on, seams, enr
 def test_a_session_start_schedules_the_courses_undrafted_uploads(gate_on, seams, path):
     """Draft on enable (PR #866 C3): starting a loop session for a course
     schedules the student's uploads there that the loop never drafted
-    (check_item_jobs.draft_missing_for_course: throttled, the drafting off
+    (check_item_drafting.draft_missing_for_course: throttled, the drafting off
     the request's thread, never raises), so a student who gets the loop
     after uploading is not left with nothing to be checked on."""
     topic_p, offering_p, graph_p = _opener_patches()
@@ -3191,7 +3191,7 @@ def test_a_probe_opener_for_a_course_without_check_items_introduces_the_plan(gat
     (`no_check_items`), so its opener names the plan, not a check-in; an
     unreadable item bank serves the check-in intro (the probe then reports)."""
     from learning.turn_shape import LOOP_PLAN_OPENER, LOOP_PROBE_OPENER
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     for has_items, want in ((False, LOOP_PLAN_OPENER), (RuntimeError("db down"), LOOP_PROBE_OPENER)):
         if isinstance(has_items, Exception):
@@ -3223,7 +3223,7 @@ def test_a_practice_exam_sessions_opener_is_the_exams_own_template(gate_on, seam
     from learning.turn_shape import LOOP_PROBE_OPENER
     from models import LoopGoal, StartSessionBody
     from services.loop import teach
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
     from starlette.requests import Request
 
     agent = MagicMock()
@@ -3252,7 +3252,7 @@ def test_a_practice_exam_sessions_opener_is_the_exams_own_template(gate_on, seam
 
 
 def test_start_session_stream_done_carries_session_and_graph_state(gate_on, seams):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     topic_p, offering_p, graph_p = _opener_patches()
     with (
@@ -3625,7 +3625,7 @@ def test_teach_turn_band_comes_from_the_current_concept(gate_on, seams):
 
 def test_opener_at_the_hard_level_serves_the_template_not_a_429(gate_on, seams):
     from services.loop.constants import _LOOP_OPENER_TEMPLATE
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     seams.ai_budget.check.return_value = HARD
     topic_p, offering_p, graph_p = _opener_patches()
@@ -3643,7 +3643,7 @@ def test_opener_at_the_hard_level_serves_the_template_not_a_429(gate_on, seams):
 
 def test_opener_stream_at_the_hard_level_carries_the_budget_event(gate_on, seams):
     from services.loop.constants import _LOOP_OPENER_TEMPLATE
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     seams.ai_budget.check.return_value = HARD
     topic_p, offering_p, graph_p = _opener_patches()
@@ -3702,7 +3702,7 @@ def test_a_named_course_passes_the_enrollment_gate_before_the_loop_opens(gate_on
     student is enrolled, before anything is read for the plan or stashed), and an
     enrolled one keys the session on the offering the gate returns."""
     from services import academics
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     agent = MagicMock()
     agent.run = AsyncMock(side_effect=AssertionError("the probe-phase opener ran the model"))
@@ -4536,42 +4536,9 @@ def test_a_released_items_twin_is_a_recheck_whatever_came_between(gate_on, seams
     assert seams.grade.call_args.kwargs["same_session_recheck"] is recheck
 
 
-@pytest.mark.parametrize("streaming", [False, True])
-@pytest.mark.parametrize("router_fails", [False, True])
-def test_active_loop_chat_observes_only_after_persistence_and_router_cannot_fail_it(
-    gate_on, seams, streaming, router_fails
-):
-    order = []
-    seams.save_msg.side_effect = lambda session_id, role, *args, **kwargs: order.append(role)
-    observed = []
-
-    def observe(**kwargs):
-        order.append("observe")
-        observed.append(kwargs)
-        if router_fails:
-            raise RuntimeError("observer unavailable")
-
-    body = {"session_id": "s1", "user_id": "u1", "message": "Explain recursion"}
-    with patch_tutor("observe_tutor_turn", side_effect=observe):
-        if streaming:
-            with patch_loop("stream_structured_turn", _fake_stream()):
-                response = client.post("/api/learn/loop/chat/stream", json=body)
-            assert _sse_events(response.text)[-1]["type"] == "done"
-        else:
-            response = client.post("/api/learn/loop/chat", json=body)
-            assert response.json()["reply"] == ITEM.prompt
-    assert response.status_code == 200
-    assert order == ["user", "assistant", "observe"]
-    assert len(observed) == 1
-    assert observed[0]["session_id"] == "s1"
-    assert observed[0]["message"] == "Explain recursion"
-    assert observed[0]["model_tier"] == "none"
-    assert observed[0]["tutor_model"] is None
-
-
 @pytest.mark.parametrize("path", ["/chat", "/chat/stream", "/check/answer", "/check/answer/stream", "/action", "/probe/answer"])
 def test_active_loop_foreign_pending_session_is_404_without_materialization(gate_on, seams, path):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     body = {"session_id": "foreign-pending", "user_id": "u1"}
     if "answer" in path:  # an answer body takes its own fields only (spec §13 A127)

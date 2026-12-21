@@ -14,11 +14,7 @@ from db.connection import table
 from db.scope import service_scope
 from services.agent_events import SaplingEvent, sapling_event_to_sse
 from services.encryption import bind, decrypt_if_present, decrypt_json_column, encrypt_if_present, encrypt_json
-from services.tutor_sessions import (
-    araise_if_discarded,
-    raise_if_discarded,
-    raise_if_discarded_here,
-)
+from services.tutor_sessions import araise_if_discarded, raise_if_discarded
 
 
 #: How many transcript rows the tutor is handed verbatim, newest-first
@@ -206,7 +202,7 @@ def message_activity(row: dict) -> dict:
 
 async def save_message(
     session_id: str, role: str, content: str, graph_update: dict = None,
-    *, message_id: str | None = None, store_check: bool = True,
+    *, message_id: str | None = None,
 ):
     """Write one transcript row.
 
@@ -216,13 +212,8 @@ async def save_message(
     ``message_id`` (#761): a turn-derived id (``_turn_message_id``) makes the
     write idempotent — a retried turn re-writes the same id and the duplicate
     is ignored, so a retry after a partial persist never duplicates the row.
-
-    ``store_check=False``: this turn's earlier write read the store; memory only.
     """
-    if store_check:
-        await araise_if_discarded(session_id)
-    else:
-        raise_if_discarded_here(session_id)
+    await araise_if_discarded(session_id)
     row = _message_row(session_id, role, content, graph_update, message_id)
     if message_id:
         await table("messages").aupsert(row, on_conflict="id", ignore_duplicates=True)

@@ -23,7 +23,8 @@ import pytest
 from fastapi import BackgroundTasks, Depends, FastAPI, Request
 from fastapi.testclient import TestClient
 
-from services import analytics_consent, events_service, feature_flags, posthog_client
+from services import analytics_consent, events_service, feature_flags
+from services.observability import posthog_client
 from services.analytics_consent import Consent
 from tests.split_patches import patch_flashcards, patch_profile_table
 
@@ -1682,7 +1683,7 @@ class TestQueueMaxParsing:
         backend = Path(__file__).resolve().parents[1]
         out = subprocess.run(
             [sys.executable, "-c",
-             "import services.posthog_client as p; print(p._queue.maxsize)"],
+             "import services.observability.posthog_client as p; print(p._queue.maxsize)"],
             cwd=backend, env={**os.environ, "POSTHOG_QUEUE_MAX": raw},
             capture_output=True, text=True, timeout=60,
         )
@@ -1932,7 +1933,7 @@ class TestExceptionPayloadAtEnqueue:
                 assert not os.path.isabs(f["filename"]) and not os.path.isabs(f["abs_path"]), f
         assert frame["filename"].endswith("test_posthog_seam.py")
         assert posthog_client._relative_filename(
-            "services.posthog_client", posthog_client.__file__) == "services/posthog_client.py"
+            "services.observability.posthog_client", posthog_client.__file__) == "services/observability/posthog_client.py"
         assert SECRET not in json.dumps(props, default=str)
 
     def test_in_app_is_decided_from_the_real_path(self):
@@ -1946,7 +1947,7 @@ class TestExceptionPayloadAtEnqueue:
             "type": "ValueError", "module": None,
             "frames": [
                 {"path": lib, "lineno": 1, "function": "handle", "module": "fastapi.routing"},
-                {"path": app, "lineno": 1, "function": "f", "module": "services.posthog_client"},
+                {"path": app, "lineno": 1, "function": "f", "module": "services.observability.posthog_client"},
             ],
         }])
         lib_frame, app_frame = exc_list[0]["stacktrace"]["frames"]
@@ -1954,7 +1955,7 @@ class TestExceptionPayloadAtEnqueue:
             assert lib_frame["in_app"] is False
         assert app_frame["in_app"] is True
         assert lib_frame["filename"] == lib_frame["abs_path"] == "fastapi/routing.py"
-        assert app_frame["filename"] == "services/posthog_client.py"
+        assert app_frame["filename"] == "services/observability/posthog_client.py"
 
     def test_relative_filename_never_leaks_a_server_prefix(self):
         f = posthog_client._relative_filename

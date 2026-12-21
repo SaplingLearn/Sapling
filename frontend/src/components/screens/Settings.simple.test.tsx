@@ -17,7 +17,6 @@ vi.mock("@/context/UserContext", () => ({
   useUser: () => ({ userId: "u1", userName: "Rich Active", avatarUrl: null, userReady: true, ...user }),
 }));
 
-vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => ["sidebar", vi.fn()] }));
 vi.mock("@/lib/useScrollLock", () => ({ useScrollLock: () => {} }));
 
 const toast = vi.hoisted(() => ({
@@ -109,7 +108,7 @@ describe("Settings: the section list", () => {
     expect(screen.getByTestId("settings-tab-notifications")).toHaveAttribute("aria-current", "page");
   });
 
-  it("keeps the open section in the address, so a remount (changing Layout) comes back to it", async () => {
+  it("keeps the open section in the address, so a remount or a link comes back to it", async () => {
     await open("preferences");
     expect(window.location.search).toBe("?tab=preferences");
     cleanup();

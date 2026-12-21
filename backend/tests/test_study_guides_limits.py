@@ -32,10 +32,6 @@ def reloaded(monkeypatch):
 
 @pytest.fixture
 def per_process(monkeypatch):
-    async def stateless():
-        return False
-
-    monkeypatch.setattr(request_limits, "_astateless", stateless)
     monkeypatch.setattr(request_limits, "_rate_state", {})
 
 

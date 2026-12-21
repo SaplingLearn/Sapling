@@ -28,7 +28,8 @@ from agents.tools.graph import merge_concepts_to_graph
 from agents.usage import record_agent_usage
 from db.connection import pg_quote_value, table
 from models import CHAT_MESSAGE_MAX, Id
-from services import crisis_support, events_service, integrity_guard
+from services import events_service, integrity_guard
+from services.crisis import support as crisis_support
 from services.note_guard import note_chat_texts, note_texts, open_note_guard
 from services.academics import (
     course_offering_ids, offering_course_id, require_course_enrollment, resolve_offering,

@@ -144,7 +144,7 @@ type Prefetch = (u: string, semester: string) => ReadSpec<unknown>[];
 
 /**
  * The reads a nav destination shows first, warmed when its link is hovered
- * or focused (SideNav, TopNav). Keyed by the href in lib/navFeatures.ts.
+ * or focused (SideNav, PhoneNav). Keyed by the href in lib/navFeatures.ts.
  */
 export const SCREEN_PREFETCH: Record<string, Prefetch> = {
   "/dashboard": (u, s) => [

@@ -137,7 +137,6 @@ def test_the_lifespan_probes_the_engine():
          patch("main.verify_encryption_key"), \
          patch("main.ensure_bucket_exists", new=AsyncMock()), \
          patch("main.start_sweeper"), \
-         patch("main.init_dbos"), \
          patch.object(ex, "probe_ocr_engine_at_boot") as probe:
         with TestClient(main.app):
             pass
@@ -151,7 +150,6 @@ def test_a_probe_failure_does_not_stop_the_app_starting():
          patch("main.verify_encryption_key"), \
          patch("main.ensure_bucket_exists", new=AsyncMock()), \
          patch("main.start_sweeper"), \
-         patch("main.init_dbos"), \
          patch.object(ex, "probe_ocr_engine", side_effect=RuntimeError("boom")), \
          patch.dict("sys.modules"):
         import sys

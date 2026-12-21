@@ -243,28 +243,25 @@ def _send(client, case: m.Case):
     return client.request(case.method, case.url, **kwargs)
 
 
-def _expected(case: m.Case, mode: str) -> tuple[int, ...]:
-    """The statuses `case` may answer under `mode`. Under "enforce" the
-    load-then-require_self KNOWN_403 entries (``m.ENFORCE_404``) narrow to
-    (404,): RLS hides the row before the handler can see whose it is. The
-    social.py membership 403s keep their off-mode answer (code, not RLS; the
-    social router runs as service role until step 2e)."""
-    if mode == "enforce" and case.group == "resource" and case.key in m.ENFORCE_404:
+def _expected(case: m.Case) -> tuple[int, ...]:
+    """The statuses `case` may answer. The load-then-require_self KNOWN_403
+    entries (``m.ENFORCE_404``) narrow to (404,): every request runs as the
+    student, so RLS hides the row before the handler can see whose it is.
+    The social.py membership 403s stay 403 (code, not RLS; the social router
+    runs as the service role)."""
+    if case.group == "resource" and case.key in m.ENFORCE_404:
         return (404,)
     return case.expect
 
 
 @pytest.fixture(autouse=True)
-def _db_user_scope_mode(request, monkeypatch):
-    """Apply the parametrized `mode` through the flag's env override, which
-    `feature_flags.explain` reads per call (no cache to clear) and
-    `db/scope.py` resolves once per REQUEST — so the in-process app sees it
-    from the next request on. The signing/anon keys enforce needs come from
-    the local stack's defaults (tests/integration/conftest.py)."""
+def _student_scope_keys(monkeypatch):
+    """Every request runs as the student (db/scope.py). The signing/anon keys
+    that needs come from the local stack's defaults
+    (tests/integration/conftest.py); a missing one fails here, not as a
+    503 on every case."""
     from db import user_jwt
 
-    mode = getattr(getattr(request.node, "callspec", None), "params", {}).get("mode", "off")
-    monkeypatch.setenv("SAPLING_FLAG_DB_USER_SCOPE", mode)
     # Quiz v2 (docs/design/quiz-v2.md §7) ships with its per-user flag OFF, so
     # its whole router 404s — which would make every one of its twenty routes
     # pass this matrix by never running. A 404 is safe, but it is not evidence
@@ -273,15 +270,14 @@ def _db_user_scope_mode(request, monkeypatch):
     # where the rest of the surface is, so the swap is genuinely judged.
     monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")
     user_jwt.clear_token_cache()
-    if mode == "enforce":
-        assert not user_jwt.config_problems(), (
-            f"enforce needs the local signing + anon keys: {user_jwt.config_problems()}"
-        )
+    assert not user_jwt.config_problems(), (
+        f"the student's token needs the local signing + anon keys: {user_jwt.config_problems()}"
+    )
     yield
     user_jwt.clear_token_cache()
 
 
-def _run(client, db_conn, cases: list[m.Case], mode: str, *,
+def _run(client, db_conn, cases: list[m.Case], *,
          tolerated_changes: dict[str, str] | None = None) -> list[dict]:
     from services import request_limits
 
@@ -303,7 +299,7 @@ def _run(client, db_conn, cases: list[m.Case], mode: str, *,
         changed = [t for t in before if before[t] != after.get(t)
                    and t not in (tolerated_changes or {})]
         missing = [mk for mk in case.must_contain if mk not in text]
-        expect = _expected(case, mode)
+        expect = _expected(case)
 
         leak = []
         if markers:
@@ -374,46 +370,40 @@ def _cases(group: str, values) -> list[m.Case]:
 # ── The groups ───────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("mode", m.MODES)
-def test_resource_ids_of_a_are_invisible_to_b(mode, matrix_world, db_conn, b_client):
+def test_resource_ids_of_a_are_invisible_to_b(matrix_world, db_conn, b_client):
     """B's session and B's own user_id, A's resource id: 404 (or the listed
     exception), no A marker in the body, none of A's rows changed."""
-    _report(_run(b_client, db_conn, _cases("resource", matrix_world), mode),
-            f"resource group [{mode}]")
+    _report(_run(b_client, db_conn, _cases("resource", matrix_world)),
+            "resource group")
 
 
-@pytest.mark.parametrize("mode", m.MODES)
-def test_user_id_swap_is_forbidden(mode, matrix_world, db_conn, b_client):
+def test_user_id_swap_is_forbidden(matrix_world, db_conn, b_client):
     """B's session passing user_id = A (A's resource ids alongside): 403."""
-    _report(_run(b_client, db_conn, _cases("swap", matrix_world), mode),
-            f"swap group [{mode}]")
+    _report(_run(b_client, db_conn, _cases("swap", matrix_world)),
+            "swap group")
 
 
-@pytest.mark.parametrize("mode", m.MODES)
-def test_admin_routes_reject_a_student(mode, matrix_world, db_conn, b_client):
+def test_admin_routes_reject_a_student(matrix_world, db_conn, b_client):
     """Every admin route as B: 403, and nothing of A's touched (wipe, copy and
     seed name A and run last)."""
-    _report(_run(b_client, db_conn, _cases("admin", matrix_world), mode),
-            f"admin group [{mode}]")
+    _report(_run(b_client, db_conn, _cases("admin", matrix_world)),
+            "admin group")
 
 
-@pytest.mark.parametrize("mode", m.MODES)
-def test_server_routes_ignore_a_session_cookie(mode, matrix_world, db_conn, b_client):
-    _report(_run(b_client, db_conn, _cases("server", matrix_world), mode),
-            f"server group [{mode}]")
+def test_server_routes_ignore_a_session_cookie(matrix_world, db_conn, b_client):
+    _report(_run(b_client, db_conn, _cases("server", matrix_world)),
+            "server group")
 
 
-@pytest.mark.parametrize("mode", m.MODES)
-def test_intentional_cross_user_reads_project_only_public_fields(mode, matrix_world, db_conn, b_client):
+def test_intentional_cross_user_reads_project_only_public_fields(matrix_world, db_conn, b_client):
     """The allowlist: 200, the cross-user data really there (must_contain),
     and no private marker, private room or invite code."""
-    _report(_run(b_client, db_conn, m.allowlist_cases(), mode,
+    _report(_run(b_client, db_conn, m.allowlist_cases(),
                  tolerated_changes=ALLOWLIST_TOLERATED_CHANGES),
-            f"allowlist group [{mode}]")
+            "allowlist group")
 
 
-@pytest.mark.parametrize("mode", m.MODES)
-def test_reply_to_cannot_pull_a_private_message_into_a_shared_room(mode, matrix_world, db_conn, b_client):
+def test_reply_to_cannot_pull_a_private_message_into_a_shared_room(matrix_world, db_conn, b_client):
     """A secondary-param probe the one-case-per-route matrix cannot express:
     the room is one B legitimately posts in, only reply_to_id is A's.
 
@@ -445,7 +435,7 @@ def test_reply_to_cannot_pull_a_private_message_into_a_shared_room(mode, matrix_
         note="the shared room's transcript, holding the stored cross-room reply",
         must_contain=("matrix stored cross-room reply",),
     )
-    _report(_run(b_client, db_conn, [post, read], mode), f"reply_to probe [{mode}]")
+    _report(_run(b_client, db_conn, [post, read]), "reply_to probe")
 
 
 #: A note B owns in the rich seed (seed_local_rich._NOTES): where the
@@ -453,8 +443,7 @@ def test_reply_to_cannot_pull_a_private_message_into_a_shared_room(mode, matrix_
 B_NOTE = "rich-note-hist-timeline"
 
 
-@pytest.mark.parametrize("mode", m.MODES)
-def test_link_concept_refuses_a_foreign_graph_node(mode, matrix_world, db_conn, b_client):
+def test_link_concept_refuses_a_foreign_graph_node(matrix_world, db_conn, b_client):
     """A secondary-param probe the one-case-per-route matrix cannot express:
     the note is B's own, only concept_node_id is A's.
 
@@ -473,7 +462,7 @@ def test_link_concept_refuses_a_foreign_graph_node(mode, matrix_world, db_conn, 
         for node, note in ((a_node, "B's note, A's node"),
                            (m.MISSING_ID, "B's note, no such node (same answer)"))
     ]
-    _report(_run(b_client, db_conn, probes, mode), f"link-concept probe [{mode}]")
+    _report(_run(b_client, db_conn, probes), "link-concept probe")
     row = db_conn.execute(
         "SELECT count(*) AS n FROM note_concepts WHERE note_id = %(n)s AND concept_node_id = %(c)s",
         {"n": B_NOTE, "c": a_node},
@@ -481,8 +470,7 @@ def test_link_concept_refuses_a_foreign_graph_node(mode, matrix_world, db_conn, 
     assert row["n"] == 0, "a note_concepts row links B's note to A's graph node"
 
 
-@pytest.mark.parametrize("mode", m.MODES)
-def test_note_move_refuses_a_course_the_caller_is_not_enrolled_in(mode, matrix_world, db_conn, b_client):
+def test_note_move_refuses_a_course_the_caller_is_not_enrolled_in(matrix_world, db_conn, b_client):
     """#115: PATCH /api/notes/{id} with a course_id re-homes the note, so it
     passes the same enrollment gate as create. The matrix's own case for this
     route sends A's note id (404 either way) with a neutralised course; this
@@ -498,15 +486,14 @@ def test_note_move_refuses_a_course_the_caller_is_not_enrolled_in(mode, matrix_w
         has_json=True, expect=(404,), probed=("course_id",),
         note="B's note moved into A's course",
     )
-    _report(_run(b_client, db_conn, [probe], mode), f"note-move probe [{mode}]")
+    _report(_run(b_client, db_conn, [probe]), "note-move probe")
     after = db_conn.execute(
         "SELECT offering_id FROM notes WHERE id = %(n)s", {"n": B_NOTE},
     ).fetchone()
     assert after["offering_id"] == before["offering_id"], "B's note was moved into A's course"
 
 
-@pytest.mark.parametrize("mode", m.MODES)
-def test_graph_node_refuses_a_course_the_caller_is_not_enrolled_in(mode, matrix_world, db_conn, b_client):
+def test_graph_node_refuses_a_course_the_caller_is_not_enrolled_in(matrix_world, db_conn, b_client):
     """#115: POST /api/graph/{user_id}/nodes is a course-keyed write, so it
     passes the same enrollment gate as notes and documents. The matrix's own
     case for this route probes anchor_node_id (in B's own course, a 200); this
@@ -520,7 +507,7 @@ def test_graph_node_refuses_a_course_the_caller_is_not_enrolled_in(mode, matrix_
         has_json=True, expect=(404,), probed=("course_id",),
         note="B wrote a graph node into A's course",
     )
-    _report(_run(b_client, db_conn, [probe], mode), f"graph-node probe [{mode}]")
+    _report(_run(b_client, db_conn, [probe]), "graph-node probe")
     row = db_conn.execute(
         "SELECT count(*) AS n FROM graph_nodes WHERE user_id = %(u)s AND course_id = %(c)s "
         "AND concept_name = %(n)s",
@@ -529,8 +516,7 @@ def test_graph_node_refuses_a_course_the_caller_is_not_enrolled_in(mode, matrix_
     assert row["n"] == 0, "a graph node was written for B in a course B is not enrolled in"
 
 
-@pytest.mark.parametrize("mode", m.MODES)
-def test_roles_need_a_session_and_deleted_profiles_are_gone(mode, db_conn, seeded_user, b_client):
+def test_roles_need_a_session_and_deleted_profiles_are_gone(db_conn, seeded_user, b_client):
     """#115, outside the B-as-caller groups: who is an admin is not an
     anonymous read (the /roles route, the public profile's roles, and its
     featured-role cosmetic), and a soft-deleted account's public profile and
@@ -572,4 +558,4 @@ def test_roles_need_a_session_and_deleted_profiles_are_gone(mode, db_conn, seede
                           filters={"id": f"eq.{gone}"})
     for path in (f"/api/profile/{gone}", f"/api/profile/{gone}/roles"):
         r = b_client.get(path)
-        assert r.status_code == 404, f"[{mode}] {path}: {r.status_code} {r.text[:120]}"
+        assert r.status_code == 404, f"{path}: {r.status_code} {r.text[:120]}"
