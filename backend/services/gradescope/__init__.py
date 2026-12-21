@@ -7,9 +7,9 @@ backend/services/gradescope/ — the Gradescope domain (#118).
   connection state, the /status answer).
 - ``links``: (user, course, semester) -> the enrollments a link keys on, and
   the course-link reads/writes.
-- ``sync``: the sync body ``_run_linked_sync`` (inline route + worker).
-- ``jobs``: the queued sync (#116); was ``services/gradescope_jobs.py``. Its
-  outcome -> HTTP mapping lives in ``routes/gradescope.py``.
+- ``sync``: the sync body ``_run_linked_sync`` (run by the sync route).
+- ``outcome``: what a sync came to (``SyncOutcome``, the fixed error codes);
+  its outcome -> HTTP mapping lives in ``routes/gradescope.py``.
 - ``errors``: domain errors the route maps to HTTP statuses.
 
 Names keep their leading underscores from the route they came out of, so open
@@ -17,7 +17,7 @@ PRs against ``routes/gradescope.py`` re-apply onto the moved bodies.
 """
 from __future__ import annotations
 
-from services.gradescope import client, jobs  # noqa: F401
+from services.gradescope import client, outcome  # noqa: F401
 from services.gradescope.credentials import (
     AuthMode,
     StoredCreds,
@@ -69,9 +69,9 @@ __all__ = [
     "client",
     "connection_status",
     "course_links",
-    "jobs",
     "link_course",
     "linked_course",
+    "outcome",
     "retire_stored_password",
     "reveal",
     "save_cookie_creds",

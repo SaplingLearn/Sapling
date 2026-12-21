@@ -421,8 +421,8 @@ async def restore_document(document_id: str, user_id: str) -> None:
     so clearing the stamp alone would leave a live document that retrieval
     cannot see. The row is therefore put back in the indexing queue — reset to
     ``pending`` with a fresh attempt budget, because its status is still
-    whatever the original index left — and the usual entry point schedules the
-    work (a job when `jobs_queue` is on, inline otherwise).
+    whatever the original index left — and the usual entry point runs the
+    work.
 
     The delete also DELETED the check items drafted from the document (A23),
     so its drafting mark goes back to "never drafted": draft on enable claims
@@ -457,8 +457,8 @@ async def restore_document(document_id: str, user_id: str) -> None:
     try:
         # The index_* columns belong to document_indexing and are not granted
         # to `authenticated`, so the reset runs there, as the service role.
-        # Written here as the student, it was refused under db_user_scope
-        # =enforce and the restored document was never indexed again.
+        # Written here as the student, it was refused under RLS and the
+        # restored document was never indexed again.
         await requeue_document(document_id, user_id)
         await run_in_threadpool(schedule_document_index, document_id, user_id)
     except Exception:

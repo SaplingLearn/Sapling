@@ -79,34 +79,17 @@ def test_the_loop_state_save_runs_as_service():
     assert not db_scope.in_service_scope()  # the scope ends with the write
 
 
-def test_a_pending_session_materialises_as_service_with_its_owner():
-    from services.tutor import pending as pending_mod
-    from services.tutor_sessions import PENDING_SESSIONS
-
-    PENDING_SESSIONS["s-pend"] = {"user_id": "u1", "mode": "socratic", "topic": "Loops",
-                                  "loop_state": {"phase": "teach"}, "assistant_reply": "",
-                                  "graph_update": None}
-    rec = _Recorder()
-    try:
-        with patch.object(pending_mod, "table", rec), patch.object(pending_mod.events_service, "log_event"):
-            assert pending_mod._consume_pending("s-pend", "u1") is True
-    finally:
-        PENDING_SESSIONS.pop("s-pend", None)
-    [write] = rec.on("sessions")
-    assert write["service"] and write["op"] == "upsert"
-    assert write["data"]["user_id"] == "u1" and write["data"]["loop_state"] == {"phase": "teach"}
-
-
 def test_another_students_pending_session_is_refused_before_any_write():
     from fastapi import HTTPException
 
     from services.tutor import pending as pending_mod
-    from services.tutor_sessions import PENDING_SESSIONS
+    from services.tutor import sessions as sessions_mod
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     PENDING_SESSIONS["s-other"] = {"user_id": "owner", "mode": "socratic", "topic": "x"}
     rec = _Recorder()
     try:
-        with patch.object(pending_mod, "table", rec), pytest.raises(HTTPException) as err:
+        with patch.object(sessions_mod, "table", rec), pytest.raises(HTTPException) as err:
             pending_mod._consume_pending("s-other", "intruder")
     finally:
         PENDING_SESSIONS.pop("s-other", None)

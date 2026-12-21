@@ -1,4 +1,5 @@
-"""Cross-replica leases in Postgres, behind the ``stateless_locks`` flag (#117).
+"""Cross-replica leases in Postgres (#117; the ``stateless_locks`` rollout flag
+graduated, Trov ticket 199).
 
 Some guards in this app are per-process: the admin account-operation slot
 (``services/account_ops_lock.py``) and the consumed-OAuth-nonce set
@@ -9,11 +10,9 @@ half. This module is the one primitive that closes the gap: a lease row in
 ``*_app_leases.sql``).
 
 The callers keep their in-process lock as the FIRST layer and take a lease
-here as the second, so with the flag off nothing changes at all:
+here as the second:
 
-* ``off`` (default) -- no DB call; every lease is granted at once (the
-  caller's in-process lock is the whole guard, exactly as before).
-* ``on`` -- one bounded ``claim_lease`` round trip (``CLAIM_TIMEOUT_S``, not
+* one bounded ``claim_lease`` round trip (``CLAIM_TIMEOUT_S``, not
   the client's 30 s). A lease is held for ``ttl_s`` and, while a ``with``
   body runs, renewed every ``ttl_s / 3`` so a slow body never loses it; a
   crashed process's lease simply expires. A renewal only extends a row this
@@ -52,7 +51,6 @@ from typing import Optional
 
 logger = logging.getLogger("sapling.pg_lease")
 
-FLAG_KEY = "stateless_locks"
 #: The SQL functions the migration adds.
 CLAIM_FN = "claim_lease"
 RENEW_FN = "renew_lease"
@@ -131,18 +129,6 @@ def reset_db_state() -> None:
         _warned = False
 
 
-# ── flag ────────────────────────────────────────────────────────────────────
-
-
-def _enabled() -> bool:
-    try:
-        from services.feature_flags import flag_on
-
-        return flag_on(FLAG_KEY, None)
-    except Exception:
-        return False
-
-
 # ── the two round trips ─────────────────────────────────────────────────────
 
 
@@ -216,9 +202,9 @@ def _release_db(key: str, holder: str) -> None:
 
 def try_claim(key: str, ttl_s: float, holder: str) -> Optional[bool]:
     """One claim (or renewal, for the same ``holder``). True = held, False =
-    another holder's lease is live, None = the store is off or unavailable
-    (the caller's in-process lock is then the whole guard)."""
-    if _db_down() or not _enabled():
+    another holder's lease is live, None = the store is unavailable (the
+    caller's in-process lock is then the whole guard)."""
+    if _db_down():
         return None
     return _claim_db(key, holder, ttl_s)
 
@@ -263,7 +249,7 @@ def lease(key: str, ttl_s: float, *, wait_s: float = 0.0, poll_s: float = 0.5,
     """Hold the lease on ``key`` for the ``with`` body.
 
     Yields True when this caller may proceed as the holder: the lease was
-    claimed, or the store is off / unavailable (the in-process layer stands
+    claimed, or the store is unavailable (the in-process layer stands
     alone). Yields False when another holder kept it for ``wait_s`` (polled
     every ``poll_s``); the caller decides what that means (409, read the
     cache, proceed anyway). Released on exit however the body ends.
@@ -286,5 +272,5 @@ def lease(key: str, ttl_s: float, *, wait_s: float = 0.0, poll_s: float = 0.5,
 def consume_once(key: str, ttl_s: float) -> Optional[bool]:
     """Mark ``key`` used for ``ttl_s`` across replicas: a lease that is never
     released. True the first time, False when it was already consumed (and
-    has not expired), None when the store is off or unavailable."""
+    has not expired), None when the store is unavailable."""
     return try_claim(key, ttl_s, new_holder())

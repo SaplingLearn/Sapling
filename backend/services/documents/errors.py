@@ -42,7 +42,7 @@ class MoveUnavailable(DocumentError):
 class OriginalNotFound(DocumentError):
     """No original to hand this user (#1087): the document is missing, not
     theirs, in the Trash, has no kept original, the store no longer holds it,
-    or the `document_originals` flag is off for them. Always 404, never 403,
+    or no object store is configured. Always 404, never 403,
     so the answer never says whether a document exists."""
 
     DETAIL = "Original not found."

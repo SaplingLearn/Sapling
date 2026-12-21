@@ -4,8 +4,6 @@
  * uploaded file, and, before a student's first upload, the confirmation that
  * they may upload it. Shared by the Library's "Where Does This Belong?"
  * dialog and the upload modal; the state is `lib/upload/uploadRights.ts`.
- *
- * Renders nothing while the `document_originals` flag is off.
  */
 import React from "react";
 
@@ -21,7 +19,6 @@ export interface UploadRightsNoticeProps {
 
 export function UploadRightsNotice({ rights, testid, className }: UploadRightsNoticeProps) {
   const noticeId = React.useId();
-  if (!rights.show) return null;
   return (
     <div
       data-testid={testid}

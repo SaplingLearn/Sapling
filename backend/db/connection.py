@@ -1,7 +1,5 @@
 import logging
 import os
-import threading
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Iterator, Optional
 
 import httpx
@@ -9,7 +7,6 @@ from dotenv import load_dotenv
 
 from db import async_connection as _aconn
 from db import scope as _scope
-from db import scope_report as _scope_report
 
 load_dotenv()
 
@@ -33,25 +30,19 @@ _client = httpx.Client(headers=_HEADERS, timeout=30.0)
 # ── Who the call runs as (#115, RLS step 2; db/scope.py) ────────────────────
 #
 # The client's default headers above are the service role. Every verb asks
-# `_scope_headers()` right before it sends: `None` means "send exactly what
-# was sent before the user-scoped client existed" (no `headers=` argument is
-# added at all, so flag `off` is byte-identical), and a dict is the
-# user-scoped `apikey` + `Authorization` pair httpx merges over the defaults
-# for that one request. One function for every verb (and, later, the async
-# twin): it never awaits.
+# `_scope_headers()` right before it sends: `None` means the service role (a
+# `service_scope()` opt-out, a service-marked route, or no request at all; no
+# `headers=` argument is added, so those calls are byte-identical to a plain
+# service-role call), and a dict is the user-scoped `apikey` +
+# `Authorization` pair httpx merges over the defaults for that one request.
+# One function for every verb and the async twin: it never awaits.
 
 
-def _scope_headers(target: Optional[str] = None, write_op: Optional[str] = None, *,
-                   data=None, filters: Optional[dict] = None) -> Optional[dict]:
+def _scope_headers(target: Optional[str] = None) -> Optional[dict]:
     """The per-request header override for the current scope, or None for
-    service role. Raises (enforce only) rather than ever falling back.
-    `write_op` names a write/rpc, so shadow can note what it knows about it
-    without running it twice (db/scope.py::note_shadow_write)."""
+    service role. Raises rather than ever falling back (db/scope.py)."""
     _aconn.note_sync_call(target)  # #117: db.sync_on_loop when this blocks a loop
-    scoped = _scope.resolve_headers(target)
-    if scoped is None and write_op is not None:
-        _scope.note_shadow_write(target or "?", write_op, data, filters)
-    return scoped
+    return _scope.resolve_headers(target)
 
 
 def _merge(headers: Optional[dict], scoped: Optional[dict]) -> Optional[dict]:
@@ -61,16 +52,16 @@ def _merge(headers: Optional[dict], scoped: Optional[dict]) -> Optional[dict]:
 
 
 def conflict_op(ignore_duplicates: bool) -> str:
-    """What an INSERT ... ON CONFLICT is reported as to the scope seam and a
-    refusal (db/scope.py::note_shadow_write, report_denied): DO NOTHING needs
-    only the INSERT grant/policy, so it is an "insert"; DO UPDATE an "upsert".
+    """What an INSERT ... ON CONFLICT is reported as in a refusal
+    (db/scope.py::report_denied): DO NOTHING needs only the INSERT
+    grant/policy, so it is an "insert"; DO UPDATE an "upsert".
     A denial must never send an operator looking for the wrong grant."""
     return "insert" if ignore_duplicates else "upsert"
 
 
 def _raise_for_status(r, scoped: Optional[dict], target: str, op: str) -> None:
-    """`raise_for_status()`, plus the enforce-only mapping of PostgREST's two
-    user-scope refusals: 401 (the minted token was rejected: key/kid mismatch)
+    """`raise_for_status()`, plus the mapping of PostgREST's two user-scope
+    refusals: 401 (the minted token was rejected: key/kid mismatch)
     -> ScopeUnavailable (503), 403 (RLS WITH CHECK / missing grant, 42501) ->
     ScopedAccessDenied (404). A service-role call is unchanged. `op` is the
     caller's own operation (select/insert/update/upsert/delete/rpc): the HTTP
@@ -78,7 +69,7 @@ def _raise_for_status(r, scoped: Optional[dict], target: str, op: str) -> None:
     if scoped is not None:
         status = r.status_code
         if status == 401:
-            logger.error("db_user_scope=enforce: PostgREST rejected the user-scoped token "
+            logger.error("db scope: PostgREST rejected the user-scoped token "
                          "for %s (401); refusing rather than retrying as service role", target)
             raise _scope.ScopeUnavailable(f"PostgREST rejected the user-scoped token ({target})")
         if status == 403:
@@ -88,50 +79,6 @@ def _raise_for_status(r, scoped: Optional[dict], target: str, op: str) -> None:
                 request=r.request, response=r,
             )
     r.raise_for_status()
-
-
-# ── Shadow reads (db_user_scope = shadow) ────────────────────────────────────
-#
-# A sampled service-role READ is re-run user-scoped on a small background pool
-# and the two answers compared (row count + set of ids, never content). Off
-# the request thread so it never delays the response; bounded so a slow
-# PostgREST cannot pile them up (a full pool skips the comparison). Writes and
-# rpc() are never shadowed: running a mutation twice is not an observation —
-# except the read-only functions in SHADOW_READ_RPCS. Every outcome is tallied
-# in db/scope_report.py (the admin db-scope report).
-
-SHADOW_TIMEOUT_S = 3.0
-_SHADOW_IN_FLIGHT_MAX = 4
-_shadow_slots = threading.BoundedSemaphore(_SHADOW_IN_FLIGHT_MAX)
-_shadow_pool: Optional[ThreadPoolExecutor] = None
-_shadow_pool_lock = threading.Lock()
-
-
-def _submit_shadow(fn, *args) -> None:
-    """Run `fn(*args)` on the shadow pool. A seam: tests run it inline."""
-    global _shadow_pool
-    with _shadow_pool_lock:
-        if _shadow_pool is None:
-            _shadow_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="rls-shadow")
-        pool = _shadow_pool
-    pool.submit(fn, *args)
-
-
-#: rpc functions that only READ (`LANGUAGE sql STABLE`, no writes), so a
-#: shadow re-run is safe. match_course_chunks is plan §6.3's riskiest read: RLS
-#: filters AFTER the ANN scan, so a student can get fewer than match_count
-#: chunks — shadow measures it. chunk_term_affinity (STABLE, SECURITY DEFINER)
-#: answers for COALESCE(app_auth.uid(), p_reader), and rag_service passes the
-#: reader it retrieved for, so both identities must give the same rows: a
-#: shadow difference there means the student role cannot run it (a missing
-#: grant) before enforce depends on it. Its rows carry no `id`, so the
-#: comparison is the row count and the status. Adding a function here re-runs
-#: it: never list one that writes.
-SHADOW_READ_RPCS = frozenset({"match_course_chunks", "chunk_term_affinity"})
-
-
-def _row_ids(rows) -> set:
-    return {str(r["id"]) for r in rows if isinstance(r, dict) and "id" in r}
 
 
 def _pg_code(r) -> Optional[str]:
@@ -167,85 +114,6 @@ def is_unique_violation(exc: BaseException) -> bool:
     if response is None or response.status_code != 409:
         return False
     return _pg_code(response) == UNIQUE_VIOLATION
-
-
-def _maybe_shadow(name: str, url: str, params: dict, headers: Optional[dict],
-                  timeout: Optional[float], rows, *, op: str = "select",
-                  json_body=None) -> None:
-    scoped = _scope.shadow_headers()
-    if scoped is None or not isinstance(rows, list):
-        return
-    if not _shadow_slots.acquire(blocking=False):
-        _scope_report.note_shadow("skipped_busy")
-        return
-    from services.request_context import (
-        current_method, current_request_id, current_route_template,
-    )
-
-    args = (name, url, dict(params), _merge(headers, scoped),
-            min(timeout, SHADOW_TIMEOUT_S) if timeout else SHADOW_TIMEOUT_S,
-            len(rows), _row_ids(rows), current_route_template(),
-            _scope.current_db_subject(), current_request_id(), current_method(), op,
-            json_body)
-    try:
-        _submit_shadow(_shadow_compare, *args)
-        _scope_report.note_shadow("sampled")
-    except Exception:  # noqa: BLE001 - RLS shadow reads are observability and never break a request
-        _shadow_slots.release()
-        logger.debug("shadow read not submitted", exc_info=True)
-
-
-def _shadow_kind(service_count: int, service_ids: set, rows: list) -> Optional[str]:
-    if len(rows) < service_count:
-        return "fewer_rows"
-    if len(rows) > service_count:
-        return "more_rows"
-    scoped_ids = _row_ids(rows)
-    if (service_ids or scoped_ids) and scoped_ids != service_ids:
-        return "different_ids"
-    return None
-
-
-def _shadow_compare(name, url, params, headers, timeout, service_count, service_ids,
-                    route, subject, request_id, method=None, op="select",
-                    json_body=None) -> None:
-    try:
-        try:
-            if json_body is None:
-                r = _client.get(url, params=params, headers=headers, timeout=timeout)
-            else:
-                r = _client.post(url, json=json_body, headers=headers, timeout=timeout)
-        except Exception:  # noqa: BLE001 - transport trouble says nothing about RLS; never reported as a divergence
-            # Transport trouble says nothing about RLS; never report it as a
-            # divergence.
-            _scope_report.note_shadow("transport_error")
-            logger.debug("shadow read of %s failed in transport", name, exc_info=True)
-            return
-        _scope_report.note_shadow("compared")
-        if r.status_code >= 400:
-            _scope_report.note_shadow("diverged")
-            _scope.report_shadow_divergence(
-                table=name, route=route, subject=subject, request_id=request_id,
-                service_count=service_count, scoped_count=-1, kind="error",
-                method=method, op=op, status=r.status_code, code=_pg_code(r),
-            )
-            return
-        rows = r.json()
-        rows = rows if isinstance(rows, list) else []
-        kind = _shadow_kind(service_count, service_ids, rows)
-        if kind is None:
-            _scope_report.note_shadow("agreed")
-            return
-        _scope_report.note_shadow("diverged")
-        _scope.report_shadow_divergence(
-            table=name, route=route, subject=subject, request_id=request_id,
-            service_count=service_count, scoped_count=len(rows), kind=kind,
-            method=method, op=op,
-        )
-    except Exception:  # noqa: BLE001 - RLS shadow comparison is observability and never breaks a request
-        logger.debug("shadow comparison of %s failed", name, exc_info=True)
-    finally:
-        _shadow_slots.release()
 
 
 class SupabaseTable(_aconn.AsyncTableMixin):
@@ -291,10 +159,7 @@ class SupabaseTable(_aconn.AsyncTableMixin):
             kw["headers"] = scoped
         r = _client.get(self.url, params=params, **kw)
         _raise_for_status(r, scoped, self.name, "select")
-        rows = r.json()
-        if scoped is None:
-            _maybe_shadow(self.name, self.url, params, None, timeout, rows)
-        return rows
+        return r.json()
 
     def select_with_count(
         self,
@@ -322,8 +187,6 @@ class SupabaseTable(_aconn.AsyncTableMixin):
         r = _client.get(self.url, params=params, headers=_merge(headers, scoped), **kw)
         _raise_for_status(r, scoped, self.name, "select")
         rows = r.json()
-        if scoped is None:
-            _maybe_shadow(self.name, self.url, params, headers, timeout, rows)
         total = 0
         cr = r.headers.get("Content-Range") or r.headers.get("content-range")
         if cr and "/" in cr:
@@ -334,7 +197,7 @@ class SupabaseTable(_aconn.AsyncTableMixin):
         return rows, total
 
     def insert(self, data) -> list:
-        scoped = _scope_headers(self.name, "insert", data=data)
+        scoped = _scope_headers(self.name)
         if scoped is None:
             r = _client.post(self.url, json=data)
         else:
@@ -359,7 +222,7 @@ class SupabaseTable(_aconn.AsyncTableMixin):
         the wire. Returns [] in that mode.
         """
         headers = {"Prefer": "return=minimal"} if prefer_return_minimal else None
-        scoped = _scope_headers(self.name, "update", data=data, filters=filters)
+        scoped = _scope_headers(self.name)
         r = _client.patch(self.url, params=filters, json=data, headers=_merge(headers, scoped))
         _raise_for_status(r, scoped, self.name, "update")
         if prefer_return_minimal:
@@ -388,13 +251,13 @@ class SupabaseTable(_aconn.AsyncTableMixin):
         params = {"on_conflict": on_conflict}
         if columns:
             params["select"] = columns
-        scoped = _scope_headers(self.name, op, data=data)
+        scoped = _scope_headers(self.name)
         r = _client.post(self.url, headers=_merge(headers, scoped), params=params, json=data)
         _raise_for_status(r, scoped, self.name, op)
         return r.json()
 
     def delete(self, filters: dict) -> list:
-        scoped = _scope_headers(self.name, "delete", filters=filters)
+        scoped = _scope_headers(self.name)
         if scoped is None:
             r = _client.delete(self.url, params=filters)
         else:
@@ -548,15 +411,11 @@ def rpc(function_name: str, params: dict, *, timeout: float | None = None) -> li
     `timeout` (seconds) bounds this call instead of the client default."""
     url = f"{REST_URL}/rpc/{function_name}"
     target = f"rpc/{function_name}"
-    read_only = function_name in SHADOW_READ_RPCS
-    scoped = _scope_headers(target, None if read_only else "rpc", data=params)
+    scoped = _scope_headers(target)
     extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
     if scoped is None:
         r = _client.post(url, json=params, **extra)
     else:
         r = _client.post(url, json=params, headers=scoped, **extra)
     _raise_for_status(r, scoped, target, "rpc")
-    rows = r.json()
-    if scoped is None and read_only:
-        _maybe_shadow(target, url, {}, None, None, rows, op="rpc", json_body=params)
-    return rows
+    return r.json()

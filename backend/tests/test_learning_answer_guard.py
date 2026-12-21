@@ -1119,7 +1119,7 @@ def test_grader_spans_carry_no_labels_and_no_student_text(monkeypatch, events):
     from pydantic_ai import Agent
 
     import agents.grader as g
-    from services.logfire_scrubber import EXTRA_PATTERNS, scrub_value
+    from services.observability.logfire_scrubber import EXTRA_PATTERNS, scrub_value
 
     monkeypatch.setattr(Agent, "_instrument_default", Agent._instrument_default)
     exporter = TestExporter()

@@ -37,7 +37,6 @@ import {
   exportData,
 } from "@/lib/api";
 import type { UserSettings, UserProfile } from "@/lib/types";
-import { useLayoutPref, type LayoutPref } from "@/lib/useLayoutPref";
 import { useLatestRequest } from "@/lib/useLatestRequest";
 import { readAccountSettings } from "@/lib/accountSettings";
 import { chooseAnalytics } from "@/lib/analytics";
@@ -56,9 +55,7 @@ export function Settings() {
   const { userId, userName, avatarUrl, userReady, signOut, setAvatarUrl, refreshProfile } = useUser();
   const [tab, setTab] = React.useState<SettingsTab>("profile");
   // The open section lives in the address (`/settings?tab=data`). The section
-  // list on /settings/connections links back here this way, and it is what
-  // keeps you on Preferences when changing Layout swaps the shell around this
-  // screen and mounts it afresh.
+  // list on /settings/connections links back here this way.
   React.useEffect(() => {
     const wanted = new URLSearchParams(window.location.search).get("tab");
     if (isSettingsTab(wanted)) setTab(wanted);
@@ -71,7 +68,6 @@ export function Settings() {
   // "Only people at your school" needs a course from a school Sapling lists
   // (not a typed name): known to be missing = not offered.
   const noListedSchool = useListedSchool(userId) === false;
-  const [layoutPref, setLayoutPref] = useLayoutPref();
   // Per-field in-flight saves (#769): a count per settings key, so the
   // "saving…" chip stays up until the LAST overlapping save settles (one
   // shared boolean was cleared by whichever finished first) and a field's own
@@ -505,20 +501,7 @@ export function Settings() {
           {tab === "preferences" && settings && (
             <div className="max-w-150">
               <SectionHeader title="Preferences" lead="How Sapling looks, and who can find you." />
-              <SettingRow id="settings-layout-label" label="Layout" help="Small screens always use the top bar." first>
-                <Toggle
-                  size="sm"
-                  labelledBy="settings-layout-label"
-                  testid="settings-layout"
-                  value={layoutPref}
-                  onChange={(v) => setLayoutPref(v as LayoutPref)}
-                  options={[
-                    { value: "sidebar", label: "Sidebar" },
-                    { value: "topnav", label: "Top bar" },
-                  ]}
-                />
-              </SettingRow>
-              <SettingRow id="settings-font-size-label" label="Text size">
+              <SettingRow id="settings-font-size-label" label="Text size" first>
                 <Toggle
                   size="sm"
                   labelledBy="settings-font-size-label"

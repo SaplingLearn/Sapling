@@ -2,17 +2,12 @@
 
 `agents.document.run_document_agents` is the one sequence of agent calls an
 upload makes, and it yields a `PipelineStep` at each phase boundary. This
-module turns those steps into the SSE progress events the frontend reads, so
-the two places that report an upload's progress say exactly the same thing:
-
-* the streaming route (routes/documents.py) maps each step as it happens;
-* a queued upload (services/document_jobs.py) is run by the worker, which
-  records the steps as stages on the `document_uploads` row; the request
-  watching that row replays each stage's events from here.
+module turns those steps into the SSE progress events the frontend reads: the
+streaming route (routes/documents.py) maps each step as it happens.
 
 Text extraction comes before the pipeline and has its own pair of events
 (`extracting_text_event` / `extracted_text_event`), sent by the streaming
-route only on its async-OCR path and always by a queued upload.
+route on its async-OCR path.
 """
 from __future__ import annotations
 

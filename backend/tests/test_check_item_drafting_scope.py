@@ -2,15 +2,15 @@
 
 The upload's index-then-draft chain runs in the upload request's post-roll
 (or BackgroundTask), and the drafting pool copies that request's context on
-purpose, so under `db_user_scope=enforce` (#115) every PostgREST call made
-there would go out as the student. The student's role holds no grant on the
+purpose, so (#115: every request runs as the student) every PostgREST call
+made there would go out as the student. The student's role holds no grant on the
 loop's tables (spec §13 A148) and no UPDATE on the drafting-status columns of
 `documents` (main's step-2c column grant), so each such call must resolve to
 the service role.
 
-Hermetic: the request is a RequestView whose state says enforce for a
-subject, and a recording `table()` asks db/scope.py which identity each call
-would go out as (None = the service role)."""
+Hermetic: the request is a RequestView whose state carries a subject, and a
+recording `table()` asks db/scope.py (the real resolver, `real_db_scope`)
+which identity each call would go out as (None = the service role)."""
 
 from __future__ import annotations
 
@@ -20,17 +20,17 @@ from db import scope as db_scope
 from services import check_item_service as svc
 from services import request_context
 
+pytestmark = pytest.mark.real_db_scope
+
 #: What a call made as the student would carry (db/scope.py::_user_headers).
 STUDENT = {"apikey": "anon-key", "Authorization": "Bearer student-jwt"}
 
 
 @pytest.fixture
 def enforced(monkeypatch):
-    """Inside an upload request whose student is under db_user_scope=enforce."""
+    """Inside an upload request of a signed-in student."""
     monkeypatch.setattr(db_scope, "_user_headers", lambda subject: dict(STUDENT))
-    view = request_context.RequestView(
-        {"state": {db_scope.SUBJECT_KEY: "u1", db_scope.MODE_KEY: db_scope.ENFORCE}}
-    )
+    view = request_context.RequestView({"state": {db_scope.SUBJECT_KEY: "u1"}})
     token = request_context._REQUEST_CTX.set(view)
     # the fixture's own premise: an unmarked call here goes out as the student
     assert db_scope.resolve_headers("notes") == STUDENT

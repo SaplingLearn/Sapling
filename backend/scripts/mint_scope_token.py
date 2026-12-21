@@ -1,8 +1,8 @@
 """Mint ONE user-scoped PostgREST token by hand, to check a project accepts it
 (#115, RLS step 2d; docs/security/db-user-scope-rollout.md §2).
 
-LOCAL / STAGING ONLY. The token is exactly what ``db/user_jwt.py`` sends under
-``db_user_scope=enforce`` (``iss=sapling-api``, ``role=authenticated``, 5-minute
+LOCAL / STAGING ONLY. The token is exactly what ``db/user_jwt.py`` sends for a
+student's request (``iss=sapling-api``, ``role=authenticated``, 5-minute
 expiry), signed with ``SUPABASE_JWT_SIGNING_KEY``. Anyone holding it can read
 and write as that student through PostgREST until it expires, so it is printed
 to stdout for one curl and nowhere else.

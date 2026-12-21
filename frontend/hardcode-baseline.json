@@ -97,7 +97,7 @@
     "src/components/screens/Achievements.tsx::inline-style": 1,
     "src/components/screens/Achievements.tsx::tw-arbitrary": 3,
     "src/components/screens/Admin.tsx::color": 3,
-    "src/components/screens/Dashboard.tsx::tw-arbitrary": 7,
+    "src/components/screens/Dashboard.tsx::tw-arbitrary": 2,
     "src/components/screens/Gradebook/Course.tsx::tw-arbitrary": 20,
     "src/components/screens/Settings.tsx::color": 5,
     "src/components/screens/Settings.tsx::tw-arbitrary": 8,

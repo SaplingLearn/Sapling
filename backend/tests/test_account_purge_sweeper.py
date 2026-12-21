@@ -154,7 +154,6 @@ def test_the_kill_switch_stops_the_credential_sweep(monkeypatch, leftovers, leas
     """SAPLING_FLAG_CREDENTIAL_SWEEP=off: nothing is read, deleted or
     revoked, and no lease is taken; the purge itself is unaffected."""
     monkeypatch.setenv("SAPLING_FLAG_CREDENTIAL_SWEEP", "off")
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_LOCKS", "on")
     leftovers["owners"] = ["user_a"]
     scanned = []
     from services import account_credentials as ac
@@ -245,11 +244,11 @@ def test_a_pass_that_starts_stopped_sweeps_nothing(monkeypatch, claims, purged, 
     assert leftovers["removed"] == [] and claims["calls"] == []
 
 
-# ── one replica sweeps per pass (services/pg_lease.py, stateless_locks) ─────
+# ── one replica sweeps per pass (services/pg_lease.py) ──────────────────────
 
 
 @pytest.fixture
-def leases(monkeypatch):
+def leases(monkeypatch, pg_lease_db):
     """claim_lease/renew_lease/release_lease at db.connection.rpc (pg_lease's seam)."""
     import db.connection as dbconn
     from services import pg_lease
@@ -263,7 +262,6 @@ def leases(monkeypatch):
 
 
 def test_the_sweep_is_skipped_while_another_replica_holds_its_lease(monkeypatch, leases, leftovers):
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_LOCKS", "on")
     leftovers["owners"] = ["user_a"]
     leases.rows[sw.CREDENTIAL_SWEEP_LEASE_KEY] = ("other-replica", float("inf"))
 
@@ -272,7 +270,6 @@ def test_the_sweep_is_skipped_while_another_replica_holds_its_lease(monkeypatch,
 
 
 def test_the_sweep_holds_the_lease_while_it_runs_and_lets_it_go(monkeypatch, leases, leftovers):
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_LOCKS", "on")
     from services import account_credentials as ac
 
     leftovers["owners"] = ["user_a"]
@@ -291,17 +288,9 @@ def test_the_sweep_holds_the_lease_while_it_runs_and_lets_it_go(monkeypatch, lea
     assert claim[1]["p_key"] == sw.CREDENTIAL_SWEEP_LEASE_KEY
 
 
-def test_with_stateless_locks_off_every_replica_sweeps_and_no_lease_is_read(monkeypatch, leases, leftovers):
-    monkeypatch.delenv("SAPLING_FLAG_STATELESS_LOCKS", raising=False)
-    leftovers["owners"] = ["user_a"]
-    assert sw.sweep_leftover_credentials() == 1
-    assert leases.calls == []
-
-
 def test_an_unavailable_lease_store_still_sweeps(monkeypatch, leases, leftovers):
     # Fail open, like every pg_lease caller: the sweep is idempotent, so a
     # second replica sweeping is wasted work, never harm.
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_LOCKS", "on")
     leases.error = RuntimeError("db down")
     leftovers["owners"] = ["user_a"]
     assert sw.sweep_leftover_credentials() == 1
@@ -361,7 +350,7 @@ def test_the_rls_lockdown_lane_knows_the_rpc():
 def erasures(monkeypatch):
     """The reconciliation's two seams: the `users` read and the PostHog
     erasure. The `posthog_erasure_sweep` flag is on (as seeded)."""
-    from services import posthog_client
+    from services.observability import posthog_client
 
     monkeypatch.setenv("SAPLING_FLAG_POSTHOG_ERASURE_SWEEP", "on")
     state = {"rows": [], "selects": [], "sent": [], "fail": None}
@@ -435,7 +424,6 @@ def test_the_erasure_flag_is_registered_off_first_and_seeded_on():
 
 def test_the_kill_switch_stops_the_erasure_reconciliation(monkeypatch, erasures, leases):
     monkeypatch.setenv("SAPLING_FLAG_POSTHOG_ERASURE_SWEEP", "off")
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_LOCKS", "on")
     erasures["rows"] = [_deleted("user_a")]
 
     assert sw.reconcile_posthog_erasures() == 0
@@ -486,7 +474,6 @@ def test_a_pass_that_starts_stopped_reconciles_nothing(erasures):
 def test_the_reconciliation_is_skipped_while_another_replica_holds_its_lease(
     monkeypatch, leases, erasures,
 ):
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_LOCKS", "on")
     leases.rows[sw.POSTHOG_ERASURE_LEASE_KEY] = ("other-replica", float("inf"))
     erasures["rows"] = [_deleted("user_a")]
 
@@ -495,9 +482,8 @@ def test_the_reconciliation_is_skipped_while_another_replica_holds_its_lease(
 
 
 def test_the_reconciliation_holds_its_own_lease_and_lets_it_go(monkeypatch, leases, erasures):
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_LOCKS", "on")
     held_during: list[bool] = []
-    from services import posthog_client
+    from services.observability import posthog_client
 
     monkeypatch.setattr(posthog_client, "reconcile_erasures",
                         lambda ids: held_during.append(
@@ -516,7 +502,6 @@ def test_the_reconciliation_holds_its_own_lease_and_lets_it_go(monkeypatch, leas
 def test_an_unavailable_lease_store_still_reconciles(monkeypatch, leases, erasures):
     # Fail open, like every pg_lease caller: re-deleting an already-erased
     # person costs a 400, so duplicate work is the only cost.
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_LOCKS", "on")
     leases.error = RuntimeError("db down")
     erasures["rows"] = [_deleted("user_a")]
     assert sw.reconcile_posthog_erasures() == 1

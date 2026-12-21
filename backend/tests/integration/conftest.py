@@ -29,7 +29,7 @@ if _RUN:
     from dotenv import load_dotenv
     load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=True)
 
-#: The local Supabase stack's PUBLIC demo values (#115, db_user_scope=enforce):
+#: The local Supabase stack's PUBLIC demo values (#115: every request runs as the student):
 #: the anon key every `supabase start` ships, and the CLI's default HS256 JWT
 #: secret as an oct JWK (both local keys are signed with it). Defaults only —
 #: a value already in the env (or .env, loaded above) wins — and only against

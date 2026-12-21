@@ -4,7 +4,7 @@
  *
  *  1. K05 — "Learn X" on the Tutor home (ChatHome's `concept` suggestion), a
  *     map concept's Learn link (`/learn?topic=X&concept=<node id>&course=…`,
- *     learnHrefForNode) and the Dashboard's Learn next open New plan with X
+ *     learnHrefForNode) open New plan with X
  *     picked ("My own pick"): nothing is started until the plan is made. A
  *     note's Send to tutor starts a CHAT whose first message is the note's.
  *
@@ -122,24 +122,6 @@ test.describe("Tutor: a session on what the student chose", () => {
       await expect(first).toContainText("Bit tricks");
       const [row] = await queryRaw("SELECT plan_id FROM sessions WHERE id = $1", [id]);
       expect(row.plan_id).toBeNull();
-    } finally {
-      await context.close();
-    }
-  });
-
-  test("K05: the Dashboard's Learn next opens New plan with the recommended concept picked", async ({ browser }) => {
-    const { context, page } = await signIn(browser);
-    try {
-      await page.addInitScript(() => localStorage.setItem("sapling_layout", "topnav")); // the card's layout
-      await page.goto("/dashboard");
-      const item = page.getByTestId("dashboard-learn-next-item").first();
-      await expect(item).toBeVisible();
-      const id = await item.getAttribute("data-node-id");
-      expect(id, "a recommendation names its concept").toBeTruthy();
-      const toLearn = page.waitForURL(/\/learn\?/, { timeout: 30_000 });
-      await item.click();
-      await toLearn;
-      await expectNewPlanOn(page, id!);
     } finally {
       await context.close();
     }

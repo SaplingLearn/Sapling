@@ -344,6 +344,4 @@ class TestCourseContextOffering:
                 data={"course_id": "c-1", "user_id": "u1"},
             )
         assert r.status_code == 200
-        # #116: the uploader rides along, so the jobs_queue flag resolves
-        # for the student who triggered the refresh.
-        refresh.assert_called_once_with("off-7", user_id="u1")
+        refresh.assert_called_once_with("off-7")

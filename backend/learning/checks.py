@@ -67,7 +67,6 @@ from learning.check_holds import (
     KEY_AUDIT_WRONG,
     KEY_DISPUTED,
     KEY_HOLD_FLAGS,
-    KEY_UNCORROBORATED,
     KEY_UNSOLVED,
     PROVENANCE_FLAGS,
     REPORTS_THRESHOLD,

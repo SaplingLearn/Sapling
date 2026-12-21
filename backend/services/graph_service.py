@@ -813,8 +813,7 @@ def _refresh_course_context(offering_id: str, user_id: str) -> None:
     from services import course_context_service
 
     try:
-        # inline, or a queued job when `jobs_queue` is on for the student (#116)
-        course_context_service.refresh_course_context(offering_id, user_id=user_id)
+        course_context_service.refresh_course_context(offering_id)
     except Exception:
         logger.warning(
             "graph: course-context refresh failed offering=%s user=%s "
@@ -1787,7 +1786,7 @@ def _refresh_touched_course_contexts(user_id: str, touched_courses: set) -> None
     for cid in touched_courses:
         for offering_id in academics.user_offering_ids_for_course(user_id, cid):
             try:
-                course_context_service.refresh_course_context(offering_id, user_id=user_id)
+                course_context_service.refresh_course_context(offering_id)
             except Exception:
                 logger.warning(
                     "graph: course-context refresh failed after graph update "

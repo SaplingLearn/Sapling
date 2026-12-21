@@ -5,10 +5,11 @@ says nothing about a `session_id` in the same request. Any route that
 takes a tutor session id from the client answers "is this the caller's
 session?" here, before it reads, decrypts or writes anything keyed on it.
 
-PENDING_SESSIONS lives here (not in routes/learn.py) so non-tutor routes
+The pending store lives here (not in routes/learn.py) so non-tutor routes
 can apply the same rule without importing a router module. A session is
 pending between start-session and the first chat turn: it has no
-`sessions` row yet, only this in-process record of who started it.
+`sessions` row yet, only a ``tutor_pending_sessions`` row saying who started
+it.
 
 Lifecycle (#761):
 
@@ -16,42 +17,31 @@ Lifecycle (#761):
        |                                                  (ended_at set;
        +--end / delete / TTL / size cap--> gone            turns -> 409)
 
-A pending entry is bounded in time and count (``stash_pending``): it holds a
-plaintext greeting in process memory, and a session nobody chats in must not
-live for the life of the worker. A discard (end-session or delete) leaves a
-short-lived tombstone, so a turn that passed its ownership check just before
-the discard answers 409/404 instead of carrying on as if the session row
-existed.
+A pending entry is bounded in time and count (the store's TTL and cap): it
+holds a greeting, and a session nobody chats in must not live forever. A
+discard (end-session or delete) leaves a short-lived tombstone, so a turn that
+passed its ownership check just before the discard answers 409/404 instead of
+carrying on as if the session row existed.
 
-Two replicas (#117): process memory is invisible to the other replica, so a
-session started on one 404s on the other and an end/delete there does not
-stop it. With the ``stateless_tutor_sessions`` flag on (global, default off)
-new pending sessions and tombstones live in the service-only
-``tutor_pending_sessions`` table instead (migration
-20261109024225_tutor_pending_sessions.sql): the first turn materialises in
-ONE transaction (``materialize_tutor_session``), so the per-process lock is
-not needed there, and a discard is one atomic call
-(``discard_tutor_session``). The same TTLs and cap apply, across replicas.
-An entry is looked up where it was stashed: memory first (a session started
-before the flag went on finishes there), then the table when the flag is on.
-Flag off = the in-memory store exactly as before; no table is touched.
+Every replica shares the store (#117; the ``stateless_tutor_sessions``
+rollout flag graduated, Trov ticket 199): pending sessions and tombstones live
+in the service-only ``tutor_pending_sessions`` table (migration
+20261109024225_tutor_pending_sessions.sql), so a session started on one
+replica can be continued, ended or deleted on another. The first turn
+materialises in ONE transaction (``materialize_tutor_session``) and a discard
+is one atomic call (``discard_tutor_session``).
 
 Learning-loop sessions (routes/learn_loop.py) use the same store: their
 pending payload also carries the loop document the session starts with
 (``loop_state``, the ``sessions.loop_state`` format; migration
 20261111030007_tutor_pending_loop_state.sql), which materialisation writes
 onto the row. The loop's first write materialises through
-``services/tutor/pending.py::_consume_pending`` (which, flag on, calls
-``materialize_tutor_session`` for a session not pending here) and its close of
-a never-answered session claims the payload with :func:`claim_pending`.
+``services/tutor/pending.py::_consume_pending`` (``materialize_tutor_session``)
+and its close of a never-answered session claims the payload with
+:func:`claim_pending`.
 """
 from __future__ import annotations
 
-import asyncio
-import threading
-import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
@@ -62,18 +52,13 @@ from db.scope import runs_as_service
 from services.encryption import bind, decrypt_if_present, encrypt_if_present
 from services.session_modes import NOT_REVIEW, REVIEW_MODE
 
-# Maps session_id -> pending payload (cleared on first chat, end-session
-# discard, delete, or eviction by ``stash_pending``). Write it through
-# ``stash_pending`` so the TTL/size bound holds; reads may use it directly.
-PENDING_SESSIONS: dict[str, dict] = {}
-
 SESSION_NOT_FOUND = "Session not found"
 
 #: A pending session nobody chatted in for this long is dropped on the next
 #: stash. Long enough for a tab left open over a lecture; short enough that a
-#: greeting doesn't sit in memory for the life of the worker.
+#: greeting doesn't sit in the store forever.
 PENDING_TTL_SECONDS = 12 * 60 * 60
-#: Hard cap on pending entries (and on tombstones) per process; oldest go first.
+#: Hard cap on pending entries (and on tombstones); oldest go first.
 PENDING_MAX_ENTRIES = 2000
 #: How long a discard is remembered. Covers any turn already in flight (an
 #: agent turn is bounded well under this) without growing without bound.
@@ -87,51 +72,13 @@ SESSION_ENDED_MESSAGE = (
     "This tutoring session has ended. Start a new session to keep learning."
 )
 
-# Stamped on each payload by ``stash_pending``; private, never sent anywhere.
-_STASHED_AT = "_stashed_at"
+# ── The Postgres store ──────────────────────────────────────────────────────
 
-# session_id -> (user_id, reason, discarded_at). reason: "ended" | "deleted".
-_DISCARDED: dict[str, tuple[str, str, float]] = {}
-_STATE_GUARD = threading.Lock()
-
-
-def _now() -> float:
-    """Module-level clock so tests can move time."""
-    return time.monotonic()
-
-
-# ── Postgres store (flag `stateless_tutor_sessions` on) ─────────────────────
-
-FLAG_KEY = "stateless_tutor_sessions"
 STORE_TABLE = "tutor_pending_sessions"
 _STORE_COLS = (
     "session_id,user_id,state,mode,topic,course_id,offering_id,"
     "use_shared_context,assistant_reply,stashed_at,discarded_at,loop_state"
 )
-
-
-def stored() -> bool:
-    """Whether new pending sessions go to the table. Fails closed (memory)."""
-    try:
-        from services.feature_flags import flag_on
-
-        return flag_on(FLAG_KEY, None)
-    except Exception:
-        return False
-
-
-async def astored() -> bool:
-    """:func:`stored` without a blocking read on the loop: the cached flag
-    snapshot when it can answer, else one hop to a worker thread."""
-    try:
-        from services.feature_flags import cached_explain
-
-        res = cached_explain(FLAG_KEY, None)
-    except Exception:
-        res = None
-    if res is not None:
-        return res.variant == "on"
-    return await asyncio.to_thread(stored)
 
 
 def _within(ts: str | None, seconds: int) -> bool:
@@ -277,7 +224,7 @@ def _materialize_params(session_id: str, user_id: str) -> dict:
 
 @runs_as_service
 async def amaterialize_stored(session_id: str, user_id: str) -> bool:
-    """The first turn of a table-held pending session, in one call (flag on).
+    """The first turn of a pending session, in one call.
 
     True when THIS call wrote the ``sessions`` row and the greeting (it logs
     ``session.started``); False when the session is not pending (never was,
@@ -324,28 +271,23 @@ def _materialized(rows, session_id: str, user_id: str) -> bool:
     return True
 
 
-# ── The store API (memory, or the table with the flag on) ───────────────────
+# ── The store API ───────────────────────────────────────────────────────────
 
 def get_pending(session_id: str | None) -> dict | None:
     """``session_id``'s live pending payload, or None."""
-    pending = PENDING_SESSIONS.get(session_id) if session_id else None
-    if pending is None and session_id and stored():
-        pending = _view(_store_row(session_id))[0]
-    return pending
+    return _view(_store_row(session_id))[0] if session_id else None
 
 
 async def aget_pending(session_id: str | None) -> dict | None:
     """:func:`get_pending` over the async seam."""
-    pending = PENDING_SESSIONS.get(session_id) if session_id else None
-    if pending is None and session_id and await astored():
-        pending = _view(await _astore_row(session_id))[0]
-    return pending
+    return _view(await _astore_row(session_id))[0] if session_id else None
 
 
 def row_may_exist(pending: dict | None) -> bool:
     """True when the session has (or may have) a ``sessions`` row: it is not
-    pending at all, or materialisation already attempted the row write."""
-    return pending is None or bool(pending.get("_row_may_exist"))
+    pending (a pending row in the store never has one; materialisation
+    writes the row and drops the pending one in one transaction)."""
+    return pending is None
 
 
 def discard_if_pending(
@@ -357,34 +299,16 @@ def discard_if_pending(
     ownership check must not write into the deleted row). A popped payload
     without ``row_may_exist`` means there is no ``sessions`` row to act on.
     """
-    if session_id in PENDING_SESSIONS:
-        # Under the lock so a concurrent first turn can't insert the row
-        # after the entry is dropped.
-        with materialization_lock(session_id):
-            return discard_pending(session_id, user_id=user_id, reason=reason)
-    if stored():
-        # Atomic in the table; a pending row there never has a sessions row.
-        was = _store_discard(session_id, user_id, reason, only_if_pending=not always)
-        return {} if was else None
-    if always:
-        discard_pending(session_id, user_id=user_id, reason=reason)
-    return None
+    # Atomic in the table; a pending row there never has a sessions row.
+    was = _store_discard(session_id, user_id, reason, only_if_pending=not always)
+    return {} if was else None
 
 
 def rename_pending(session_id: str, topic: str) -> bool:
     """Rename a pending session's stored topic, for the row a later
     materialisation writes. True when that is all there is to rename (no
     ``sessions`` row can exist yet); False to rename the real row."""
-    if session_id in PENDING_SESSIONS:
-        with materialization_lock(session_id):
-            pending = PENDING_SESSIONS.get(session_id)
-            if pending is not None:
-                pending["topic"] = topic
-                # An earlier attempt may already have written the row (the
-                # retry's upsert won't overwrite it): rename that too.
-                return not row_may_exist(pending)
-        return False  # it materialised while we waited: rename the real row
-    return stored() and _store_rename(session_id, topic)
+    return _store_rename(session_id, topic)
 
 
 @runs_as_service
@@ -426,22 +350,12 @@ def claim_pending(session_id: str, user_id: str) -> dict | None:
     (:func:`release_claim_tombstone`, after which the stored close is the
     durable guard: the loop refuses every turn on a closed session). So either
     order of a close racing the session's first turn is safe: a turn that
-    materialises first holds the materialisation lock (memory) or wins the row
-    (table), and the close then finds nothing pending and acts on the row; a
+    materialises first wins the row, and the close then finds nothing pending
+    and acts on the row; a
     close that wins tombstones it, and the turn — even one already past its
     ownership check — answers 409 (ended) instead of writing into, or 404ing
-    on, a session whose row does not exist yet. The table path takes the
-    payload and leaves the tombstone in one locked statement."""
-    if session_id in PENDING_SESSIONS:
-        with materialization_lock(session_id):
-            pending = PENDING_SESSIONS.get(session_id)
-            if pending is None:
-                return None
-            if pending.get("user_id") != user_id:
-                raise HTTPException(status_code=404, detail=SESSION_NOT_FOUND)
-            return discard_pending(session_id, user_id=user_id, reason="ended")
-    if not stored():
-        return None
+    on, a session whose row does not exist yet. The store takes the payload
+    and leaves the tombstone in one locked statement."""
     claimed = _store_claim(session_id, user_id)
     if claimed is None and (other := _view(_store_row(session_id))[0]) is not None:
         if other.get("user_id") != user_id:
@@ -454,72 +368,16 @@ def release_claim_tombstone(session_id: str, user_id: str) -> None:
     stored the session's row (its close, phase ``close``): from then on the
     row is the guard, not a 10-minute tombstone that would refuse, then later
     allow, the same turns depending on the clock."""
-    with _STATE_GUARD:
-        t = _DISCARDED.get(session_id)
-        if t is not None and t[0] == user_id and t[1] == "ended":
-            del _DISCARDED[session_id]
-    if stored():
-        _store_release(session_id, user_id)
+    _store_release(session_id, user_id)
 
 
 def stash_pending(session_id: str, payload: dict) -> None:
-    """Record a freshly started session as pending, enforcing the bounds
-    (in the table with the flag on; :func:`astash_pending` from the loop).
-
-    Expired entries (older than ``PENDING_TTL_SECONDS``) are dropped, then the
-    oldest are evicted until there is room under ``PENDING_MAX_ENTRIES``. Dicts
-    keep insertion order, so "oldest" is the front of the dict. An evicted
-    session answers 404 on its first turn, like any unknown id.
-    """
-    if stored():
-        _store_stash(session_id, payload)
-        return
-    now = _now()
-    with _STATE_GUARD:
-        cutoff = now - PENDING_TTL_SECONDS
-        # Snapshot first: other threads pop entries without this guard (the
-        # pops are atomic), and iterating the live dict would race them.
-        for sid in [
-            sid for sid, p in list(PENDING_SESSIONS.items())
-            if p.get(_STASHED_AT, now) < cutoff
-        ]:
-            PENDING_SESSIONS.pop(sid, None)
-        overflow = len(PENDING_SESSIONS) - PENDING_MAX_ENTRIES + 1
-        if overflow > 0:
-            for sid in list(PENDING_SESSIONS)[:overflow]:
-                PENDING_SESSIONS.pop(sid, None)
-        PENDING_SESSIONS[session_id] = {**payload, _STASHED_AT: now}
-
-
-def discard_pending(session_id: str, *, user_id: str, reason: str) -> dict | None:
-    """Pop ``session_id``'s pending entry and leave a tombstone saying why
-    (``"ended"`` or ``"deleted"``). Returns the popped payload, or None.
-
-    Callers hold ``materialization_lock(session_id)``. The tombstone is left
-    even when there was nothing to pop: a session that materialised while the
-    caller waited is still being ended or deleted, and a turn that already
-    passed its ownership check must not write into it.
-    """
-    now = _now()
-    with _STATE_GUARD:
-        popped = PENDING_SESSIONS.pop(session_id, None)
-        cutoff = now - DISCARD_TOMBSTONE_TTL_SECONDS
-        for sid in [sid for sid, t in _DISCARDED.items() if t[2] < cutoff]:
-            del _DISCARDED[sid]
-        _DISCARDED.pop(session_id, None)  # re-insert at the back
-        while len(_DISCARDED) >= PENDING_MAX_ENTRIES:
-            del _DISCARDED[next(iter(_DISCARDED))]
-        _DISCARDED[session_id] = (user_id, reason, now)
-    return popped
-
-
-def _memory_discarded_reason(session_id: str, user_id: str | None) -> str | None:
-    t = _DISCARDED.get(session_id)
-    if t is None or t[2] < _now() - DISCARD_TOMBSTONE_TTL_SECONDS:
-        return None
-    if user_id is not None and t[0] != user_id:
-        return None
-    return t[1]
+    """Record a freshly started session as pending. The store enforces the
+    bounds: expired entries (older than ``PENDING_TTL_SECONDS``) are dropped,
+    then the oldest are evicted until there is room under
+    ``PENDING_MAX_ENTRIES``. An evicted session answers 404 on its first
+    turn, like any unknown id."""
+    _store_stash(session_id, payload)
 
 
 def discarded_reason(session_id: str | None, user_id: str | None = None) -> str | None:
@@ -527,20 +385,14 @@ def discarded_reason(session_id: str | None, user_id: str | None = None) -> str 
     tombstone TTL (by ``user_id``, when one is given), else None."""
     if not session_id:
         return None
-    reason = _memory_discarded_reason(session_id, user_id)
-    if reason is None and session_id not in PENDING_SESSIONS and stored():
-        reason = _view(_store_row(session_id), user_id)[1]
-    return reason
+    return _view(_store_row(session_id), user_id)[1]
 
 
 async def adiscarded_reason(session_id: str | None, user_id: str | None = None) -> str | None:
     """:func:`discarded_reason` over the async seam."""
     if not session_id:
         return None
-    reason = _memory_discarded_reason(session_id, user_id)
-    if reason is None and session_id not in PENDING_SESSIONS and await astored():
-        reason = _view(await _astore_row(session_id), user_id)[1]
-    return reason
+    return _view(await _astore_row(session_id), user_id)[1]
 
 
 def session_ended_error() -> HTTPException:
@@ -562,29 +414,13 @@ def raise_if_discarded(session_id: str | None, user_id: str | None = None) -> No
     _raise_for(discarded_reason(session_id, user_id))
 
 
-def raise_if_discarded_here(session_id: str | None, user_id: str | None = None) -> None:
-    """:func:`raise_if_discarded` for THIS process's tombstones only: no I/O,
-    so a caller can run it first whichever store the flag picks (a session
-    pending in memory when the flag went on is ended in memory)."""
-    if session_id:
-        _raise_for(_memory_discarded_reason(session_id, user_id))
-
-
 async def araise_if_discarded(session_id: str | None, user_id: str | None = None) -> None:
     """:func:`raise_if_discarded` for event-loop callers (#117 wave 3)."""
     _raise_for(await adiscarded_reason(session_id, user_id))
 
 
-
-
-
-
-
-
-
-
 async def aowned_live_row(session_id: str, user_id: str) -> bool:
-    """With the flag on, the learning loop's split turn entry
+    """The learning loop's split turn entry
     (services/tutor/pending.py::_require_turn_session, spec §13 A149): True
     when the session has a `sessions` row, after a 404 unless it is
     `user_id`'s; False when it has none (the caller then checks the store).
@@ -600,50 +436,12 @@ async def aowned_live_row(session_id: str, user_id: str) -> bool:
     return True
 
 
-
-
-# Per-session locks serialising every pending -> materialised/discarded
-# transition. PENDING_SESSIONS is a plain module dict, so it is per-process:
-# a pending session is only ever visible to the worker that started it, and a
-# per-process lock is exactly the right scope (no cross-worker locking).
-# Each entry is [lock, holders]; it exists only while some request holds or
-# waits on it, so the registry is bounded by in-flight requests.
-_MATERIALIZATION_LOCKS: dict[str, list] = {}
-_MATERIALIZATION_LOCKS_GUARD = threading.Lock()
-
-
-@contextmanager
-def materialization_lock(session_id: str) -> Iterator[None]:
-    """Hold ``session_id``'s materialisation lock for the ``with`` body.
-
-    Sync tutor routes run in FastAPI's threadpool, so two requests for one
-    pending session can overlap. Whoever holds this lock is the only one
-    allowed to read-then-act on that session's PENDING_SESSIONS entry; the
-    others wait, then re-check. The entry is dropped when the last holder or
-    waiter leaves, including on an exception.
-    """
-    with _MATERIALIZATION_LOCKS_GUARD:
-        entry = _MATERIALIZATION_LOCKS.get(session_id)
-        if entry is None:
-            entry = _MATERIALIZATION_LOCKS[session_id] = [threading.Lock(), 0]
-        entry[1] += 1
-    try:
-        with entry[0]:
-            yield
-    finally:
-        with _MATERIALIZATION_LOCKS_GUARD:
-            entry[1] -= 1
-            if entry[1] == 0:
-                del _MATERIALIZATION_LOCKS[session_id]
-
-
 def session_owned_by(
     session_id: str | None, user_id: str | None, *, allow_pending: bool = True
 ) -> bool:
     """True only if ``session_id`` is ``user_id``'s tutor session.
 
-    A pending session counts only when PENDING_SESSIONS recorded the same
-    user, and only with ``allow_pending`` (a caller that needs a real
+    A pending session counts only when the store recorded the same user, and only with ``allow_pending`` (a caller that needs a real
     ``sessions`` row, e.g. for a foreign key, passes False). A NULL owner
     or an empty caller id never matches.
     """

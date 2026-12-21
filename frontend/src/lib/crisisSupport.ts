@@ -7,7 +7,7 @@
  * was recorded. A notes action whose NOTE matched answers with its normal
  * result and the card ALONGSIDE it (`crisis_support_alongside: true`), and an
  * error answer it gives (a 429) carries the card in its body. Every string
- * in the payload comes from backend/services/crisis_support_copy.py — the
+ * in the payload comes from backend/services/crisis/support_copy.py — the
  * card has no copy of its own, so that file is the one place the wording
  * lives.
  */

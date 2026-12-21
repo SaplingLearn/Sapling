@@ -893,7 +893,7 @@ def test_the_opener_carries_the_mark_into_the_lazy_session(gate_on, seams):
     session's first teach turn (A99) — carries the concept's mark into the
     lazy session. A121's probe-phase opener is a template: it runs no model
     and assembles no context, so it never retrieves."""
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
     from tests.test_quiz_ask_session import _opener
 
     seams.blocks.side_effect = _failing_retrieval

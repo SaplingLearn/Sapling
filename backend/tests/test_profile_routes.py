@@ -1444,8 +1444,6 @@ class TestShareClassContextToggleRefresh:
         # TestClient runs BackgroundTasks after the response: one refresh per
         # distinct offering.
         assert sorted(c.args[0] for c in refresh.call_args_list) == ["off-1", "off-2"]
-        # #116: resolved for the student who flipped the toggle.
-        assert {c.kwargs.get("user_id") for c in refresh.call_args_list} == {USER_ID}
 
     def test_toggling_share_class_context_resyncs_chunk_visibility(self):
         """#629: the toggle also has to reach rows already in `course_chunks`.

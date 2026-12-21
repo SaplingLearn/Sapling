@@ -256,7 +256,7 @@ class TestUploadWorkersTreatDocumentAsData:
         from agents import document as dp
         from agents.deps import SaplingDeps
         from agents.syllabus_extraction import SyllabusAssignments
-        from tests.test_document_upload_jobs import _agent_patches
+        from tests.test_document_pipeline import _agent_patches
 
         deps = SaplingDeps(user_id="u1", course_id="c1", supabase=None, request_id="r1")
         patches = list(_agent_patches(is_syllabus=True)) + [patch(

@@ -8,7 +8,12 @@
 import { getRecommendations } from "@/lib/api";
 import { recommendationsFromNext } from "@/lib/learnerNext";
 import { getStudyNext, type StudyNext } from "@/lib/studyApi";
-import type { Recommendation } from "./LearnNextCard";
+
+/** One Learn-next row: a learner-next concept from `GET /api/study/{id}/next`
+ *  (W8.7), or graph `/recommendations` when that read failed. `node_id` and
+ *  `course_id` name the concept (#866 K05); an older server / legacy row may
+ *  send neither. */
+export type Recommendation = { concept_name: string; reason?: string; node_id?: string | null; course_id?: string | null };
 
 export type LearnNext = {
   recommendations: Recommendation[];
