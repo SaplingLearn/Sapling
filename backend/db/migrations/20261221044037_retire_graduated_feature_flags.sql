@@ -19,6 +19,8 @@
 --                              tutor_pending_sessions.
 --   mcp_connect                shipped: the Sapling MCP (Claude connector)
 --                              is open to every student.
+--   rag_term_preference        shipped: retrieval always serves the
+--                              reader's own term first.
 --
 -- The rules go first (feature_flag_targets also cascades on the flag's key).
 -- Every key here is unregistered, so no resolution changes. Running it again
@@ -30,12 +32,14 @@ DELETE FROM public.feature_flag_targets WHERE flag_key IN (
     'stateless_rate_limit',
     'stateless_locks',
     'stateless_tutor_sessions',
-    'mcp_connect'
+    'mcp_connect',
+    'rag_term_preference'
 );
 DELETE FROM public.feature_flags WHERE key IN (
     'async_db_client',
     'stateless_rate_limit',
     'stateless_locks',
     'stateless_tutor_sessions',
-    'mcp_connect'
+    'mcp_connect',
+    'rag_term_preference'
 );

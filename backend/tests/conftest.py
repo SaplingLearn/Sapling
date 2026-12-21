@@ -335,9 +335,6 @@ def _llm_budget_off(request, monkeypatch):
         return
     monkeypatch.setenv("SAPLING_FLAG_LLM_BUDGET", "off")
     monkeypatch.setenv("SAPLING_FLAG_LLM_OUTAGE_DRILL", "off")
-    # `rag_term_preference` likewise: read on a retrieval that named its
-    # reader. tests/test_rag_term_preference.py turns it on per test.
-    monkeypatch.setenv("SAPLING_FLAG_RAG_TERM_PREFERENCE", "off")
     # `embedding_cache` (#1087) likewise: read on every real-mode indexing
     # pass. tests/test_embedding_cache.py turns it on per test.
     monkeypatch.setenv("SAPLING_FLAG_EMBEDDING_CACHE", "off")
@@ -385,6 +382,31 @@ def _tutor_session_reads_follow_learn_table(monkeypatch):
     from services.tutor import messages as tutor_messages
 
     monkeypatch.setattr(tutor_sessions, "table", lambda name: tutor_messages.table(name))
+    yield
+
+
+@pytest.fixture
+def term_affinity_db():
+    """Opt a test into retrieval's own-term ordering read
+    (`_term_affinity_unasked` otherwise answers it with nothing)."""
+    from services import rag_service
+
+    return rag_service
+
+
+@pytest.fixture(autouse=True)
+def _term_affinity_unasked(request, monkeypatch):
+    """Trov 199: every retrieval that names its reader asks
+    `chunk_term_affinity()` how each candidate relates to the reader's term.
+    The hermetic suite fakes `match_course_chunks` per test, so here that
+    second read answers "nothing to reorder" without an rpc (no extra call on
+    a test's fake, the similarity order kept). tests/test_rag_term_preference.py
+    asks for `term_affinity_db`."""
+    from services import rag_service
+
+    if not (_db_opt_in(request) or "term_affinity_db" in request.fixturenames):
+        monkeypatch.setattr(rag_service, "_term_affinity", lambda *_a, **_k: {})
+    rag_service.reset_term_affinity_backoff()
     yield
 
 

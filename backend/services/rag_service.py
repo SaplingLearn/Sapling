@@ -608,8 +608,6 @@ def cap_per_uploader(
     return out
 
 
-#: Flag: serve the reader's own term first (services/feature_flags.py).
-TERM_PREFERENCE_FLAG = "rag_term_preference"
 #: The affinity read is an extra round trip on every retrieval, so it is
 #: bounded well under the client default; past it the order stays as ranked.
 TERM_AFFINITY_TIMEOUT_S = 2.0
@@ -656,17 +654,15 @@ def prefer_reader_term(rows: list[dict], *, reader_id: str | None) -> list[dict]
     row is still returned, and the caller's cap and top-k decide what is
     served.
 
-    Off (the `rag_term_preference` flag, or no reader) this returns ``rows``
-    untouched and makes no call. Any failure, the flag read included, logs one
-    WARNING per outage and returns ``rows`` untouched: retrieval never fails
-    or reorders on a guess because of it.
+    With no reader this returns ``rows`` untouched and makes no call (the
+    `rag_term_preference` rollout flag graduated, Trov ticket 199). Any
+    failure logs one WARNING per outage and returns ``rows`` untouched:
+    retrieval never fails or reorders on a guess because of it.
     """
     global _term_affinity_down_until
     if not reader_id or len(rows) < 2:
         return rows
     try:
-        if not flag_on(TERM_PREFERENCE_FLAG, reader_id):
-            return rows
         if time.monotonic() < _term_affinity_down_until:
             return rows
         ids = [r["id"] for r in rows if isinstance(r.get("id"), str) and r["id"]]
@@ -759,9 +755,8 @@ def retrieve_chunks_detailed(
         if owner is not None:
             mine = _own_chunk_ids([r["id"] for r in kept if r.get("id")], owner)
             kept = [r for r in kept if r.get("id") in mine]
-        # Own term first (flag `rag_term_preference`), BEFORE the cap and the
-        # top-k cut, so another term's rows only fill the slots the reader's
-        # own term leaves. Off: no call, same order.
+        # Own term first, BEFORE the cap and the top-k cut, so another term's
+        # rows only fill the slots the reader's own term leaves.
         kept = prefer_reader_term(kept, reader_id=user_id)
         kept = cap_per_uploader(kept, reader_id=user_id, k=k)
         # The single decrypt boundary for retrieval (#484). Every consumer —
