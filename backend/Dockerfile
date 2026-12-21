@@ -2,27 +2,26 @@
 # python-version: the lock is compiled for this Python and installed here with
 # --require-hashes (tests/test_docker_lock_install.py checks all three agree).
 #
-# Three images from one file (#116, docs/architecture-hardening-plan.md phase 2):
+# Two images from one file (#116, docs/architecture-hardening-plan.md phase 2):
 #
 #   api     FastAPI only. requirements.lock, hash-checked: no torch, Docling,
 #           transformers or Chromium (tests/test_api_image_imports.py proves the
-#           app imports and starts without them).
-#   worker  `python -m worker`: the api's packages plus requirements-worker.txt
-#           (the OCR stack, CPU torch) and Chromium for BU SSO.
-#   full    the worker image with the API's command: what Railway has always
-#           built, and STILL THE DEFAULT. The api image is only safe to serve
-#           once nothing on the API's request path needs OCR or Chromium, i.e.
-#           `jobs_queue` is on for everyone and the upload pipeline runs in the
-#           worker (docs/deploy/railway.md, "Cut-over order").
+#           app imports and starts without them). NOT servable: uploads (OCR)
+#           and the Gradescope BU SSO login (Chromium) run in the API's own
+#           request path, and the job queue that would have moved them off it
+#           was dropped on 2026-12-20.
+#   full    the API's command on the heavy image: the api's packages plus
+#           requirements-worker.txt (the OCR stack, CPU torch) and Chromium for
+#           BU SSO. What Railway has always built, and THE DEFAULT.
 #
-# Choosing one: `docker build --target api|worker|full backend`, or (Railway,
+# Choosing one: `docker build --target api|full backend`, or (Railway,
 # which has no build-target setting) the SAPLING_IMAGE_TARGET build argument,
 # which the last stage below resolves. Railway passes a service variable of that
 # name to the build because it is declared as an ARG here. Unset OR EMPTY =
 # `full` (the last FROM uses `${...:-full}`: a service variable set to "" must
 # not resolve to `FROM ` and fail, or worse, to some other image). Any other
-# value than api|worker|full fails the build in the `target-check` stage with
-# a message naming the three.
+# value than api|full fails the build in the `target-check` stage with a
+# message naming the two.
 ARG SAPLING_IMAGE_TARGET=full
 
 # ── target-check: refuse an unknown SAPLING_IMAGE_TARGET early ───────────────
@@ -33,8 +32,8 @@ FROM python:3.13.18-slim AS target-check
 ARG SAPLING_IMAGE_TARGET
 RUN target="${SAPLING_IMAGE_TARGET:-full}"; \
     case "$target" in \
-      api|worker|full) echo "$target" > /sapling-image-target ;; \
-      *) echo "SAPLING_IMAGE_TARGET='$target' is not a backend image target: use api, worker or full (or leave it unset for full)." >&2; exit 1 ;; \
+      api|full) echo "$target" > /sapling-image-target ;; \
+      *) echo "SAPLING_IMAGE_TARGET='$target' is not a backend image target: use api or full (or leave it unset for full)." >&2; exit 1 ;; \
     esac
 
 # ── api ──────────────────────────────────────────────────────────────────────
@@ -67,7 +66,7 @@ EXPOSE 5000
 
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "5000"]
 
-# ── heavy: everything the worker needs (base of `worker` and `full`) ─────────
+# ── heavy: the OCR stack and Chromium (the base of `full`) ───────────────────
 FROM python:3.13.18-slim AS heavy
 
 # tesseract needed by pytesseract (legacy OCR fallback);
@@ -161,12 +160,6 @@ RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin sapling
 USER sapling
 
 EXPOSE 5000
-
-# ── worker ───────────────────────────────────────────────────────────────────
-# No port, no healthcheck: it serves nothing (worker/__main__.py).
-FROM heavy AS worker
-
-CMD ["python", "-m", "worker"]
 
 # ── full: today's image (the API's command on the heavy image) ───────────────
 FROM heavy AS full

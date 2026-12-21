@@ -1,10 +1,11 @@
-"""The API image boots without the worker-only dependencies (#116, phase 2).
+"""The API image boots without the OCR-stack dependencies (#116, phase 2).
 
 The Dockerfile's `api` target installs requirements.txt under the lock's
 constraints and nothing else: no torch, no Docling, no transformers, no
-Chromium. Only the `worker` (and, until the cut-over, the default `full`)
-target carries those (requirements-worker.txt). This test proves the API
-process does not need them to import or to start serving.
+Chromium. Only the default `full` target carries those
+(requirements-worker.txt). This test proves the API process does not need them
+to import or to start serving (the OCR stack stays an optional, lazily
+imported dependency).
 
 It runs in a fresh interpreter with a `sys.meta_path` blocker installed before
 anything is imported. The blocker refuses:
