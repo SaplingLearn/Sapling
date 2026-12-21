@@ -114,8 +114,7 @@ const HANDLER_VARIABLES = [
   "POSTHOG_PROJECT_ID",
   "POSTHOG_PERSONAL_API_KEY",
   "POSTHOG_DISABLED",
-  // services/feature_flags.py: the same snapshot/roles TTLs as the API
-  // (VERSION_CHECK_S arrives with the stateless-flags change above this one)
+  // services/feature_flags.py: the same snapshot/roles/version TTLs as the API
   "FEATURE_FLAGS_SNAPSHOT_TTL_S",
   "FEATURE_FLAGS_ROLES_TTL_S",
   "FEATURE_FLAGS_VERSION_CHECK_S",
@@ -144,13 +143,11 @@ const HANDLER_VARIABLES = [
   "ORIGINALS_R2_BUCKET",
 ];
 
-/** Every server-side flag's env kill switch (services/feature_flags.py
- * REGISTRY, `SAPLING_FLAG_<KEY>`): a switch thrown on the API must hold in
- * the worker too, or the queue keeps doing what the API was told to stop.
- * The nav `hide_*` flags are frontend-only and left out. Includes the flags
- * the stack above this branch adds (llm_budget, llm_outage_drill,
- * async_db_client, stateless_rate_limit, stateless_locks), so it is right at
- * every step. */
+/** Every server-side flag's env kill switch (REGISTRY in
+ * backend/services/feature_flag_registry.py, `SAPLING_FLAG_<KEY>`): a switch
+ * thrown on the API must hold in the worker too, or the queue keeps doing
+ * what the API was told to stop. The nav `hide_*` flags are left out: no job
+ * reads them. backend/tests/test_railway_worker_env.py pins this list. */
 const FLAG_KILL_SWITCHES = [
   "decision_router",
   "product_analytics",
