@@ -1,15 +1,18 @@
-"""The local dev app's feature-flag baseline: the trimmed sidebar.
+"""The local dev app's feature-flag baseline: production's nav.
 
     python -m db.seed_local_dev_flags      (from backend/; local-up.sh and
                                             local-db-reset.sh run it)
 
 Sets GLOBAL defaults on the developer's own stack (:3000/:5000), so every
-local account sees the same app:
+local account sees the app production shows:
 
-``HIDDEN_NAV`` are the main-nav destinations the local sidebar leaves out, so
-it shows Dashboard, Tutor, Study, Library, Calendar and Notetaker only. A key
-this checkout's ``REGISTRY`` does not declare is skipped. E2E never runs
-this: its journeys configure the flags they need from the all-off baseline
+``HIDDEN_NAV`` mirrors production's main nav as of 2026-12-20: Social, Grades
+and Course planner are hidden there (since 2026-10-15), and every other
+destination (Dashboard, Tutor, Study, Quiz, Library, Calendar, Notetaker,
+Achievements) is visible, so only those three are turned on here. When
+production's Admin > Flags changes, change this list with it. A key this
+checkout's ``REGISTRY`` does not declare is skipped. E2E never runs this: its
+journeys configure the flags they need from the all-off baseline
 (``seed_local_rich.seed_feature_flags``). Local only; refuses anything else.
 """
 from __future__ import annotations
@@ -24,8 +27,9 @@ from db import seed_helpers as h  # noqa: E402
 from db.connection import table  # noqa: E402
 from services.feature_flags import REGISTRY  # noqa: E402
 
+#: The ``hide_<feature>`` flags production has on (Admin > Flags, 2026-12-20).
 HIDDEN_NAV: tuple[str, ...] = (
-    "hide_social", "hide_achievements", "hide_grades", "hide_course_planner",
+    "hide_social", "hide_grades", "hide_course_planner",
 )
 
 
