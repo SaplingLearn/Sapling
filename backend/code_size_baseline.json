@@ -14,7 +14,8 @@
     "services/matching_service.py::find_study_matches": 18,
     "services/quiz/submission.py::submit_quiz": 18,
     "services/documents/stream.py::upload_event_stream": 17,
-    "services/mail/service.py::send_email": 22
+    "services/mail/service.py::send_email": 22,
+    "services/staged_jobs.py::watch_steps": 16
   },
   "route_file_lines": {},
   "source_file_lines": {
@@ -57,6 +58,7 @@
     "services/rag_service.py": 1345,
     "services/crisis/support.py": 850,
     "services/mail/service.py": 802,
-    "services/observability/posthog_client.py": 1162
+    "services/observability/posthog_client.py": 1162,
+    "services/document_jobs.py": 1035
   }
 }
