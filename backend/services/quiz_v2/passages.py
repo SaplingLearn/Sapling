@@ -62,8 +62,10 @@ def passages_for_item(item: dict[str, Any]) -> list[dict[str, str]]:
     if not ids:
         return []
     try:
+        # `id,chunk_text` only: the student's token reads five course_chunks
+        # columns (never `doc_id`), and RLS applies the #629 visibility rule.
         rows = table(CHUNKS).select(
-            "id,chunk_text,doc_id",
+            "id,chunk_text",
             filters={"id": f"in.({','.join(ids)})"},
         ) or []
     except Exception:  # noqa: BLE001 - the drawer is help, not the quiz
