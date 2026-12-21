@@ -829,6 +829,7 @@ def _own_chunk_ids(chunk_ids: list[str], user_id: str) -> set[str]:
     return uploaded | contributed
 
 
+@runs_as_service  # the visibility rule for the ONE named reader is applied here, in code: visibility/uploader_id are not the student's columns
 def chunks_for_ids(chunk_ids: list[str], *, user_id: str) -> list[dict]:
     """Resolve check-item `source_chunk_ids` for ONE named reader (spec
     A17/A18, invariant 29) — the by-id twin of `match_course_chunks`' #629
@@ -846,12 +847,9 @@ def chunks_for_ids(chunk_ids: list[str], *, user_id: str) -> list[dict]:
     if not ids:
         return []
     in_ids = f"in.({','.join(pg_quote_value(c) for c in ids)})"
-    rows = (
-        table(_CHUNKS_TABLE).select(
-            "id,course_id,chunk_text,visibility,uploader_id", filters={"id": in_ids}
-        )
-        or []
-    )
+    rows = table(_CHUNKS_TABLE).select(
+        "id,course_id,chunk_text,visibility,uploader_id", filters={"id": in_ids}
+    ) or []
     closed = [
         r["id"] for r in rows if r.get("visibility") != SHARED and r.get("uploader_id") != user_id
     ]
@@ -884,6 +882,7 @@ _DOCUMENT_SCAN_MAX = 400
 _ID_READ_BATCH = 100
 
 
+@runs_as_service  # course_chunk_sources is service-only: ids only, for documents the caller proved are the reader's own
 def _ledger_rows(document_ids: list[str], limit: int, *, order: str | None = None) -> dict[str, str]:
     in_docs = f"in.({','.join(pg_quote_value(d) for d in document_ids)})"
     rows = table("course_chunk_sources").select(
@@ -915,6 +914,7 @@ def _document_chunk_ids(document_ids: list[str]) -> dict[str, str]:
     return out
 
 
+@runs_as_service  # embedding is not the student's column: vectors only, ranked here, never text
 def _chunk_embeddings(chunk_ids: list[str]) -> dict[str, list[float]]:
     out: dict[str, list[float]] = {}
     for i in range(0, len(chunk_ids), _ID_READ_BATCH):
