@@ -14,7 +14,7 @@ Paths relative to `frontend/src/`. Personas (`e2e/support/stack.ts`): `rich-user
 | settings/profile-save-error | toast | PUT 500 | :248 | – |
 | settings/preview-modal / -error | "Profile preview" sheet (ProfileView embedded) / toast | Preview profile | :282, 1117 | – |
 | settings/cosmetics-owned / -owned-empty / -catalog / -catalog-empty / -equipped / -busy | Frames/Banners/Name colors/Titles; Owned/Catalog pills; cards Equip/Unequip; locked 60% "🔒"; outline when equipped | cosmetics tab | :852-1029 | – |
-| settings/preferences / -accent-active | Layout (Sidebar/Top nav), Theme (Light only), Font size, Visibility, 5 swatches + wheel / double ring | preferences tab | :448-576 | – |
+| settings/preferences / -accent-active | Theme (Light only), Font size, Visibility, 5 swatches + wheel / double ring | preferences tab | :448-576 | – |
 | settings/notifications | 4 switches | notifications tab | :579-609 | settings-toggle-* |
 | settings/data | Export, Product analytics, Danger Zone | data tab | :612-668 | settings-analytics |
 | settings/data-export-success / -error | toasts | export | :633 | – |
@@ -65,14 +65,13 @@ no-access · loading (range bar 7d/30d/90d + dates, "—", "Loading…") · popu
 | shell/sidebar-expanded | the nav open: a 200px olive panel floating over the page, 8px inside the window with rounded corners and no shadow (a shadow would darken the frame around it), groups Learn/Organize/Community/Tools, Collapse, Settings/Admin/avatar footer; the page keeps its place and size | Expand sidebar, or the pointer resting on the rail (closes on Escape, a press outside, a navigation, or the pointer leaving a hover-opened rail; never stored) | ShellFrame.tsx; SideNav.tsx | app-shell, nav-link-*, `[data-app-sidenav][data-floating="open"]` |
 | shell/sidebar-collapsed | the framed shell: 64px icon rail in the nav's colour, the page as one rounded panel 8px inside the window | default ≥768 | ShellFrame.tsx; SideNav.tsx | `[data-shell-frame]`, `[data-shell-panel]`, `[data-app-sidenav][data-floating="closed"]` |
 | shell/nav-item-active / hover | cream wash + bold / half wash | route / hover | SideNav.tsx:87 | – |
-| shell/topnav-desktop / -group-open | 56px bar, group triggers, cog/shield/avatar / dropdown | `sapling_layout=topnav` | TopNav.tsx:49-371 | – |
-| shell/topnav-mobile / -mobile-open | hamburger / X + grouped 44px rows | < 768 | TopNav.tsx:98, 438 | – |
+| shell/phonenav / -open | the phone's 56px bar: hamburger / X + grouped 44px rows, cog/bug/shield/avatar | < 768 | PhoneNav.tsx | – |
 | shell/role-student vs admin | Admin item/shield only for admins | persona | SideNav.tsx:294 | – |
 | shell/flags-loading / flag-hidden-{feature} | flagged items held back / removed + route redirect | `/api/flags` | lib/navFeatures.ts:13-66; NavFeatureGate.tsx | nav-feature-gate |
 | shell/route-loading | the route's own skeleton | transition | app/(shell)/<route>/loading.tsx | `<route>-skeleton` |
 | shell/skip-link | "Skip to content" | Tab | ShellFrame.tsx:41 | – |
 | global/error-segment / -root | "Something interrupted us" + 4 headlines, Try again, Report this | render error | app/error.tsx; global-error.tsx; ErrorBoundary.tsx:41 | error-fallback |
-| fab/report | the rail footer's bug "Report an issue" (above the profile; the top bar's bug in the top-nav layout) | always | SideNav.tsx; ShellActions.tsx | nav-report-issue |
+| fab/report | the rail footer's bug "Report an issue" (above the profile; the phone bar's bug on a phone) | always | SideNav.tsx; ShellActions.tsx | nav-report-issue |
 | modal/report-issue / -toasts | type pills, textarea, ≤5 screenshots, Submit | Report | ReportIssueFlow.tsx:67-124 | – |
 | modal/feedback-global | "What's clicking?" 1–5, chips, textarea | 45s, held mid-learning (lib/feedbackPacing.ts) / `?testFeedback=global` | FeedbackFlow.tsx:104 | – |
 | modal/session-feedback-step-0..3 | "How was that session?" 4 steps | leave /learn after a wrap-up / `?testFeedback=session` on /learn | SessionFeedbackFlow.tsx:99-243 | – |

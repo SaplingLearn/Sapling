@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /**
  * Characterization of the dashboard's load + render behaviour, pinned before
- * the complexity split: what load() puts on screen (stats, graph header,
- * week streak, upcoming chips, Learn next), the error/Retry and loading
- * branches, the streak extras refresh, the legacy course chips <-> graph
- * zoom wiring, the mobile tabs, fullscreen, and the suggest dismiss.
+ * the complexity split: what load() puts on screen (the graph header, the
+ * graph's nodes and edges, Today's plan), the error/Retry and loading
+ * branches, the streak extras refresh, the stage's actions, the phone's graph
+ * card and fullscreen, and the suggest dismiss. There is one layout (the side
+ * rail): the desktop page is the graph stage, a phone gets one column.
  */
 
 import React from "react";
@@ -33,8 +34,6 @@ vi.mock("@/context/FlagsContext", async (original) => ({
 }));
 
 vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: vi.fn(() => false) }));
-const layoutState = vi.hoisted(() => ({ pref: "topnav" }));
-vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => [layoutState.pref, vi.fn()] }));
 
 type KGProps = Record<string, unknown> & { onNodeClick?: (n: unknown) => void };
 const kg = vi.hoisted(() => ({ renders: [] as KGProps[] }));
@@ -55,11 +54,6 @@ vi.mock("../ManageCoursesModal", () => ({
   },
 }));
 vi.mock("../dashboard/DashboardSkeleton", () => ({ DashboardSkeleton: () => <div data-testid="stub-skeleton" /> }));
-vi.mock("../MiniStat", () => ({
-  MiniStat: ({ label, value, sub }: { label: string; value: number; sub?: string }) => (
-    <div data-testid={`stub-ministat-${label}`}>{`${value}|${sub ?? ""}`}</div>
-  ),
-}));
 vi.mock("../Icon", () => ({ Icon: () => null }));
 
 vi.mock("@/lib/api", () => ({
@@ -135,7 +129,6 @@ const mainGraph = () => [...kg.renders].reverse().find((p) => "onHoverCourse" in
 const fullscreenGraph = () => [...kg.renders].reverse().find((p) => !("onHoverCourse" in p))!;
 
 beforeEach(() => {
-  layoutState.pref = "topnav";
   flagState.flags = {};
   searchParams = new URLSearchParams();
   kg.renders = [];
@@ -172,22 +165,12 @@ describe("Dashboard load → screen", () => {
     expect(await screen.findByText("2 concepts across 2 courses")).toBeInTheDocument();
   });
 
-  it("maps graph stats into the header, the streak copy and the mini stats", async () => {
+  it("maps graph stats into the header", async () => {
     vi.mocked(getGraph).mockResolvedValue(graphResult({
       stats: { streak: 3, mastered: 4, total_nodes: 9, learning: 2, struggling: 1, unexplored: 2 },
     }) as never);
     render(<Dashboard />);
     expect(await screen.findByText("9 concepts across 2 courses")).toBeInTheDocument();
-    expect(screen.getByText("3-day").parentElement).toHaveTextContent("You're on a 3-day streak.");
-    expect(screen.getByTestId("stub-ministat-Mastered")).toHaveTextContent("4|of 9 concepts");
-    expect(screen.getByTestId("stub-ministat-Learning")).toHaveTextContent("3|2 unexplored");
-  });
-
-  it("with no streak and no total, shows the begin-a-streak copy and no Mastered sub", async () => {
-    render(<Dashboard />);
-    expect(await screen.findByText("Ready when you are. Open any session to begin a streak.")).toBeInTheDocument();
-    expect(screen.getByTestId("stub-ministat-Mastered")).toHaveTextContent(/^0\|$/);
-    expect(screen.getByTestId("stub-ministat-Learning")).toHaveTextContent("0|0 unexplored");
   });
 
   it("maps nodes with the enrolled courses and strips edges to the graph's fields", async () => {
@@ -201,118 +184,15 @@ describe("Dashboard load → screen", () => {
     expect(g.edges).toEqual([{ source: "n1", target: "n2", strength: 0.5, relationship_type: "prereq" }]);
   });
 
-  it("marks the week from the nodes' last-studied dates", async () => {
-    const monday = new Date(2026, 2, 2);
-    vi.mocked(getGraph).mockResolvedValue(graphResult({
-      nodes: [
-        apiNode("n1", "Recursion", { last_studied_at: monday.toISOString() }),
-        apiNode("n2", "Loops", { last_studied_at: "not a date" }),
-      ],
-    }) as never);
-    render(<Dashboard />);
-    await screen.findByText(/concepts? across/);
-    const week = screen.getByText("This week").closest(".card") as HTMLElement;
-    const marks = within(week).getAllByLabelText(/completed|today|missed|upcoming/).map((el) => el.getAttribute("aria-label"));
-    expect(marks).toEqual(["completed", "missed", "today", "upcoming", "upcoming", "upcoming", "upcoming"]);
-  });
-
-  it("shows the four nearest upcoming items with their urgency chips", async () => {
-    const at = (h: number) => new Date(NOW.getTime() + h * 3600_000).toISOString();
-    vi.mocked(getUpcomingAssignments).mockResolvedValue({
-      assignments: [
-        { id: "a1", user_id: "u1", title: "Overdue PS", due_date: at(-1), course_name: "CS-101", assignment_type: "homework" },
-        { id: "a2", user_id: "u1", title: "Now PS", due_date: at(0.5) },
-        { id: "a3", user_id: "u1", title: "Soon PS", due_date: at(5) },
-        { id: "a4", user_id: "u1", title: "Two days", due_date: at(40) },
-        { id: "a5", user_id: "u1", title: "Fifth", due_date: at(200) },
-      ],
-    } as never);
-    render(<Dashboard />);
-    const row = async (title: string) => (await screen.findByText(title)).parentElement!.parentElement as HTMLElement;
-    const chip = async (title: string) => (await row(title)).querySelector(".chip") as HTMLElement;
-
-    expect(await chip("Overdue PS")).toHaveTextContent("OVERDUE");
-    expect(await chip("Overdue PS")).toHaveClass("chip", "chip--err");
-    expect((await row("Overdue PS"))).toHaveTextContent("CS-101 · homework");
-    expect(await chip("Now PS")).toHaveTextContent("NOW");
-    expect(await chip("Now PS")).toHaveClass("chip--err");
-    expect((await row("Now PS"))).toHaveTextContent("— · task");
-    expect(await chip("Soon PS")).toHaveTextContent("5H");
-    expect(await chip("Soon PS")).toHaveClass("chip--err");
-    expect(await chip("Two days")).toHaveTextContent("2D");
-    expect(await chip("Two days")).toHaveClass("chip--warn");
-    expect(screen.queryByText("Fifth")).toBeNull();
-  });
-
-  it("an info chip for an item more than two days out", async () => {
-    vi.mocked(getUpcomingAssignments).mockResolvedValue({
-      assignments: [{ id: "a1", user_id: "u1", title: "Later", due_date: new Date(NOW.getTime() + 100 * 3600_000).toISOString() }],
-    } as never);
-    render(<Dashboard />);
-    const chip = (await screen.findByText("Later")).parentElement!.parentElement!.querySelector(".chip") as HTMLElement;
-    expect(chip).toHaveTextContent("5D");
-    expect(chip).toHaveClass("chip--info");
-  });
-
-  it("learner-next failing, shows up to three of the graph's recommendations and opens the tutor on one", async () => {
-    vi.mocked(getStudyNext).mockRejectedValue(new Error("503"));
-    vi.mocked(getRecommendations).mockResolvedValue({
-      recommendations: [
-        { concept_name: "Graphs & Trees", reason: "builds on Recursion" },
-        { concept_name: "Heaps" },
-        { concept_name: "Tries" },
-        { concept_name: "Fourth" },
-      ],
-    });
-    render(<Dashboard />);
-    expect(await screen.findByText("builds on Recursion")).toBeInTheDocument();
-    expect(screen.getByText("Heaps")).toBeInTheDocument();
-    expect(screen.getByText("Tries")).toBeInTheDocument();
-    expect(screen.queryByText("Fourth")).toBeNull();
-    fireEvent.click(screen.getByText("Graphs & Trees"));
-    expect(push).toHaveBeenCalledWith("/learn?topic=Graphs%20%26%20Trees&mode=socratic");
-  });
-
-  it("a failed recommendations fetch is swallowed: the rest of the dashboard renders", async () => {
+  it("a failed learner-next and recommendations fetch is swallowed: the rest of the dashboard renders", async () => {
     vi.mocked(getStudyNext).mockRejectedValue(new Error("503"));
     vi.mocked(getRecommendations).mockRejectedValue(new Error("recs down"));
     render(<Dashboard />);
-    expect(await screen.findByText("Nothing suggested yet — start a session.")).toBeInTheDocument();
+    expect(await screen.findByText("2 concepts across 2 courses")).toBeInTheDocument();
+    expect(screen.getByTestId("dashboard-today-column")).toBeInTheDocument();
     expect(screen.queryByText("Couldn't load dashboard")).toBeNull();
   });
 
-  it("Learn next follows learner-next due/ready", async () => {
-    const planned = (node_id: string, concept_name: string, reason: "due" | "ready") => ({
-      node_id, concept_name, course_id: "c-CS-101", reason, p_known: 0.4, band: "develop" as const,
-      due_at: reason === "due" ? "2026-03-01T00:00:00Z" : null, open_misconceptions: 0,
-    });
-    vi.mocked(getStudyNext).mockResolvedValue({
-      due: [planned("n-due", "Arrays", "due")],
-      misconceptions: [],
-      ready: [planned("n-ready", "Graphs", "ready"), planned("n2", "Heaps", "ready")],
-    });
-    render(<Dashboard />);
-    expect(await screen.findByText("Arrays")).toBeInTheDocument();
-    expect(screen.getByText(/due for review/i)).toBeInTheDocument();
-    expect(screen.getByText("Graphs")).toBeInTheDocument();
-    expect(screen.getByText("Heaps")).toBeInTheDocument();
-    await waitFor(() => expect(getStudyNext).toHaveBeenCalledWith("u1"));
-    expect(getRecommendations).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText("Arrays"));
-    const href = push.mock.calls[0][0] as string;
-    expect(href).toContain("concept=n-due");
-    expect(href).toContain("course=c-CS-101");
-  });
-
-  it("with study next failing, Learn next falls back to the graph recommendations", async () => {
-    vi.mocked(getStudyNext).mockRejectedValue(new Error("503"));
-    vi.mocked(getRecommendations).mockResolvedValue({
-      recommendations: [{ concept_name: "Legacy Rec" }],
-    });
-    render(<Dashboard />);
-    expect(await screen.findByText("Legacy Rec")).toBeInTheDocument();
-    expect(getStudyNext).toHaveBeenCalledWith("u1");
-  });
 
 });
 
@@ -321,18 +201,18 @@ describe("Dashboard loading + error branches", () => {
     vi.mocked(getGraph).mockReturnValue(new Promise(() => {}) as never);
     render(<Dashboard />);
     expect(await screen.findByTestId("stub-skeleton")).toBeInTheDocument();
-    expect(screen.queryByText("My courses")).toBeNull();
+    expect(screen.queryByTestId("dashboard-today-column")).toBeNull();
   });
 
   it("a revisit paints the last answer at once and refreshes underneath (read cache)", async () => {
     const first = render(<Dashboard />);
-    await screen.findByText("My courses");
+    await screen.findByTestId("dashboard-today-column");
     first.unmount();
     vi.mocked(getGraph).mockReturnValue(new Promise(() => {}) as never);
     render(<Dashboard />);
     // The first render, before any read answers: no skeleton frame.
     expect(screen.queryByTestId("stub-skeleton")).toBeNull();
-    expect(screen.getByText("My courses")).toBeInTheDocument();
+    expect(screen.getByTestId("dashboard-today-column")).toBeInTheDocument();
     expect(getGraph).toHaveBeenCalledTimes(2);
   });
 
@@ -344,7 +224,7 @@ describe("Dashboard loading + error branches", () => {
     expect(screen.getByText("Error: boom")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("My courses")).toBeInTheDocument();
+    expect(await screen.findByTestId("dashboard-today-column")).toBeInTheDocument();
     expect(getGraph).toHaveBeenCalledTimes(2);
     err.mockRestore();
   });
@@ -352,19 +232,18 @@ describe("Dashboard loading + error branches", () => {
   it("a failed reload keeps the loaded dashboard on screen", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     render(<Dashboard />);
-    await screen.findByText("My courses");
+    await screen.findByTestId("dashboard-today-column");
     vi.mocked(getGraph).mockRejectedValueOnce(new Error("later"));
     await act(async () => { modal.last!.onChanged(); });
     await waitFor(() => expect(getGraph).toHaveBeenCalledTimes(2));
-    expect(screen.getByText("My courses")).toBeInTheDocument();
+    expect(screen.getByTestId("dashboard-today-column")).toBeInTheDocument();
     expect(screen.queryByText("Couldn't load dashboard")).toBeNull();
     err.mockRestore();
   });
 });
 
 describe("Dashboard streak extras", () => {
-  it("fetches the extras with every load and shows the best streak (sidebar)", async () => {
-    layoutState.pref = "sidebar";
+  it("fetches the extras with every load and shows the best streak", async () => {
     vi.mocked(fetchGamificationMe).mockResolvedValue({ longest_streak: 7 } as never);
     render(<Dashboard />);
     const streak = await screen.findByTestId("dashboard-streak");
@@ -381,7 +260,6 @@ describe("Dashboard streak extras", () => {
   });
 
   it("extras failures are swallowed", async () => {
-    layoutState.pref = "sidebar";
     vi.mocked(fetchActivity).mockRejectedValue(new Error("x"));
     vi.mocked(fetchGamificationMe).mockRejectedValue(new Error("y"));
     render(<Dashboard />);
@@ -390,55 +268,23 @@ describe("Dashboard streak extras", () => {
   });
 });
 
-describe("Dashboard legacy (topnav) wiring", () => {
-  it("course chips zoom the graph and toggle back out", async () => {
-    vi.mocked(getCourses).mockResolvedValue({
-      courses: ["A", "B", "C", "D", "E", "F"].map((c) => course(c)),
-    });
+describe("Dashboard actions and the phone's graph card", () => {
+  it("the stage's actions route and Manage opens the Courses & Semesters hub", async () => {
     render(<Dashboard />);
-    await screen.findByText(/concepts across 6 courses/);
-    const chips = screen.getAllByTestId("dashboard-graph-course-chip");
-    expect(chips.map((c) => c.getAttribute("data-course-id"))).toEqual(["c-A", "c-B", "c-C", "c-D", "c-E"]);
-    expect(chips[1]).toHaveAttribute("aria-pressed", "false");
-    expect(chips[1]).toHaveAttribute("title", "Click to zoom to this course");
-
-    fireEvent.click(chips[1]);
-    expect(chips[1]).toHaveAttribute("aria-pressed", "true");
-    expect(chips[1]).toHaveAttribute("title", "Click to zoom back out");
-    expect(mainGraph().zoomRequest).toEqual({ courseId: "c-B", seq: 1 });
-    expect(mainGraph().focusCourseId).toBe("c-B");
-
-    fireEvent.pointerEnter(chips[2]);
-    expect(mainGraph().focusCourseId).toBe("c-C");
-    expect(chips[2]).toHaveTwStyle({ fontWeight: "600" });
-    fireEvent.pointerLeave(chips[2]);
-    expect(mainGraph().focusCourseId).toBe("c-B");
-
-    fireEvent.click(chips[1]);
-    expect(chips[1]).toHaveAttribute("aria-pressed", "false");
-    expect(mainGraph().zoomRequest).toEqual({ courseId: null, seq: 2 });
-    expect(mainGraph().focusCourseId).toBeNull();
-  });
-
-  it("panel buttons route and open the Courses & Semesters hub", async () => {
-    render(<Dashboard />);
-    await screen.findByText("My courses");
-    fireEvent.click(screen.getByText("Calendar →"));
+    await screen.findByTestId("dashboard-today-column");
+    fireEvent.click(screen.getByTestId("dashboard-action-calendar"));
     expect(push).toHaveBeenLastCalledWith("/calendar");
-    // The Tree page is gone (#950): its tools are the graph's concept card.
-    expect(screen.queryByText("Tree →")).toBeNull();
-    fireEvent.click(screen.getByText("Study room"));
-    expect(push).toHaveBeenLastCalledWith("/social");
-    fireEvent.click(screen.getByText("Start learning"));
+    fireEvent.click(screen.getByTestId("dashboard-action-start"));
     expect(push).toHaveBeenLastCalledWith("/learn");
     expect(screen.queryByTestId("stub-courses-modal")).toBeNull();
-    fireEvent.click(screen.getByText("Courses & Semesters"));
+    fireEvent.click(screen.getByTestId("dashboard-courses-manage"));
     expect(screen.getByTestId("stub-courses-modal")).toBeInTheDocument();
     act(() => modal.last!.onClose());
     expect(screen.queryByTestId("stub-courses-modal")).toBeNull();
   });
 
-  it("a node click opens its concept card in place (Learn this is in the card), never a page", async () => {
+  it("phone: a node click opens its concept card in place (Learn this is in the card), never a page", async () => {
+    vi.mocked(useIsMobile).mockReturnValue(true);
     render(<Dashboard />);
     await screen.findByText(/concepts? across/);
     const node = (mainGraph().nodes as { id: string }[])[0];
@@ -448,94 +294,40 @@ describe("Dashboard legacy (topnav) wiring", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("?node= opens that concept's card in this layout too (a quiz coming back)", async () => {
+  it("phone: ?node= opens that concept's card (a quiz coming back)", async () => {
+    vi.mocked(useIsMobile).mockReturnValue(true);
     searchParams = new URLSearchParams("node=n1");
     render(<Dashboard />);
     await screen.findByText(/concepts? across/);
     await waitFor(() => expect(mainGraph().highlightId).toBe("n1"));
   });
 
-  it("mobile shows tabs: My Courses by default, Stats & More swaps the side panel", async () => {
+  it("phone: the graph card carries the courses key", async () => {
     vi.mocked(useIsMobile).mockReturnValue(true);
     render(<Dashboard />);
-    await screen.findByText("My courses");
-    expect(screen.queryByText("This week")).toBeNull();
-    fireEvent.click(screen.getByText("Stats & More"));
-    expect(screen.getByText("This week")).toBeInTheDocument();
-    expect(screen.queryByText("My courses")).toBeNull();
-    // Mobile: the hero row carries Start learning, the right panel does not.
-    expect(screen.getAllByText("Start learning")).toHaveLength(1);
-    fireEvent.click(screen.getByText("My Courses"));
-    expect(screen.getByText("My courses")).toBeInTheDocument();
-  });
-
-  it("mobile: a tab switch reuses the side panel's root node (patched, not remounted)", async () => {
-    vi.mocked(useIsMobile).mockReturnValue(true);
-    render(<Dashboard />);
-    const coursesCard = (await screen.findByText("My courses")).closest(".card") as HTMLElement;
-    const grid = screen.getByRole("heading", { level: 1 }).parentElement!.parentElement!.parentElement as HTMLElement;
-    const slot1 = grid.children[1];
-    expect(slot1.contains(coursesCard)).toBe(true);
-    fireEvent.click(screen.getByText("Stats & More"));
-    expect(grid.children[1]).toBe(slot1);
-    expect(slot1.contains(screen.getByText("This week"))).toBe(true);
-  });
-
-  it("mobile: a layout flip (topnav ↔ sidebar) keeps the main column mounted", async () => {
-    vi.mocked(useIsMobile).mockReturnValue(true);
-    const { rerender } = render(<Dashboard />);
-    await screen.findByText("My courses");
-    const h1 = screen.getByRole("heading", { level: 1 });
-    const main = h1.parentElement!.parentElement as HTMLElement;
-    const grid = main.parentElement as HTMLElement;
-
-    // Another tab writes the layout pref (storage event → useLayoutPref).
-    layoutState.pref = "sidebar";
-    rerender(<Dashboard />);
-    expect(await screen.findByTestId("dashboard-today-column")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1 })).toBe(h1);
-    expect(h1.parentElement!.parentElement).toBe(main);
-    expect(main.parentElement).toBe(grid);
-
-    layoutState.pref = "topnav";
-    rerender(<Dashboard />);
-    expect(await screen.findByText("My courses")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1 })).toBe(h1);
-    expect(main.parentElement).toBe(grid);
-  });
-
-  it("desktop renders the three columns in order: courses, main, right", async () => {
-    render(<Dashboard />);
-    const courses = await screen.findByText("My courses");
-    const hero = screen.getByRole("heading", { level: 1 });
-    const week = screen.getByText("This week");
-    expect(courses.compareDocumentPosition(hero) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(hero.compareDocumentPosition(week) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByText("Stats & More")).toBeNull();
+    await screen.findByText(/concepts? across/);
+    expect(screen.getAllByTestId("dashboard-graph").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("dashboard-courses-key")).toBeInTheDocument();
+    expect(screen.queryByTestId("dashboard-stage")).toBeNull();
   });
 });
 
-describe("Dashboard sidebar layout", () => {
+describe("Dashboard stage and phone column", () => {
   it("desktop: the graph stage, with the actions and today column at the right and no courses key", async () => {
-    layoutState.pref = "sidebar";
     render(<Dashboard />);
     expect(await screen.findByTestId("dashboard-today-column")).toBeInTheDocument();
     expect(screen.getByTestId("dashboard-action-start")).toBeInTheDocument();
     expect(screen.getByTestId("dashboard-stage")).toBeInTheDocument();
     expect(screen.queryByTestId("dashboard-courses-key")).toBeNull();
-    expect(screen.queryByTestId("dashboard-graph-course-chip")).toBeNull();
-    expect(screen.queryByText("My courses")).toBeNull();
   });
 
   it("Today's plan quizzes the graph's weakest concept when learner-next fails", async () => {
-    layoutState.pref = "sidebar";
     vi.mocked(getStudyNext).mockRejectedValue(new Error("503"));
     render(<Dashboard />);
     expect(await screen.findByTestId("dashboard-plan-quiz")).toHaveTextContent("Quiz: Recursion");
   });
 
   it("Today's plan quizzes learner-next's first concept", async () => {
-    layoutState.pref = "sidebar";
     vi.mocked(getStudyNext).mockResolvedValue({
       due: [],
       misconceptions: [],
@@ -556,19 +348,18 @@ describe("Dashboard sidebar layout", () => {
   });
 
   it("mobile: Start learning button in the main column, no greeting-row actions", async () => {
-    layoutState.pref = "sidebar";
     vi.mocked(useIsMobile).mockReturnValue(true);
     render(<Dashboard />);
     await screen.findByTestId("dashboard-today-column");
     expect(screen.queryByTestId("dashboard-action-start")).toBeNull();
     fireEvent.click(screen.getByText("Start learning"));
     expect(push).toHaveBeenCalledWith("/learn");
-    expect(screen.queryByText("Stats & More")).toBeNull();
   });
 });
 
 describe("Dashboard fullscreen graph", () => {
-  it("opens, closes on Escape and on the close button, and a node click opens its card there", async () => {
+  it("phone: opens, closes on Escape and on the close button, and a node click opens its card there", async () => {
+    vi.mocked(useIsMobile).mockReturnValue(true);
     render(<Dashboard />);
     await screen.findByText(/concepts? across/);
     fireEvent.click(screen.getByRole("button", { name: "Fullscreen graph" }));

@@ -1525,7 +1525,7 @@ def test_close_store_failure_is_502_and_releases_the_claim(monkeypatch):
 
 
 def test_close_route_materialises_pending_session(monkeypatch):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     tables, events, _ = _wire_close(monkeypatch, session=False)
     PENDING_SESSIONS["s-pending"] = {
@@ -1557,7 +1557,7 @@ def test_close_route_materialises_pending_session(monkeypatch):
 
 
 def test_close_route_pending_session_of_another_student_is_404(monkeypatch):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     _wire_close(monkeypatch, session=False)
     PENDING_SESSIONS["s-other"] = {
@@ -2185,7 +2185,7 @@ def test_unreleased_items_come_from_the_claimed_document(monkeypatch):
 
 def test_closing_a_pending_session_sets_its_phase_to_close(monkeypatch):
     """Review MINOR 2: the closed session cannot resume the probe or a teach turn."""
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     tables, _, store = _wire_close(monkeypatch, session=False)
     store["row"] = True
@@ -2689,7 +2689,7 @@ def _close_out_record():
 def test_close_route_pending_session_is_ended_without_an_award(monkeypatch):
     """A never-materialised session ended by the legacy route earns nothing; its
     loop close only marks the row the close created as ended."""
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     tables, _, _ = _wire_close(monkeypatch, session=False)
     PENDING_SESSIONS["s-pending"] = {

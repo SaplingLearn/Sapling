@@ -1,7 +1,8 @@
 @layer components {
-/* The app shell's two layouts (ShellFrame.tsx). The root never scrolls; <main>
-   is the scrollport (`data-scroll-container`, which useScrollLock locks through
-   the overflow-x/-y longhands only, so the class's `overflow-y: auto` comes
+/* The app shell on a phone (ShellFrame.tsx; the desktop shell is Tailwind
+   classes). The root never scrolls; <main> is the scrollport
+   (`data-scroll-container`, which useScrollLock locks through the
+   overflow-x/-y longhands only, so the class's `overflow-y: auto` comes
    back when a lock releases). `100dvh`, not `100vh`: see ShellFrame.tsx. */
 
 .root {
@@ -9,10 +10,6 @@
   height: 100dvh;
   overflow: hidden;
   position: relative;
-}
-
-.rootRow {
-  flex-direction: row;
 }
 
 .rootColumn {
@@ -39,7 +36,7 @@
   position: relative;
 }
 
-/* The top-nav layout lifts <main> one layer over the nav's backdrop. */
+/* The phone shell lifts <main> one layer over the nav bar's backdrop. */
 .mainRaised {
   z-index: var(--z-raised);
 }

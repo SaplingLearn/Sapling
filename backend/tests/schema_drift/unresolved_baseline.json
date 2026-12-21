@@ -69,8 +69,6 @@
     "services/quiz_learning.py::_prereq_edges::table": 1,
     "services/quiz_v2/store.py::update_session::payload": 1,
     "services/rag_service.py::index_document_chunks_detailed::payload": 1,
-    "services/staged_jobs.py::cas_update::payload": 1,
-    "services/staged_jobs.py::finish_inline::payload": 1,
     "services/study_guides/store.py::_aupdate_claim::payload": 1,
     "services/study_guides/store.py::asave_content::payload": 1,
     "services/tool_signals.py::_user_plausibly_has_data::filters": 1,

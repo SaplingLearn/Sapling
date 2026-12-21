@@ -54,7 +54,7 @@
  *                 popup/top-level navigation to the API origin, not CSP-bound
  *   fonts.saplinglearn.com   licensed Gummi face (lib/licensedFonts.ts)
  *   fonts.googleapis.com / fonts.gstatic.com   the admin email preview's
- *                 template stylesheet (backend services/email_templates.py)
+ *                 template stylesheet (backend services/mail/templates.py)
  *   www.geogebra.org   tutor-embedded applets (iframe)
  *   blob:/data:   upload previews, avatar crop, mermaid/plot SVG, cosmetics
  */

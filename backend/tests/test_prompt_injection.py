@@ -256,7 +256,7 @@ class TestUploadWorkersTreatDocumentAsData:
         from agents import document as dp
         from agents.deps import SaplingDeps
         from agents.syllabus_extraction import SyllabusAssignments
-        from tests.test_document_upload_jobs import _agent_patches
+        from tests.test_document_pipeline import _agent_patches
 
         deps = SaplingDeps(user_id="u1", course_id="c1", supabase=None, request_id="r1")
         patches = list(_agent_patches(is_syllabus=True)) + [patch(
@@ -425,7 +425,9 @@ class TestToolReturnWrapping:
         assert out[0].text.rstrip().endswith(UNTRUSTED_END)
         assert out[0].text.count(UNTRUSTED_END) == 1
         assert "[(blocked)" in out[0].text
-        assert UNTRUSTED_END not in out[0].related_concept
+        # AUD-P6-05: the concept name is enveloped too; only the real END remains.
+        assert out[0].related_concept.startswith(UNTRUSTED_BEGIN_PREFIX)
+        assert out[0].related_concept.count(UNTRUSTED_END) == 1
 
     def test_quiz_history_tool_wraps_summary(self):
         from agents.tools import quiz_history

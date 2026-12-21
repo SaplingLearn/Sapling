@@ -91,7 +91,7 @@ def test_a_failed_read_draws_no_outline_and_still_resumes(gate_on, seams):
 
 
 def test_another_students_pending_session_names_nothing(gate_on, seams):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     seams.p_known.update({"node-a": 0.6, "node-b": 0.2})
     PENDING_SESSIONS["s1"] = {"user_id": "someone-else", "loop_state": _doc()}

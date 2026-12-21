@@ -3,7 +3,7 @@
 `embedding_cache` (migration 20261214234902) maps sha256 of a chunk's
 PLAINTEXT, plus the model, output dimension and task type, to the vector the
 embeddings API returned for it. It stores no text. `rag_service` decides when
-the cache is used (flag `embedding_cache`, real model mode only) and hands its
+the cache is used (real model mode only) and hands its
 indexing pass to `embed_through_cache`, which treats every cache failure as a
 miss; `lookup` and `store` only read and write rows.
 

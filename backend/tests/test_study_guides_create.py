@@ -72,9 +72,6 @@ def world(monkeypatch):
         assert (user_id, offering_id) == (ME, OFFERING)
         return [doc_id for doc_id in material_ids if doc_id not in state["unreadable"]]
 
-    async def per_process_limiter():
-        return False
-
     async def acourse_names(course_ids):
         return {COURSE: "Intro to CS"} if COURSE in course_ids else {}
 
@@ -89,7 +86,6 @@ def world(monkeypatch):
         monkeypatch.setattr(module.materials, "alist_materials", alist_materials)
     monkeypatch.setattr(create.materials, "aload_sources", aload_sources)
     monkeypatch.setattr(create.cards, "acourse_names", acourse_names)
-    monkeypatch.setattr(request_limits, "_astateless", per_process_limiter)
     monkeypatch.setattr(request_limits, "_rate_state", {})
     monkeypatch.setattr(create.store, "ainsert_guide", ainsert_guide)
 

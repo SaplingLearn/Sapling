@@ -26,7 +26,7 @@ from starlette.requests import Request
 
 from learning import plan_split
 from models.plans import PlanDraft, PlanPatch
-from services import crisis_support
+from services.crisis import support as crisis_support
 from services.plans import beliefs as plan_beliefs
 from services.plans import options as plan_options
 from services.plans import store

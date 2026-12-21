@@ -1,7 +1,7 @@
 """The ``whoami`` tool's body: who Claude is connected as.
 
-Runs as the student (the MCP request's db subject, db_user_scope forced to
-``enforce`` by the /mcp gate): their display name and the codes of the
+Runs as the student (the MCP request's db subject, stamped by the /mcp
+gate): their display name and the codes of the
 courses they are enrolled in this term (every term when none is current),
 narrowed to the connection's course picker when it has one.
 """

@@ -12,12 +12,11 @@ confidence in [0, 1] (0 = no idea, 1 = certain — TypeSafe's convention, which
 every backend is normalised to).
 
 Backends — the caller names them (``decide(..., backend=, shadow=)``); the
-one caller today, the tutor router, gets them from the ``decision_router``
-feature flag through :func:`router_backends` (ADR 0029):
+one caller today is the flashcard set suggest (services/flashcards/suggest.py,
+the first-party ``flash_lite`` backend):
 
     off         the default. :func:`decide` does no work and answers every key
-                with its safe default. Nothing about production cost or
-                behaviour changes until an admin turns the flag on.
+                with its safe default.
     flash_lite  the `decision` Pydantic AI agent (agents/decision.py) on the
                 `decision` model slot — gemini-2.5-flash-lite unless
                 SAPLING_MODEL_DECISION overrides it.
@@ -34,8 +33,8 @@ feature flag through :func:`router_backends` (ADR 0029):
                 dialled in function mode. Outside function mode `function`
                 means `off` (warned once) — never a live model.
 
-A ``shadow`` backend (the flag's ``jev_shadow`` variant: flash_lite next to a
-Jev primary) runs alongside the primary and records both, with per-key
+A ``shadow`` backend (e.g. flash_lite next to a Jev primary) runs alongside
+the primary and records both, with per-key
 agreement, on the one ``decision.made`` event — the #642 shadow-mode
 acceptance. The shadow never falls back (that would just re-run the primary)
 and never feeds the answer.
@@ -61,7 +60,7 @@ Contract, in the order it matters:
    (``_JEV_MAYBE_BILLED``).
 
 What this module does NOT do: act on answers. Callers decide what an answer
-means; the tutor router (services/tutor_router.py) currently only logs.
+means.
 """
 
 from __future__ import annotations
@@ -147,88 +146,6 @@ def _effective(backend: str | None, *, role: str) -> str:
                    "treating it as 'off'", role)
         return OFF
     return name
-
-
-#: decision_router flag variant -> (primary, shadow) backends (#620/#672).
-_FLAG_BACKENDS = {
-    "off": (OFF, OFF),
-    "jev": (JEV, OFF),
-    "jev_shadow": (JEV, FLASH_LITE),
-}
-
-
-class FlagUnreadable(RuntimeError):
-    """The decision_router flag could not be resolved: the flag store is
-    unreadable. Distinct from "off" so the router can record the gap."""
-
-
-ROUTER_FLAG = "decision_router"
-
-
-def _backends_for(resolution: Any) -> tuple[str, str]:
-    from services.feature_flags import STORE_UNREADABLE
-
-    if resolution.step == "fail_closed" and resolution.detail == STORE_UNREADABLE:
-        raise FlagUnreadable(STORE_UNREADABLE)
-    primary, shadow = _FLAG_BACKENDS.get(resolution.variant, (OFF, OFF))
-    return _effective(primary, role="backend"), _effective(shadow, role="shadow")
-
-
-def router_backends(user_id: str | None) -> tuple[str, str]:
-    """The tutor router's (primary, shadow) backends for this student.
-
-    The `decision_router` feature flag decides (ADR 0029; its generic
-    ``SAPLING_FLAG_DECISION_ROUTER`` env override is the kill switch). Under
-    SAPLING_MODEL_MODE=function an on variant runs the scripted `function`
-    backend with no shadow, so the E2E lane exercises the seam without ever
-    dialling Jev or Gemini. May read the flag store (bounded — see
-    feature_flags.STORE_TIMEOUT_S) on a cold cache: call it off the event
-    loop, or try :func:`router_backends_cached` first. Raises
-    :class:`FlagUnreadable` when the store cannot be read.
-    """
-    from services.feature_flags import explain
-
-    return _backends_for(explain(ROUTER_FLAG, user_id))
-
-
-async def router_backends_off_loop(user_id: str | None) -> tuple[str, str]:
-    """:func:`router_backends` for code on the event loop: no I/O when the
-    flag cache can answer, else one bounded store read in a worker thread
-    (feature_flags.resolve_off_loop). Raises :class:`FlagUnreadable` like
-    :func:`router_backends`, and whatever the thread hop raises."""
-    from services.feature_flags import resolve_off_loop
-
-    return await resolve_off_loop(
-        lambda: router_backends_cached(user_id), lambda: router_backends(user_id),
-    )
-
-
-def router_backends_cached(user_id: str | None) -> tuple[str, str] | None:
-    """:func:`router_backends` without I/O — safe on the event loop — or None
-    when the flag cache is cold for this student. Raises
-    :class:`FlagUnreadable` inside the store's unreadable window."""
-    from services.feature_flags import cached_explain
-
-    resolution = cached_explain(ROUTER_FLAG, user_id)
-    return None if resolution is None else _backends_for(resolution)
-
-
-#: Env vars an earlier draft used to pick the backends. They do nothing now.
-_REMOVED_ENV = ("SAPLING_DECISIONS_BACKEND", "SAPLING_DECISIONS_SHADOW")
-
-
-def warn_removed_env() -> None:
-    """Startup: a deployment that still sets the old backend env vars gets
-    one WARNING per var naming the replacement, instead of silently running
-    with the flag's default."""
-    for name in _REMOVED_ENV:
-        if (os.getenv(name) or "").strip():
-            _warn_once(
-                f"removed:{name}",
-                "%s is set but no longer does anything: the tutor router's decision "
-                "backends come from the `decision_router` feature flag (set it in "
-                "/admin, or SAPLING_FLAG_DECISION_ROUTER=off|jev|jev_shadow)", name,
-            )
 
 
 def confidence_floor() -> float:
@@ -1102,8 +1019,7 @@ async def decide(
     three accepted shapes). ``truncatable`` names top-level list-valued keys
     that may lose their OLDEST items to fit Jev's 32k budget.
 
-    ``backend``/``shadow`` name the backends (the tutor router resolves them
-    per student with :func:`router_backends`); both default to off. Function
+    ``backend``/``shadow`` name the backends; both default to off. Function
     mode runs any non-off backend as `function` with no shadow, and a shadow
     equal to the primary is dropped (comparing a backend with itself is not a
     shadow run).

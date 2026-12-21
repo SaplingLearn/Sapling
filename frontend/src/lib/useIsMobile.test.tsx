@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * `useIsMobile` is read by `ShellFrame` to pick the whole app shell (SideNav
- * vs TopNav), so getting it wrong is either a hydration error or a layout
+ * vs PhoneNav), so getting it wrong is either a hydration error or a layout
  * snap. These tests pin the two halves of that contract (#110):
  *
  *   1. SSR and the hydrating render both report *desktop*, whatever the real

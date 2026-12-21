@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { FRONTEND_URL, SHARD, USER_ACTIVE, requireStackUp } from "./support/stack";
+import { uploadRightsEntry } from "./support/uploadRights";
 
 // One file per shard: the state names its own slot's origin (the localStorage
 // entry below), and concurrent shards would otherwise overwrite each other's.
@@ -96,6 +97,8 @@ export default async function globalSetup(): Promise<void> {
               avatar: "",
             }),
           },
+          // Past the once-per-account upload rights question (#1087).
+          uploadRightsEntry(USER_ACTIVE),
         ],
       },
     ],

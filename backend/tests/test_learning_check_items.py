@@ -4960,7 +4960,6 @@ class TestMcTopUp:
 
 
 # ── the upload's index-then-draft chain (PKG-04) ───────────────────────────
-# Which route runs it, and when, is tests/test_document_upload_jobs.py's.
 
 
 @pytest.mark.parametrize("mode", ["function", "real"])

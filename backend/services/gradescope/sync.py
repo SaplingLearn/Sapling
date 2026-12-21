@@ -3,21 +3,20 @@ backend/services/gradescope/sync.py
 
 The Gradescope sync body (#118, moved from routes/gradescope.py): log in with
 the stored credentials, scrape the linked course, upsert it into the
-enrollment's gradebook and record the outcome. The inline route and the
-``gradescope.sync`` worker (services/gradescope/jobs.py) both run
-``_run_linked_sync``.
+enrollment's gradebook and record the outcome. The sync route runs
+``_run_linked_sync`` in the request.
 """
 from __future__ import annotations
 
 import logging
 import re
 import uuid
-from typing import Any, Callable
+from typing import Any
 
 from db.connection import page_all, table
 from services.encryption import bind, encrypt_if_present
 from services.gradescope import client as gradescope_service
-from services.gradescope import jobs as gradescope_jobs
+from services.gradescope import outcome as gradescope_outcome
 from services.gradescope.credentials import (
     _establish_connection,
     _load_creds,
@@ -71,25 +70,21 @@ def _assignment_record(assignment: dict[str, Any], assignment_id: str, gs_id: st
 
 def _run_linked_sync(
     user_id: str, gs_course_id: str, enrollment_id: str, link_id: str | None,
-    *, still_linked: Callable[[], bool] | None = None,
-) -> gradescope_jobs.SyncOutcome:
+) -> gradescope_outcome.SyncOutcome:
     """Log in with the stored credentials, scrape the linked Gradescope course
     and upsert it into the enrollment's gradebook, recording the outcome on
     gradescope_credentials. Returns the typed outcome; raises only on an
-    unexpected error. The request runs it inline; with `jobs_queue` on, the
-    `gradescope.sync` worker runs it (services/gradescope/jobs.py), passing
-    `still_linked`, checked right before the first write: False ends the
-    sync as ``link_changed`` with nothing written."""
-    Outcome = gradescope_jobs.SyncOutcome
+    unexpected error."""
+    Outcome = gradescope_outcome.SyncOutcome
     try:
         creds = _load_creds(user_id)
     except GradescopeCredsError:  # _load_creds' one raise: the stored row would not decrypt
-        return Outcome.failed(gradescope_jobs.ERR_CREDS)
+        return Outcome.failed(gradescope_outcome.ERR_CREDS)
     if not creds:
-        return Outcome.failed(gradescope_jobs.ERR_NOT_CONNECTED)
+        return Outcome.failed(gradescope_outcome.ERR_NOT_CONNECTED)
     if creds.auth_mode == "password" and not (creds.email and creds.password):
         # _establish_connection's own refusal, classified before the call.
-        return Outcome.failed(gradescope_jobs.ERR_CREDS_INCOMPLETE)
+        return Outcome.failed(gradescope_outcome.ERR_CREDS_INCOMPLETE)
 
     conn = None
     try:
@@ -102,17 +97,14 @@ def _run_linked_sync(
             user_id, {"needs_reauth": True, "last_sync_error": "auth_failed", "last_attempt_at": _now_iso()},
             only_version=creds.updated_at,
         )
-        return Outcome.failed(gradescope_jobs.ERR_AUTH, reauth_message(creds, e))
+        return Outcome.failed(gradescope_outcome.ERR_AUTH, reauth_message(creds, e))
     except gradescope_service.GradescopeFetchError as e:
         # An outage says nothing about the credentials: needs_reauth untouched.
         _write_connection_state(user_id, {"last_sync_error": "fetch_failed", "last_attempt_at": _now_iso()})
-        return Outcome.failed(gradescope_jobs.ERR_FETCH, str(e))
+        return Outcome.failed(gradescope_outcome.ERR_FETCH, str(e))
     finally:
         if conn is not None:
             conn.session.close()
-
-    if still_linked is not None and not still_linked():
-        return Outcome.failed(gradescope_jobs.ERR_LINK_CHANGED)
 
     # Load existing assignments keyed by gradescope_assignment_id so we
     # know whether each incoming one is an insert or an update.
@@ -192,7 +184,7 @@ def _run_linked_sync(
     outcome: dict[str, Any] = {"needs_reauth": False, "last_attempt_at": now_iso}
     if failed and not (inserted or updated):
         _write_connection_state(user_id, {**outcome, "last_sync_error": "write_failed"})
-        return Outcome.failed(gradescope_jobs.ERR_WRITE)
+        return Outcome.failed(gradescope_outcome.ERR_WRITE)
     # last_synced_at represents a complete import, not a partial or failed one.
     if failed:
         _write_connection_state(user_id, {**outcome, "last_sync_error": "partial_write"})

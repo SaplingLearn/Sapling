@@ -214,36 +214,31 @@ case "$E2E_PROFILE" in
   sec) source "$REPO_ROOT/scripts/sec-range/profile.sh" ;;
   *) echo "✗ E2E_PROFILE must be e2e or sec, got '$E2E_PROFILE'"; exit 1 ;;
 esac
-# RLS step 2e: study-room live chat subscribes ONLY with the backend-minted
-# Realtime token (room_messages has RLS on and no anon SELECT), signed with
-# SUPABASE_JWT_SIGNING_KEY. Without it GET /api/auth/realtime-token answers
-# 503, rooms are REST-only, and study-room.spec.ts cannot see live messages.
-# Every stack this script boots runs the Supabase CLI's default JWT secret,
-# whose oct JWK backend/.env.local.example carries, so when neither the shell
-# nor backend/.env sets the key, export that demo key — the same way the slot
+# Every request runs as the student (db/scope.py, Trov #199): the backend
+# mints each student's PostgREST JWT with SUPABASE_JWT_SIGNING_KEY and sends
+# SUPABASE_ANON_KEY beside it (the study-room Realtime token is signed with
+# the same key). Without them every signed-in request answers 503. Every
+# stack this script boots runs the Supabase CLI's default JWT secret and anon
+# key, which backend/.env.local.example carries, so when neither the shell
+# nor backend/.env sets one, export the demo value — the same way the slot
 # setup exports its URLs (an exported variable beats backend/.env, since
-# python-dotenv never overrides one). It is the public CLI demo secret, never
-# a real project's.
-if [ -z "${SUPABASE_JWT_SIGNING_KEY:-}" ] && ! grep -qE '^SUPABASE_JWT_SIGNING_KEY=.+' backend/.env; then
-  DEMO_JWT_SIGNING_KEY="$(grep -E '^SUPABASE_JWT_SIGNING_KEY=.+' backend/.env.local.example | tail -n1 | cut -d= -f2- | tr -d '\r')"
-  if [ -z "$DEMO_JWT_SIGNING_KEY" ]; then
-    echo "✗ SUPABASE_JWT_SIGNING_KEY is unset in backend/.env and missing from backend/.env.local.example — study rooms would get no live chat. Set it in backend/.env."
-    exit 1
+# python-dotenv never overrides one). They are the public CLI demo values,
+# never a real project's.
+for DEMO_VAR in SUPABASE_JWT_SIGNING_KEY SUPABASE_ANON_KEY; do
+  if [ -z "${!DEMO_VAR:-}" ] && ! grep -qE "^${DEMO_VAR}=.+" backend/.env; then
+    DEMO_VALUE="$(grep -E "^${DEMO_VAR}=.+" backend/.env.local.example | tail -n1 | cut -d= -f2- | tr -d '\r')"
+    if [ -z "$DEMO_VALUE" ]; then
+      echo "✗ ${DEMO_VAR} is unset in backend/.env and missing from backend/.env.local.example — every signed-in request would 503. Set it in backend/.env."
+      exit 1
+    fi
+    export "${DEMO_VAR}=${DEMO_VALUE}"
+    echo "  ℹ ${DEMO_VAR} unset in backend/.env — using the local demo value from backend/.env.local.example"
   fi
-  export SUPABASE_JWT_SIGNING_KEY="$DEMO_JWT_SIGNING_KEY"
-  echo "  ℹ SUPABASE_JWT_SIGNING_KEY unset in backend/.env — using the local demo key from backend/.env.local.example (RLS step 2e live chat)"
-fi
-# The deterministic lane exercises the typed decision seam (#640, ADR 0027).
-# The tutor router runs whatever the `decision_router` feature flag says
-# (ADR 0029) and the flag is off by default — no stored config on this stack —
-# so switch it on through its generic env override, respecting a value the
-# caller exported (`off` skips the seam). Under function mode an on variant
-# runs the scripted `function` backend; Gemini/Jev are never dialled. Function
-# mode is detected the same way as the check above: the shell first, then
-# backend/.env.
+done
+# Function mode is detected the same way as the check above: the shell first,
+# then backend/.env.
 MODEL_MODE="${SAPLING_MODEL_MODE:-$(grep -E '^SAPLING_MODEL_MODE=' backend/.env | tail -n1 | cut -d= -f2- | tr -d '\r')}"
 if [ "$MODEL_MODE" = "function" ]; then
-  export SAPLING_FLAG_DECISION_ROUTER="${SAPLING_FLAG_DECISION_ROUTER:-jev}"
   # Scripted models and 0.01x hint gates compress a full diagnostic/teaching
   # session (including grading subcalls and observer decisions) into seconds.
   # Give only this deterministic lane room for that burst. Real-model stacks
@@ -397,21 +392,6 @@ echo "  ℹ ENCRYPTION_WRITE_V2=$ENCRYPTION_WRITE_V2 for this stack (production:
 ) || { echo "✗ could not start backend"; exit 1; }
 wait_for_http "backend (uvicorn :$BACKEND_PORT)" \
   "http://127.0.0.1:$BACKEND_PORT/api/health" 30 "$E2E_DIR/backend.log"
-
-# ── Job worker (opt-in, #116) ────────────────────────────────────────────────
-# The lane runs the `jobs_queue` flag OFF, so nothing is enqueued and no worker
-# is needed. E2E_WORKER=1 starts `python -m worker` beside the backend, with
-# the same exported env (function mode included: the worker freezes the model
-# mode at boot like the API lifespan), for exploring the flag-on paths. Same
-# setsid-simple-command shape as the backend; e2e-down stops it.
-if [ "${E2E_WORKER:-0}" = "1" ]; then
-  echo "▶ Starting job worker (python -m worker, log: $E2E_DIR_SHOWN/worker.log)…"
-  (
-    cd backend || exit 1
-    $DETACH "$VENV_PY" -m worker --poll-interval 1 >"$E2E_DIR/worker.log" 2>&1 8>&- 9>&- &
-    echo $! >"$E2E_DIR/worker.pid"
-  ) || { echo "✗ could not start worker"; exit 1; }
-fi
 
 # ── Frontend (test-profile production build, #380) ───────────────────────────
 # `start:test` prints a "next start does not work with output: standalone"

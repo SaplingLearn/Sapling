@@ -12,9 +12,8 @@ callers share it — the streaming post-roll, `/upload/sync`, the sweeper
 three days later does the identical work. It owns every `index_status`
 transition; no caller writes that column.
 
-Durability comes from the status column, not DBOS. ADR 0011 keeps
-DBOS_ENABLED off in every deployed environment, so a DBOS workflow would buy
-nothing in production. The states are the constants below (PENDING ... EXHAUSTED);
+Durability comes from the status column (ADR 0011 never turned DBOS on in a
+deployed environment, and the shim was deleted, Trov ticket 199). The states are the constants below (PENDING ... EXHAUSTED);
 the columns are 20260921063714_document_index_status.sql's.
 """
 from __future__ import annotations
@@ -39,10 +38,8 @@ from services.chunk_visibility import (
 )
 from services.chunker import chunk_for_category
 from services.custom_courses import PARTITION_COLUMNS, chunk_partition
-from services import jobs
 from services.encryption import bind, decrypt, decrypt_if_present
 from services.events_service import log_event
-from services.feature_flags import flag_on
 from services.rag_service import (
     course_relevance,
     embedding_blocked,
@@ -242,12 +239,6 @@ def index_document(
     return stored if tracking else outcome
 
 
-# ── the job queue (#116) ────────────────────────────────────────────────────
-
-#: Job type that runs `index_document` on the worker (`python -m worker`).
-DOCUMENT_INDEX_JOB = "document.index"
-
-
 #: A document back in the indexing queue: ``pending``, a fresh attempt
 #: budget, no lease, no error (`requeue_document`; a course move writes the
 #: same with the move, services/documents/library.py).
@@ -276,60 +267,14 @@ async def requeue_document(doc_id: str, user_id: str) -> None:
 
 
 def schedule_document_index(doc_id: str, user_id: str | None = None) -> None:
-    """The upload paths' first indexing attempt for a freshly stored document.
-
-    `jobs_queue` off for `user_id` (the uploader; the default): calls
-    ``index_document(doc_id)`` right here, exactly as the upload post-rolls
-    did before #116.
-
-    On: enqueues a ``document.index`` job (dedupe key per document) and
-    returns. The worker's handler calls the same ``index_document``, which
-    claims the row itself, so the job and the lifespan sweeper
-    (services/index_sweeper.py, which still drains every uploader's
-    unfinished rows) can never index one document twice: whichever claims
-    the row first runs, the other sees it held (``indexing``) or finished
-    and does nothing, and every attempt either one makes spends the same
-    INDEX_MAX_ATTEMPTS budget — an ``exhausted`` row stays exhausted. If the
-    enqueue fails (the jobs migration not applied, PostgREST down) the
-    attempt runs inline instead, so turning the flag on never skips one.
+    """The upload paths' first indexing attempt for a freshly stored document:
+    ``index_document(doc_id)``, right here (callers run it off the request,
+    as a post-roll task or in the threadpool). ``user_id``, the uploader, is
+    part of the callers' signature; the indexer reads everything else off the
+    stored row. The lifespan sweeper (services/index_sweeper.py) re-drives any
+    row this attempt leaves unfinished.
     """
-    if flag_on(jobs.JOBS_QUEUE_FLAG, user_id):
-        try:
-            jobs.enqueue(
-                DOCUMENT_INDEX_JOB,
-                {"doc_id": doc_id},
-                dedupe_key=f"{DOCUMENT_INDEX_JOB}:{doc_id}",
-            )
-            return
-        except Exception:
-            logger.warning(
-                "[RAG] enqueue failed for doc %s; indexing inline", doc_id, exc_info=True,
-            )
     index_document(doc_id)
-
-
-@jobs.job_handler(DOCUMENT_INDEX_JOB)
-def _run_document_index_job(payload: dict) -> None:
-    """Worker side of ``schedule_document_index``: the upload's FIRST attempt,
-    moved off the request. ``index_document`` claims the row through the same
-    compare-and-swap every non-sweeper caller uses (``claimed=False``: this job
-    did not go through ``claim_documents_for_indexing``, which hands out ANY
-    due row, not this one), and records the outcome on the row itself.
-
-    The job completes whatever that outcome is. A ``failed``/``partial`` row
-    is re-driven by the sweeper, exactly as after an inline first attempt: its
-    claim waits INDEX_LEASE_SECONDS between attempts, where a queue retry
-    (30 s, 60 s, ...) would spend the row's whole INDEX_MAX_ATTEMPTS budget on
-    one brief embedding outage. An ``indexing`` answer means another caller
-    (the sweeper, an admin force) holds the row and will record it. Only an
-    exception — the row unreadable, PostgREST down — fails the job, and the
-    queue retries that.
-    """
-    doc_id = (payload or {}).get("doc_id")
-    if not isinstance(doc_id, str) or not doc_id:
-        raise jobs.PermanentJobError("document.index: payload has no doc_id")
-    outcome = index_document(doc_id)
-    logger.info("[RAG] document.index job for doc %s: %s", doc_id, outcome.status)
 
 
 # ── reading the row ─────────────────────────────────────────────────────────
@@ -631,7 +576,7 @@ def _index_with_retries(
         # try upserted is live now and must be findable when the document is
         # deleted (#758).
         record_sources(getattr(result, "chunk_ids", ()), doc_id)
-        _queue_quiz_v2_profiles(getattr(result, "chunk_ids", ()),
+        _schedule_quiz_v2_profiles(getattr(result, "chunk_ids", ()),
                                 doc_id=doc_id, user_id=user_id)
         if result.embedding_disabled:
             # #439: the seam turned embedding off (every function-mode run).
@@ -662,30 +607,31 @@ def _index_with_retries(
     return best, error
 
 
-def _queue_quiz_v2_profiles(chunk_ids, *, doc_id: str, user_id: str) -> None:
-    """Quiz v2 §16.1: one `quiz_v2.profile_chunk` job per chunk just written.
+def _schedule_quiz_v2_profiles(chunk_ids, *, doc_id: str, user_id: str) -> None:
+    """Quiz v2 §16.1: one profile per chunk just written, scheduled on the
+    in-process profile pool (services/quiz_v2_chunk_profiles.py).
 
     Here rather than in the quiz, because this is the moment a chunk exists
     and its text is known. The planner's fit rules need to know what each
     chunk can be ASKED about, and asking a model that per quiz would mean
     re-reading the same lecture notes for every student every session.
 
-    Never raises and never blocks the index: a queue that is down must not
-    fail a student's upload, and an unprofiled chunk only means its concept
+    Never raises and never blocks the index: a profile must never fail a
+    student's upload, and an unprofiled chunk only means its concept
     routes to `general` — a worse quiz, not a broken one. Whatever a run
     leaves behind, `scripts/backfill_chunk_profiles.py` picks up.
     """
     if not chunk_ids:
         return
     try:
-        from services.quiz_v2_profile_jobs import enqueue_for_chunks
+        from services.quiz_v2_chunk_profiles import schedule_chunk_profiles
 
-        # The course is worked out by the job from the chunk's document; here
-        # the uploader is what matters, because the profile's llm_usage is
-        # attributed to them.
-        enqueue_for_chunks([str(c) for c in chunk_ids], user_id=user_id)
+        # The course is worked out by the profile from the chunk's document;
+        # here the uploader is what matters, because the profile's llm_usage
+        # is attributed to them.
+        schedule_chunk_profiles([str(c) for c in chunk_ids], user_id=user_id)
     except Exception:  # noqa: BLE001 - never fail an upload for a profile
-        logger.warning("[RAG] could not queue chunk profiles for doc %s",
+        logger.warning("[RAG] could not schedule chunk profiles for doc %s",
                        doc_id, exc_info=True)
 
 

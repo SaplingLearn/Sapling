@@ -6,8 +6,7 @@ the self-delete removes them at once, so a row is left only when that delete
 and its after-response retries failed); that runs whatever `account_purge`
 says, since the credentials were due at the delete itself, behind its own
 `credential_sweep` flag (seeded on; SAPLING_FLAG_CREDENTIAL_SWEEP=off is the
-kill switch), on one replica at a time (a `services/pg_lease.py` lease, under
-`stateless_locks`). It then reconciles the PostHog erasures of the accounts
+kill switch), on one replica at a time (a `services/pg_lease.py` lease). It then reconciles the PostHog erasures of the accounts
 deleted in the last `POSTHOG_ERASURE_WINDOW_DAYS` days
 (`reconcile_posthog_erasures`, #685), the same shape: its own flag
 (`posthog_erasure_sweep`, seeded on; SAPLING_FLAG_POSTHOG_ERASURE_SWEEP=off is
@@ -48,9 +47,8 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 from db.connection import rpc, table
-from services import (
-    account_credentials, account_purge, events_service, pg_lease, posthog_client,
-)
+from services import account_credentials, account_purge, events_service, pg_lease
+from services.observability import posthog_client
 from services.feature_flags import flag_on
 
 logger = logging.getLogger(__name__)
@@ -159,9 +157,9 @@ def sweep_leftover_credentials(stop: threading.Event | None = None) -> int:
     raises.
 
     One replica sweeps at a time: the sweep holds the
-    CREDENTIAL_SWEEP_LEASE_KEY lease (`stateless_locks`), and a pass that
-    finds it held elsewhere skips its sweep. With that flag off, or the lease
-    store unreachable, every replica sweeps, as before: the sweep is
+    CREDENTIAL_SWEEP_LEASE_KEY lease, and a pass that finds it held
+    elsewhere skips its sweep. With the lease store unreachable every
+    replica sweeps: the sweep is
     idempotent, so that costs duplicate work, never harm.
 
     A no-op (nothing read, no lease taken) while the `credential_sweep` flag
@@ -243,9 +241,8 @@ def reconcile_posthog_erasures(stop: threading.Event | None = None) -> int:
     This pass notices, and `bulk_delete` is idempotent, so re-issuing it for
     an already-erased account costs one 400 ("no person for this id").
 
-    One replica reconciles at a time (the POSTHOG_ERASURE_LEASE_KEY lease,
-    under `stateless_locks`); with that flag off, or the lease store
-    unreachable, every replica reconciles, which costs duplicate deletes of
+    One replica reconciles at a time (the POSTHOG_ERASURE_LEASE_KEY lease);
+    with the lease store unreachable every replica reconciles, which costs duplicate deletes of
     the same already-deleted people and nothing else.
 
     A no-op (nothing read, no lease taken, no request issued) while the

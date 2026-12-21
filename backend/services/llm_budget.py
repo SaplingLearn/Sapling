@@ -159,8 +159,8 @@ class LLMBudgetExceeded(HTTPException):
 
     def __reduce__(self):
         # Keyword-only __init__: the default reduce would call it with
-        # HTTPException's positional args. Pickled across the job worker /
-        # DBOS boundary like _resilience's ForcedOutageError.
+        # HTTPException's positional args. Pickled across the job worker
+        # boundary like _resilience's ForcedOutageError.
         return _rebuild_budget_error, (self.limit, self.used, self.reset_at, self.source)
 
 

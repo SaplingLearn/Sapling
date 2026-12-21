@@ -109,6 +109,12 @@ def pytest_configure(config):
     )
     config.addinivalue_line(
         "markers",
+        "real_db_scope: run the REAL db/scope.py resolver (the student's minted token "
+        "inside a request, fail closed) instead of the hermetic service-role answer "
+        "(_db_scope_as_service).",
+    )
+    config.addinivalue_line(
+        "markers",
         "real_script_key_guard: run the REAL write-mode ENCRYPTION_KEY check "
         "(encryption_canary.require_key_for_write) instead of the hermetic pass.",
     )
@@ -176,19 +182,64 @@ def _no_shell_slot_overrides(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
-@pytest.fixture(autouse=True)
-def _clear_rate_limit_state():
-    """#544: services/request_limits keeps its sliding windows in a
-    process-global dict, so one test's burst of requests would throttle
-    every later test that hits the same route as the same user. Same
-    reasoning as the lru_cache reset below."""
+@pytest.fixture
+def rate_limit_db():
+    """Opt a test into the limiter's Postgres store (`_clear_rate_limit_state`
+    otherwise answers every claim from memory). The test fakes the rpc."""
     from services import request_limits
 
+    return request_limits
+
+
+@pytest.fixture(autouse=True)
+def _clear_rate_limit_state(request, monkeypatch):
+    """#544: services/request_limits keeps its fallback windows in a
+    process-global dict, so one test's burst of requests would throttle
+    every later test that hits the same route as the same user. Same
+    reasoning as the lru_cache reset below.
+
+    Trov 199: the limiter always claims through Postgres first. The hermetic
+    suite has no database, so every claim here takes the in-memory fallback
+    without the rpc (no extra request on a test's wire, no outage warning);
+    a test that exercises the Postgres store asks for `rate_limit_db`."""
+    from services import request_limits
+
+    if not (_db_opt_in(request) or "rate_limit_db" in request.fixturenames):
+        async def _no_aclaim(*_a, **_k):
+            return None
+
+        monkeypatch.setattr(request_limits, "_claim_db", lambda *_a, **_k: None)
+        monkeypatch.setattr(request_limits, "_aclaim_db", _no_aclaim)
     request_limits._rate_state.clear()
     request_limits.reset_db_state()
     yield
     request_limits._rate_state.clear()
     request_limits.reset_db_state()
+
+
+@pytest.fixture
+def pg_lease_db():
+    """Opt a test into pg_lease's Postgres store (`_pg_lease_in_process`
+    otherwise answers every claim "unavailable"). The test fakes the rpc."""
+    from services import pg_lease
+
+    return pg_lease
+
+
+@pytest.fixture(autouse=True)
+def _pg_lease_in_process(request, monkeypatch):
+    """Trov 199: services/pg_lease.py always claims a Postgres lease. The
+    hermetic suite has no database, so every claim here answers "store
+    unavailable" without the rpc: the caller's in-process lock is the whole
+    guard, no extra request reaches a test's wire and no outage is marked. A
+    test of the lease store asks for `pg_lease_db`."""
+    from services import pg_lease
+
+    if not (_db_opt_in(request) or "pg_lease_db" in request.fixturenames):
+        monkeypatch.setattr(pg_lease, "_claim_db", lambda *_a, **_k: None)
+    pg_lease.reset_db_state()
+    yield
+    pg_lease.reset_db_state()
 
 
 @pytest.fixture(autouse=True)
@@ -218,7 +269,7 @@ def _clear_lru_caches():
     if oauth_state is not None:
         oauth_state.clear_consumed_oauth_nonces()
     # The crisis card's once-a-day event keys (note chat). Only if imported.
-    crisis_support = sys.modules.get("services.crisis_support")
+    crisis_support = sys.modules.get("services.crisis.support")
     if crisis_support is not None:
         crisis_support.clear_once_a_day()
     # spec §13 A126: the per-process "retention check due" cache
@@ -227,7 +278,7 @@ def _clear_lru_caches():
     if loop_posttest is not None:
         loop_posttest.clear_posttest_due_cache()
     # #866 C3: the draft-on-enable rescan clock (per process). Only if imported.
-    cij = sys.modules.get("services.check_item_jobs")
+    cij = sys.modules.get("services.check_item_drafting")
     if cij is not None:
         cij.reset_enable_scans()
     yield
@@ -246,13 +297,13 @@ def _clear_lru_caches():
     if oauth_state is not None:
         oauth_state.clear_consumed_oauth_nonces()
     # The crisis card's once-a-day event keys (note chat). Only if imported.
-    crisis_support = sys.modules.get("services.crisis_support")
+    crisis_support = sys.modules.get("services.crisis.support")
     if crisis_support is not None:
         crisis_support.clear_once_a_day()
     loop_posttest = sys.modules.get("services.loop.posttest")
     if loop_posttest is not None:
         loop_posttest.clear_posttest_due_cache()
-    cij = sys.modules.get("services.check_item_jobs")
+    cij = sys.modules.get("services.check_item_drafting")
     if cij is not None:
         cij.reset_enable_scans()
 
@@ -281,25 +332,15 @@ def _reset_degraded_mode_state():
 @pytest.fixture(autouse=True)
 def _llm_budget_off(request, monkeypatch):
     """#119: pin the `llm_budget` kill switch to "off" for the hermetic suite,
-    for the reason `_db_user_scope_off` gives: a real-model run inside a
-    request would otherwise resolve the flag from the fake store and warm the
-    process's flag snapshot. tests/test_llm_budget.py turns it on per test.
+    for the reason `_stateless_tutor_sessions_off` gives: a real-model run
+    inside a request would otherwise resolve the flag from the fake store and
+    warm the process's flag snapshot. tests/test_llm_budget.py turns it on per test.
     The `llm_outage_drill` flag (read on every real model request) likewise;
     tests/test_llm_outage_drill.py arms it per test."""
     if request.node.get_closest_marker("e2e_staging") or request.node.get_closest_marker("integration"):
         return
     monkeypatch.setenv("SAPLING_FLAG_LLM_BUDGET", "off")
     monkeypatch.setenv("SAPLING_FLAG_LLM_OUTAGE_DRILL", "off")
-    # `rag_term_preference` likewise: read on a retrieval that named its
-    # reader. tests/test_rag_term_preference.py turns it on per test.
-    monkeypatch.setenv("SAPLING_FLAG_RAG_TERM_PREFERENCE", "off")
-    # `embedding_cache` (#1087) likewise: read on every real-mode indexing
-    # pass. tests/test_embedding_cache.py turns it on per test.
-    monkeypatch.setenv("SAPLING_FLAG_EMBEDDING_CACHE", "off")
-    # `check_item_corroborated_keys` (Trov #174) likewise: read on every
-    # check-item write. tests/test_check_item_course_material_sources.py
-    # exercises the rule directly.
-    monkeypatch.setenv("SAPLING_FLAG_CHECK_ITEM_CORROBORATED_KEYS", "off")
     # Jev is always on in real model mode (owner 2026-12-10: no flag, no env
     # var), and quiz v2 asks it first on every rubric grade and session build.
     # Off here, so no test meets Jev unasked; tests/test_quiz_v2_jev.py and the
@@ -309,21 +350,31 @@ def _llm_budget_off(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _db_user_scope_off(request, monkeypatch):
-    """#115: pin the `db_user_scope` kill switch to "off" for the hermetic
-    suite. Unpinned, the first DB call of every request resolves the flag from
-    the (fake, empty) store, which WARMS the process's flag snapshot during
-    the request; tests that rely on a cold snapshot after a request (the tutor
-    router's `router_backends_cached` -> None path) would then see a cached
-    "off" for every flag. Production is unaffected: warming earlier gives the
-    same answers. tests/test_db_user_scope.py deletes the override to exercise
-    the store path; the integration lane sets it per matrix mode."""
-    if request.node.get_closest_marker("e2e_staging") or request.node.get_closest_marker("integration"):
+def _db_scope_as_service(request, monkeypatch):
+    """#115 / Trov #199: in production every request's PostgREST calls run as
+    the student (db/scope.py; no flag, no off mode). The hermetic suite fakes
+    the database (`_hermetic_supabase_client`), so it has no RLS to apply and
+    no PostgREST to accept a minted token; here `db.scope.resolve_headers`
+    answers the service role, as the database fake answers every query.
+    Without this every request a test drives without a session cookie (a
+    dependency override standing in for the guard) would be refused as
+    unscoped, and every one with a cookie would need signing keys.
+
+    The identity seam itself is tested for real: a test or module marked
+    `real_db_scope` keeps the real resolver (tests/test_db_user_scope.py,
+    test_async_db_client.py, test_check_item_drafting_scope.py, ...), and the
+    integration and staging lanes run the real resolver against real
+    PostgREST + RLS (tests/integration/test_cross_user_matrix_db.py)."""
+    node = request.node
+    if (node.get_closest_marker("real_db_scope")
+            or node.get_closest_marker("e2e_staging")
+            or node.get_closest_marker("integration")):
+        yield
         return
-    monkeypatch.setenv("SAPLING_FLAG_DB_USER_SCOPE", "off")
-    # #117: likewise for `stateless_tutor_sessions`, read on every tutor
-    # session lookup; tests/test_tutor_sessions_store.py turns it on per test.
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "off")
+    from db import scope as db_scope
+
+    monkeypatch.setattr(db_scope, "resolve_headers", lambda target=None: None)
+    yield
 
 
 @pytest.fixture(autouse=True)
@@ -340,14 +391,86 @@ def _tutor_session_reads_follow_learn_table(monkeypatch):
     `patch_tutor("table", ...)` (tests/split_patches.py), which puts ONE mock
     on every tutor module; following any one of them follows that mock."""
     from services import tutor_sessions
-    from services.tutor import pending as tutor_pending
+    from services.tutor import messages as tutor_messages
 
-    monkeypatch.setattr(tutor_sessions, "table", lambda name: tutor_pending.table(name))
-    # #761: discard tombstones are process-global, and test session ids are
-    # reused ("s1"), so one test's delete would 404 the next test's turn.
-    tutor_sessions._DISCARDED.clear()
+    monkeypatch.setattr(tutor_sessions, "table", lambda name: tutor_messages.table(name))
     yield
-    tutor_sessions._DISCARDED.clear()
+
+
+@pytest.fixture
+def embedding_cache_db():
+    """Opt a test into the indexing pass's embedding cache
+    (`_embedding_cache_unused` otherwise skips it)."""
+    from services import rag_service
+
+    return rag_service
+
+
+@pytest.fixture(autouse=True)
+def _embedding_cache_unused(request, monkeypatch):
+    """Trov 199: every real-mode indexing pass reads and writes
+    `embedding_cache` (#1087). Hermetic tests that run the real-mode pass
+    fake `course_chunks` and the embed call per test, so here the pass embeds
+    every record without the cache, as before the flag graduated.
+    tests/test_embedding_cache.py asks for `embedding_cache_db`."""
+    from services import rag_service
+
+    if not (_db_opt_in(request) or "embedding_cache_db" in request.fixturenames):
+        monkeypatch.setattr(rag_service, "_embedding_cache_active", lambda: False)
+    yield
+
+
+@pytest.fixture
+def term_affinity_db():
+    """Opt a test into retrieval's own-term ordering read
+    (`_term_affinity_unasked` otherwise answers it with nothing)."""
+    from services import rag_service
+
+    return rag_service
+
+
+@pytest.fixture(autouse=True)
+def _term_affinity_unasked(request, monkeypatch):
+    """Trov 199: every retrieval that names its reader asks
+    `chunk_term_affinity()` how each candidate relates to the reader's term.
+    The hermetic suite fakes `match_course_chunks` per test, so here that
+    second read answers "nothing to reorder" without an rpc (no extra call on
+    a test's fake, the similarity order kept). tests/test_rag_term_preference.py
+    asks for `term_affinity_db`."""
+    from services import rag_service
+
+    if not (_db_opt_in(request) or "term_affinity_db" in request.fixturenames):
+        monkeypatch.setattr(rag_service, "_term_affinity", lambda *_a, **_k: {})
+    rag_service.reset_term_affinity_backoff()
+    yield
+
+
+@pytest.fixture
+def tutor_store_db():
+    """Opt a test into services/tutor_sessions.py's real store seams
+    (`_tutor_pending_store` otherwise fakes them). The test fakes the
+    rpc/table under them."""
+    from services import tutor_sessions
+
+    return tutor_sessions
+
+
+@pytest.fixture(autouse=True)
+def _tutor_pending_store(request, monkeypatch):
+    """Trov 199: pending tutor sessions and their tombstones always live in
+    the `tutor_pending_sessions` table. The hermetic suite has no database,
+    so the store's seams run over tests/tutor_pending_fake.py's two dicts
+    (`PENDING_SESSIONS`, `DISCARDED`), which a test seeds and reads. Emptied
+    around every test: session ids are reused ("s1"), so one test's delete
+    would otherwise 404 the next test's turn (#761)."""
+    from services import tutor_sessions
+    from tests import tutor_pending_fake
+
+    tutor_pending_fake.reset()
+    if not (_db_opt_in(request) or "tutor_store_db" in request.fixturenames):
+        tutor_pending_fake.FakePendingStore(tutor_sessions).install(monkeypatch)
+    yield
+    tutor_pending_fake.reset()
 
 
 @pytest.fixture(autouse=True)
@@ -659,7 +782,7 @@ def _refuse_jev(_request):
 
 
 def _refuse_email(*_args, **_kwargs):
-    raise UnstubbedEmailEgress("unstubbed email egress: patch services.email_service._client")
+    raise UnstubbedEmailEgress("unstubbed email egress: patch services.mail.service._client")
 
 
 def _refusing_resend_client() -> MagicMock:
@@ -809,7 +932,7 @@ def _hermetic_egress_floor():
     import httpx
     import httpx2
     from agents import _jev
-    from services import email_service
+    from services.mail import service as email_service
 
     llm = _llm_egress_targets()
     live = LiveEgress(
@@ -909,7 +1032,7 @@ def _hermetic_email_transport(monkeypatch):
     and cut the Resend client: a test that wants the send path patches both
     back explicitly (see tests/test_email_service.py)."""
     import config
-    from services import email_service
+    from services.mail import service as email_service
 
     monkeypatch.setattr(config, "RESEND_API_KEY", "")
     monkeypatch.setattr(email_service, "_client", _refusing_resend_client())

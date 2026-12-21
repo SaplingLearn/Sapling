@@ -12,10 +12,9 @@ What is pinned:
 * audience isolation both ways: an MCP token never works on /api/*, a
   session cookie (or a session token as a bearer) never works on /mcp;
 * revocation: Disconnect and sign-out-everywhere (sessions_valid_after);
-* every path 404s while ``mcp_connect`` is off;
 * GET/PATCH/DELETE /api/mcp/connection shapes;
 * ``whoami`` through the official MCP SDK client, run as the student
-  (db_user_scope enforce: the student's JWT on its reads, never service).
+  (the student's JWT on its reads, never service; `real_db_scope`).
 """
 from __future__ import annotations
 
@@ -160,7 +159,6 @@ def events(monkeypatch):
 
 @pytest.fixture
 def client(monkeypatch, db, account, events):
-    monkeypatch.setenv("SAPLING_FLAG_MCP_CONNECT", "on")
     import main
 
     return TestClient(main.app)
@@ -574,47 +572,6 @@ def test_the_connection_rate_limit_answers_429(client, monkeypatch):
     assert r.status_code == 429 and int(r.headers["retry-after"]) >= 1
 
 
-# ── the flag ────────────────────────────────────────────────────────────────
-
-
-def test_everything_404s_while_the_flag_is_off(client, monkeypatch):
-    first = connect(client)
-    monkeypatch.setenv("SAPLING_FLAG_MCP_CONNECT", "off")
-    _, challenge = _verifier()
-    assert client.get("/.well-known/oauth-protected-resource/mcp").status_code == 404
-    assert client.get("/.well-known/oauth-protected-resource").status_code == 404
-    assert client.get("/.well-known/oauth-authorization-server").status_code == 404
-    assert client.post("/mcp/oauth/register", json={"redirect_uris": [CLAUDE_CB]}).status_code == 404
-    assert token(client, {"grant_type": "refresh_token", "refresh_token": first["refresh_token"],
-                          "client_id": first["client_id"]}).status_code == 404
-    assert client.get("/mcp/oauth/authorize", follow_redirects=False).status_code == 404
-    assert authorize(client, first["client_id"], challenge).status_code == 404
-    assert client.get("/api/mcp/oauth/request/" + "a" * 43).status_code == 404
-    assert client.post("/api/mcp/oauth/request/" + "a" * 43 + "/decision",
-                       json={"allow": True}).status_code == 404
-    assert mcp_post(client, first["access_token"]).status_code == 404
-    assert mcp_post(client, None).status_code == 404
-    assert client.get("/api/mcp/connection").status_code == 404
-    assert client.patch("/api/mcp/connection", json={"scopes": {"notes": False}}).status_code == 404
-    assert client.delete("/api/mcp/connection").status_code == 404
-
-
-def test_flag_on_for_anyone_follows_targets(monkeypatch):
-    from services import feature_flags as ff
-
-    monkeypatch.delenv("SAPLING_FLAG_MCP_CONNECT", raising=False)
-    snap = ff.Snapshot(flags={"mcp_connect": {"default_variant": "off"}},
-                       targets={"mcp_connect": [{"target_type": "user", "target_id": "u1", "variant": "on"}]})
-    monkeypatch.setattr(ff, "_get_snapshot", lambda fresh=False: snap)
-    assert ff.flag_on_for_anyone("mcp_connect") is True
-    assert ff.flag_on("mcp_connect", "u1") is True and ff.flag_on("mcp_connect", "u2") is False
-    snap.targets["mcp_connect"] = []
-    assert ff.flag_on_for_anyone("mcp_connect") is False
-    monkeypatch.setenv("SAPLING_FLAG_MCP_CONNECT", "off")
-    snap.targets["mcp_connect"] = [{"target_type": "user", "target_id": "u1", "variant": "on"}]
-    assert ff.flag_on_for_anyone("mcp_connect") is False
-
-
 # ── the connection routes ───────────────────────────────────────────────────
 
 
@@ -707,6 +664,7 @@ async def _whoami_via_sdk(app, access_token: str):
                 return tools, result, bad
 
 
+@pytest.mark.real_db_scope
 def test_whoami_through_the_sdk_runs_as_the_student(client, db, events, user_jwt_key):
     import main
 

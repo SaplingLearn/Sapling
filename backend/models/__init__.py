@@ -4,7 +4,7 @@ from datetime import date
 from typing import Annotated, Optional, Union, List, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
-from services.email_shape import is_email_shape
+from services.mail.shape import is_email_shape
 from services.quiz.config import QUIZ_MIN_QUESTIONS, QUIZ_MAX_QUESTIONS
 from learning.evidence import StudentConfidence
 from learning.params import GRADER_ANSWER_MAX_CHARS
@@ -1383,7 +1383,7 @@ class AllowlistEmailBody(BaseModel):
 
 # One address, no spaces, a dot in the domain. Deliberately loose (the waitlist
 # signup already validated with EmailStr); it only has to stop pasted junk.
-# Length-first and linear (services/email_shape.py).
+# Length-first and linear (services/mail/shape.py).
 def _email_shape_ok(email: str) -> bool:
     return is_email_shape(email, max_len=254, extra_forbidden=',;<>()"')
 ALLOWLIST_BULK_MAX = 500
@@ -1440,7 +1440,7 @@ class EmailBroadcastTestBody(BaseModel):
     @classmethod
     def _known_variables(cls, v: str) -> str:
         # Never mail out literal {{braces}}: a typo'd variable is a 422.
-        from services.email_variables import unknown_variables, unknown_variables_message
+        from services.mail.variables import unknown_variables, unknown_variables_message
         unknown = unknown_variables(v)
         if unknown:
             raise ValueError(unknown_variables_message(unknown))

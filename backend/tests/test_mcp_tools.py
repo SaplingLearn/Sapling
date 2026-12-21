@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_mcp_foundation import USER, MemDB, connect, mcp_post
+from tests.test_mcp_foundation import USER, MemDB, connect
 
 BACKEND = Path(__file__).resolve().parents[1]
 OTHER = "user_other"
@@ -67,7 +67,6 @@ def events(monkeypatch):
 def client(monkeypatch, db, account, events):
     from fastapi.testclient import TestClient
 
-    monkeypatch.setenv("SAPLING_FLAG_MCP_CONNECT", "on")
     import main
 
     return TestClient(main.app)
@@ -326,6 +325,7 @@ def test_list_deadlines(token, db):
 # ── write tools (#166) ──────────────────────────────────────────────────────
 
 
+@pytest.mark.real_db_scope  # the tool's reads carry the student's JWT
 def test_save_note_stamps_provenance_as_the_service(token, db, events):
     db.calls.clear()
     body = ok(call(token, "save_note", {"course_id": "c1", "title": "Lecture 5 recap",
@@ -554,22 +554,13 @@ def test_the_settings_activity_counts_what_claude_added(client, token, db):
     assert bug["title"] == "Save note fails on long tags" and bug["href"] is None
 
 
-def test_every_tool_404s_while_the_flag_is_off(client, token, monkeypatch, db):
-    monkeypatch.setenv("SAPLING_FLAG_MCP_CONNECT", "off")
-    r = mcp_post(client, token, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                                 "params": {"name": "save_note",
-                                            "arguments": {"course_id": "c1", "title": "t", "body": "b"}}})
-    assert r.status_code == 404
-    assert db.rows["notes"] == []
-
-
 # ── grounding: the clean split ──────────────────────────────────────────────
 
 #: Every path that indexes into course_chunks, drafts or checks a check item,
 #: writes a quiz key, grades, or grounds a generator. None may read a note.
 GROUNDING_PATHS = (
     "services/document_indexing.py", "services/rag_service.py", "services/chunk_visibility.py",
-    "services/index_sweeper.py", "services/check_item_service.py", "services/check_item_jobs.py",
+    "services/index_sweeper.py", "services/check_item_service.py", "services/check_item_drafting.py",
     "services/quiz_learning.py", "services/varied_practice.py", "services/grounding",
     "services/quiz", "services/quiz_v2", "services/study_guides", "services/flashcards",
     "learning", "agents/check_items.py", "agents/check_items_verify.py",
