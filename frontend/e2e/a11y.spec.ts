@@ -1094,7 +1094,11 @@ test("review queue: the Flashcards card's Review now, then in its modal a flashc
     await page.unroute("**/api/learn/loop/review/next*");
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    await expect(review).toBeFocused(); // focus returns to the row
+    // The one due card is answered, so Review now goes once the count
+    // refreshes (#1030: the card's link shows only with reviews due), and
+    // the focus it got back from the modal moves to what took its place.
+    await expect(review).toHaveCount(0);
+    await expect(page.getByTestId("study-tool-home-cards")).toBeFocused();
   } finally {
     await context.close();
   }
