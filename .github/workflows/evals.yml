@@ -122,6 +122,7 @@ on:
       - 'backend/services/encryption.py'
       - 'backend/services/exam_proximity.py'
       - 'backend/services/extraction_service.py'
+      - 'backend/services/pdf_text.py'
       - 'backend/services/feature_flags.py'
       - 'backend/services/feature_flag_registry.py'
       - 'backend/services/fingerprint.py'
