@@ -284,7 +284,7 @@ def validate_config() -> None:
     _refuse_test_model_mode_on_a_real_deployment()
     _refuse_committed_demo_secrets()
     _refuse_weak_internal_tokens()
-    _warn_db_user_scope_config()
+    _require_user_scope_keys()
 
 
 # The optional server-to-server bearer tokens. Each is the WHOLE gate of its
@@ -441,29 +441,58 @@ def _refuse_committed_demo_secrets() -> None:
         )
 
 
-def _warn_db_user_scope_config() -> None:
-    """#115 (RLS step 2): warn at boot when the `db_user_scope` flag could be
-    moved past `off` without the keys the user-scoped client needs
-    (SUPABASE_JWT_SIGNING_KEY + SUPABASE_ANON_KEY, db/user_jwt.py). Never
-    raises: the flag lives in the DB and is off by default, so a deployment
-    without the keys is fine until someone flips it — at which point enforce
-    answers 503 (fail closed) and shadow skips its comparisons. An env
-    override already asking for shadow/enforce makes it an ERROR."""
+#: The Supabase CLI's default JWT secret as an oct JWK, committed for the
+#: local stack and CI (backend/.env.local.example, tests/integration/conftest.py).
+#: Its `k`, compared after parsing so whitespace or member order cannot hide it.
+KNOWN_DEMO_JWT_SIGNING_KEY_KS = frozenset({
+    "c3VwZXItc2VjcmV0LWp3dC10b2tlbi13aXRoLWF0LWxlYXN0LTMyLWNoYXJhY3RlcnMtbG9uZw",
+})
+
+
+def _is_demo_jwt_signing_key(raw: str) -> bool:
+    import json
+
+    try:
+        jwk = json.loads(raw)
+    except ValueError:
+        return False
+    return isinstance(jwk, dict) and jwk.get("kty") == "oct" and jwk.get("k") in KNOWN_DEMO_JWT_SIGNING_KEY_KS
+
+
+def _require_user_scope_keys() -> None:
+    """#115 / Trov #199: every request's PostgREST calls run as the student,
+    with a JWT this backend mints (db/scope.py, db/user_jwt.py). Without
+    SUPABASE_JWT_SIGNING_KEY (one JWK) and SUPABASE_ANON_KEY that credential
+    cannot be built, and every signed-in request would answer 503 one by one.
+    Outside local dev, refuse to boot instead, naming the variable and the
+    problem, never a value; the committed local demo signing key is refused
+    too (no hosted project trusts it, so every request would 503 the same
+    way). Locally (APP_ENV local/dev/test) log an ERROR and boot: the local
+    stack's keys live in backend/.env.local.example."""
     import logging
 
     from db import user_jwt
 
     problems = user_jwt.config_problems()
+    raw = (os.getenv(user_jwt.SIGNING_KEY_ENV) or "").strip()
+    if not IS_LOCAL and raw and _is_demo_jwt_signing_key(raw):
+        problems.append(f"{user_jwt.SIGNING_KEY_ENV} is the committed local demo key")
     if not problems:
         return
-    log = logging.getLogger("sapling.config")
-    override = (os.getenv("SAPLING_FLAG_DB_USER_SCOPE") or "").strip().lower()
-    msg = ("db_user_scope cannot leave 'off' on this deployment (%s): enforce would "
-           "answer 503 and shadow would skip its comparisons. See .env.example.")
-    if override in ("shadow", "enforce"):
-        log.error("SAPLING_FLAG_DB_USER_SCOPE=%s but " + msg, override, "; ".join(problems))
-    elif not IS_LOCAL:
-        log.warning(msg, "; ".join(problems))
+    detail = "; ".join(problems)
+    if IS_LOCAL:
+        logging.getLogger("sapling.config").error(
+            "Requests run as the student (RLS) and the user-scoped credential cannot be "
+            "built (%s): every signed-in request will answer 503. Copy both keys from "
+            "backend/.env.local.example for the local stack.", detail)
+        return
+    raise RuntimeError(
+        "Refusing to start: every request's database calls run as the student (RLS, "
+        f"db/scope.py) and the user-scoped credential cannot be built: {detail}. Set "
+        f"{user_jwt.SIGNING_KEY_ENV} (this project's private signing JWK) and "
+        f"{user_jwt.ANON_KEY_ENV} (its anon or publishable key) for APP_ENV={APP_ENV!r}; "
+        "see docs/security/db-user-scope-rollout.md §3."
+    )
 
 
 # ── Mastery tiers ───────────────────────────────────────────────────────────
