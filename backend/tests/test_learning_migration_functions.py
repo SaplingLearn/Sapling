@@ -62,14 +62,17 @@ REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
         "20261106055333_state_machines_audit.sql": Change(
             requires=("WHERE completed_at >= now() - interval '30 days' AND score IS NOT NULL",),
         ),
-        # #116/#119: the job-queue and weekly LLM-cost numbers
+        # #116/#119: the job-queue and weekly LLM-cost numbers (the queue's
+        # two keys were taken out again by 20261221050013, below)
         "20261108213623_jobs_upkeep.sql": Change(
             requires=(
-                "'jobs_dead_lettered'",
-                "'jobs_queue_depth'",
                 "public.llm_cost_per_active_user_weekly()",
                 "jsonb_strip_nulls(jsonb_build_object(",
             ),
+        ),
+        # Trov 199: the job queue dropped, and its two keys with it
+        "20261221050013_drop_job_queue.sql": Change(
+            forbids=("'jobs_dead_lettered'", "'jobs_queue_depth'", "public.jobs"),
         ),
     },
     # main's dormant mastery move (not a loop function; no backend code calls
