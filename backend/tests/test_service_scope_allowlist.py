@@ -405,6 +405,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/llm_budget.py", "read_status", "runs_as_service"):
         "#119 ai_tiers / user_ai_plans / llm_usage are service-only (bucket E)",
     ("services/profile/deletion.py", "delete_account", "service_scope"): "users.deleted_at: account state",
+    ("services/profile/full_export.py", "_page", "runs_as_service"):
+        "the student's own data export (require_self): many exported tables are service-only "
+        "(learning loop, plans, quiz v2); every read is filtered to the student's id or their "
+        "own parent rows' ids, and each row's owner is re-checked",
     ("services/profiles.py", "get_display_name", "runs_as_service"): "other users' names",
     ("services/profiles.py", "get_display_names", "runs_as_service"): "other users' names",
     ("services/profiles.py", "live_user_ids", "runs_as_service"):
