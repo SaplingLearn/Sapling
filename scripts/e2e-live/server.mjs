@@ -174,8 +174,8 @@ const patchRun = (patch) => {
   Object.assign(state, patch);
   ops.push(["run", patch]);
 };
-const addFeed = (unit, text, level = "info", t = Date.now()) => {
-  const item = { n: ++seq, t, unit: unit?.view.id ?? null, text, level };
+const addFeed = (unit, text, level = "info", t = Date.now(), extra = undefined) => {
+  const item = { n: ++seq, t, unit: unit?.view.id ?? null, text, level, ...extra };
   push(state.feed, item, KEEP.feed);
   ops.push(["feed", item]);
 };
@@ -206,6 +206,7 @@ function addUnit(id, label, stateDir, runLog) {
       skipped: 0,
       current: null,
       lastTestMs: null,
+      firstTestAt: null,
       frameAt: 0,
       planned: null,
       testsStart: null,
@@ -270,7 +271,12 @@ function onEvent(unit, event) {
       patchUnit(unit, { total: unit.begins === 1 ? event.total : (v.total ?? 0) + event.total, phase: "running tests", pwStatus: null });
       break;
     case "testBegin":
-      patchUnit(unit, { current: { title: event.title, file: event.file, line: event.line, startedAt: event.t, retry: event.retry } });
+      patchUnit(unit, {
+        current: { title: event.title, file: event.file, line: event.line, startedAt: event.t, retry: event.retry },
+        // The pace the page's ETA is measured from, for a lone cycle (which
+        // has no tests.start stamp) as for a shard.
+        ...(v.firstTestAt === null ? { firstTestAt: event.t } : {}),
+      });
       break;
     case "testEnd": {
       const skipped = event.status === "skipped";
@@ -282,7 +288,10 @@ function onEvent(unit, event) {
       patchUnit(unit, patch);
       const where = `${event.file}:${event.line}`;
       const mark = skipped ? "-" : failed ? "✘" : "✓";
-      addFeed(unit, `${mark} ${where} › ${event.title} (${fmtS(event.duration)})`, skipped ? "skip" : failed ? "error" : "ok", event.t);
+      // `test` lets the page lay a result out as icon · title · file:line ·
+      // duration; `text` is the same as one line.
+      const test = { status: skipped ? "skipped" : failed ? "failed" : "passed", title: event.title, file: event.file, line: event.line, duration: event.duration, retry: event.retry ?? 0 };
+      addFeed(unit, `${mark} ${where} › ${event.title} (${fmtS(event.duration)})`, skipped ? "skip" : failed ? "error" : "ok", event.t, { test });
       if (failed) {
         const shots = event.attachments.filter((a) => a.contentType.startsWith("image/"));
         const videos = event.attachments.filter((a) => a.contentType.startsWith("video/"));
