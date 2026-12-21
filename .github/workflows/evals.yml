@@ -123,6 +123,7 @@ on:
       - 'backend/services/exam_proximity.py'
       - 'backend/services/extraction_service.py'
       - 'backend/services/feature_flags.py'
+      - 'backend/services/feature_flag_registry.py'
       - 'backend/services/fingerprint.py'
       - 'backend/services/gamification_service.py'
       - 'backend/services/graph_update_model.py'
