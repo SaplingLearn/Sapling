@@ -40,7 +40,6 @@ ignore_imports =
     # separate refactor, not part of #118.
     db.connection -> services.request_context
     db.async_connection -> services.request_context
-    db.async_connection -> services.feature_flags
     db.scope -> services.request_context
     db.scope -> services.auth_guard
     db.scope -> services.feature_flags
