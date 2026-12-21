@@ -18,12 +18,11 @@ Design guarantees:
   fingerprint (``content_fp``); the raw string is never enqueued or persisted.
 * **Kill switch.** ``EVENTS_LOGGING_ENABLED=false`` turns both helpers into
   no-ops.
-* **PostHog mirror (ADR 0028).** ``log_event`` is also the ONE place events
-  reach PostHog (``services/observability/posthog_client.mirror_event``): same event name,
-  same payload, ``distinct_id`` = the user id, behind the same kill switch,
-  and only for users who have not opted out (``analytics_consent``).
-  Routes never call PostHog themselves, so there is exactly one taxonomy —
-  this one. The mirror is a non-blocking enqueue onto the PostHog seam's own
+* **PostHog mirror (ADR 0028).** ``log_event`` is also the ONE place events reach PostHog
+  (``services/observability/posthog_client.mirror_event``): same event name, same payload,
+  ``distinct_id`` = the user id, behind the same kill switch, and only for users who have
+  not opted out (``analytics_consent``). Routes never call PostHog themselves,
+  so there is exactly one taxonomy — this one. The mirror is a non-blocking enqueue onto the PostHog seam's own
   queue (consent is decided on its worker, never here) and is inert when
   PostHog is off (tests, E2E, no token). ``log_llm_usage`` likewise mirrors
   each usage row as a content-free ``$ai_generation``.
