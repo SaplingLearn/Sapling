@@ -1,8 +1,8 @@
-"""Every service-role opt-out under the `db_user_scope` flag, with its reason (#115).
+"""Every service-role opt-out, with its reason (#115).
 
-docs/security/rls-step2-plan.md §4.4: once the flag is past ``off`` a request's
-PostgREST calls run as the student, and each place that deliberately keeps the
-service role (``@runs_as_service``, ``with service_scope()``, a
+docs/security/rls-step2-plan.md §4.4: a request's PostgREST calls run as the
+student (db/scope.py; the only mode since Trov #199), and each place that
+deliberately keeps the service role (``@runs_as_service``, ``with service_scope()``, a
 ``service_route`` / ``admin_service_route`` dependency on an endpoint or a
 router mount, or a direct ``service_route(request)`` call that marks one
 request conditionally) bypasses RLS. ``learning/`` (the loop's stores) is
@@ -350,8 +350,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/events_service.py", "_flush_batch", "runs_as_service"): "events/llm_usage are service-only",
     ("services/events_service.py", "_flush_rows_individually", "runs_as_service"): "events/llm_usage",
     ("services/events_service.py", "_insert_late", "runs_as_service"): "events/llm_usage",
-    ("services/feature_flags.py", "_user_roles", "service_scope"): "flag store (decides db_user_scope itself)",
-    ("services/feature_flags.py", "read_config", "service_scope"): "flag store (decides db_user_scope itself)",
+    ("services/feature_flags.py", "_user_roles", "service_scope"):
+        "flag store (service-only, read before identity is settled)",
+    ("services/feature_flags.py", "read_config", "service_scope"):
+        "flag store (service-only, read before identity is settled)",
     ("services/feature_flags.py", "_read_version", "service_scope"):
         "#117 flag store's version row (cross-replica cache bust)",
     ("services/graph_service.py", "ensure_user_exists", "runs_as_service"): "inserts a users row",
@@ -577,7 +579,7 @@ def test_every_service_role_opt_out_is_listed_with_a_reason():
     unlisted = sorted(found - set(ALLOWLIST))
     stale = sorted(set(ALLOWLIST) - found)
     assert not unlisted, (
-        "new service-role opt-out(s) under db_user_scope; add each to ALLOWLIST with a "
+        "new service-role opt-out(s); add each to ALLOWLIST with a "
         f"one-line reason (they bypass RLS): {unlisted}"
     )
     assert not stale, f"ALLOWLIST names opt-outs that no longer exist; remove them: {stale}"

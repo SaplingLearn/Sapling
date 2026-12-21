@@ -240,10 +240,9 @@ def test_event_taxonomy_is_pinned():
         # coverage (and the no-content / no-PostHog pins) lives in
         # test_crisis_support_routes.py.
         "safety.crisis_support_shown",
-        # #115: the db_user_scope rollout signals. Emit coverage lives in
-        # test_db_user_scope.py.
+        # #115: the user-scope refusals. Emit coverage lives in
+        # test_db_user_scope.py and test_db_scope_report.py.
         "db.unscoped_query",
-        "db.rls_shadow_divergence",
         "db.rls_denied",
         # Finding M13: a 🔒 value refused at read. Emit coverage lives in
         # test_encryption_aad.py.

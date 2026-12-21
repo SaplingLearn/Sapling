@@ -77,7 +77,7 @@ def _score(row: dict, q_tokens: list[str], phrase: str) -> int:
     return score
 
 
-# #115: public (no session) catalog search -> service role under db_user_scope.
+# #115: public (no session) catalog search -> service role.
 @router.get("/courses", dependencies=[Depends(service_route)])
 def search_courses(request: Request, q: str = Query("", min_length=0)):
     """Search courses by code and/or name. Returns the first page if q is empty.
@@ -144,7 +144,7 @@ def search_courses(request: Request, q: str = Query("", min_length=0)):
     return {"courses": deduped}
 
 
-# #115: public (no session) term read -> service role under db_user_scope.
+# #115: public (no session) term read -> service role.
 @router.get("/term", dependencies=[Depends(service_route)])
 def get_onboarding_term():
     """The label of the term onboarding courses enroll into ("Fall 2026"), or

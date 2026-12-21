@@ -35,15 +35,13 @@ layers =
 ignore_imports =
     # db/ -> services/: request-scoped context the client stamps onto every
     # PostgREST call (route template, request id, the #115 user-scoped
-    # client's subject/mode), imported lazily inside the functions that need
+    # client's subject), imported lazily inside the functions that need
     # it. Moving request_context/auth_guard/feature_flags below db is a
     # separate refactor, not part of #118.
-    db.connection -> services.request_context
     db.async_connection -> services.request_context
     db.async_connection -> services.feature_flags
     db.scope -> services.request_context
     db.scope -> services.auth_guard
-    db.scope -> services.feature_flags
     db.scope -> services.events_service
     # db/ ops scripts (seeds, backfills, the E2E staging helper) are CLIs that
     # live beside the migration runner, not part of the data-access layer;

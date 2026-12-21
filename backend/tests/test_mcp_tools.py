@@ -326,6 +326,7 @@ def test_list_deadlines(token, db):
 # ── write tools (#166) ──────────────────────────────────────────────────────
 
 
+@pytest.mark.real_db_scope  # the tool's reads carry the student's JWT
 def test_save_note_stamps_provenance_as_the_service(token, db, events):
     db.calls.clear()
     body = ok(call(token, "save_note", {"course_id": "c1", "title": "Lecture 5 recap",

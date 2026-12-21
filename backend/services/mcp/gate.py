@@ -93,16 +93,13 @@ def forget_cookie_subject(state: dict) -> None:
     """Drop the db subject RequestIDMiddleware stamped from a session cookie:
     on /mcp a cookie identifies no one, so nothing may run as its student."""
     state.pop(db_scope.SUBJECT_KEY, None)
-    state.pop(db_scope.MODE_KEY, None)
 
 
 def stamp(state: dict, principal: tokens.Principal) -> None:
-    """Make the rest of this request the student's: the db subject, the
-    ``enforce`` db mode (the student's own token, RLS applied, whatever the
-    db_user_scope rollout says for the web app), the attributed user, and
-    the principal the tool registry reads."""
+    """Make the rest of this request the student's: the db subject (the
+    student's own token, RLS applied), the attributed user, and the
+    principal the tool registry reads."""
     state[db_scope.SUBJECT_KEY] = principal.user_id
-    state[db_scope.MODE_KEY] = db_scope.ENFORCE
     state.pop(db_scope.SCOPE_KEY, None)
     state["user_id"] = principal.user_id
     state[PRINCIPAL_KEY] = principal

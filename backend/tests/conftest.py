@@ -109,6 +109,12 @@ def pytest_configure(config):
     )
     config.addinivalue_line(
         "markers",
+        "real_db_scope: run the REAL db/scope.py resolver (the student's minted token "
+        "inside a request, fail closed) instead of the hermetic service-role answer "
+        "(_db_scope_as_service).",
+    )
+    config.addinivalue_line(
+        "markers",
         "real_script_key_guard: run the REAL write-mode ENCRYPTION_KEY check "
         "(encryption_canary.require_key_for_write) instead of the hermetic pass.",
     )
@@ -281,9 +287,9 @@ def _reset_degraded_mode_state():
 @pytest.fixture(autouse=True)
 def _llm_budget_off(request, monkeypatch):
     """#119: pin the `llm_budget` kill switch to "off" for the hermetic suite,
-    for the reason `_db_user_scope_off` gives: a real-model run inside a
-    request would otherwise resolve the flag from the fake store and warm the
-    process's flag snapshot. tests/test_llm_budget.py turns it on per test.
+    for the reason `_stateless_tutor_sessions_off` gives: a real-model run
+    inside a request would otherwise resolve the flag from the fake store and
+    warm the process's flag snapshot. tests/test_llm_budget.py turns it on per test.
     The `llm_outage_drill` flag (read on every real model request) likewise;
     tests/test_llm_outage_drill.py arms it per test."""
     if request.node.get_closest_marker("e2e_staging") or request.node.get_closest_marker("integration"):
@@ -309,20 +315,44 @@ def _llm_budget_off(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _db_user_scope_off(request, monkeypatch):
-    """#115: pin the `db_user_scope` kill switch to "off" for the hermetic
-    suite. Unpinned, the first DB call of every request resolves the flag from
-    the (fake, empty) store, which WARMS the process's flag snapshot during
-    the request; tests that rely on a cold snapshot after a request (the tutor
-    router's `router_backends_cached` -> None path) would then see a cached
-    "off" for every flag. Production is unaffected: warming earlier gives the
-    same answers. tests/test_db_user_scope.py deletes the override to exercise
-    the store path; the integration lane sets it per matrix mode."""
+def _db_scope_as_service(request, monkeypatch):
+    """#115 / Trov #199: in production every request's PostgREST calls run as
+    the student (db/scope.py; no flag, no off mode). The hermetic suite fakes
+    the database (`_hermetic_supabase_client`), so it has no RLS to apply and
+    no PostgREST to accept a minted token; here `db.scope.resolve_headers`
+    answers the service role, as the database fake answers every query.
+    Without this every request a test drives without a session cookie (a
+    dependency override standing in for the guard) would be refused as
+    unscoped, and every one with a cookie would need signing keys.
+
+    The identity seam itself is tested for real: a test or module marked
+    `real_db_scope` keeps the real resolver (tests/test_db_user_scope.py,
+    test_async_db_client.py, test_check_item_drafting_scope.py, ...), and the
+    integration and staging lanes run the real resolver against real
+    PostgREST + RLS (tests/integration/test_cross_user_matrix_db.py)."""
+    node = request.node
+    if (node.get_closest_marker("real_db_scope")
+            or node.get_closest_marker("e2e_staging")
+            or node.get_closest_marker("integration")):
+        yield
+        return
+    from db import scope as db_scope
+
+    monkeypatch.setattr(db_scope, "resolve_headers", lambda target=None: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _stateless_tutor_sessions_off(request, monkeypatch):
+    """#117: pin `stateless_tutor_sessions` off for the hermetic suite: it is
+    read on every tutor session lookup and, unpinned, the first one resolves
+    the flag from the (fake, empty) store and WARMS the process's flag
+    snapshot during the request; tests that rely on a cold snapshot after a
+    request (the tutor router's `router_backends_cached` -> None path) would
+    then see a cached "off" for every flag.
+    tests/test_tutor_sessions_store.py turns it on per test."""
     if request.node.get_closest_marker("e2e_staging") or request.node.get_closest_marker("integration"):
         return
-    monkeypatch.setenv("SAPLING_FLAG_DB_USER_SCOPE", "off")
-    # #117: likewise for `stateless_tutor_sessions`, read on every tutor
-    # session lookup; tests/test_tutor_sessions_store.py turns it on per test.
     monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "off")
 
 
