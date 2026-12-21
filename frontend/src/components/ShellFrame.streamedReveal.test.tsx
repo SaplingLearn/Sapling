@@ -29,8 +29,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/library", useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: () => false }));
-vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => ["sidebar", () => {}] }));
-vi.mock("./TopNav", () => ({ TopNav: () => <nav data-testid="top-nav" /> }));
+vi.mock("./PhoneNav", () => ({ PhoneNav: () => <nav data-testid="phone-nav" /> }));
 vi.mock("./SideNav", () => ({ SideNav: () => <nav data-testid="side-nav" /> }));
 vi.mock("./FeedbackFlow", () => ({ FeedbackFlow: () => null }));
 vi.mock("./SessionFeedbackGlobal", () => ({ SessionFeedbackGlobal: () => null }));

@@ -3,8 +3,8 @@
 // the side-nav layout, ShellFrame renders an empty slot to the right of the
 // rounded page panel, and a screen can render a panel into it through
 // `ShellAside`. That panel then sits on the nav's colour next to the page, as
-// its own window, rather than inside it. With no slot (phones, the top-nav
-// layout) `ShellAside` renders nothing and `useShellAside()` is null, so the
+// its own window, rather than inside it. With no slot (a phone)
+// `ShellAside` renders nothing and `useShellAside()` is null, so the
 // screen keeps its panel inside the page.
 import React, { createContext, useContext, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
