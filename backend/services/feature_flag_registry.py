@@ -209,19 +209,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "the service role. shadow compares a sample of reads; enforce "
             "applies RLS and fails closed.", False,
             kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
-    # #117: lazy tutor sessions (pending between start-session and the first
-    # turn) and their end/delete tombstones in the service-only
-    # `tutor_pending_sessions` table instead of process memory, so a session
-    # started on one replica can be continued, ended or deleted on another.
-    # Resolved GLOBALLY (user_id=None). Off = today's in-memory store; a
-    # session started under one setting finishes there only if it is
-    # continued on the same side (flipping it strands the other side's
-    # pending greetings: their first turn answers 404). Server-only.
-    FlagDef("stateless_tutor_sessions", ("off", "on"),
-            "Keep not-yet-started tutor sessions in Postgres so every replica "
-            "can continue, end or delete them. Global: per-user rules and "
-            "rollouts do not apply.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
     # Hourly ops alert emails to admins (services/spend_alerts.py): today's AI
     # spend over budget, per-student spend outliers, and spikes in
     # auth.permission_denied / error.5xx. Resolved GLOBALLY (user_id=None).

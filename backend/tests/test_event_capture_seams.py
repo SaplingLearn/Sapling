@@ -1352,7 +1352,7 @@ SECRET_MESSAGE = "my very private question about recursion and my grades"
 
 def test_consume_pending_emits_session_started(sink):
     from services.tutor.pending import _consume_pending
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     PENDING_SESSIONS["sess-p1"] = {
         "user_id": "u1",

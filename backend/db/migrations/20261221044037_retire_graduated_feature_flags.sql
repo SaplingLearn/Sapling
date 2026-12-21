@@ -14,6 +14,9 @@
 --   stateless_locks            shipped: the per-process locks always take a
 --                              Postgres lease too (fail open to the
 --                              in-process lock).
+--   stateless_tutor_sessions   shipped: pending tutor sessions and their
+--                              tombstones always live in
+--                              tutor_pending_sessions.
 --
 -- The rules go first (feature_flag_targets also cascades on the flag's key).
 -- Every key here is unregistered, so no resolution changes. Running it again
@@ -23,10 +26,12 @@ SET LOCAL lock_timeout = '5s';
 DELETE FROM public.feature_flag_targets WHERE flag_key IN (
     'async_db_client',
     'stateless_rate_limit',
-    'stateless_locks'
+    'stateless_locks',
+    'stateless_tutor_sessions'
 );
 DELETE FROM public.feature_flags WHERE key IN (
     'async_db_client',
     'stateless_rate_limit',
-    'stateless_locks'
+    'stateless_locks',
+    'stateless_tutor_sessions'
 );

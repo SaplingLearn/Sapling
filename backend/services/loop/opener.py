@@ -74,8 +74,7 @@ class _LoopOpener(_LoopTurn):
     """The session opener (spec Behaviour 15): a fresh session, `teach` with no
     item and the BKT_L0 band, the catalog context (the opener only), and the
     legacy lazy-session contract — `complete` stashes the pending session
-    (`stash_pending`: process memory, or the table with
-    `stateless_tutor_sessions` on, #117) and
+    (`stash_pending`: the `tutor_pending_sessions` table, #117) and
     persists and counts nothing (no sessions row exists yet). Spec §13 A121:
     while the session is in the probe phase (every session but a quiz-ask one)
     the opener is a template — a neutral welcome and the check-in's intro, no
@@ -240,7 +239,7 @@ class _LoopOpener(_LoopTurn):
         }
         if self.state:  # Preserve a private goal while the session is still lazy.
             payload["loop_state"] = dict(self.state)
-        stash_pending(self.session_id, payload)  # #117: the table, flag on
+        stash_pending(self.session_id, payload)  # #117: the table
         return {
             "reply": reply,
             "session_id": self.session_id,

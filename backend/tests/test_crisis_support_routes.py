@@ -40,7 +40,7 @@ from main import app
 from services import ai_budget, crisis_support, events_service, llm_budget, posthog_client
 from services import crisis_support_copy as crisis_copy
 from services.feature_flags import REGISTRY
-from services.tutor_sessions import PENDING_SESSIONS
+from tests.tutor_pending_fake import PENDING_SESSIONS
 from tests.split_patches import setattr_loop
 from services.concept_dedupe import ConceptPlan
 

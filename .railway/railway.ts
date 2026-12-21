@@ -37,12 +37,10 @@ const DEFAULT_BRANCH = "main";
 /** Keep false until the runbook's step 6. */
 const MANAGE_API = false;
 /** API replicas (#117). Stays 1 until the LAST cut-over step: the first
- * `MANAGE_API = true` apply must keep one replica. Change it to 2 only after
- * the flags in docs/deploy/railway.md "Two API replicas" are on, in order
- * (stateless_rate_limit, stateless_locks, stateless_tutor_sessions), as that
- * section's final step. With any of them
- * off, a second replica splits that state per process (rate budgets double,
- * locks stop excluding, tutor sessions 404 on the other replica).
+ * `MANAGE_API = true` apply must keep one replica. Change it to 2 as the
+ * final step of docs/deploy/railway.md "Two API replicas". The state a second
+ * replica would split (rate budgets, locks, pending tutor sessions) is in
+ * Postgres since Trov 199 retired its three rollout flags.
  * Rollback = set this back to 1. Applies only with MANAGE_API. */
 const API_REPLICAS = 1;
 
@@ -156,7 +154,6 @@ const FLAG_KILL_SWITCHES = [
   "db_user_scope",
   "llm_budget",
   "llm_outage_drill",
-  "stateless_tutor_sessions",
   // the "What's clicking?" feedback pulse (frontend only; shared so the switch reads the same everywhere)
   "feedback_pulse",
   // services/spend_alerts.py: the API's hourly admin alert emails. No job

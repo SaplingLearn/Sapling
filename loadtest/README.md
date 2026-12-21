@@ -101,5 +101,4 @@ could not be read. The logic is unit-tested in
 from locust's own percentile columns.
 
 Compare against a stored baseline at the same concurrency, with the same
-`stateless_rate_limit` / `stateless_locks` / `stateless_tutor_sessions`
-flag values and replica count; a flag flip is a different run.
+replica count; a replica change is a different run.

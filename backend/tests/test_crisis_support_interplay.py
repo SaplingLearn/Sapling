@@ -143,7 +143,7 @@ def _start(path: str, topic: str) -> tuple[str, dict]:
 def test_a_crisis_start_gets_the_card_never_the_template_opener(
     path, crisis_flag, gate_on, seams
 ):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     pending = dict(PENDING_SESSIONS)
     reply, body = _start(path, CRISIS)

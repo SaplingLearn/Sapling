@@ -239,8 +239,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "sessions.close_json/close_phase are server-only; filter: id + user_id + close_json null",
     ("learning/learner_brief.py", "store_brief", "service_scope"):
         "sessions.loop_brief is server-only; filter: id + user_id",
-    ("services/tutor/pending.py", "_consume_pending", "service_scope"):
-        "materialises the caller's pending session (owner checked) with its server-only loop_state; ON CONFLICT DO NOTHING",
     ("services/tutor/messages.py", "save_message_sync", "service_scope"):
         "messages.activity_json is server-only; only a loop turn's reply carries it, on a session its handler checked",
     ("services/plans/store.py", "set_session_started", "service_scope"):

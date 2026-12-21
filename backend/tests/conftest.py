@@ -366,9 +366,6 @@ def _db_user_scope_off(request, monkeypatch):
     if request.node.get_closest_marker("e2e_staging") or request.node.get_closest_marker("integration"):
         return
     monkeypatch.setenv("SAPLING_FLAG_DB_USER_SCOPE", "off")
-    # #117: likewise for `stateless_tutor_sessions`, read on every tutor
-    # session lookup; tests/test_tutor_sessions_store.py turns it on per test.
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "off")
 
 
 @pytest.fixture(autouse=True)
@@ -385,14 +382,38 @@ def _tutor_session_reads_follow_learn_table(monkeypatch):
     `patch_tutor("table", ...)` (tests/split_patches.py), which puts ONE mock
     on every tutor module; following any one of them follows that mock."""
     from services import tutor_sessions
-    from services.tutor import pending as tutor_pending
+    from services.tutor import messages as tutor_messages
 
-    monkeypatch.setattr(tutor_sessions, "table", lambda name: tutor_pending.table(name))
-    # #761: discard tombstones are process-global, and test session ids are
-    # reused ("s1"), so one test's delete would 404 the next test's turn.
-    tutor_sessions._DISCARDED.clear()
+    monkeypatch.setattr(tutor_sessions, "table", lambda name: tutor_messages.table(name))
     yield
-    tutor_sessions._DISCARDED.clear()
+
+
+@pytest.fixture
+def tutor_store_db():
+    """Opt a test into services/tutor_sessions.py's real store seams
+    (`_tutor_pending_store` otherwise fakes them). The test fakes the
+    rpc/table under them."""
+    from services import tutor_sessions
+
+    return tutor_sessions
+
+
+@pytest.fixture(autouse=True)
+def _tutor_pending_store(request, monkeypatch):
+    """Trov 199: pending tutor sessions and their tombstones always live in
+    the `tutor_pending_sessions` table. The hermetic suite has no database,
+    so the store's seams run over tests/tutor_pending_fake.py's two dicts
+    (`PENDING_SESSIONS`, `DISCARDED`), which a test seeds and reads. Emptied
+    around every test: session ids are reused ("s1"), so one test's delete
+    would otherwise 404 the next test's turn (#761)."""
+    from services import tutor_sessions
+    from tests import tutor_pending_fake
+
+    tutor_pending_fake.reset()
+    if not (_db_opt_in(request) or "tutor_store_db" in request.fixturenames):
+        tutor_pending_fake.FakePendingStore(tutor_sessions).install(monkeypatch)
+    yield
+    tutor_pending_fake.reset()
 
 
 @pytest.fixture(autouse=True)
