@@ -1,6 +1,6 @@
 """The emails are built from the app's design tokens.
 
-Email clients can't read CSS variables, so services/email_templates.py copies
+Email clients can't read CSS variables, so services/mail/templates.py copies
 the values it uses. These tests read frontend/src/styles/tokens.css and fail
 when a copy drifts, so a token change reaches the emails too.
 """
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from services import email_templates as t
+from services.mail import templates as t
 
 TOKENS_CSS = Path(__file__).resolve().parents[2] / "frontend" / "src" / "styles" / "tokens.css"
 

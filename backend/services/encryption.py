@@ -232,7 +232,6 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     # Documents and notes.
     *_cols("documents", {"summary": TEXT, "concept_notes": JSON, "extracted_text": TEXT}),
     *_cols("notes", {"title": TEXT, "body": TEXT, "last_summary": TEXT}),
-    *_cols("document_uploads", {"file_data": BYTES, "result": JSON}),
     # Content-addressed id (a hash of the plaintext), known before encryption
     # and stable across the shared dedupe upsert.
     ColumnSpec("course_chunks", "chunk_text"),
@@ -384,12 +383,10 @@ def nested_bind(table: str, column: str, path: str, row_key: Any) -> Binding:
 # These are env vars, NOT services/feature_flags.py flags, deliberately (the
 # one sanctioned exception to CLAUDE.md's "never gate with a new env var"):
 # every encrypt/decrypt reads them synchronously, including inside async
-# handlers, in offline scripts and backfills, in the worker, and in the boot
-# key check before anything else runs. A flag read can hit the database on a
+# handlers, in offline scripts and backfills, and in the boot key check
+# before anything else runs. A flag read can hit the database on a
 # snapshot miss (a sync DB call on the event loop) and can be unreachable; the
-# ciphertext format must not depend on the flag store answering. They are
-# per-process settings that the API and the worker must share
-# (.railway/railway.ts HANDLER_VARIABLES pins that).
+# ciphertext format must not depend on the flag store answering.
 
 _ON = {"1", "true", "on", "yes"}
 

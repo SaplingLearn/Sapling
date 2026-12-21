@@ -12,8 +12,7 @@ Backends
 * ``R2BlobStore``: Cloudflare R2 over its S3 API, path-style
   ``https://{account}.r2.cloudflarestorage.com/{bucket}/{key}``, region
   ``auto``. Configured by four env vars, read when a call first needs a
-  backend (which, through originals.py, is only once the `document_originals`
-  flag is on for someone):
+  backend (originals.py asks on every upload: no store = no originals kept):
 
       ORIGINALS_R2_ACCOUNT_ID, ORIGINALS_R2_ACCESS_KEY_ID,
       ORIGINALS_R2_SECRET_ACCESS_KEY, ORIGINALS_R2_BUCKET

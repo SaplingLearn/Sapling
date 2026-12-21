@@ -4,11 +4,6 @@ from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
-
-from learning.goals import encode_goal, public_goal
-from learning.loop_state_store import save_loop_state as _REAL_SAVE_LOOP_STATE
-from learning.params import PROBE_SESSION_CAP
-from models import LoopGoal
 from test_learning_probe_planner import (  # reuse the real CAS/evidence route harness
     LOOP,
     NEXT,
@@ -19,13 +14,20 @@ from test_learning_probe_planner import (  # reuse the real CAS/evidence route h
     _grader,
     _node_items,
     client,
+)
+from test_learning_probe_planner import (
     probe as probe,
 )
 
-from tests.split_patches import patch_loop
 import services.loop.planning
 import services.loop.state
 import services.tutor_sessions
+from learning.goals import encode_goal, public_goal
+from learning.loop_state_store import save_loop_state as _REAL_SAVE_LOOP_STATE
+from learning.params import PROBE_SESSION_CAP
+from models import LoopGoal
+from tests import tutor_pending_fake
+from tests.split_patches import patch_loop
 
 
 @pytest.fixture(autouse=True)
@@ -300,9 +302,10 @@ def test_goal_context_is_untrusted_and_contains_confirmed_concept_names(probe):
 
 @pytest.mark.parametrize("closed", [{"ended_at": "2026-10-18"}, {"close_json": "encrypted"}])
 def test_goal_write_atomically_requires_open_session(probe, closed):
+    from unittest.mock import MagicMock
+
     from learning.loop_state_store import LoopSessionClosed
     from learning.policy import LoopState
-    from unittest.mock import MagicMock
 
     handle = MagicMock()
     handle.update.return_value = []
@@ -325,10 +328,10 @@ def test_rejected_lazy_goal_does_not_materialize_session(probe, invalid):
         "course_id": "c1",
         "loop_state": {"phase": "teach"} if invalid == "quiz_ask" else {},
     }
-    with patch.dict(services.tutor_sessions.PENDING_SESSIONS, {"s1": pending}, clear=True):
+    with patch.dict(tutor_pending_fake.PENDING_SESSIONS, {"s1": pending}, clear=True):
         result = set_goal(("foreign",) if invalid == "foreign_target" else ("A",))
         assert result.status_code == (422 if invalid == "foreign_target" else 409)
-        assert services.tutor_sessions.PENDING_SESSIONS["s1"] == pending
+        assert tutor_pending_fake.PENDING_SESSIONS["s1"] == pending
     probe.consume.assert_not_called()
 
 

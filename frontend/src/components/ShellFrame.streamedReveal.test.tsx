@@ -31,7 +31,6 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/library", useRouter: ()
 vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: () => false }));
 vi.mock("./PhoneNav", () => ({ PhoneNav: () => <nav data-testid="phone-nav" /> }));
 vi.mock("./SideNav", () => ({ SideNav: () => <nav data-testid="side-nav" /> }));
-vi.mock("./FeedbackFlow", () => ({ FeedbackFlow: () => null }));
 vi.mock("./SessionFeedbackGlobal", () => ({ SessionFeedbackGlobal: () => null }));
 vi.mock("./AchievementUnlockWatcher", () => ({ AchievementUnlockWatcher: () => null }));
 vi.mock("./tour/TourHost", () => ({ TourHost: () => null }));

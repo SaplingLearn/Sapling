@@ -15,7 +15,6 @@ const { state } = vi.hoisted(() => ({
 vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: () => state.mobile }));
 vi.mock("./SideNav", () => ({ SideNav: () => <aside data-testid="sidenav" /> }));
 vi.mock("./PhoneNav", () => ({ PhoneNav: () => <nav data-testid="phonenav" /> }));
-vi.mock("./FeedbackFlow", () => ({ FeedbackFlow: () => null }));
 vi.mock("./SessionFeedbackGlobal", () => ({ SessionFeedbackGlobal: () => null }));
 vi.mock("./AchievementUnlockWatcher", () => ({ AchievementUnlockWatcher: () => null }));
 vi.mock("./NavFeatureGate", () => ({ NavFeatureGate: ({ children }: { children: React.ReactNode }) => <>{children}</> }));

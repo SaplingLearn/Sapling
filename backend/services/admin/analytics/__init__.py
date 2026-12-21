@@ -7,7 +7,7 @@ per-endpoint rollups); the shared pieces live here:
 - ``models``: the response models.
 - ``scan``: range resolution and the capped, paged range scan.
 - ``series``: day bucketing for ``?bucket=day``.
-- ``db_scope``: grouping for the ``db_user_scope`` rollout report (was
+- ``db_scope``: grouping for the RLS refusal report (``/db-scope``; was
   ``services/admin_db_scope.py``).
 - ``learning_loop`` / ``learning_models``: the learning loop's KPIs behind
   ``/learning-loop`` (PKG-14, spec §10; spec §13 A149) and their response

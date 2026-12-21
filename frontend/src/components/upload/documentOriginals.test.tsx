@@ -1,14 +1,12 @@
 // @vitest-environment jsdom
 /**
- * Keep uploaded originals, the frontend half (#1087 step 9), behind the
- * `document_originals` flag:
+ * Keep uploaded originals, the frontend half (#1087 step 9):
  *
  *  - the rights notice on both upload surfaces (the Library's "Where Does
- *    This Belong?" dialog and the upload modal): hidden with the flag off;
- *    with it on, a confirmation is required before the first upload and then
- *    remembered per account on this device;
+ *    This Belong?" dialog and the upload modal): a confirmation is required
+ *    before the first upload and then remembered per account on this device;
  *  - a refused upload (a taken-down file) shows the server's `detail`;
- *  - "View original" in a Library document's menu, only with the flag on and
+ *  - "View original" in a Library document's menu, only with
  *    `has_original`, linking to the contract URL.
  */
 import React from "react";
@@ -46,7 +44,6 @@ const COURSE = {
   color: "#4E7A8C", nickname: null,
 } as EnrolledCourse;
 
-const ON = { document_originals: "on" };
 
 beforeEach(() => {
   state.flags = {};
@@ -75,17 +72,7 @@ function whereModal(onConfirm = vi.fn(), userId = "u1") {
 }
 
 describe("the Library upload dialog's rights notice", () => {
-  it("is not shown with the flag off, and the upload is not held", async () => {
-    const onConfirm = whereModal();
-    expect(screen.queryByTestId("library-upload-rights")).toBeNull();
-    expect(screen.queryByTestId("library-upload-rights-confirm")).toBeNull();
-    await userEvent.setup().click(screen.getByTestId("library-upload-confirm"));
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(window.localStorage.length).toBe(0);
-  });
-
   it("asks before the first upload, then remembers it for this account only", async () => {
-    state.flags = ON;
     const user = userEvent.setup();
     const onConfirm = whereModal();
 
@@ -116,7 +103,6 @@ describe("the Library upload dialog's rights notice", () => {
   });
 
   it("unticking the box holds the upload again", async () => {
-    state.flags = ON;
     const user = userEvent.setup();
     whereModal();
     const box = screen.getByTestId("library-upload-rights-confirm");
@@ -126,7 +112,6 @@ describe("the Library upload dialog's rights notice", () => {
   });
 
   it("still works when storage is unavailable (asked again next time)", async () => {
-    state.flags = ON;
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
     const user = userEvent.setup();
@@ -161,16 +146,7 @@ async function addFile(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("the upload modal's rights notice", () => {
-  it("is not shown with the flag off", async () => {
-    const user = userEvent.setup();
-    render(<UploadModalHarness />);
-    await addFile(user);
-    expect(screen.queryByTestId("upload-modal-rights")).toBeNull();
-    expect(screen.getByTestId("upload-modal-submit")).toBeEnabled();
-  });
-
   it("requires the confirmation before the first upload, and not after reopening", async () => {
-    state.flags = ON;
     mockedUpload.mockResolvedValue({
       kind: "processed", documentId: "d1", result: { classification: { category: "slides" } },
     });
@@ -202,6 +178,7 @@ describe("the upload modal's rights notice", () => {
     const user = userEvent.setup();
     render(<UploadModalHarness />);
     await addFile(user);
+    await user.click(screen.getByTestId("upload-modal-rights-confirm"));
     await user.click(screen.getByTestId("upload-modal-submit"));
     await waitFor(() => expect(screen.getByTestId("upload-modal-file-row-0")).toHaveTextContent(detail));
     expect(screen.getByTestId("upload-modal-file-row-0")).not.toHaveTextContent("{");
@@ -228,13 +205,7 @@ function docMenu(doc: Doc, onClose = vi.fn()) {
 }
 
 describe("View original in the Library", () => {
-  it("is hidden with the flag off, even when the document has an original", () => {
-    docMenu({ ...DOC, has_original: true });
-    expect(screen.queryByTestId("library-doc-original")).toBeNull();
-  });
-
   it("is hidden when the document has no original", () => {
-    state.flags = ON;
     docMenu(DOC);
     expect(screen.queryByTestId("library-doc-original")).toBeNull();
     cleanup();
@@ -242,8 +213,7 @@ describe("View original in the Library", () => {
     expect(screen.queryByTestId("library-doc-original")).toBeNull();
   });
 
-  it("opens the original's endpoint in a new tab with the flag on and has_original", async () => {
-    state.flags = ON;
+  it("opens the original's endpoint in a new tab with has_original", async () => {
     const onClose = docMenu({ ...DOC, has_original: true });
     const link = screen.getByTestId("library-doc-original");
     expect(link).toHaveAttribute("href", "/api/documents/doc/doc%201/original");

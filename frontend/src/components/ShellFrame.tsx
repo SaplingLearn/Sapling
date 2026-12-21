@@ -3,7 +3,6 @@
 import React, { Suspense } from "react";
 import { PhoneNav } from "./PhoneNav";
 import { SideNav } from "./SideNav";
-import { FeedbackFlow } from "./FeedbackFlow";
 import { SessionFeedbackGlobal } from "./SessionFeedbackGlobal";
 import { AchievementUnlockWatcher } from "./AchievementUnlockWatcher";
 import { NavFeatureGate } from "./NavFeatureGate";
@@ -76,7 +75,6 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
         {/* A second window beside the page (ShellAside): the Tutor's artifacts. */}
         <ShellAsideSlot />
         <Suspense fallback={null}>
-          <FeedbackFlow />
           <SessionFeedbackGlobal />
         </Suspense>
         <AchievementUnlockWatcher />
@@ -109,7 +107,6 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
         </main>
       </div>
       <Suspense fallback={null}>
-        <FeedbackFlow />
         <SessionFeedbackGlobal />
       </Suspense>
       <TourHost key="tour-host" />

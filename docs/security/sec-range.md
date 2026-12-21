@@ -16,7 +16,6 @@ Supabase, backend, frontend, a throwaway database) with
 | | E2E lane | `sec` profile |
 |---|---|---|
 | Rate limits | raised ×100 / to 1000 | production defaults |
-| Job worker | off | on (`jobs_queue` on) |
 | `db_user_scope` | off | `enforce` (RLS applies) |
 | `async_db_client`, `stateless_*` | off | on |
 | `open_access` | off | off |

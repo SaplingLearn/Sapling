@@ -428,7 +428,7 @@ def test_pending_join_fills_a_missing_name_on_an_existing_entry(pending):
 
 @pytest.fixture
 def welcome_sends(monkeypatch):
-    from services import email_service
+    from services.mail import service as email_service
     rec = MagicMock(name="send_email", return_value="skipped")
     monkeypatch.setattr(email_service, "send_email", rec)
     return rec

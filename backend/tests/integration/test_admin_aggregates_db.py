@@ -1,9 +1,10 @@
-"""The admin aggregates against real Postgres (wave 3, #116/#115):
-jobs_overview() (20261109023347) and db_scope_divergences() (20261109023455).
+"""The admin aggregates against real Postgres (wave 3, #115):
+db_scope_divergences() (20261109023455). (jobs_overview() went with the job
+queue, 20261221050013.)
 
-SQL only (no app imports): the hermetic suite (tests/test_admin_jobs.py,
-tests/test_db_scope_report.py) pins how the routes read the answers and that
-the SQL path reports what the old scan reported; this pins the SQL itself.
+SQL only (no app imports): the hermetic suite (tests/test_db_scope_report.py)
+pins how the route reads the answers and that the SQL path reports what the
+old scan reported; this pins the SQL itself.
 """
 import json
 
@@ -12,28 +13,6 @@ import pytest
 pytestmark = pytest.mark.integration
 
 _EVENTS = ["db.rls_shadow_divergence", "db.unscoped_query", "db.rls_denied"]
-
-
-# ── jobs_overview ───────────────────────────────────────────────────────────
-
-
-def test_jobs_overview_counts_every_type_and_status(db_conn):
-    db_conn.execute("DELETE FROM public.jobs WHERE type LIKE 'w3t.%'")
-    for type_, status, age in [
-        ("w3t.a", "queued", "3 hours"), ("w3t.a", "queued", "1 hour"),
-        ("w3t.a", "running", "2 hours"), ("w3t.b", "dead", "1 day"),
-    ]:
-        db_conn.execute(
-            "INSERT INTO public.jobs (type, status, created_at) "
-            "VALUES (%s, %s, now() - %s::interval)", (type_, status, age))
-    rows = db_conn.execute(
-        "SELECT type, status, n, oldest_created_at < now() - interval '170 minutes' AS old "
-        "FROM public.jobs_overview() WHERE type LIKE 'w3t.%' ORDER BY type, status"
-    ).fetchall()
-    assert [(r["type"], r["status"], r["n"]) for r in rows] == [
-        ("w3t.a", "queued", 2), ("w3t.a", "running", 1), ("w3t.b", "dead", 1)]
-    assert rows[0]["old"] is True  # the OLDEST queued row's age
-    db_conn.execute("DELETE FROM public.jobs WHERE type LIKE 'w3t.%'")
 
 
 # ── db_scope_divergences ────────────────────────────────────────────────────

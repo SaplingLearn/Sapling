@@ -1,7 +1,6 @@
 "use client";
 import React from "react";
 import { Button } from "@/components/ui";
-import { useFlag } from "@/context/FlagsContext";
 import { useToast } from "@/components/ToastProvider";
 import { getCourses } from "@/lib/api";
 import { humanizeError, statusOf } from "@/lib/errorMessage";
@@ -18,27 +17,24 @@ import { ClaudeConnectCard, type CopyState } from "./ClaudeConnectCard";
 import { ClaudeActivity, ClaudeConnectedBanner, ClaudeConnectedCard } from "./ClaudeConnectedCard";
 import { CoursePickerDialog, DisconnectDialog, type PickerCourse } from "./ClaudeDialogs";
 
-export const MCP_FLAG = "mcp_connect";
-
 /** A connection this new gets the "Claude is connected" banner, once. */
 const FRESH_MS = 24 * 60 * 60 * 1000;
 const BANNER_SEEN_PREFIX = "sapling.mcp.connectedSeen:";
 type Load =
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  /** The backend has no MCP routes (flag off there, or not deployed): nothing to show. */
+  /** The backend has no MCP routes (not deployed): nothing to show. */
   | { kind: "absent" }
   | { kind: "ready"; data: McpConnectionState };
 
 /**
- * The Claude section of Settings > Connected accounts (Trov #168): hidden
- * entirely while `mcp_connect` is off. Owns the connection read, the
+ * The Claude section of Settings > Connected accounts (Trov #168). Owns the
+ * connection read, the
  * optimistic switch writes (each rolls back on its own failure), the course
  * picker and Disconnect.
  */
 export function ClaudeSection({ userId }: { userId: string }) {
-  const on = useFlag(MCP_FLAG) === "on";
-  if (!on || !userId) return null;
+  if (!userId) return null;
   return <ClaudeSectionBody userId={userId} />;
 }
 

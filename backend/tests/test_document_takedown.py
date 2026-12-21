@@ -167,9 +167,7 @@ def test_idempotent(admin, world, effects):
     assert len(world.rows["document_blob_blocks"]) == 1
 
 
-def test_the_same_bytes_cannot_be_uploaded_again(admin, world, effects, monkeypatch):
-    monkeypatch.setattr("services.feature_flags.flag_on",
-                        lambda key, uid: key == originals.FLAG_KEY)
+def test_the_same_bytes_cannot_be_uploaded_again(admin, world, effects):
     _post(sha256=SHA)
     with pytest.raises(OriginalBlocked):
         intake.take_original_sync(user_id="u9", offering_id="off-a", data=DATA,

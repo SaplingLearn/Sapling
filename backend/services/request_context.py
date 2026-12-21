@@ -66,9 +66,9 @@ def bound_to_request_state(state: dict, *, method: str | None = None, request_id
     The MCP SDK runs a tool handler in its session manager's task group, not
     in the HTTP request's task, so the RequestView RequestIDMiddleware set is
     not in its context. Binding the same state dict back gives the tool what
-    every request handler has: the db subject and the db_user_scope mode
-    (db/scope.py), the session user for attribution, the request id. Reset on
-    exit; the view never keeps an ASGI scope alive."""
+    every request handler has: the db subject (db/scope.py), the session
+    user for attribution, the request id. Reset on exit; the view never
+    keeps an ASGI scope alive."""
     view = RequestView({"state": state, "method": method})
     view.detach()
     view_token = _REQUEST_CTX.set(view)
@@ -248,9 +248,9 @@ def current_session_user() -> str | None:
     return user if isinstance(user, str) and user else None
 
 
-#: #119: the student a unit of work OUTSIDE a request runs for — a job-queue
-#: handler (the upload pipeline, the Gradescope sync) sets it for the job's
-#: user with :func:`acting_for`. A dict, so like a request's ``scope["state"]``
+#: #119: the student a unit of work OUTSIDE a request runs for — draft on
+#: enable's drafting and the quiz v2 chunk profiles set it for that student
+#: with :func:`acting_for`. A dict, so like a request's ``scope["state"]``
 #: it is one shared object every task/thread copied from the scope sees
 #: (services/llm_budget.py records its one decision per unit of work on it).
 _ACTING_CTX: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
@@ -260,10 +260,10 @@ _ACTING_CTX: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
 
 @contextlib.contextmanager
 def acting_for(user_id: str | None):
-    """Run the block as work done FOR `user_id` (a job handler, for the
-    student who queued the job). Reset on exit, so the worker thread that
-    runs the next job never inherits this one's user. A falsy `user_id` is a
-    no-op."""
+    """Run the block as work done FOR `user_id` off the request (a pool run
+    for the student whose upload or session started it). Reset on exit, so
+    the pool thread that runs the next one never inherits this one's user. A
+    falsy `user_id` is a no-op."""
     if not (isinstance(user_id, str) and user_id):
         yield
         return
@@ -276,8 +276,8 @@ def acting_for(user_id: str | None):
 
 def current_acting_user() -> str | None:
     """Whom the current work is for: the request's authenticated user
-    (:func:`current_session_user`), else the :func:`acting_for` user of a
-    job, else None. LLM-usage attribution and the per-user LLM budget read
+    (:func:`current_session_user`), else the :func:`acting_for` user of work
+    run off the request, else None. LLM-usage attribution and the per-user LLM budget read
     this. PostHog's actor fallback deliberately does NOT: it stays
     request-only (``current_session_user``)."""
     user = current_session_user()
@@ -290,7 +290,7 @@ def current_acting_user() -> str | None:
 def current_work_state() -> dict | None:
     """The dict every part of the current unit of work shares: the request's
     ``scope["state"]``, else the :func:`acting_for` scope's, else None (no
-    request, no job)."""
+    request, no work run for a student)."""
     view = _REQUEST_CTX.get()
     if view is not None and isinstance(view.state, dict):
         return view.state
@@ -319,9 +319,8 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
         # #115 (RLS step 2, db/scope.py): stamp the session's subject onto the
         # shared state BEFORE any handler runs — HMAC + expiry only, no DB
         # read — so a handler that reads a row before its own require_self
-        # is already user-scoped when the db_user_scope flag is on. Separate
-        # key from request.state.user_id, which keeps meaning "the guard
-        # fully authenticated this request". Inert while the flag is off.
+        # is already user-scoped. Separate key from request.state.user_id,
+        # which keeps meaning "the guard fully authenticated this request".
         from db.scope import stamp_subject
         stamp_subject(request)
         view_token = _REQUEST_CTX.set(view)

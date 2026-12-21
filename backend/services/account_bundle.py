@@ -59,8 +59,8 @@ environment's bucket; `document_blobs` / `document_blob_blocks` are per-school
 and global, never per-user), roles, social (rooms/friendships), telemetry
 (events/llm_usage), feedback/issue reports, gradescope links (credentials do not
 move), cosmetics (`equipped_*`/`featured_*` ids), `avatar_url` (storage buckets
-differ), `course_chunks`, `check_items`, in-flight staging (`document_uploads`,
-`gradescope_syncs`, `tutor_pending_sessions`: wiped, never bundled),
+differ), `course_chunks`, `check_items`, in-flight staging
+(`tutor_pending_sessions`: wiped, never bundled),
 `legal_acceptances` (kept by the wipe and never bundled: a consent record
 belongs to the account in the environment where it was given, never to another
 environment's account), the loop's per-environment bookkeeping
