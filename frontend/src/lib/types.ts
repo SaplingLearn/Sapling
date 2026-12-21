@@ -467,7 +467,7 @@ export type InviteStatus = "queued" | "sent" | "skipped" | "failed" | "suppresse
 
 /** GET /api/admin/email/status. When `configured` is false, emails are recorded but not sent. */
 /** One personalization variable an admin can write in a broadcast as
- *  `{{key}}` or `{{key|fallback}}` (backend services/email_variables.py). */
+ *  `{{key}}` or `{{key|fallback}}` (backend services/mail/variables.py). */
 export interface EmailVariable {
   key: string;
   label: string;

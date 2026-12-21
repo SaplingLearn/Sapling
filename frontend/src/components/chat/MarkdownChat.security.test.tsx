@@ -35,6 +35,19 @@ $$
     }
   });
 
+  it('gives math written in LaTeX delimiters no more trust than math in dollars', () => {
+    // \(…\) and \[…\] reach KaTeX as $…$ and $$…$$ (mathDelimiters.ts): the same
+    // untrusted settings apply, in the tutor's profile and in the inert one.
+    for (const profile of ['rich', 'inert'] as const) {
+      const { container } = render(
+        <MarkdownChat profile={profile}>{String.raw`\(\href{javascript:alert(1)}{click}\) and \[\url{javascript:alert(1)} \includegraphics{https://evil.example/pixel.png}\]`}</MarkdownChat>,
+      );
+      expect(container.querySelectorAll('math').length).toBe(2);
+      expect(container.querySelector('a')).toBeNull();
+      expect(container.querySelector('img')).toBeNull();
+    }
+  });
+
   it('retains code fences and mathematical Mermaid labels', async () => {
     const { default: mermaid } = await import('mermaid');
     mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', forceLegacyMathML: true });

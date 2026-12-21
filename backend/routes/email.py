@@ -26,7 +26,7 @@ from html import escape
 from fastapi import APIRouter, Query
 from fastapi.responses import HTMLResponse
 
-from services import email_service
+from services.mail import service as email_service
 
 logger = logging.getLogger(__name__)
 

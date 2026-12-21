@@ -9,8 +9,9 @@ from logfire.testing import SimpleSpanProcessor, TestExporter
 import pytest
 
 from agents import usage as agent_usage
-from services import ai_budget, events_service, ops_logging
-from services.logfire_scrubber import EXTRA_PATTERNS, scrub_value
+from services import ai_budget, events_service
+from services.observability import ops_logging
+from services.observability.logfire_scrubber import EXTRA_PATTERNS, scrub_value
 
 
 @pytest.fixture

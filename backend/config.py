@@ -184,7 +184,7 @@ TERMS_VERSION = "2026-12-12"
 PRIVACY_VERSION = "2026-11-16"
 
 
-# Transactional + broadcast email over Resend (services/email_service.py).
+# Transactional + broadcast email over Resend (services/mail/service.py).
 # RESEND_API_KEY unset/empty is the kill switch: every send is still recorded in
 # `email_sends` (status `skipped`) and logged at INFO, but nothing leaves the
 # process. Tests, E2E and local dev run without it and never touch the network.
@@ -545,7 +545,7 @@ def build_commit() -> str:
 # ── PostHog (optional product analytics, ADR 0028) ──────────────────────────
 #
 # All of these are OPTIONAL and deliberately absent from `validate_config`: unset
-# means the PostHog seam (services/posthog_client.py) is fully inert — no
+# means the PostHog seam (services/observability/posthog_client.py) is fully inert — no
 # client, no threads, no network. Whether a set token is actually USED is
 # decided there (`disabled_reason`), not here: it is also forced off under
 # pytest, APP_ENV=test and any non-"real" SAPLING_MODEL_MODE; the runtime

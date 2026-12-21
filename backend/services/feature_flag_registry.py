@@ -110,16 +110,16 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # docs/safety/crisis-support.md: the crisis-support path. On: a student
     # message that states suicidal ideation, self-harm or acute danger gets
     # the fixed resources card INSTEAD of a model turn, on every surface
-    # services/crisis_support.py lists. Server-only: the client renders the
+    # services/crisis/support.py lists. Server-only: the client renders the
     # card whenever a response carries one. SHIPS OFF until the owner has
-    # reviewed the copy (services/crisis_support_copy.py).
+    # reviewed the copy (services/crisis/support_copy.py).
     FlagDef("crisis_support", ("off", "on"),
             "Crisis-support path: a student message stating suicidal ideation, "
             "self-harm or acute danger gets a fixed card with crisis resources "
             "(988, Crisis Text Line, campus counseling, 911) instead of a model "
             "turn, on every tutor, learning-loop, notes and flashcard AI surface. "
             "Keep OFF until the owner has reviewed the copy in "
-            "services/crisis_support_copy.py (checklist: "
+            "services/crisis/support_copy.py (checklist: "
             "docs/safety/crisis-support.md).", False,
             kind="release", owner="jose", remove_by=UNDATED_REMOVE_BY),
     # #119: cross-provider LLM fallback (agents/_providers.py). Resolved

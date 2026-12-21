@@ -1,4 +1,4 @@
-"""Process log privacy (services/log_privacy.py): no outbound URL, no model
+"""Process log privacy (services/observability/log_privacy.py): no outbound URL, no model
 output in a traceback."""
 
 from __future__ import annotations
@@ -8,7 +8,7 @@ import logging
 
 import pytest
 
-from services import log_privacy
+from services.observability import log_privacy
 
 
 # ---------------------------------------------------------------------------

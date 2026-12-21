@@ -11,7 +11,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from services import events_service, posthog_client
+from services import events_service
+from services.observability import posthog_client
 from tests.split_patches import patch_documents
 
 
@@ -32,8 +33,8 @@ def _patch_lifecycle(stack: ExitStack, calls: list[str], *, fail_at: str | None 
         return _f
 
     stack.enter_context(patch("main.ensure_bucket_exists", new=AsyncMock()))
-    stack.enter_context(patch("services.posthog_client.initialize_posthog", sync("posthog.init")))
-    stack.enter_context(patch("services.posthog_client.shutdown_posthog", sync("posthog.shutdown")))
+    stack.enter_context(patch("services.observability.posthog_client.initialize_posthog", sync("posthog.init")))
+    stack.enter_context(patch("services.observability.posthog_client.shutdown_posthog", sync("posthog.shutdown")))
     stack.enter_context(patch("services.events_service.start_worker", sync("events.start")))
     stack.enter_context(patch("services.events_service.shutdown", sync("events.shutdown")))
     stack.enter_context(patch("services.typesafe_client.aclose_clients", async_("jev.close")))

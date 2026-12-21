@@ -25,13 +25,13 @@ logging.basicConfig(
 )
 
 # Uvicorn's access log (stdout -> Railway logs) keeps the path, never the query
-# string: query parameters can carry student text. services/access_log.py.
-from services import access_log  # noqa: E402
+# string: query parameters can carry student text. services/observability/access_log.py.
+from services.observability import access_log  # noqa: E402
 
 access_log.install()
 # httpx logs each outbound URL at INFO (PostgREST query strings carry emails),
-# and validation tracebacks carry model output: services/log_privacy.py.
-from services import log_privacy  # noqa: E402
+# and validation tracebacks carry model output: services/observability/log_privacy.py.
+from services.observability import log_privacy  # noqa: E402
 
 log_privacy.install()
 
@@ -79,16 +79,17 @@ from db.scope import (
     admin_service_route,
     service_route,
 )
-from services.logfire_scrubber import (
+from services.observability.logfire_scrubber import (
     ALL_PATTERNS,
     PYDANTIC_AI_INSTRUMENTATION,
     QueryStringStripProcessor,
     scrub_value,
     strip_query_request_hook,
 )
-from services.ops_logging import install_accounting_logfire_bridge
-from services.ai_trace_privacy import content_free_tracer_provider
-from services import crisis_support, otel_fastapi_compat
+from services.observability.ops_logging import install_accounting_logfire_bridge
+from services.observability.ai_trace_privacy import content_free_tracer_provider
+from services.crisis import support as crisis_support
+from services.observability import otel_fastapi_compat
 from services.request_context import (
     RequestIDMiddleware,
     current_request_id,
@@ -112,7 +113,7 @@ from services.local_seed_watcher import (
     stop_watcher as stop_local_seed_watcher,
 )
 from services import typesafe_client
-from services import posthog_client
+from services.observability import posthog_client
 
 try:
     from recost.frameworks.fastapi import RecostMiddleware
@@ -127,7 +128,7 @@ recost_api_key = os.getenv("RECOST_API_KEY")
 # Logfire sends externally only if LOGFIRE_TOKEN is set. Operator acceptance
 # still requires reviewed capture settings, destination and delivery checks.
 #
-# No student content leaves the process (services/logfire_scrubber.py has the
+# No student content leaves the process (services/observability/logfire_scrubber.py has the
 # full story). Agent spans are instrumented WITHOUT content (prompts, outputs,
 # system instructions, tool arguments/results, exception messages), because
 # Logfire's scrubber exempts the standard GenAI message attributes; the
@@ -137,7 +138,7 @@ recost_api_key = os.getenv("RECOST_API_KEY")
 # names to the callback in addition to its built-in set (password, secret, ...).
 # URL attributes keep the path only (QueryStringStripProcessor). The agent
 # spans also go through the learning loop's content-free tracer provider
-# (services/ai_trace_privacy.py), which drops content the SDK still routes.
+# (services/observability/ai_trace_privacy.py), which drops content the SDK still routes.
 logfire.configure(
     send_to_logfire="if-token-present",
     service_name="sapling-backend",
@@ -339,7 +340,7 @@ app = FastAPI(title="Sapling API", version="1.0.0", lifespan=_lifespan, **api_do
 # (extra_spans=False). No student content leaves the process on request spans.
 # Must run BEFORE instrument_fastapi: on FastAPI >= 0.138 the otel route
 # resolver raises AttributeError on any wrong-method request, turning every
-# 405 into a 500. See services/otel_fastapi_compat.py for the full analysis.
+# 405 into a 500. See services/observability/otel_fastapi_compat.py for the full analysis.
 otel_fastapi_compat.install_route_details_guard()
 
 logfire.instrument_fastapi(

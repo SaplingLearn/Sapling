@@ -1,4 +1,4 @@
-"""services/crisis_detection.py: the pure crisis-language screen.
+"""services/crisis/detection.py: the pure crisis-language screen.
 
 Every EXPLICIT phrase and MENTION list entry has pinned positive examples
 (`test_every_listed_phrase_has_an_example` fails when a new phrase lands
@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import pytest
 
-from services import crisis_detection
-from services.crisis_detection import CATEGORIES, EXPLICIT, MENTIONS, detect, detect_any, normalize
+from services.crisis import detection as crisis_detection
+from services.crisis.detection import CATEGORIES, EXPLICIT, MENTIONS, detect, detect_any, normalize
 from tests import crisis_corpus
 
 # (text, category, label) — the label is the EXPLICIT/MENTIONS entry that must fire.
@@ -626,7 +626,7 @@ def test_long_notes_are_screened_whole():
 #: Crisis language inside quotation marks matches like any other text, in a
 #: typed message and in a stored note alike. No pattern can tell a quoted
 #: patient from a student quoting themselves, so none tries: a note's match
-#: shows the card ALONGSIDE its result (services/crisis_support.py), which
+#: shows the card ALONGSIDE its result (services/crisis/support.py), which
 #: costs the student quoting a play nothing. The last three are the misses
 #: that sank the old quotation exception.
 QUOTATIONS: list[str] = [
