@@ -42,7 +42,7 @@ from services.crisis import support as crisis_support
 from services.observability import posthog_client
 from services.crisis import support_copy as crisis_copy
 from services.feature_flags import REGISTRY
-from services.tutor_sessions import PENDING_SESSIONS
+from tests.tutor_pending_fake import PENDING_SESSIONS
 from tests.split_patches import setattr_loop
 from services.concept_dedupe import ConceptPlan
 

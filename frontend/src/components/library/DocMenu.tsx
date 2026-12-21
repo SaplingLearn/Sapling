@@ -10,9 +10,8 @@
  *    The redesign drops the detail panel they lived in, so they move to the
  *    closest matching spot, which is this menu (README §2.3).
  *  - The prototype's **Download** is a stub that only closes the menu. Sapling
- *    keeps the uploaded file only behind the `document_originals` flag
- *    (#1087), so the item is **View original**: shown only while that flag
- *    is on and the document has one (`has_original`), a link to
+ *    keeps the uploaded file (#1087), so the item is **View original**:
+ *    shown only while the document has one (`has_original`), a link to
  *    `GET /api/documents/doc/{id}/original` in a new tab. Older documents
  *    have no original (their bytes were cleared after processing).
  *  - The **summary and the key concepts** the pipeline extracted. v2 drops the
@@ -26,8 +25,6 @@ import React from "react";
 
 import type { DocFolder, Document as Doc } from "@/lib/types";
 import { documentOriginalUrl, type EnrolledCourse } from "@/lib/api";
-import { useFlagMap } from "@/context/FlagsContext";
-import { DOCUMENT_ORIGINALS_FLAG } from "@/lib/upload/uploadRights";
 import { LibraryDocNext } from "./LibraryDocNext";
 import { TYPE_ORDER, TYPES, courseLabelWithName } from "./libraryModel";
 import { FolderIcon, Glyph, MENU_IN, MENU_OUT, MenuDivider, MenuScrim } from "./primitives";
@@ -143,9 +140,7 @@ export function DocMenu(props: DocMenuProps) {
   } = props;
 
   const anim = closing ? MENU_OUT : MENU_IN;
-  // The flag map, as the rest of the Library reads flags (LibraryDocNext).
-  const { flags } = useFlagMap();
-  const originalShown = flags[DOCUMENT_ORIGINALS_FLAG] === "on" && doc.has_original === true;
+  const originalShown = doc.has_original === true;
   // A folder lives inside a course, so only this document's course offers any.
   const ownFolders = folders.filter(f => (f.course_id || null) === (doc.course_id || null));
 

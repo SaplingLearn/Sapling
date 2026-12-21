@@ -482,8 +482,9 @@ class DocumentSave:
         return self.doc_id, self.row
 
     async def ensure_saved(self, result: DocumentProcessingResult) -> None:
-        """Save now if the pipeline never asked (`process_document` under
-        DBOS runs without the caller's step). Raises as `before_merge` does."""
+        """Save now if the pipeline never asked (a backstop: every pipeline
+        run awaits `before_merge` before its merge). Raises as `before_merge`
+        does."""
         if self.doc_id is None:
             await self.before_merge(result)
 

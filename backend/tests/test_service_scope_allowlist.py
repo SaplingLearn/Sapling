@@ -239,8 +239,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "sessions.close_json/close_phase are server-only; filter: id + user_id + close_json null",
     ("learning/learner_brief.py", "store_brief", "service_scope"):
         "sessions.loop_brief is server-only; filter: id + user_id",
-    ("services/tutor/pending.py", "_consume_pending", "service_scope"):
-        "materialises the caller's pending session (owner checked) with its server-only loop_state; ON CONFLICT DO NOTHING",
     ("services/tutor/messages.py", "save_message_sync", "service_scope"):
         "messages.activity_json is server-only; only a loop turn's reply carries it, on a session its handler checked",
     ("services/plans/store.py", "set_session_started", "service_scope"):
@@ -406,19 +404,19 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/profiles.py", "live_user_ids", "runs_as_service"):
         "other users' account state (deleted_at) for cross-user lists",
     ("services/request_limits.py", "_claim_db", "service_scope"):
-        "#117 stateless_rate_limit: rate_limit_hits + claim_rate_limit() are service-only",
+        "#117 rate limiter: rate_limit_hits + claim_rate_limit() are service-only",
     ("services/request_limits.py", "_aclaim_db", "service_scope"):
-        "#117 stateless_rate_limit: the async twin of _claim_db",
+        "#117 rate limiter: the async twin of _claim_db",
     ("services/request_limits.py", "_refund_db", "service_scope"):
-        "#117 stateless_rate_limit: deletes the call's own rate_limit_hits row",
+        "#117 rate limiter: deletes the call's own rate_limit_hits row",
     ("services/pg_lease.py", "_claim_db", "service_scope"):
-        "#117 stateless_locks: app_leases + claim_lease() are service-only",
+        "#117 pg_lease: app_leases + claim_lease() are service-only",
     ("services/pg_lease.py", "_renew_db", "service_scope"):
-        "#117 stateless_locks: renew_lease() extends the caller's own lease",
+        "#117 pg_lease: renew_lease() extends the caller's own lease",
     ("services/auth/handoff.py", "_consume_jti", "service_scope"):
         "sec2 M2: auth_handoff_consumptions + consume_auth_handoff() are service-only",
     ("services/pg_lease.py", "_release_db", "service_scope"):
-        "#117 stateless_locks: release_lease() drops the caller's own lease",
+        "#117 pg_lease: release_lease() drops the caller's own lease",
     ("services/tutor_sessions.py", "_store_row", "runs_as_service"):
         "#117 stateless_tutor_sessions: tutor_pending_sessions is service-only (bucket E)",
     ("services/tutor_sessions.py", "_astore_row", "runs_as_service"):

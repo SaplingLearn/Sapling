@@ -4,16 +4,14 @@ Claude starts sign-in only on an HTTP 401 carrying ``WWW-Authenticate:
 Bearer resource_metadata=...``; a tool result saying "please sign in" (a 200)
 never does. So every refusal is decided here, on the raw request:
 
-1. ``mcp_connect`` off for everyone -> 404 (the surface does not exist).
-2. No ``Authorization: Bearer`` -> 401 with the resource metadata pointer.
+1. No ``Authorization: Bearer`` -> 401 with the resource metadata pointer.
    A session cookie is never read: it is not a credential here.
-3. A bearer that is not a live MCP access token -> 401 ``invalid_token``
+2. A bearer that is not a live MCP access token -> 401 ``invalid_token``
    (a session token, a refresh token, an expired or revoked one, a dead
    connection or account all land here).
-4. ``mcp_connect`` off for this student -> 404.
-5. Over the connection's call budget (abuse_limits.MCP_CALL) -> 429.
+3. Over the connection's call budget (abuse_limits.MCP_CALL) -> 429.
 
-Sync: the token lookup, the account read and the flag read are PostgREST
+Sync: the token lookup and the account read are PostgREST
 calls, so the /mcp endpoint runs :func:`admit` in a worker thread.
 """
 from __future__ import annotations
@@ -24,10 +22,8 @@ from dataclasses import dataclass, field
 from fastapi import HTTPException
 
 from db import scope as db_scope
-from services import feature_flags
 from services.abuse_limits import MCP_CALL
 from services.mcp import metadata, tokens
-from services.mcp.consent import FLAG
 from services.mcp.server import PRINCIPAL_KEY
 from services.request_limits import check_rate_limit
 
@@ -65,8 +61,6 @@ def bearer_token(authorization: str | None) -> str | None:
 
 
 def admit(authorization: str | None) -> Admission:
-    if not feature_flags.flag_on_for_anyone(FLAG):
-        return Admission(status=404, body={"detail": "Not found"})
     token = bearer_token(authorization)
     if token is None:
         return _refuse(401, "unauthorized", "Sign in to Sapling to use this server.", challenge=True)
@@ -79,8 +73,6 @@ def admit(authorization: str | None) -> Admission:
     if principal is None:
         return _refuse(401, "invalid_token", "The access token is invalid, expired or revoked.",
                        challenge=True)
-    if not feature_flags.flag_on(FLAG, principal.user_id):
-        return Admission(status=404, body={"detail": "Not found"})
     retry = check_rate_limit(f"{MCP_CALL.name}:{principal.connection_id}",
                              limit=MCP_CALL.limit, window_sec=MCP_CALL.window_sec)
     if retry is not None:

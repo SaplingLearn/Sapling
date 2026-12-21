@@ -10,9 +10,9 @@ releases most links), so it shares that loop's rules: never under pytest or
 outside real model mode, a pass never raises, a stop request (shutdown) ends
 it between blobs. Behind its own global flag ``document_blob_gc`` (default
 off; SAPLING_FLAG_DOCUMENT_BLOB_GC=off is the kill switch) and on one replica
-at a time (the ``documents:blob_gc`` ``pg_lease`` lease, under
-``stateless_locks``; with that flag off every replica may run it, which costs
-duplicate reads, never a wrong delete: see "Safe under concurrency"). Nothing
+at a time (the ``documents:blob_gc`` ``pg_lease`` lease; with the lease store
+unreachable every replica may run it, which costs duplicate reads, never a
+wrong delete: see "Safe under concurrency"). Nothing
 is read while no object store is configured (deleting a row whose object
 cannot be deleted would orphan the object).
 

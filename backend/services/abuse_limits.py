@@ -1,7 +1,7 @@
 """The per-subject budgets on routes that cost money or reach other people.
 
 Each is a sliding window in ``services/request_limits.py`` (the same limiter,
-and the same ``stateless_rate_limit`` flag, as quiz generation, study guides,
+and the same Postgres store, as quiz generation, study guides,
 flashcards, OCR, Gradescope and the topic checklist), charged by
 ``enforce_abuse_limit`` / ``aenforce_abuse_limit`` AFTER the caller is
 authenticated and answered past the budget with a 429, ``Retry-After`` and a

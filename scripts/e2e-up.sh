@@ -233,17 +233,10 @@ if [ -z "${SUPABASE_JWT_SIGNING_KEY:-}" ] && ! grep -qE '^SUPABASE_JWT_SIGNING_K
   export SUPABASE_JWT_SIGNING_KEY="$DEMO_JWT_SIGNING_KEY"
   echo "  ℹ SUPABASE_JWT_SIGNING_KEY unset in backend/.env — using the local demo key from backend/.env.local.example (RLS step 2e live chat)"
 fi
-# The deterministic lane exercises the typed decision seam (#640, ADR 0027).
-# The tutor router runs whatever the `decision_router` feature flag says
-# (ADR 0029) and the flag is off by default — no stored config on this stack —
-# so switch it on through its generic env override, respecting a value the
-# caller exported (`off` skips the seam). Under function mode an on variant
-# runs the scripted `function` backend; Gemini/Jev are never dialled. Function
-# mode is detected the same way as the check above: the shell first, then
-# backend/.env.
+# Function mode is detected the same way as the check above: the shell first,
+# then backend/.env.
 MODEL_MODE="${SAPLING_MODEL_MODE:-$(grep -E '^SAPLING_MODEL_MODE=' backend/.env | tail -n1 | cut -d= -f2- | tr -d '\r')}"
 if [ "$MODEL_MODE" = "function" ]; then
-  export SAPLING_FLAG_DECISION_ROUTER="${SAPLING_FLAG_DECISION_ROUTER:-jev}"
   # Scripted models and 0.01x hint gates compress a full diagnostic/teaching
   # session (including grading subcalls and observer decisions) into seconds.
   # Give only this deterministic lane room for that burst. Real-model stacks

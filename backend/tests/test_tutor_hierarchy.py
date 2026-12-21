@@ -125,7 +125,7 @@ def _opener(**extra):
 
 
 def _start(path="/start-session", *, agent=None, materialize=None, **extra):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     topic_p, offering_p, graph_p = _routes._opener_patches()
     if agent is None:
@@ -153,7 +153,7 @@ def test_a_chat_started_empty_saves_no_greeting_and_nothing_yet(gate_on, seams):
 def _materializer(seams, seen):
     """What the first turn's materialisation does, here: the pending chat's row
     (its loop document) and — since it has no greeting — no message."""
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     def materialize(session_id, user_id):
         payload = PENDING_SESSIONS.pop(session_id)
@@ -213,26 +213,6 @@ def test_a_pending_chat_resumes_with_no_greeting():
         tutor_sessions.discard_if_pending("s-chat", user_id="u1", reason="deleted", always=True)
     assert r.status_code == 200, r.text
     assert r.json()["messages"] == []
-
-
-def test_materialising_a_chat_in_memory_writes_its_row_and_no_greeting(monkeypatch):
-    from services import tutor_sessions
-    from services.tutor import pending
-
-    tutor_sessions.stash_pending("s-mem", {"user_id": "u1", "mode": "socratic", "topic": "T",
-                                           "offering_id": "off-1", "assistant_reply": None,
-                                           "graph_update": {}, "loop": True, "loop_state": just_ask_state()})
-    sessions, save = MagicMock(), MagicMock()
-    monkeypatch.setattr(pending, "table", lambda name: sessions)
-    monkeypatch.setattr(pending, "save_message_sync", save)
-    monkeypatch.setattr(pending.events_service, "log_event", MagicMock())
-    try:
-        assert pending._consume_pending("s-mem", "u1") is True
-    finally:
-        tutor_sessions.PENDING_SESSIONS.pop("s-mem", None)
-    row = sessions.upsert.call_args.args[0]
-    assert row["id"] == "s-mem" and row["loop_state"] == just_ask_state()
-    save.assert_not_called()
 
 
 def test_a_stashed_chat_carries_no_greeting_to_the_store():

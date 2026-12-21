@@ -183,7 +183,7 @@ def _opener(path: str, *, agent=None, stream=None, record=None):
 
 
 def test_the_loop_quiz_ask_session_starts_in_teach_on_the_quiz_concept(gate_on, seams):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
     from services.loop.opener import quiz_ask_state
 
     order: list = []
@@ -221,7 +221,7 @@ def test_the_quiz_ask_opener_is_the_one_model_opener(gate_on, seams):
     greeting cue and the topic inside the student envelope (review round 3, C1)."""
     import re
 
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     agent, seen = _routes._json_agent("Key idea: the base case. Which input stops it?")
     r, _ = _opener("/api/learn/loop/start-session", agent=agent)
@@ -243,7 +243,7 @@ def test_a_quiz_ask_template_opener_leaves_no_open_question(gate_on, seams):
     the quiz-ask session's own template: a quiz-ask session has no check-in, so
     it never gets the probe opener's "quick check-in" promise."""
     from learning.turn_shape import LOOP_PROBE_OPENER, LOOP_QUIZ_ASK_OPENER
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
     from services.loop.opener import quiz_ask_state
 
     seams.ai_budget.check.return_value = _routes.HARD
@@ -259,7 +259,7 @@ def test_a_quiz_ask_template_opener_leaves_no_open_question(gate_on, seams):
 
 
 def test_the_loop_quiz_ask_stream_records_help_before_the_first_token(gate_on, seams):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     order: list = []
     fake = _routes._fake_stream("Key idea: the base case. Ready?")
@@ -293,7 +293,7 @@ def test_a_failed_help_write_is_a_503_and_no_model_runs(gate_on, seams):
 
 
 def test_a_plain_loop_session_still_probes_first(gate_on, seams):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     agent, _ = _routes._json_agent("Welcome.")
     topic_p, offering_p, graph_p = _routes._opener_patches()
@@ -317,7 +317,7 @@ def test_the_materialised_quiz_ask_row_carries_its_teach_doc_so_chat_is_open():
     document with no phase (probe). The pending loop_state is inserted with the
     row, and a teach document passes the teaching check."""
     from services.tutor.pending import _consume_pending
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
     from services.loop.state import _require_teaching
     from services.loop.opener import quiz_ask_state
 
