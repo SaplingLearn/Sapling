@@ -70,7 +70,7 @@ class _JsonFormatter(logging.Formatter):
             "msg": record.getMessage(),
         }
         if record.exc_info:
-            # exc_text first: services/log_privacy.py pre-renders a redacted
+            # exc_text first: services/observability/log_privacy.py pre-renders a redacted
             # traceback there for exceptions that carry model output.
             out["exc"] = record.exc_text or self.formatException(record.exc_info)
         return json.dumps(out, default=str)
@@ -87,8 +87,8 @@ def _configure_logging(fmt: str) -> None:
     root.handlers[:] = [handler]
     root.setLevel(logging.INFO)
     # Outbound URLs and model output in tracebacks stay out of the log: same
-    # rule as the API (services/log_privacy.py).
-    from services import log_privacy
+    # rule as the API (services/observability/log_privacy.py).
+    from services.observability import log_privacy
 
     log_privacy.install()
 

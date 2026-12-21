@@ -218,7 +218,7 @@ def _clear_lru_caches():
     if oauth_state is not None:
         oauth_state.clear_consumed_oauth_nonces()
     # The crisis card's once-a-day event keys (note chat). Only if imported.
-    crisis_support = sys.modules.get("services.crisis_support")
+    crisis_support = sys.modules.get("services.crisis.support")
     if crisis_support is not None:
         crisis_support.clear_once_a_day()
     # spec §13 A126: the per-process "retention check due" cache
@@ -246,7 +246,7 @@ def _clear_lru_caches():
     if oauth_state is not None:
         oauth_state.clear_consumed_oauth_nonces()
     # The crisis card's once-a-day event keys (note chat). Only if imported.
-    crisis_support = sys.modules.get("services.crisis_support")
+    crisis_support = sys.modules.get("services.crisis.support")
     if crisis_support is not None:
         crisis_support.clear_once_a_day()
     loop_posttest = sys.modules.get("services.loop.posttest")
@@ -659,7 +659,7 @@ def _refuse_jev(_request):
 
 
 def _refuse_email(*_args, **_kwargs):
-    raise UnstubbedEmailEgress("unstubbed email egress: patch services.email_service._client")
+    raise UnstubbedEmailEgress("unstubbed email egress: patch services.mail.service._client")
 
 
 def _refusing_resend_client() -> MagicMock:
@@ -809,7 +809,7 @@ def _hermetic_egress_floor():
     import httpx
     import httpx2
     from agents import _jev
-    from services import email_service
+    from services.mail import service as email_service
 
     llm = _llm_egress_targets()
     live = LiveEgress(
@@ -909,7 +909,7 @@ def _hermetic_email_transport(monkeypatch):
     and cut the Resend client: a test that wants the send path patches both
     back explicitly (see tests/test_email_service.py)."""
     import config
-    from services import email_service
+    from services.mail import service as email_service
 
     monkeypatch.setattr(config, "RESEND_API_KEY", "")
     monkeypatch.setattr(email_service, "_client", _refusing_resend_client())

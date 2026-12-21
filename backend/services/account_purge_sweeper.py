@@ -48,9 +48,8 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 from db.connection import rpc, table
-from services import (
-    account_credentials, account_purge, events_service, pg_lease, posthog_client,
-)
+from services import account_credentials, account_purge, events_service, pg_lease
+from services.observability import posthog_client
 from services.feature_flags import flag_on
 
 logger = logging.getLogger(__name__)

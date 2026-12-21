@@ -107,7 +107,7 @@ const HANDLER_VARIABLES = [
   // services/events_service.py: handlers record events + LLM usage
   "EVENTS_LOGGING_ENABLED",
   "EVENTS_QUEUE_MAX",
-  // services/posthog_client.py + config.py: the usage mirror and erasure
+  // services/observability/posthog_client.py + config.py: the usage mirror and erasure
   "POSTHOG_PROJECT_TOKEN",
   "POSTHOG_HOST",
   "POSTHOG_API_HOST",

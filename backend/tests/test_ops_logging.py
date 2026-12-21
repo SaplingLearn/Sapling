@@ -12,8 +12,8 @@ import logfire
 import pytest
 from logfire.testing import SimpleSpanProcessor, TestExporter
 
-from services import ops_logging
-from services.logfire_scrubber import EXTRA_PATTERNS, scrub_value
+from services.observability import ops_logging
+from services.observability.logfire_scrubber import EXTRA_PATTERNS, scrub_value
 
 
 @pytest.fixture

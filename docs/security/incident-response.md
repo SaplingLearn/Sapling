@@ -182,7 +182,7 @@ shutdown in 3.6.
 | Switch | Effect | Source |
 | --- | --- | --- |
 | `INDEX_SWEEPER_ENABLED=false` | Stops the background indexing sweeper (re-indexing documents into `course_chunks`). | **[code: backend/services/index_sweeper.py]** |
-| `RESEND_API_KEY` unset | No email is sent; each send is recorded as `skipped`. | **[code: backend/services/email_service.py; backend/.env.example]** |
+| `RESEND_API_KEY` unset | No email is sent; each send is recorded as `skipped`. | **[code: backend/services/mail/service.py; backend/.env.example]** |
 | `POSTHOG_PROJECT_TOKEN` unset | No PostHog client is built at boot. Account-deletion erasure in PostHog runs off `POSTHOG_PERSONAL_API_KEY` independently. | **[doc: backend/.env.example; CLAUDE.md]** |
 | `CANOPY_METRICS_TOKEN` unset | `GET /api/internal/metrics` answers 404. | **[code: backend/config.py::canopy_metrics_token]** |
 | `ACCOUNT_SYNC_INBOUND_TOKEN` unset | `/api/internal/account-sync/*` answers 404 (stops cross-env account copy into this env). Production's `/import` answers 403 even with the token set: nothing is ever pushed into prod. | **[code: backend/config.py; backend/routes/internal_account_sync.py; backend/.env.example]** |
@@ -364,7 +364,7 @@ It invalidates, in one step **[code]**:
   (`services/auth/oauth_state.py`);
 - `/pending` waitlist tokens (`services/auth/pending.py`);
 - email `recipient_hash` values and unsubscribe tokens, which are keyed off
-  `SESSION_SECRET` (`services/email_service.py::_derived_key`): existing
+  `SESSION_SECRET` (`services/mail/service.py::_derived_key`): existing
   suppressions no longer match their addresses and old unsubscribe links stop
   working. Before rotating, export `email_suppressions` and plan to re-key
   them, or accept that suppressed recipients must be re-suppressed (this
@@ -446,8 +446,8 @@ contains personal data. **[guidance unless tagged]**
 | `events` table | Typed app events: `auth.login`, `auth.permission_denied` (reason, route), `error.4xx` / `error.5xx`, `flag.changed`, usage events. Payloads are ids/counts/enums, never raw text. The table has no retention job. **[code: backend/services/events_service.py `EVENT_TAXONOMY`; backend/db/migrations/20260921041555_canopy_active_users.sql comment]** | Export the incident window (SQL over the session pooler, or `/api/admin/analytics`). |
 | `admin_audit_log` | Every admin action (flag changes, user approve/unapprove, …). **[code: backend/services/admin_audit.py]** | Export the window; check for actions nobody on the team took. |
 | `llm_usage` | One row per agent run: model, tokens, cost, user. Shows AI abuse and spend. **[code: backend/agents/usage.py, backend/services/events_service.py]** | Export the window. |
-| `email_sends` | What email was sent to whom (recipient hashes only). **[code: backend/services/email_service.py]** | Export if email abuse is suspected. |
-| Logfire | Request traces and agent spans, with prompt / output / tool-call content scrubbed before egress (`services/logfire_scrubber.py`). **[code]** Retention depends on the Logfire plan. | Export or screenshot the relevant traces early. |
+| `email_sends` | What email was sent to whom (recipient hashes only). **[code: backend/services/mail/service.py]** | Export if email abuse is suspected. |
+| Logfire | Request traces and agent spans, with prompt / output / tool-call content scrubbed before egress (`services/observability/logfire_scrubber.py`). **[code]** Retention depends on the Logfire plan. | Export or screenshot the relevant traces early. |
 | Railway logs | Process stdout: per-request lines with request id, method, path, status, duration; boot logs; warnings. Retention depends on the Railway plan. | Download the window for `backend` and `worker` per environment. |
 | Supabase logs | API (PostgREST), Postgres, auth and storage logs; short retention on lower plans. | Export from the dashboard immediately. |
 | Database snapshot | Full state at the time. The Supabase Free plan has no backups or PITR **[doc: docs/architecture-hardening-plan.md]**. | `make backup-db ENV=prod` **[code: Makefile, backend/promotion/backup.py]**. |

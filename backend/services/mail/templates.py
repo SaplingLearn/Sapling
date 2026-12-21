@@ -41,7 +41,7 @@ import re
 from html import escape
 
 import config
-from services import email_variables
+from services.mail import variables as email_variables
 
 # The app's design tokens (frontend/src/styles/tokens.css), as email-safe hex.
 # Email clients can't read CSS variables, so the values are copied here, and
@@ -507,7 +507,7 @@ def render_plain_text_body(body: str, links: list[tuple[str, str]] | None = None
 def broadcast(
     subject: str, body: str, *, unsubscribe_url: str, values: dict | None = None,
 ) -> tuple[str, str, str]:
-    """`values` fills the personalization variables (services/email_variables)
+    """`values` fills the personalization variables (services/mail/variables)
     for this recipient; link variables render as buttons or labelled links."""
     values = values or {}
     clean_subject = " ".join(email_variables.fill(subject, values).split())
