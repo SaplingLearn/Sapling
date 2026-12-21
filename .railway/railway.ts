@@ -153,8 +153,6 @@ const FLAG_KILL_SWITCHES = [
   "db_user_scope",
   "llm_budget",
   "llm_outage_drill",
-  // the "What's clicking?" feedback pulse (frontend only; shared so the switch reads the same everywhere)
-  "feedback_pulse",
   // services/spend_alerts.py: the API's hourly admin alert emails. No job
   // reads it; shared so the switch reads the same on every service.
   "spend_alerts",

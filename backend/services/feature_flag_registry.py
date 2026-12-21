@@ -94,17 +94,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
     FlagDef("product_analytics", ("off", "on"),
             "PostHog product analytics, frontend + backend (ADR 0028).", True,
             kind="control", owner="andres"),
-    # The site-wide "What's clicking?" pulse (frontend/src/components/FeedbackFlow.tsx,
-    # mounted in ShellFrame): a 1-5 rating, chips and a note, asked two minutes
-    # into a page when lib/feedbackPacing.ts allows. Off: it never opens on its
-    # own (the ?testFeedback=global test hook still shows it). The end-of-session
-    # "How was that session?" prompt is not behind it.
-    FlagDef("feedback_pulse", ("off", "on"),
-            "The site-wide \"What's clicking?\" feedback pulse: a 1-5 rating, "
-            "chips and a note, asked two minutes into a page (paced and cooled "
-            "down by lib/feedbackPacing.ts). Off: it never opens on its own; the "
-            "end-of-session prompt is unaffected.", True,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
     # The guided onboarding. Setup (frontend/src/components/onboarding: flow.ts,
     # useGuidedFlow.ts) leaves out its two explainer screens; then, on the
     # dashboard, a new student's "Getting started" card

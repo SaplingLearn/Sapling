@@ -30,6 +30,8 @@
 --                              20261214235250_document_originals.sql).
 --   decision_router            deleted: the observe-only tutor router on the
 --                              decision seam (services/decisions.py stays).
+--   feedback_pulse             deleted: the site-wide "What's clicking?"
+--                              pulse (the end-of-session prompt stays).
 --
 -- The rules go first (feature_flag_targets also cascades on the flag's key).
 -- Every key here is unregistered, so no resolution changes. Running it again
@@ -45,7 +47,8 @@ DELETE FROM public.feature_flag_targets WHERE flag_key IN (
     'rag_term_preference',
     'embedding_cache',
     'document_originals',
-    'decision_router'
+    'decision_router',
+    'feedback_pulse'
 );
 DELETE FROM public.feature_flags WHERE key IN (
     'async_db_client',
@@ -56,5 +59,6 @@ DELETE FROM public.feature_flags WHERE key IN (
     'rag_term_preference',
     'embedding_cache',
     'document_originals',
-    'decision_router'
+    'decision_router',
+    'feedback_pulse'
 );

@@ -1765,16 +1765,6 @@ const CHROME: RecipeBook = {
       await text(page, "Report an issue");
     },
   },
-  "modal/feedback-global": {
-    run: async (page) => {
-      await page.goto("/dashboard?testFeedback=global");
-      await visible(page, "app-shell");
-      // FeedbackFlow opens after its fixed 45s delay (the override skips the
-      // pacing — cooldowns, one per session — never the delay; /dashboard holds
-      // no learning activity that would defer it).
-      await expect(page.getByText("What's clicking?")).toBeVisible({ timeout: 70_000 });
-    },
-  },
   "modal/session-feedback-step-0": sessionStep(0),
   "modal/session-feedback-step-1": sessionStep(1),
   "modal/session-feedback-step-2": sessionStep(2),
