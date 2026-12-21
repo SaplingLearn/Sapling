@@ -32,6 +32,11 @@
 --                              decision seam (services/decisions.py stays).
 --   feedback_pulse             deleted: the site-wide "What's clicking?"
 --                              pulse (the end-of-session prompt stays).
+--   check_item_corroborated_keys
+--                              deleted: the two-source key rule for check
+--                              items. Its `key_uncorroborated` code no
+--                              longer holds an item; the flag was off in
+--                              prod, so no stored item should carry it.
 --
 -- The rules go first (feature_flag_targets also cascades on the flag's key).
 -- Every key here is unregistered, so no resolution changes. Running it again
@@ -48,7 +53,8 @@ DELETE FROM public.feature_flag_targets WHERE flag_key IN (
     'embedding_cache',
     'document_originals',
     'decision_router',
-    'feedback_pulse'
+    'feedback_pulse',
+    'check_item_corroborated_keys'
 );
 DELETE FROM public.feature_flags WHERE key IN (
     'async_db_client',
@@ -60,5 +66,6 @@ DELETE FROM public.feature_flags WHERE key IN (
     'embedding_cache',
     'document_originals',
     'decision_router',
-    'feedback_pulse'
+    'feedback_pulse',
+    'check_item_corroborated_keys'
 );

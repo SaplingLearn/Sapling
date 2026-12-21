@@ -173,9 +173,6 @@ const FLAG_KILL_SWITCHES = [
   // in the auth guard. No job reads it; shared so the switch reads the same
   // everywhere.
   "open_access",
-  // services/check_item_service.py: the stricter check-item key rule (Trov
-  // #174). The worker's check_items.document job drafts items, so it reads it.
-  "check_item_corroborated_keys",
   // services/documents/blob_gc.py (#1087): the daily GC of uploaded originals
   // (a step of the account purge pass). No job reads it; shared so the switch
   // reads the same on every service.
