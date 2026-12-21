@@ -3,7 +3,6 @@ Storage service for avatar and cosmetic asset uploads via Supabase Storage.
 """
 
 import logging
-import re
 import struct
 import uuid
 
@@ -12,6 +11,7 @@ from config import SUPABASE_URL, SUPABASE_SERVICE_KEY, STORAGE_BUCKET, MAX_AVATA
 import httpx
 
 from services.image_safety import ImageTooLarge, open_image
+from services.svg_safety import SvgRefused, inspect_svg
 from services.upload_validation import IMAGE_EXTENSION, sniff_image
 
 logger = logging.getLogger(__name__)
@@ -353,53 +353,23 @@ def _webp_dimensions(data: bytes) -> tuple[int, int] | None:
     return None
 
 
-def _svg_root_attrs(data: bytes) -> bytes | None:
-    """Return the root <svg> element's own attribute text, or None.
-
-    Only the root element's attributes count — a `viewBox` anywhere else in
-    the document (a decoy inside a comment, or a real attribute on a nested
-    <symbol>/<pattern>/inner <svg>) must not be mistaken for the root's. An
-    admin bypassing the upload form with a raw request could otherwise plant
-    a square decoy ahead of the real, non-square root element.
-
-    Skips leading whitespace, an XML declaration, a DOCTYPE, and comments,
-    then requires the very next tag to be the `<svg` open tag. Anything else
-    (malformed markup, no root <svg> at all, a truncated tag) returns None —
-    fail closed, same as the PNG/WebP header parsers.
-    """
-    text = data[:4096]
-    pos = 0
-    while True:
-        m = re.match(rb"\s+", text[pos:])
-        if m:
-            pos += m.end()
-            continue
-        m = re.match(rb"<\?.*?\?>", text[pos:], re.DOTALL)
-        if m:
-            pos += m.end()
-            continue
-        m = re.match(rb"<!DOCTYPE.*?>", text[pos:], re.IGNORECASE | re.DOTALL)
-        if m:
-            pos += m.end()
-            continue
-        m = re.match(rb"<!--.*?-->", text[pos:], re.DOTALL)
-        if m:
-            pos += m.end()
-            continue
-        break
-
-    root = re.match(rb"<svg\b([^>]*)>", text[pos:], re.IGNORECASE)
-    return root.group(1) if root else None
+def _svg_inspect(data: bytes):
+    """``services.svg_safety.inspect_svg``: (info, None) or (None, refusal)."""
+    try:
+        return inspect_svg(data), None
+    except SvgRefused as refused:
+        return None, refused
 
 
 def _svg_is_square(data: bytes) -> bool:
-    attrs = _svg_root_attrs(data)
-    if attrs is None:
+    """Whether the ROOT element is an SVG <svg> with a square viewBox. Only
+    the parsed root's own attribute counts, so a decoy in a comment or on a
+    nested <symbol>/<svg> is never mistaken for it; anything that does not
+    parse is not square (fail closed, like the PNG/WebP header parsers)."""
+    info, _ = _svg_inspect(data)
+    if info is None or info.view_box is None:
         return False
-    match = re.search(rb'viewBox\s*=\s*["\']([^"\']+)["\']', attrs)
-    if not match:
-        return False
-    parts = match.group(1).replace(b",", b" ").split()
+    parts = info.view_box.replace(",", " ").split()
     if len(parts) != 4:
         return False
     try:
@@ -409,59 +379,15 @@ def _svg_is_square(data: bytes) -> bool:
     return width > 0 and abs(width - height) < 0.01
 
 
-#: SVG that can run or fetch something when the file is opened as a document.
-#: Icons are stored in the PUBLIC avatars bucket as image/svg+xml, so opening
-#: the object URL directly renders it as a document, where script runs. The
-#: app itself draws icons through SVG <image href>, where it never does; this
-#: closes the direct-URL case. A character reference to an ASCII character is
-#: refused (_svg_char_refs_are_safe) because it can spell `javascript:` or an
-#: `on…=` handler past a plain pattern, and a SMIL `attributeName` naming a handler or an href would set one at runtime.
-_SVG_ACTIVE_CONTENT = re.compile(
-    rb"<\s*(?:script|foreignobject|iframe|embed|object|handler|listener)\b"
-    rb"|[\s/\"']on[a-z]+\s*="
-    rb"|attributename\s*=\s*[\"']\s*(?:on|(?:xlink:)?href\b)"
-    rb"|<!\s*(?:doctype|entity)"
-    rb"|javascript\s*:",
-    re.IGNORECASE,
-)
-#: The DOCTYPE design tools (Illustrator, Inkscape) write: SVG 1.1's public
-#: identifier with NO internal subset. Entity attacks need the `[...]` subset
-#: (or an ENTITY declaration, still refused), and no renderer fetches the DTD,
-#: so this one exact form is removed before the scan (code review of #980).
-_SVG_STANDARD_DOCTYPE = re.compile(
-    rb"<!DOCTYPE\s+svg\s+PUBLIC\s+\"-//W3C//DTD SVG 1\.[01](?: Basic| Tiny)?//EN\"\s+"
-    rb"\"http://www\.w3\.org/Graphics/SVG/1\.[01]/DTD/svg[0-9a-z-]*\.dtd\"\s*>",
-    re.IGNORECASE,
-)
-#: Every numeric character reference. Only ones naming a NON-ASCII character
-#: (an em dash in a title, `&#x2014;`) are allowed: an ASCII one could spell
-#: `javascript:` or `on…=` past the plain patterns above.
-_SVG_CHAR_REF = re.compile(rb"&#(x[0-9a-f]+|[0-9]+)?(;?)", re.IGNORECASE)
-
-
-def _svg_char_refs_are_safe(data: bytes) -> bool:
-    for m in _SVG_CHAR_REF.finditer(data):
-        digits, semi = m.group(1), m.group(2)
-        if not digits or not semi or len(digits) > 8:
-            return False
-        code = int(digits[1:], 16) if digits[:1] in (b"x", b"X") else int(digits)
-        if code < 0x80:
-            return False
-    return True
-#: An href may only point inside the icon (`#id`) or at an inline raster.
-_SVG_EXTERNAL_HREF = re.compile(
-    rb"\bhref\s*=\s*[\"']\s*(?!#|data:image/(?:png|jpeg|gif|webp)[;,])",
-    re.IGNORECASE,
-)
-
-
 def _svg_has_active_content(data: bytes) -> bool:
-    data = _SVG_STANDARD_DOCTYPE.sub(b"", data, count=1)
-    return bool(
-        _SVG_ACTIVE_CONTENT.search(data)
-        or _SVG_EXTERNAL_HREF.search(data)
-        or not _svg_char_refs_are_safe(data)
-    )
+    """Whether the SVG can run or fetch something when opened as a document,
+    or cannot be read well enough to say it cannot (AUD-P5-01..03). Icons are
+    stored in the PUBLIC avatars bucket as image/svg+xml: the app draws them
+    through SVG <image href>, where nothing runs, but the object URL opened
+    directly is a document. The rules are ``services/svg_safety.py``: decode
+    (BOM, sniffing, declaration), parse with expat, allowlist."""
+    _, refused = _svg_inspect(data)
+    return refused is not None and refused.kind == "active"
 
 
 def validate_icon(file_bytes: bytes, content_type: str) -> None:
@@ -479,12 +405,16 @@ def validate_icon(file_bytes: bytes, content_type: str) -> None:
         raise HTTPException(status_code=400, detail="Icon must be 512 KB or smaller")
 
     if content_type == "image/svg+xml":
-        if _svg_has_active_content(file_bytes):
+        info, refused = _svg_inspect(file_bytes)
+        if refused is not None and refused.kind == "active":
             raise HTTPException(
                 status_code=400,
                 detail="SVG icons may not contain scripts, event handlers, embedded "
-                       "HTML, entities or links to other resources",
+                       "HTML, entities, external CSS or links to other resources "
+                       f"({refused.reason})",
             )
+        if info is not None and info.encoding != "utf-8":
+            raise HTTPException(status_code=400, detail="SVG icons must be saved as UTF-8")
         if not _svg_is_square(file_bytes):
             raise HTTPException(
                 status_code=400,
