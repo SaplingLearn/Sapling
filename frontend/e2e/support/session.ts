@@ -27,6 +27,7 @@
  *     never invalidate it — the re-seed restores the same rich-* user row.
  */
 import { FRONTEND_URL } from "./stack";
+import { uploadRightsEntry } from "./uploadRights";
 
 type StorageState = {
   cookies: Array<{
@@ -142,6 +143,8 @@ export async function mintStorageState(
                   avatar: "",
                 }),
               },
+              // Past the once-per-account upload rights question (#1087).
+              uploadRightsEntry(userId),
             ],
           },
         ],

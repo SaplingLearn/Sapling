@@ -1,8 +1,8 @@
 """The embedding cache (#1087 step 4): identical chunk text is embedded once.
 
 `services/embedding_cache.py` reads and writes the `embedding_cache` rows;
-`services/rag_service.py::_embed_records` decides when (flag
-`embedding_cache`, real model mode) and treats every cache failure as a miss.
+`services/rag_service.py::_embed_records` decides when (real model mode) and
+treats every cache failure as a miss.
 """
 from __future__ import annotations
 
@@ -72,10 +72,9 @@ class _FakeCache:
 
 
 @pytest.fixture
-def cache(monkeypatch):
+def cache(monkeypatch, embedding_cache_db):
     monkeypatch.setenv("SAPLING_MODEL_MODE", "real")
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setenv("SAPLING_FLAG_EMBEDDING_CACHE", "on")
     fake = _FakeCache()
     monkeypatch.setattr(embedding_cache, "table", fake.table)
     return fake
@@ -195,25 +194,12 @@ def test_a_failed_embed_writes_nothing_to_the_cache(cache, embed):
     assert cache.upserts == []
 
 
-def test_flag_off_is_untouched(cache, embed, monkeypatch):
-    monkeypatch.setenv("SAPLING_FLAG_EMBEDDING_CACHE", "off")
-    cache.put("alpha text", _vec(0.5))
-
-    result, rows = _index(["alpha text"])
-
-    assert cache.selects == 0 and cache.upserts == []
-    assert _embedded_texts(embed) == ["alpha text"]
-    assert rows[0]["embedding"] == _vec(10.0)
-
-
-def test_function_mode_never_reads_the_cache_or_the_flag(cache, monkeypatch):
+def test_function_mode_never_reads_the_cache(cache, monkeypatch):
     # The real embed path, so the #439 seam answers as it does in function mode.
     monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
     cache.put("alpha text", _vec(0.5))
-    with patch("services.rag_service.flag_on") as flag:
-        result, rows = _index(["alpha text"])
+    result, rows = _index(["alpha text"])
 
-    flag.assert_not_called()
     assert cache.selects == 0 and cache.upserts == []
     # Exactly today's function-mode outcome: nothing indexed, seam reported.
     assert rows == [] and result.embedding_disabled is True

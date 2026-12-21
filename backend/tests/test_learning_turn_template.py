@@ -317,7 +317,7 @@ def test_a_reply_cannot_forge_the_answer_check_line():
 
 @pytest.mark.parametrize("path", ["/api/learn/loop/start-session", "/api/learn/loop/start-session/stream"])
 def test_the_probe_phase_opener_teaches_nothing_and_asks_nothing(gate_on, seams, path):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     agent = MagicMock()
     agent.run = AsyncMock(side_effect=AssertionError("the probe-phase opener ran the model"))

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from services import crisis_support
+from services.crisis import support as crisis_support
 from services import feature_flags as ff
 from tests.test_feature_flags import _tables
 

@@ -313,7 +313,6 @@ The guard against a new call site reading ciphertext is not a grep of `routes/`:
 | `SUPABASE_ANON_KEY`               | backend  | The project's anon/publishable key, sent as `apikey` on user-scoped requests. Public by design. |
 | `SUPABASE_DB_URL`                 | backend (ops) | Postgres URI (password inside) for the migration runner and `make backup-db`; unused by the app runtime. |
 | `STAGING_SUPABASE_DB_URL`         | ops / CI | Staging's Postgres URI, read by the promotion runner (also a GitHub Actions secret). |
-| `DBOS_DATABASE_URL`               | backend  | Postgres URI for the optional DBOS durable-workflow shim (`services/durable.py`); only when DBOS is enabled. |
 | `ENCRYPTION_KEY`                  | backend  | 64-hex-char (32-byte) AES-256-GCM key for column encryption. Required. |
 | `SESSION_SECRET`                  | both     | HMAC-SHA256 secret (≥32 bytes) for session tokens, OAuth state, `/pending` tokens and email recipient hashes / unsubscribe tokens. Backend and frontend values must be equal. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | backend | Google OAuth client (sign-in and Calendar). |
@@ -325,7 +324,7 @@ The guard against a new call site reading ciphertext is not a grep of `routes/`:
 | `LOGFIRE_TOKEN`                   | backend  | Logfire write token; unset = no trace egress. |
 | `CANOPY_METRICS_TOKEN`            | backend  | Bearer token for `GET /api/internal/metrics` (Canopy dashboard); unset = route 404s; set but under 32 bytes = boot refused (`openssl rand -hex 32`). |
 | `ACCOUNT_SYNC_PEER_TOKEN` / `ACCOUNT_SYNC_INBOUND_TOKEN` | backend | Cross-environment admin account copy: the token sent to the peer / the token accepted from it. The inbound token grants read and overwrite of any account's study data; unset = routes 404; set but under 32 bytes = boot refused. It also keys an HMAC signature on every request (method, path + query, timestamp ±300 s, body hash), so a captured request cannot be replayed or re-aimed. Production refuses inbound imports (403); data reaches prod only by prod's own pull. |
-| `TYPESAFE_API_KEY`                | backend  | TypeSafe Jev decision model (`services/typesafe_client.py`), used only when the `decision_router` flag is on. |
+| `TYPESAFE_API_KEY`                | backend  | TypeSafe Jev decision model: the learning system's decisions (`agents/_jev.py`, `services/learning_decisions.py`) in real model mode, and the typed decision seam's `jev` backend (`services/typesafe_client.py`) when a caller names it. |
 | `RECOST_API_KEY`                  | backend  | Optional Recost API-cost telemetry middleware (`main.py`). |
 | `REDIS_URL`                       | backend  | Optional cross-worker OCR/extraction cache; may embed a password. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY`   | frontend | Browser-safe key used only for Realtime room subscriptions. |
@@ -404,7 +403,7 @@ All backends are lazy-imported to keep cold start sub-second. Failures degrade D
 
 `RequestIDMiddleware` (`backend/services/request_context.py`, installed in `backend/main.py`) emits one line per request with the request id, method, URL **path** (never the full URL, so no query string), status and duration. It does **not** log request or response bodies, emails, names, tokens, or any decrypted column. Errors include the exception class name and traceback only; error responses carry the request id (`X-Request-ID`) for correlation. The uvicorn access log drops query strings too, so a token passed as `?auth_token=` never reaches process logs.
 
-**Logfire** (`LOGFIRE_TOKEN`; unset = no egress) receives FastAPI request traces and Pydantic AI agent spans, scrubbed before they leave the process (`backend/services/logfire_scrubber.py`, wired in `backend/main.py`):
+**Logfire** (`LOGFIRE_TOKEN`; unset = no egress) receives FastAPI request traces and Pydantic AI agent spans, scrubbed before they leave the process (`backend/services/observability/logfire_scrubber.py`, wired in `backend/main.py`):
 
 - Agents are instrumented with `include_content=False`, so prompts, model output, system instructions and tool-call arguments/results are not captured at all; any other content attribute the scrubber is routed is replaced whole by `[redacted, type:…, length:…, sha256:…]`: a length and a content fingerprint, never the content.
 - URL query strings are stripped from span attributes (a span processor plus the FastAPI request hook).
@@ -465,7 +464,7 @@ Security-relevant packages currently in use:
 | CORS                  | Configured frontend origin + localhost | `backend/main.py`                                      |
 | TLS                   | Cloudflare Workers edge termination    | `frontend/wrangler.toml`                               |
 | Uploads               | Type + size validation, no raw persist | `backend/routes/documents.py`, `backend/services/storage_service.py` |
-| Logging               | No PII / token / body / query-string logging; Logfire spans scrubbed | `backend/services/request_context.py`, `backend/services/logfire_scrubber.py`, `backend/main.py` |
+| Logging               | No PII / token / body / query-string logging; Logfire spans scrubbed | `backend/services/request_context.py`, `backend/services/observability/logfire_scrubber.py`, `backend/main.py` |
 
 ---
 

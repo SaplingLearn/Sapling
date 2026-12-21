@@ -66,9 +66,9 @@ def bound_to_request_state(state: dict, *, method: str | None = None, request_id
     The MCP SDK runs a tool handler in its session manager's task group, not
     in the HTTP request's task, so the RequestView RequestIDMiddleware set is
     not in its context. Binding the same state dict back gives the tool what
-    every request handler has: the db subject and the db_user_scope mode
-    (db/scope.py), the session user for attribution, the request id. Reset on
-    exit; the view never keeps an ASGI scope alive."""
+    every request handler has: the db subject (db/scope.py), the session
+    user for attribution, the request id. Reset on exit; the view never
+    keeps an ASGI scope alive."""
     view = RequestView({"state": state, "method": method})
     view.detach()
     view_token = _REQUEST_CTX.set(view)
@@ -319,9 +319,8 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
         # #115 (RLS step 2, db/scope.py): stamp the session's subject onto the
         # shared state BEFORE any handler runs — HMAC + expiry only, no DB
         # read — so a handler that reads a row before its own require_self
-        # is already user-scoped when the db_user_scope flag is on. Separate
-        # key from request.state.user_id, which keeps meaning "the guard
-        # fully authenticated this request". Inert while the flag is off.
+        # is already user-scoped. Separate key from request.state.user_id,
+        # which keeps meaning "the guard fully authenticated this request".
         from db.scope import stamp_subject
         stamp_subject(request)
         view_token = _REQUEST_CTX.set(view)

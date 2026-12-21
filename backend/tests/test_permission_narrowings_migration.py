@@ -4,8 +4,8 @@ The behaviour is pinned against a real database in
 tests/integration/test_permission_narrowings_db.py. This file holds the two
 places where the migration and Python source must agree and no integration
 test compares them: the chunk columns a student's token may read against what
-the student-scoped readers name, and the `db_user_scope` variants the
-deploy-order guard reads.
+the student-scoped readers name, and the deploy-order guard's read of the
+(since retired) `db_user_scope` flag's stored rows.
 """
 from __future__ import annotations
 
@@ -60,8 +60,14 @@ def test_the_guard_reads_every_way_the_flag_can_resolve_to_enforce():
         "to_regclass('public.feature_flags')",        # a bare database has no flag tables
     ):
         assert needle in guard, needle
-    # The flag itself: these are the stored shapes services/feature_flags.py reads.
+    # The flag itself is retired (Trov #199): the registry no longer declares
+    # it and a later migration deletes its stored rows. The guard ran once,
+    # when this file applied; nothing reads those rows any more.
     from services.feature_flags import REGISTRY
 
-    flag = REGISTRY["db_user_scope"]
-    assert tuple(flag.variants) == ("off", "shadow", "enforce")
+    assert "db_user_scope" not in REGISTRY
+    retire = list(MIG_DIR.glob("*_retire_db_user_scope_flag.sql"))
+    assert len(retire) == 1 and retire[0].name > NAME
+    body = retire[0].read_text(encoding="utf-8")
+    assert "DELETE FROM public.feature_flag_targets WHERE flag_key = 'db_user_scope'" in body
+    assert "DELETE FROM public.feature_flags WHERE key = 'db_user_scope'" in body

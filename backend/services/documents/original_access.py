@@ -1,7 +1,7 @@
 """
 backend/services/documents/original_access.py
 
-A student's own original (#1087, flag ``document_originals``): the body of
+A student's own original (#1087): the body of
 ``GET /api/documents/doc/{id}/original`` (routes/document_originals.py) and
 the Library's ``has_original``.
 
@@ -10,7 +10,7 @@ Download rules
 * Owner only, through the Library's ownership read
   (``library.read_owned_document``: this user's, not in the Trash). Every
   "no" is :class:`OriginalNotFound` (404): missing, someone else's, in the
-  Trash, flag off for the caller, no kept original, or the store no longer
+  Trash, no object store configured, no kept original, or the store no longer
   holds it. Never 403, so the answer never says a document exists.
 * The bytes come from the document's own school scope when it holds them,
   else from any scope holding the same hash (originals.find_original_sync:
@@ -27,12 +27,12 @@ Download rules
 
 ``has_original`` (the cheap honest rule)
 ----------------------------------------
-True when the flag is on for the caller, the document has ``blob_sha256``,
+True when an object store is configured, the document has ``blob_sha256``,
 and some scope still holds that hash (one ``document_blobs`` read per 50
-hashes, only when the flag is on and a document has a hash). That is exactly
-when the download can find bytes, short of a store outage, so the Library
-never offers a link that 404s after a takedown or GC. Flag off: False on
-every row, and nothing extra is read. A failed read: False on every row,
+hashes, only when a store is configured and a document has a hash). That is
+exactly when the download can find bytes, short of a store outage, so the
+Library never offers a link that 404s after a takedown or GC. No store:
+False on every row, and nothing extra is read. A failed read: False on every row,
 logged (the Library still loads).
 """
 from __future__ import annotations
@@ -100,7 +100,7 @@ def _find(sha256: str, offering_id: str | None) -> originals.StoredOriginal | No
 async def open_owned_original(document_id: str, user_id: str) -> OriginalFile:
     """The decrypted original of one of ``user_id``'s live documents, with
     its response headers. Raises OriginalNotFound / OriginalUnavailable."""
-    if not await asyncio.to_thread(originals.flag_on_for, user_id):
+    if not originals.enabled():
         raise OriginalNotFound(OriginalNotFound.DETAIL)
     doc = await read_owned_document(
         document_id, user_id, columns="id,file_name,offering_id,blob_sha256")
@@ -123,7 +123,7 @@ async def open_owned_original(document_id: str, user_id: str) -> OriginalFile:
 def _linked_hashes(user_id: str) -> dict[str, str]:
     """document id -> blob_sha256 for the user's live documents that have one.
     Its own read (never `_LIBRARY_COLS`): the column is newer than the last
-    promotion, and the flag being on means its migration ran. As the caller
+    promotion. As the caller
     (the student's own rows); only the blob lookup is the service's."""
     rows = table("documents").select(
         "id,blob_sha256",
@@ -135,8 +135,8 @@ def _linked_hashes(user_id: str) -> dict[str, str]:
 
 def has_original_map(user_id: str) -> dict[str, bool]:
     """document id -> True for each live document whose original can be
-    opened (see the module docstring). Empty when the flag is off."""
-    if not originals.flag_on_for(user_id):
+    opened (see the module docstring). Empty when no store is configured."""
+    if not originals.enabled():
         return {}
     linked = _linked_hashes(user_id)
     if not linked:

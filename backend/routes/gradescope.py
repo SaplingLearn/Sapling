@@ -270,8 +270,7 @@ async def save_credentials_via_bu_sso(body: BuSsoBody, request: Request):
     await guard_off_loop(require_self, body.user_id, request)
     # Strictest cap: each call launches a Chromium that pins a worker thread for
     # up to duo_timeout_seconds and fires a Duo push at the user's phone.
-    # #117: off the loop -- with `stateless_rate_limit` on, the limiter is a
-    # PostgREST call.
+    # #117: off the loop -- the limiter is a PostgREST call.
     await run_in_threadpool(_enforce_gs_rate_limit, body.user_id, "bu-sso",
                             limit=3, window_sec=600)
 

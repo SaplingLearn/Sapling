@@ -14,6 +14,13 @@ from routes import auth as auth_mod
 from tests.split_patches import set_auth_session_secret
 
 
+#: A non-demo HS256 signing JWK (>= 32 bytes).
+FRESH_JWK = '{"kty":"oct","k":"' + "eA" * 22 + '"}'
+#: The committed local demo signing key (backend/.env.local.example).
+DEMO_JWK = ('{"kty":"oct","k":"c3VwZXItc2VjcmV0LWp3dC10b2tlbi13aXRoLWF0LWxlYXN0'
+            'LTMyLWNoYXJhY3RlcnMtbG9uZw"}')
+
+
 def _set_required(monkeypatch, **overrides):
     base = {
         "SUPABASE_URL": "https://x.supabase.co",
@@ -31,6 +38,14 @@ def _set_required(monkeypatch, **overrides):
     # A fresh key, not conftest's committed all-zero test key (refused outside
     # local, see TestCommittedDemoSecrets).
     monkeypatch.setenv("ENCRYPTION_KEY", base.pop("ENCRYPTION_KEY", "ab" * 32))
+    # The user-scoped credential every request runs under (db/scope.py):
+    # required outside local (TestUserScopeKeys). A fresh key, not the demo.
+    for env, value in (("SUPABASE_JWT_SIGNING_KEY", base.pop("SUPABASE_JWT_SIGNING_KEY", FRESH_JWK)),
+                       ("SUPABASE_ANON_KEY", base.pop("SUPABASE_ANON_KEY", "anon-key"))):
+        if value is None:
+            monkeypatch.delenv(env, raising=False)
+        else:
+            monkeypatch.setenv(env, value)
     for name in config._PLATFORM_MARKERS:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("SAPLING_MODEL_MODE", raising=False)
@@ -222,6 +237,64 @@ class TestCommittedDemoSecrets:
         for secret in config.KNOWN_DEMO_SESSION_SECRETS:
             assert secret in committed
         assert "0123456789abcdef" * 4 in committed
+
+
+class TestUserScopeKeys:
+    """#115 / Trov #199: every request runs as the student with a minted JWT
+    (db/scope.py), so a deployed backend without the signing + anon keys
+    refuses to boot instead of answering 503 on every signed-in request.
+    The error names the variable and the problem, never a value."""
+
+    @pytest.mark.parametrize("missing", ["SUPABASE_JWT_SIGNING_KEY", "SUPABASE_ANON_KEY"])
+    def test_a_missing_key_refuses_to_boot_outside_local(self, monkeypatch, missing):
+        _set_required(monkeypatch, **{missing: None})
+        with pytest.raises(RuntimeError) as exc:
+            config.validate_config()
+        msg = str(exc.value)
+        assert "Refusing to start" in msg and f"{missing} is not set" in msg
+        assert "anon-key" not in msg and "eAeA" not in msg
+
+    @pytest.mark.parametrize("bad", ["not json", '{"kty":"oct","k":"c2hvcnQ"}', '{"kty":"RSA"}'])
+    def test_an_unusable_signing_key_refuses_to_boot(self, monkeypatch, bad):
+        _set_required(monkeypatch, SUPABASE_JWT_SIGNING_KEY=bad)
+        with pytest.raises(RuntimeError) as exc:
+            config.validate_config()
+        assert "SUPABASE_JWT_SIGNING_KEY" in str(exc.value)
+
+    @pytest.mark.parametrize("raw", [DEMO_JWK, DEMO_JWK.replace(",", ", ").replace("{", '{ "kid": "x",')])
+    def test_the_committed_demo_signing_key_refuses_to_boot(self, monkeypatch, raw):
+        _set_required(monkeypatch, SUPABASE_JWT_SIGNING_KEY=raw)
+        with pytest.raises(RuntimeError) as exc:
+            config.validate_config()
+        assert "committed local demo key" in str(exc.value)
+        assert "c3VwZXIt" not in str(exc.value)
+
+    def test_the_demo_key_matches_the_committed_files(self):
+        from pathlib import Path
+
+        repo = Path(__file__).resolve().parents[2]
+        committed = (repo / "backend/.env.local.example").read_text(encoding="utf-8")
+        assert DEMO_JWK in committed
+        assert config._is_demo_jwt_signing_key(DEMO_JWK)
+
+    def test_both_keys_boot(self, monkeypatch):
+        _set_required(monkeypatch)
+        config.validate_config()
+
+    @pytest.mark.parametrize("app_env", ["local", "test"])
+    def test_local_boots_without_them_and_says_why(self, monkeypatch, caplog, app_env):
+        import logging
+
+        _set_required(monkeypatch, APP_ENV=app_env, IS_LOCAL=True,
+                      SUPABASE_JWT_SIGNING_KEY=None, SUPABASE_ANON_KEY=None)
+        with caplog.at_level(logging.ERROR, logger="sapling.config"):
+            config.validate_config()
+        assert "SUPABASE_JWT_SIGNING_KEY is not set" in caplog.text
+
+    def test_the_demo_key_boots_local(self, monkeypatch):
+        _set_required(monkeypatch, APP_ENV="local", IS_LOCAL=True,
+                      SUPABASE_JWT_SIGNING_KEY=DEMO_JWK)
+        config.validate_config()
 
 
 class TestUnsignedOAuthFallbackFailsClosed:

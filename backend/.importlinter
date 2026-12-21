@@ -33,15 +33,12 @@ layers =
 ignore_imports =
     # db/ -> services/: request-scoped context the client stamps onto every
     # PostgREST call (route template, request id, the #115 user-scoped
-    # client's subject/mode), imported lazily inside the functions that need
+    # client's subject), imported lazily inside the functions that need
     # it. Moving request_context/auth_guard/feature_flags below db is a
     # separate refactor, not part of #118.
-    db.connection -> services.request_context
     db.async_connection -> services.request_context
-    db.async_connection -> services.feature_flags
     db.scope -> services.request_context
     db.scope -> services.auth_guard
-    db.scope -> services.feature_flags
     db.scope -> services.events_service
     # db/ ops scripts (seeds, backfills, the E2E staging helper) are CLIs that
     # live beside the migration runner, not part of the data-access layer;
@@ -95,6 +92,9 @@ ignore_imports =
     db.seed_showcase_loop -> services.encryption
     db.seed_showcase_loop -> services.encryption_canary
     db.seed_staging -> services.encryption
+    # The local dev flags skip a key this checkout's flag REGISTRY does not
+    # declare, so they read the registry itself, not a second list of keys.
+    db.seed_local_dev_flags -> services.feature_flags
     # The security range's personas (docs/security/sec-range.md) layer on the
     # rich seed and encrypt their account columns the same way.
     db.seed_sec_personas -> services.encryption

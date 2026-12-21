@@ -485,24 +485,3 @@ def test_merge_gate_reaches_process_document_and_is_gone_after_the_block():
 
     assert len(calls) == 1
     assert merge.await_count == 2
-
-
-def test_merge_gate_is_ignored_when_workflows_are_durable():
-    """Under DBOS the workflow id already makes two attempts one merge, and
-    an exception raised inside the workflow would be recorded as the
-    request's outcome: the caller's step is not run there."""
-    before_merge = AsyncMock()
-
-    async def run():
-        deps = SimpleNamespace(user_id=USER, course_id="c-1", request_id="r")
-        with document_agents.merge_gate(before_merge):
-            return await document_agents.process_document("text", deps)
-
-    a, b, c, _ = _agent_patches()
-    merge = AsyncMock(return_value=1)
-    with a, b, c, patch.object(document_agents, "apply_concepts_to_graph", merge), \
-         patch.object(document_agents, "is_durable", return_value=True):
-        result = asyncio.run(run())
-
-    before_merge.assert_not_awaited()
-    assert result.graph_updated is True

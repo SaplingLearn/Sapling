@@ -2,23 +2,19 @@
 
 Factored for reuse across CPU/cost-heavy endpoints (OCR extraction, LLM).
 
-Two stores for the same sliding-window limiter, chosen by the
-``stateless_rate_limit`` flag (#117, resolved globally):
-
-* ``off`` (default) -- per-process memory (``_rate_state``). Fine for one
-  replica; with two, each one grants the full budget, so a student gets 2x.
-* ``on`` -- the ``rate_limit_hits`` table, through the atomic
-  ``claim_rate_limit(p_key, p_limit, p_window_sec)`` SQL function (migration
-  ``*_stateless_rate_limit.sql``): one round trip that serializes on the key,
-  counts the window, inserts the hit when under the limit and returns its id
-  (the refund handle) or how long to wait. Every replica shares one budget.
-  The call is bounded by ``CLAIM_TIMEOUT_S`` (not the client's 30 s). Any DB
-  failure falls back to the in-memory store (a cost guard must not deny
-  every student because the limiter's own table blipped) and marks the DB
-  down for ``DB_DOWN_S``: inside that window every claim goes straight to
-  memory without trying the DB, so an outage costs each process one bounded
-  wait per window, not one per request. One warning per outage: the first
-  answer after it re-arms the warning.
+The window lives in Postgres (#117; the ``stateless_rate_limit`` rollout flag
+graduated, Trov ticket 199): the ``rate_limit_hits`` table, through the atomic
+``claim_rate_limit(p_key, p_limit, p_window_sec)`` SQL function (migration
+``*_stateless_rate_limit.sql``): one round trip that serializes on the key,
+counts the window, inserts the hit when under the limit and returns its id
+(the refund handle) or how long to wait. Every replica shares one budget.
+The call is bounded by ``CLAIM_TIMEOUT_S`` (not the client's 30 s). Any DB
+failure falls back to a per-process in-memory store (``_rate_state``; a cost
+guard must not deny every student because the limiter's own table blipped)
+and marks the DB down for ``DB_DOWN_S``: inside that window every claim goes
+straight to memory without trying the DB, so an outage costs each process
+one bounded wait per window, not one per request. One warning per outage:
+the first answer after it re-arms the warning.
 
 Sync callers (threadpool handlers) use :func:`claim_rate_limit` /
 :func:`check_rate_limit`; an ``async def`` uses :func:`aclaim_rate_limit` /
@@ -33,20 +29,16 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple, Optional, Union
 
-import anyio
-import anyio.to_thread
 from fastapi import HTTPException, UploadFile
 
 logger = logging.getLogger("sapling.request_limits")
 
-FLAG_KEY = "stateless_rate_limit"
 #: The SQL function the migration adds.
 CLAIM_FN = "claim_rate_limit"
 HITS_TABLE = "rate_limit_hits"
 
 # In-memory sliding-window state, keyed by an arbitrary string (e.g.
-# "ocr:<user_id>"). Process-local: the `stateless_rate_limit` flag moves it
-# to Postgres for multi-replica deployments.
+# "ocr:<user_id>"). Process-local: only the fallback while Postgres is down.
 _rate_state: dict[str, list[float]] = {}
 #: Guards a memory claim's whole read/copy/write and a memory refund: a claim
 #: publishes a filtered COPY of the bucket, so a refund that removed its slot
@@ -73,7 +65,7 @@ class RateLimitClaim(NamedTuple):
     slot: Union[float, DbSlot, None] = None
 
 
-# ── In-memory store (flag off, and the fallback) ────────────────────────────
+# ── In-memory store (the fallback) ──────────────────────────────────────────
 
 
 def _claim_memory(key: str, limit: int, window_sec: int) -> RateLimitClaim:
@@ -98,7 +90,7 @@ def _claim_memory_locked(key: str, limit: int, window_sec: int) -> RateLimitClai
     return RateLimitClaim(retry_after=None, slot=now)
 
 
-# ── Postgres store (flag on) ────────────────────────────────────────────────
+# ── Postgres store ──────────────────────────────────────────────────────────────
 
 #: Bound on one claim round trip. The limiter sits in front of the request it
 #: guards, so a slow DB must cost that request at most this, not 30 s.
@@ -205,37 +197,14 @@ async def _aclaim_db(key: str, limit: int, window_sec: int) -> Optional[RateLimi
     return _settle(claim)
 
 
-def _stateless() -> bool:
-    try:
-        from services.feature_flags import flag_on
-
-        return flag_on(FLAG_KEY, None)
-    except Exception:
-        return False
-
-
-async def _astateless() -> bool:
-    """The flag without a blocking read on the loop: the cached snapshot when
-    it can answer, else one hop to a worker thread."""
-    try:
-        from services.feature_flags import cached_explain
-
-        res = cached_explain(FLAG_KEY, None)
-    except Exception:
-        res = None
-    if res is not None:
-        return res.variant == "on"
-    return await anyio.to_thread.run_sync(_stateless)
-
-
 # ── Public API ──────────────────────────────────────────────────────────────
 
 
 def claim_rate_limit(key: str, *, limit: int, window_sec: int) -> RateLimitClaim:
     """Sliding-window per-key limiter that returns a refundable slot. Sync:
-    with the flag on it is a PostgREST call, so never call it from an
-    ``async def`` (use :func:`aclaim_rate_limit`)."""
-    if not _db_down() and _stateless():
+    it is a PostgREST call, so never call it from an ``async def`` (use
+    :func:`aclaim_rate_limit`)."""
+    if not _db_down():
         claim = _claim_db(key, limit, window_sec)
         if claim is not None:
             return claim
@@ -244,7 +213,7 @@ def claim_rate_limit(key: str, *, limit: int, window_sec: int) -> RateLimitClaim
 
 async def aclaim_rate_limit(key: str, *, limit: int, window_sec: int) -> RateLimitClaim:
     """:func:`claim_rate_limit` for an ``async def``: never blocks the loop."""
-    if not _db_down() and await _astateless():
+    if not _db_down():
         claim = await _aclaim_db(key, limit, window_sec)
         if claim is not None:
             return claim
@@ -389,7 +358,7 @@ def rate_limited_error(limit: AbuseLimit, retry_after: int) -> HTTPException:
 def enforce_abuse_limit(limit: AbuseLimit, subject: str) -> None:
     """Charge one call to `subject`'s budget under `limit`; 429 past it.
 
-    Sync (a PostgREST call under ``stateless_rate_limit``): for plain ``def``
+    Sync (a PostgREST call): for plain ``def``
     handlers only; an ``async def`` uses :func:`aenforce_abuse_limit`. Call it
     AFTER the caller is authenticated, so an anonymous request can never
     spend a student's budget."""

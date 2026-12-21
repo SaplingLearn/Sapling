@@ -457,8 +457,8 @@ async def restore_document(document_id: str, user_id: str) -> None:
     try:
         # The index_* columns belong to document_indexing and are not granted
         # to `authenticated`, so the reset runs there, as the service role.
-        # Written here as the student, it was refused under db_user_scope
-        # =enforce and the restored document was never indexed again.
+        # Written here as the student, it was refused under RLS and the
+        # restored document was never indexed again.
         await requeue_document(document_id, user_id)
         await run_in_threadpool(schedule_document_index, document_id, user_id)
     except Exception:

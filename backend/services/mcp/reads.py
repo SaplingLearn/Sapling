@@ -1,6 +1,6 @@
 """The read tools (Trov #165): what Claude may look at in the student's
 Sapling. Each is a thin wrapper over the service function the web app's own
-route reads through, run as the student (db_user_scope ``enforce``):
+route reads through, run as the student (their own token, RLS applied):
 
 * ``list_courses``: ``graph_service.get_courses`` (the app's course pickers);
 * ``get_course_context``: ``services.study.get_next`` / ``get_readiness``

@@ -1,39 +1,25 @@
-"""The integration lane really runs in the `db_user_scope` mode its env names (#115).
+"""The integration lane really runs as the student (#115, Trov #199).
 
-integration.yml runs this lane with the flag unset (``off``) on every PR that
-touches backend/, supabase/ or scripts/ and on every push to main, and on
-main (and a manual dispatch) runs it again, in a parallel job, with
-``SAPLING_FLAG_DB_USER_SCOPE=enforce``, so every request a test
-drives through the app (quiz, uploads, study days, gradescope links, …) also
-runs as the student, under the RLS policies and grants. That second run is
-only worth its minutes while the env var actually reaches the app and the
-local PostgREST accepts the minted token. This module pins both, in whichever
-mode the run is in, so a renamed variable or a broken key cannot turn the
-enforce run into a silent second ``off`` run:
+Every request a test drives through the app (quiz, uploads, study days,
+gradescope links, …) runs as the student, under the RLS policies and grants
+(db/scope.py: one mode, no flag). That is only worth the lane's minutes while
+the local PostgREST accepts the minted token and the keys reach the app. This
+module pins both, so a broken key or a stray service-role path cannot turn the
+lane into a silent service-role run:
 
-* a signed-in request's reads carry the student's token exactly when the
-  mode is ``enforce`` (and never under ``off``);
-* under ``enforce`` the local PostgREST accepts that token (a 200, not the
-  503 a rejected token maps to) and the answer is the student's own rows,
-  exactly what the same handler answers under ``off``.
+* the local signing + anon keys are configured, and a signed-in request's
+  reads carry the student's token;
+* the retired flag's env override changes nothing;
+* the local PostgREST accepts that token (a 200, not the 503 a rejected token
+  maps to) and the answer is the student's own rows.
 """
 from __future__ import annotations
-
-import os
 
 import pytest
 
 from tests.integration.conftest import USER_ACTIVE, USER_SECOND
 
 pytestmark = pytest.mark.integration
-
-
-def _lane_mode() -> str:
-    mode = (os.getenv("SAPLING_FLAG_DB_USER_SCOPE") or "off").strip().lower()
-    assert mode in ("off", "enforce"), (
-        f"the integration lane runs under off or enforce, not {mode!r} (integration.yml)"
-    )
-    return mode
 
 
 @pytest.fixture
@@ -55,32 +41,30 @@ def scoped_calls(monkeypatch):
     user_jwt.clear_token_cache()
 
 
-def test_the_lane_runs_in_the_mode_its_env_names(authed_client, scoped_calls):
-    mode = _lane_mode()
-    if mode == "enforce":
-        from db import user_jwt
+@pytest.mark.parametrize("retired_override", [None, "off"])
+def test_the_lane_runs_as_the_student(authed_client, scoped_calls, monkeypatch, retired_override):
+    from db import user_jwt
 
-        assert not user_jwt.config_problems(), (
-            f"enforce needs the local signing + anon keys: {user_jwt.config_problems()}"
-        )
+    assert not user_jwt.config_problems(), (
+        f"the student's token needs the local signing + anon keys: {user_jwt.config_problems()}"
+    )
+    if retired_override is None:
+        monkeypatch.delenv("SAPLING_FLAG_DB_USER_SCOPE", raising=False)
+    else:
+        monkeypatch.setenv("SAPLING_FLAG_DB_USER_SCOPE", retired_override)
 
     r = authed_client.get("/api/auth/me")
     assert r.status_code == 200, r.text
     assert r.json()["user_id"] == USER_ACTIVE
-
-    if mode == "enforce":
-        assert scoped_calls and set(scoped_calls) == {USER_ACTIVE}, (
-            "under enforce GET /api/auth/me must read as the student"
-        )
-    else:
-        assert scoped_calls == [], "under off nothing may run user-scoped"
+    assert scoped_calls and set(scoped_calls) == {USER_ACTIVE}, (
+        "GET /api/auth/me must read as the student"
+    )
 
 
 def test_a_scoped_read_returns_only_the_callers_rows(authed_client, other_user_client,
                                                      db_conn, scoped_calls):
     """GET /api/notes/user/{id} for each of two seeded students: the token is
     accepted (200) and each sees exactly the notes Postgres says are theirs."""
-    mode = _lane_mode()
     for client, uid in ((authed_client, USER_ACTIVE), (other_user_client, USER_SECOND)):
         expected = {
             row["id"] for row in db_conn.execute(
@@ -89,10 +73,9 @@ def test_a_scoped_read_returns_only_the_callers_rows(authed_client, other_user_c
         }
         assert expected, f"precondition: the rich seed gives {uid} notes"
         r = client.get(f"/api/notes/user/{uid}")
-        assert r.status_code == 200, f"[{mode}] {uid}: {r.status_code} {r.text[:200]}"
+        assert r.status_code == 200, f"{uid}: {r.status_code} {r.text[:200]}"
         body = r.json()
         notes = body.get("notes", body) if isinstance(body, dict) else body
         got = {n["id"] for n in notes}
-        assert got == expected, f"[{mode}] {uid}: got {sorted(got)} expected {sorted(expected)}"
-    if mode == "enforce":
-        assert set(scoped_calls) == {USER_ACTIVE, USER_SECOND}
+        assert got == expected, f"{uid}: got {sorted(got)} expected {sorted(expected)}"
+    assert set(scoped_calls) == {USER_ACTIVE, USER_SECOND}

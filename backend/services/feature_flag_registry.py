@@ -87,15 +87,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
                   slug, f"Hide {label} from the nav; its pages redirect to /dashboard."),
               True, kind="control", owner="andres")
       for slug, label in NAV_FEATURES),
-    # #672 (ADR 0027): which decision-seam backends the observe-only tutor
-    # router runs for a student. Server-only: the router acts on nothing, so
-    # the client has no use for it. SAPLING_FLAG_DECISION_ROUTER is its env
-    # kill switch like any flag's; under SAPLING_MODEL_MODE=function an on
-    # variant runs the scripted backend (`decisions.router_backends`).
-    FlagDef("decision_router", ("off", "jev", "jev_shadow"),
-            "Tutor turn router on the Jev decision seam (ADR 0027). jev_shadow "
-            "also runs flash-lite to measure agreement.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
     # #677 (ADR 0028): PostHog product analytics, end to end — the backend
     # worker drops every capture for a student it resolves "off" for, and the
     # frontend (#675) never starts posthog-js. The #620 migration seeds it
@@ -103,17 +94,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
     FlagDef("product_analytics", ("off", "on"),
             "PostHog product analytics, frontend + backend (ADR 0028).", True,
             kind="control", owner="andres"),
-    # The site-wide "What's clicking?" pulse (frontend/src/components/FeedbackFlow.tsx,
-    # mounted in ShellFrame): a 1-5 rating, chips and a note, asked two minutes
-    # into a page when lib/feedbackPacing.ts allows. Off: it never opens on its
-    # own (the ?testFeedback=global test hook still shows it). The end-of-session
-    # "How was that session?" prompt is not behind it.
-    FlagDef("feedback_pulse", ("off", "on"),
-            "The site-wide \"What's clicking?\" feedback pulse: a 1-5 rating, "
-            "chips and a note, asked two minutes into a page (paced and cooled "
-            "down by lib/feedbackPacing.ts). Off: it never opens on its own; the "
-            "end-of-session prompt is unaffected.", True,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
     # The guided onboarding. Setup (frontend/src/components/onboarding: flow.ts,
     # useGuidedFlow.ts) leaves out its two explainer screens; then, on the
     # dashboard, a new student's "Getting started" card
@@ -130,16 +110,16 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # docs/safety/crisis-support.md: the crisis-support path. On: a student
     # message that states suicidal ideation, self-harm or acute danger gets
     # the fixed resources card INSTEAD of a model turn, on every surface
-    # services/crisis_support.py lists. Server-only: the client renders the
+    # services/crisis/support.py lists. Server-only: the client renders the
     # card whenever a response carries one. SHIPS OFF until the owner has
-    # reviewed the copy (services/crisis_support_copy.py).
+    # reviewed the copy (services/crisis/support_copy.py).
     FlagDef("crisis_support", ("off", "on"),
             "Crisis-support path: a student message stating suicidal ideation, "
             "self-harm or acute danger gets a fixed card with crisis resources "
             "(988, Crisis Text Line, campus counseling, 911) instead of a model "
             "turn, on every tutor, learning-loop, notes and flashcard AI surface. "
             "Keep OFF until the owner has reviewed the copy in "
-            "services/crisis_support_copy.py (checklist: "
+            "services/crisis/support_copy.py (checklist: "
             "docs/safety/crisis-support.md).", False,
             kind="release", owner="jose", remove_by=UNDATED_REMOVE_BY),
     # #119: cross-provider LLM fallback (agents/_providers.py). Resolved
@@ -174,63 +154,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "Global. Refused in production without "
             "SAPLING_LLM_FORCE_OUTAGE_ALLOW_PRODUCTION=yes.", False,
             kind="control", owner="andres"),
-    # #115 (RLS step 2, docs/security/rls-step2-plan.md §4.4): whether a
-    # request's PostgREST calls run as the student (a backend-minted JWT, RLS
-    # applies) instead of the service role. shadow = service answers, a
-    # sampled share of reads is re-run as the student and divergence logged
-    # (db.rls_shadow_divergence); enforce = the student's token, fail closed.
-    # Per user, so per-user/role rules and rollouts work ("admins on enforce").
-    # Resolved once per request, as service (db/scope.py). Server-only. Kill
-    # switch: SAPLING_FLAG_DB_USER_SCOPE=off. NB the ADR 0029 fail-closed
-    # answer ("off") is the LESS secure side for this flag: a flag-store
-    # outage downgrades everyone to service role (accepted during rollout;
-    # graduate the flag once prod has run enforce at 100%).
-    FlagDef("db_user_scope", ("off", "shadow", "enforce"),
-            "Run each request's database calls as the student (RLS) instead of "
-            "the service role. shadow compares a sample of reads; enforce "
-            "applies RLS and fails closed.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
-    # #117 (docs/design/async-db-client.md §3): whether the `a*` twins of
-    # table()'s verbs use the native httpx.AsyncClient ("on") or run the sync
-    # verb on a worker thread ("off": today's client and limiter, reached from
-    # an async def without blocking the loop). Per user; resolved once per
-    # request and memoized beside db_user_scope. Server-only. Kill switch:
-    # SAPLING_FLAG_ASYNC_DB_CLIENT=off. Graduate after one release at 100%.
-    FlagDef("async_db_client", ("off", "on"),
-            "Serve async handlers' database calls from the native async HTTP "
-            "client instead of a worker thread.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
-    # #117 (design §5): the per-key rate limiter as a Postgres counter
-    # (`claim_rate_limit()` SQL function) instead of per-process memory, so
-    # two replicas share one budget. Resolved GLOBALLY (user_id=None): the
-    # limiter keys are not always a user. Off = today's in-memory limiter; a
-    # failing DB call falls back to it. Server-only.
-    FlagDef("stateless_rate_limit", ("off", "on"),
-            "Keep rate-limit counters in Postgres so every replica shares one "
-            "budget. Global: per-user rules and rollouts do not apply.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
-    # #117 wave 3: the per-process locks (admin account operations,
-    # consumed OAuth nonces) also take a Postgres lease
-    # (`claim_lease()`, services/pg_lease.py), so they hold across replicas.
-    # Resolved GLOBALLY. Off = today's in-process locks only; on keeps them as
-    # the first layer, and a failing DB falls back to them. Server-only.
-    FlagDef("stateless_locks", ("off", "on"),
-            "Back the per-process locks with Postgres leases so they hold "
-            "across replicas. Global: per-user rules and rollouts do not apply.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
-    # #117: lazy tutor sessions (pending between start-session and the first
-    # turn) and their end/delete tombstones in the service-only
-    # `tutor_pending_sessions` table instead of process memory, so a session
-    # started on one replica can be continued, ended or deleted on another.
-    # Resolved GLOBALLY (user_id=None). Off = today's in-memory store; a
-    # session started under one setting finishes there only if it is
-    # continued on the same side (flipping it strands the other side's
-    # pending greetings: their first turn answers 404). Server-only.
-    FlagDef("stateless_tutor_sessions", ("off", "on"),
-            "Keep not-yet-started tutor sessions in Postgres so every replica "
-            "can continue, end or delete them. Global: per-user rules and "
-            "rollouts do not apply.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
     # Hourly ops alert emails to admins (services/spend_alerts.py): today's AI
     # spend over budget, per-student spend outliers, and spikes in
     # auth.permission_denied / error.5xx. Resolved GLOBALLY (user_id=None).
@@ -313,64 +236,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "removed accounts stay out. Global: per-user rules and rollouts do "
             "not apply.", True,
             kind="control", owner="andres"),
-    # Sapling MCP (Trov #163/#164, services/mcp/): Claude connects to a
-    # student's Sapling over OAuth and calls tools at /mcp. Off: every /mcp,
-    # /mcp/oauth/*, /.well-known/oauth-* and /api/mcp/* path answers 404, and
-    # the frontend hides the Claude card and the Notes provenance UI.
-    # Per user (targets and rollouts work); the unauthenticated OAuth
-    # endpoints, which know no student yet, are reachable while the flag is on
-    # for ANYONE (`flag_on_for_anyone`), and each step that learns the
-    # student checks the flag for them. Client-visible. Kill switch:
-    # SAPLING_FLAG_MCP_CONNECT=off.
-    FlagDef("mcp_connect", ("off", "on"),
-            "Connect Claude: the Sapling MCP server, its OAuth sign-in and the "
-            "Settings card that manages the connection.", True,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
-    # A class's shared RAG pool is keyed on the bare course code, so it spans
-    # every term the course has run. On: after the similarity floor,
-    # services/rag_service.py asks `chunk_term_affinity()`
-    # (20261203094242_chunk_term_affinity.sql) how each candidate relates to
-    # the reader's own term and serves the reader's term, their own material
-    # and catalog text first; other terms' rows only fill what is left. A
-    # preference, never a filter: `match_course_chunks` still decides what a
-    # reader may see, and a failed affinity read leaves the order as it was.
-    # Per user (resolved for the reader), so role rules and rollouts apply.
-    # Off = one RPC per retrieval, exactly as before. Server-only. Kill
-    # switch: SAPLING_FLAG_RAG_TERM_PREFERENCE=off.
-    FlagDef("rag_term_preference", ("off", "on"),
-            "Tutor and quiz retrieval prefer course material from the "
-            "student's own term: chunks sourced only from another term of the "
-            "same course rank after same-term, own and catalog chunks. Nothing "
-            "is hidden.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
-    # #1087 step 4: the embedding cache (services/embedding_cache.py,
-    # table `embedding_cache`). On: indexing looks every chunk's plaintext
-    # sha256 up first and embeds only the misses; shared-visibility passes
-    # store what they embedded. Real model mode only (function mode never
-    # reads it). Global (user_id=None). A cache failure is a miss, never a
-    # failed index. Off = every chunk embedded, as before. Server-only. Kill
-    # switch: SAPLING_FLAG_EMBEDDING_CACHE=off.
-    FlagDef("embedding_cache", ("off", "on"),
-            "Indexing reuses the stored embedding of identical chunk text "
-            "(any course, any upload) instead of embedding it again. Global: "
-            "per-user rules and rollouts do not apply.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
-    # #1087 (services/documents/originals.py): keep the file a student
-    # uploads, encrypted in R2 once per school (bytes deduped by sha256 within
-    # the school), link it on `documents.blob_sha256`, and reuse the extracted
-    # text of identical bytes already uploaded in the same school instead of
-    # running OCR again. Off: no hash, no store call, no new column written;
-    # uploads are exactly as before. Per user (the uploader), so targets and
-    # rollouts apply. Client-visible: the upload dialog's rights notice and
-    # the Library's "View original" read it (useFlag). The R2 credentials
-    # (ORIGINALS_R2_*, services/blob_store.py) are read only once it is on
-    # for someone; unset, nothing is stored. Kill switch:
-    # SAPLING_FLAG_DOCUMENT_ORIGINALS=off.
-    FlagDef("document_originals", ("off", "on"),
-            "Keep uploaded originals: store each uploaded file encrypted (once "
-            "per school), link it to the document, and reuse the text already "
-            "read from identical files in the same school.", True,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
     # #1087 (services/documents/blob_gc.py): the daily GC of uploaded
     # originals, a step of the account purge pass. Deletes the R2 objects (and
     # their document_blobs rows) that no document, live or in the Trash,
@@ -382,19 +247,4 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "live or in the Trash, links any more, after a 24 h grace. Global: "
             "per-user rules and rollouts do not apply.", False,
             kind="control", owner="andres"),
-    # Trov #174 (F2): the blind key solve confirms a check item's key agrees
-    # with its passages, not that the passages are right. On, a key counts as
-    # verified only when two independent course-material documents (from
-    # different uploaders) produced the passages it cites; otherwise the item
-    # is stored HELD (`key_uncorroborated`) for the admin review queue. There
-    # is no instructor source tier yet, so the "or an instructor source" half
-    # of the rule has nothing to read. Global: resolved with no user, at
-    # drafting time (`check_item_service._corroboration_holds`). Off =
-    # byte-identical writes. Server-only. Kill switch:
-    # SAPLING_FLAG_CHECK_ITEM_CORROBORATED_KEYS=off.
-    FlagDef("check_item_corroborated_keys", ("off", "on"),
-            "Check items: a key counts as verified only when its cited passages "
-            "come from two course-material documents by different uploaders; "
-            "otherwise the item waits in the review queue.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
 )

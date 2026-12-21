@@ -1,6 +1,6 @@
 # Email (Resend)
 
-Sapling sends five kinds of email, all through `backend/services/email_service.py`
+Sapling sends five kinds of email, all through `backend/services/mail/service.py`
 (the only module that talks to Resend):
 
 | kind | category | when | dedupe (never twice) |
@@ -129,7 +129,7 @@ takes its sent count from `email_sends`. Two clicks start one run.
 
 ## Design and images
 
-`services/email_templates.py` builds every email: the landing page hero
+`services/mail/templates.py` builds every email: the landing page hero
 (pale ground, point cloud) with the navbar's hand-drawn wordmark, as a header image
 that fades into one flat white column (no outer background, card border or
 boxed sections, which stack into boxes inside boxes on a phone), then Aleo
@@ -175,7 +175,7 @@ gave only an email, so they get the fallback. An unknown variable (a typo like
 `{{frist_name}}`) is rejected before anything sends; the composer flags it
 from the preview. Preview and "Send test to me" fill in your own details.
 Values are inserted into the plain text before it's escaped, so a name can't
-inject markup. Defined in `backend/services/email_variables.py`.
+inject markup. Defined in `backend/services/mail/variables.py`.
 
 ## Hooking up Resend
 

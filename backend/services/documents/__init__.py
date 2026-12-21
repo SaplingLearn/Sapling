@@ -15,7 +15,7 @@ backend/services/documents/ — the documents domain (#118).
 - ``stream``: the streaming upload's SSE event stream.
 - ``errors``: domain errors ``routes/documents.py`` maps to HTTP statuses.
 - ``originals``: uploaded originals kept encrypted in R2 once per school
-  (#1087, flag ``document_originals``): the only toucher of ``document_blobs``
+  (#1087): the only toucher of ``document_blobs``
   / ``document_blob_blocks``.
 - ``intake``: an upload's original before extraction (blocklist, store,
   reuse of the same bytes' extracted text in the same school).

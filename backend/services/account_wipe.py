@@ -149,9 +149,9 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     ("graph_nodes", "id"),
     ("xp_events", "id"),
     ("user_achievements", "achievement_id"),
-    # #117 tutor sessions not yet started, and end/delete tombstones (flag
-    # stateless_tutor_sessions). Transient: wiped, never copied — a session
-    # someone chats in is a `sessions` row.
+    # #117 tutor sessions not yet started, and end/delete tombstones.
+    # Transient: wiped, never copied — a session someone chats in is a
+    # `sessions` row.
     ("tutor_pending_sessions", "session_id"),
 )
 

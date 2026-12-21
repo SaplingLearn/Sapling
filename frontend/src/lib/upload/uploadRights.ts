@@ -1,10 +1,9 @@
 "use client";
 /**
- * The upload rights notice (issue #1087 step 9), behind the client-visible
- * `document_originals` flag.
+ * The upload rights notice (issue #1087 step 9).
  *
- * With the flag on, Sapling keeps the file a student uploads (encrypted, for
- * them alone) and uses course material to help classmates in the same course.
+ * Sapling keeps the file a student uploads (encrypted, for them alone) and
+ * uses course material to help classmates in the same course.
  * Every upload surface shows a short notice saying so, and before a student's
  * first upload it asks them to confirm they have the right to upload the file.
  * The confirmation is remembered on this device per account, so it is asked
@@ -17,10 +16,6 @@
  * a write is dropped, so the worst case is being asked again.
  */
 import React from "react";
-
-import { useFlag } from "@/context/FlagsContext";
-
-export const DOCUMENT_ORIGINALS_FLAG = "document_originals";
 
 export const UPLOAD_RIGHTS_KEY_PREFIX = "sapling.upload-rights.v1:";
 
@@ -54,9 +49,7 @@ export function writeUploadRights(userId: string): void {
 }
 
 export interface UploadRights {
-  /** The flag is on: show the notice. */
-  show: boolean;
-  /** Ask for the confirmation (flag on, not confirmed on this device yet). */
+  /** Ask for the confirmation (not confirmed on this device yet). */
   ask: boolean;
   /** The checkbox's state while asking. */
   checked: boolean;
@@ -74,7 +67,6 @@ export interface UploadRights {
  * upload starts (no control vanishes from under the student).
  */
 export function useUploadRights(userId: string, open = true): UploadRights {
-  const show = useFlag(DOCUMENT_ORIGINALS_FLAG) === "on";
   const [stored, setStored] = React.useState(() => readUploadRights(userId));
   const [checked, setChecked] = React.useState(false);
 
@@ -84,11 +76,11 @@ export function useUploadRights(userId: string, open = true): UploadRights {
     setChecked(false);
   }, [userId, open]);
 
-  const ask = show && !stored;
+  const ask = !stored;
   const ready = !ask || checked;
   const remember = React.useCallback(() => {
     if (ask && checked) writeUploadRights(userId);
   }, [ask, checked, userId]);
 
-  return { show, ask, checked, setChecked, ready, remember };
+  return { ask, checked, setChecked, ready, remember };
 }

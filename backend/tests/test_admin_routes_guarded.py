@@ -1,10 +1,9 @@
 """Every admin route ends in an admin check (security review P1-05).
 
 The admin routers are mounted in `main.py` with `admin_service_route`, which
-now checks `require_admin` on every request whatever the `db_user_scope`
-variant. Each admin handler ALSO calls `require_admin` / `require_admin_recent`
-itself today, but until P1-05 the dependency checked nothing under `off` (the
-default), so a new handler that forgot the call was open to any student and
+now checks `require_admin` on every request. Each admin handler ALSO calls
+`require_admin` / `require_admin_recent` itself today, but until P1-05 the
+dependency checked nothing under the (since retired) `db_user_scope=off`, so a new handler that forgot the call was open to any student and
 nothing in CI said so. This module is that CI check, over the REAL app:
 
 * structural: every route under `/api/admin` (and the admin LLM probe
@@ -179,7 +178,6 @@ def real_guard(monkeypatch, no_sync_db_on_loop):
                 monkeypatch.setattr(mod, name, real[name])
     monkeypatch.setattr(config, "SESSION_SECRET", SECRET)
     monkeypatch.setattr(auth_guard, "SESSION_SECRET", SECRET)
-    monkeypatch.setenv("SAPLING_FLAG_DB_USER_SCOPE", "off")  # the default the finding is about
     wire = _Wire()
     monkeypatch.setattr(dbconn, "_client", wire.client)
 

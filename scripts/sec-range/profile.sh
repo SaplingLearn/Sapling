@@ -20,15 +20,14 @@ fi
 
 # The hardening flags, through their generic env override (SAPLING_FLAG_<KEY>,
 # services/feature_flags.py), on the side production is converging on.
-# db_user_scope=enforce runs every request's PostgREST calls as the student,
-# so RLS is part of what an attack has to get past.
+# (Every request's PostgREST calls run as the student in every profile since
+# Trov #199, so RLS is part of what an attack has to get past.)
 sec_flag() {
   local var="SAPLING_FLAG_$1"
   export "$var=${!var:-$2}"
   echo "  ℹ $var=${!var}"
 }
 echo "▶ sec profile: hardened flags, production rate limits"
-sec_flag DB_USER_SCOPE enforce
 sec_flag ASYNC_DB_CLIENT on
 sec_flag STATELESS_RATE_LIMIT on
 sec_flag STATELESS_LOCKS on

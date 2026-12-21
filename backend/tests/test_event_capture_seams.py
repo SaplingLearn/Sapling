@@ -235,15 +235,14 @@ def test_event_taxonomy_is_pinned():
         # (and the no-code pin) lives in test_social_rooms.py.
         "room.join_failed",
         # #640/#642 (ADR 0027): one row per typed-decision call. Emit
-        # coverage lives in test_decisions.py / test_tutor_router.py.
+        # coverage lives in test_decisions.py.
         # docs/safety/crisis-support.md: the crisis screen fired. Emit
         # coverage (and the no-content / no-PostHog pins) lives in
         # test_crisis_support_routes.py.
         "safety.crisis_support_shown",
-        # #115: the db_user_scope rollout signals. Emit coverage lives in
-        # test_db_user_scope.py.
+        # #115: the user-scope refusals. Emit coverage lives in
+        # test_db_user_scope.py and test_db_scope_report.py.
         "db.unscoped_query",
-        "db.rls_shadow_divergence",
         "db.rls_denied",
         # Finding M13: a 🔒 value refused at read. Emit coverage lives in
         # test_encryption_aad.py.
@@ -1352,7 +1351,7 @@ SECRET_MESSAGE = "my very private question about recursion and my grades"
 
 def test_consume_pending_emits_session_started(sink):
     from services.tutor.pending import _consume_pending
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     PENDING_SESSIONS["sess-p1"] = {
         "user_id": "u1",

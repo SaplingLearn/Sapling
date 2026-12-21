@@ -1,7 +1,7 @@
 """Uploaded originals (#1087): services/documents/originals.py and intake.py.
 
 Against an in-memory PostgREST fake of the four tables they read and the
-memory object store: flag off is a no-op, the same bytes in one school are
+memory object store: no store is a no-op, the same bytes in one school are
 stored once, a blocklisted file is refused, a failure never reaches the
 upload, and the extracted text of identical bytes is reused (re-sealed for
 the new row) only inside the uploader's school.
@@ -112,15 +112,6 @@ def store():
     return s
 
 
-@pytest.fixture
-def flag(monkeypatch):
-    """`document_originals` on for every user (the store itself is off by default)."""
-    on = {"value": True}
-    monkeypatch.setattr("services.feature_flags.flag_on",
-                        lambda key, uid: on["value"] and key == originals.FLAG_KEY)
-    return on
-
-
 def _store(user="u1", school="school-1", data=DATA, mime="application/pdf"):
     return asyncio.run(originals.store_original(
         user_id=user, school_id=school, data=data, mime_type=mime))
@@ -150,25 +141,12 @@ def test_school_scope_for_offering(db):
 # ── store_original ──────────────────────────────────────────────────────────
 
 
-def test_flag_off_is_a_no_op(db, store, flag):
-    flag["value"] = False
-    assert _store() is None
-    assert store.objects == {} and db.calls == []
-
-
-def test_flag_off_by_default_touches_nothing(db, store):
-    """No flag override: the store's default (off) answers."""
-    assert _store() is None
-    assert store.objects == {}
-    assert not [c for c in db.calls if c[0].startswith("document_")]
-
-
-def test_an_unconfigured_store_keeps_nothing(db, flag):
+def test_an_unconfigured_store_keeps_nothing(db):
     assert _store() is None
     assert db.rows["document_blobs"] == []
 
 
-def test_stores_once_per_school_encrypted_and_bound_to_its_key(db, store, flag):
+def test_stores_once_per_school_encrypted_and_bound_to_its_key(db, store):
     assert _store() == SHA
     assert _store(user="u2") == SHA  # a classmate, same bytes, same school
     assert store.puts == 1
@@ -185,14 +163,14 @@ def test_stores_once_per_school_encrypted_and_bound_to_its_key(db, store, flag):
     assert all(svc for name, _verb, svc in db.calls if name.startswith("document_"))
 
 
-def test_another_school_and_the_schoolless_scope_get_their_own_object(db, store, flag):
+def test_another_school_and_the_schoolless_scope_get_their_own_object(db, store):
     assert _store(school="school-1") == SHA
     assert _store(school="school-2") == SHA
     assert _store(school=None) == SHA
     assert set(store.objects) == {f"originals/{s}/{SHA}" for s in ("school-1", "school-2", "none")}
 
 
-def test_a_sealed_object_does_not_open_under_another_key(db, store, flag):
+def test_a_sealed_object_does_not_open_under_another_key(db, store):
     _store(school="school-1")
     sealed = store.objects[f"originals/school-1/{SHA}"]
     store.objects[f"originals/school-2/{SHA}"] = sealed  # copied across schools
@@ -202,7 +180,7 @@ def test_a_sealed_object_does_not_open_under_another_key(db, store, flag):
         asyncio.run(originals.read_original(school_id="school-2", sha256=SHA))
 
 
-def test_a_blocked_file_is_never_stored(db, store, flag):
+def test_a_blocked_file_is_never_stored(db, store):
     db.rows["document_blob_blocks"].append({"sha256": SHA, "reason": "dmca", "created_by": "a"})
     assert asyncio.run(originals.is_blocked(SHA)) is True
     assert asyncio.run(originals.is_blocked("0" * 64)) is False
@@ -214,12 +192,12 @@ def test_a_blocked_file_is_never_stored(db, store, flag):
     ("document_blob_blocks", "select"), ("document_blobs", "update"),
     ("document_blobs", "insert_ignore_duplicates"),
 ])
-def test_a_database_failure_never_raises(db, store, flag, broken):
+def test_a_database_failure_never_raises(db, store, broken):
     db.fail.add(broken)
     assert _store() is None
 
 
-def test_a_store_failure_never_raises_and_leaves_no_row(db, store, flag):
+def test_a_store_failure_never_raises_and_leaves_no_row(db, store):
     store.fail_puts = True
     assert _store() is None
     assert db.rows["document_blobs"] == []
@@ -227,17 +205,10 @@ def test_a_store_failure_never_raises_and_leaves_no_row(db, store, flag):
     assert _store() == SHA  # the next upload stores it
 
 
-def test_an_unreadable_flag_store_reads_as_off(db, store, monkeypatch):
-    def boom(*_a):
-        raise RuntimeError("flag store down")
-    monkeypatch.setattr("services.feature_flags.flag_on", boom)
-    assert _store() is None
-
-
 # ── read / delete ───────────────────────────────────────────────────────────
 
 
-def test_read_and_delete(db, store, flag):
+def test_read_and_delete(db, store):
     _store()
     assert asyncio.run(originals.read_original(school_id="school-1", sha256=SHA)) == DATA
     assert asyncio.run(originals.read_original(school_id="school-2", sha256=SHA)) is None
@@ -246,7 +217,7 @@ def test_read_and_delete(db, store, flag):
     assert asyncio.run(originals.read_original(school_id="school-1", sha256=SHA)) is None
 
 
-def test_delete_without_a_store_keeps_the_row(db, flag):
+def test_delete_without_a_store_keeps_the_row(db):
     db.rows["document_blobs"].append({"school_scope": "school-1", "sha256": SHA})
     assert asyncio.run(originals.delete_original(school_id="school-1", sha256=SHA)) is False
     assert len(db.rows["document_blobs"]) == 1
@@ -268,21 +239,20 @@ def _take(offering="off-a", user="u1", data=DATA):
                                      mime_type="application/pdf")
 
 
-def test_intake_flag_off_hashes_and_reads_nothing(db, store, flag):
-    flag["value"] = False
+def test_intake_without_a_store_hashes_and_reads_nothing(db):
     with patch.object(originals, "sha256_hex") as digest:
         assert _take() is intake.NOTHING
     digest.assert_not_called()
     assert db.calls == []
 
 
-def test_intake_stores_and_links(db, store, flag):
+def test_intake_stores_and_links(db, store):
     out = _take()
     assert out == intake.OriginalIntake(sha256=SHA, text=None)
     assert f"originals/school-1/{SHA}" in store.objects
 
 
-def test_intake_reuses_text_from_the_same_school_only(db, store, flag):
+def test_intake_reuses_text_from_the_same_school_only(db, store):
     _doc(db, "doc-other-school", "off-other", created="2026-12-03")  # school-2: never read
     _doc(db, "doc-trashed", "off-b", text="trashed " * 20, deleted=True, created="2026-12-04")
     _doc(db, "doc-classmate", "off-b", created="2026-12-01")  # course-2, school-1
@@ -292,19 +262,19 @@ def test_intake_reuses_text_from_the_same_school_only(db, store, flag):
     assert all(svc for name, _v, svc in db.calls if name == "documents")
 
 
-def test_intake_does_not_reuse_across_schools(db, store, flag):
+def test_intake_does_not_reuse_across_schools(db, store):
     _doc(db, "doc-other-school", "off-other")
     assert _take(offering="off-a").text is None
 
 
-def test_schoolless_courses_share_one_scope(db, store, flag):
+def test_schoolless_courses_share_one_scope(db, store):
     _doc(db, "doc-none", "off-none-2")
     out = _take(offering="off-none")
     assert out.text == TEXT
     assert f"originals/none/{SHA}" in store.objects
 
 
-def test_intake_refuses_blocked_bytes(db, store, flag):
+def test_intake_refuses_blocked_bytes(db, store):
     db.rows["document_blob_blocks"].append({"sha256": SHA, "reason": "dmca", "created_by": "a"})
     with pytest.raises(OriginalBlocked) as exc:
         _take()
@@ -315,27 +285,22 @@ def test_intake_refuses_blocked_bytes(db, store, flag):
 @pytest.mark.parametrize("broken", [
     ("document_blob_blocks", "select"), ("courses", "select"), ("document_blobs", "update"),
 ])
-def test_intake_failures_are_the_flag_off_answer(db, store, flag, broken):
+def test_intake_failures_are_the_no_store_answer(db, store, broken):
     db.fail.add(broken)
     assert _take() is intake.NOTHING
 
 
-def test_intake_reuse_failure_still_links(db, store, flag):
+def test_intake_reuse_failure_still_links(db, store):
     db.fail.add(("documents", "select"))
     assert _take() == intake.OriginalIntake(sha256=SHA, text=None)
 
 
-def test_intake_without_a_store_links_nothing(db, flag):
+def test_intake_without_a_store_links_nothing(db):
     assert _take() is intake.NOTHING
 
 
-def test_take_original_skips_a_replay(db, store, flag):
+def test_take_original_skips_a_replay(db, store):
     out = asyncio.run(intake.take_original("u1", "off-a", DATA, "application/pdf", skip=True))
     assert out is intake.NOTHING and store.objects == {}
 
 
-def test_the_flag_is_declared_off_per_user_and_client_visible():
-    from services.feature_flags import REGISTRY
-
-    fd = REGISTRY[originals.FLAG_KEY]
-    assert fd.variants == ("off", "on") and fd.client_visible is True

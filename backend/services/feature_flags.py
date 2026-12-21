@@ -423,9 +423,8 @@ def read_config(*, timeout: float | None = None,
     page of each, spend one budget, each read is granted no more than what is
     left of it, and no read is started once it is spent
     (:class:`StoreDeadlineExceeded`). The admin path passes none."""
-    # Service role (#115): the flag store is service-only, it is read before
-    # a request's identity is settled, and `db_user_scope` itself is decided
-    # from it — a scoped read would recurse into its own answer.
+    # Service role (#115): the flag store is service-only and it is read
+    # before a request's identity is settled.
     # The `table("…")` calls stay inline and literal: the schema-drift
     # inventory resolves a `page_all(table("x"), …)` site by reading that
     # first argument, and anything wrapped around it is a hole in the check.
@@ -736,32 +735,6 @@ def flag_variant(key: str, user_id: str | None) -> str:
 def flag_on(key: str, user_id: str | None) -> bool:
     fd = REGISTRY.get(key)
     return fd is not None and flag_variant(key, user_id) != fd.variants[0]
-
-
-def flag_on_for_anyone(key: str) -> bool:
-    """Whether `key` could be on for SOME user: its env override or stored
-    default is not the off variant, or a user/role target or a rollout names
-    another variant. For a surface that must exist before it knows who is
-    calling (the MCP OAuth discovery, registration and token endpoints) while
-    the flag is targeted at a few students: each later step that learns the
-    student still checks :func:`flag_on` for them. Fails closed like every
-    resolution: an unreadable store, an unregistered flag -> False."""
-    fd = REGISTRY.get(key)
-    if fd is None:
-        return False
-    off = fd.variants[0]
-    if flag_variant(key, None) != off:
-        return True
-    if env_override(key) is not None:
-        return False  # forced off for everyone
-    try:
-        snap = _get_snapshot()
-    except _STORE_ERRORS:
-        return False
-    row = snap.flags.get(key) or {}
-    if (row.get("rollout_percent") or 0) > 0 and row.get("rollout_variant") not in (None, off):
-        return True
-    return any(t.get("variant") not in (None, off) for t in snap.targets.get(key, []))
 
 
 def last_known_flag_on(key: str, user_id: str | None) -> bool:

@@ -271,7 +271,7 @@ python tests/evals/run_all.py
 | `CI` | Every PR; pushes to `main` and `production` | Backend pytest + ruff + lint/type/import ratchets (from the hash-pinned `requirements.lock`, including a code-size ratchet test) |
 | `Frontend` | PRs touching `frontend/` or `backend/tests/fixtures/`; pushes to `main` and `production` | eslint + typecheck + vitest |
 | `PR hygiene` | Every PR | A type (Conventional Commits title or `type/` branch) and filled-in acceptance criteria; warns on a `feat`/`fix` PR with no user story; adds a type label |
-| `integration (local supabase)` | PRs touching `backend/`, `supabase/` or `scripts/`; pushes to `main` | Backend against a real local Supabase stack (plus a `db_user_scope=enforce` pass on `main`) |
+| `integration (local supabase)` | PRs touching `backend/`, `supabase/` or `scripts/`; pushes to `main` | Backend against a real local Supabase stack, every request as the student under RLS |
 | `e2e (browser lane)` | Pushes to `main`, manual | Playwright end-to-end tests against the full stack |
 | `Evals` | PRs touching agents | Offline agent eval harness |
 | `Migrate (staging)` | Pushes to `main` that add migrations | Applies new migrations to staging |

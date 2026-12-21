@@ -19,10 +19,10 @@ extraction (:func:`take_original_sync` is its threaded body). The answer is an
   plaintext. The new row seals it under its own id like any extracted text
   (``_persist_document``): ciphertext is never copied between rows.
 
-Flag off for the uploader (`document_originals`): :data:`NOTHING` at once, no
+No object store configured (`originals.enabled`): :data:`NOTHING` at once, no
 hashing, no reads, so the upload is exactly what it was. Any failure on the
-way (flag store, database, R2) is also NOTHING, logged: the upload carries
-on as if the flag were off. The one answer that stops an upload is
+way (database, R2) is also NOTHING, logged: the upload carries on as if no
+store were configured. The one answer that stops an upload is
 :class:`OriginalBlocked` (a takedown of these exact bytes), which the API
 answers 451 Unavailable For Legal Reasons (main.py). A blocklist that cannot be read does
 not refuse the upload, but nothing is stored for it either.
@@ -88,12 +88,12 @@ def take_original_sync(*, user_id: str, offering_id: str | None, data: bytes,
                        mime_type: str) -> OriginalIntake:
     """The upload's original: see the module docstring. Raises only
     OriginalBlocked."""
-    if not offering_id or not originals.flag_on_for(user_id):
+    if not offering_id or not originals.enabled():
         return NOTHING
     digest = originals.sha256_hex(data)
     try:
         blocked = originals.is_blocked_sync(digest)
-    except Exception:  # noqa: BLE001  (never fails the upload: logged, then the flag-off answer)
+    except Exception:  # noqa: BLE001  (never fails the upload: logged, then the no-store answer)
         logger.warning("document originals: blocklist unreadable; not keeping this original",
                        exc_info=True)
         return NOTHING
@@ -106,12 +106,12 @@ def take_original_sync(*, user_id: str, offering_id: str | None, data: bytes,
             school_id=school_id, sha256=digest, data=data, mime_type=mime_type)
         if sha256 is None:
             return NOTHING
-    except Exception:  # noqa: BLE001  (never fails the upload: logged, then the flag-off answer)
+    except Exception:  # noqa: BLE001  (never fails the upload: logged, then the no-store answer)
         logger.warning("document originals: could not keep an upload's original", exc_info=True)
         return NOTHING
     try:
         text = _reusable_text(school_id, sha256)
-    except Exception:  # noqa: BLE001  (never fails the upload: logged, then the flag-off answer)
+    except Exception:  # noqa: BLE001  (never fails the upload: logged, then the no-store answer)
         logger.warning("document originals: reusable text unreadable; extracting", exc_info=True)
         text = None
     return OriginalIntake(sha256=sha256, text=text)

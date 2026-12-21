@@ -34,7 +34,7 @@ from exceeding M, and `events_since` is shared with the leaderboard and
 only caller is `POST /api/quiz/submit`, a sync `def` handler already on a
 threadpool worker — overlapping them there means spawning threads under a
 threadpool thread, and `db/scope.py` resolves a thread that escaped the request
-context as the SERVICE role, so a fan-out would quietly widen `db_user_scope`.
+context as the SERVICE role, so a fan-out would quietly widen the request's DB identity.
 """
 
 from __future__ import annotations

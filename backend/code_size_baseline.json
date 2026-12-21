@@ -8,16 +8,17 @@
     "scripts/backfill_concept_edges.py::main": 19,
     "scripts/code_size_ratchet.py::c901_config_bypasses": 19,
     "scripts/prune_junk_concepts.py::main": 18,
-    "services/email_service.py::send_email": 22,
     "services/extraction_backends/docling_backend.py::extract_pdf_with_docling": 16,
     "services/gradescope/client.py::login_via_bu_sso": 23,
-    "services/gradescope/sync.py::_run_linked_sync": 16,
+    "services/gradescope/sync.py::_run_linked_sync": 17,
     "services/matching_service.py::find_study_matches": 18,
-    "services/quiz/submission.py::submit_quiz": 18
+    "services/quiz/submission.py::submit_quiz": 18,
+    "services/documents/stream.py::upload_event_stream": 17,
+    "services/mail/service.py::send_email": 22
   },
   "route_file_lines": {},
   "source_file_lines": {
-    "agents/_providers.py": 1838,
+    "agents/_providers.py": 1839,
     "agents/grader.py": 1425,
     "agents/loop_tutor.py": 1314,
     "db/local_study_data/bio110_guides.py": 952,
@@ -36,18 +37,15 @@
     "services/admin/analytics/learning_loop.py": 803,
     "services/ai_budget.py": 899,
     "services/check_item_service.py": 4634,
-    "services/crisis_support.py": 850,
     "services/decisions.py": 1166,
-    "services/document_indexing.py": 831,
-    "services/email_service.py": 802,
+    "services/document_indexing.py": 884,
     "services/events_service.py": 1235,
     "services/feature_flags.py": 843,
     "services/flashcards/importing.py": 842,
     "services/gradescope/client.py": 869,
-    "services/graph_service.py": 2033,
+    "services/graph_service.py": 2034,
     "services/learning_decisions.py": 1172,
     "services/loop/turn.py": 1672,
-    "services/posthog_client.py": 1162,
     "services/quiz/generation.py": 1549,
     "services/quiz/signals.py": 820,
     "services/quiz/submission.py": 934,
@@ -56,6 +54,9 @@
     "services/quiz_v2/sessions.py": 1300,
     "services/quiz_v2/store.py": 947,
     "services/quiz_v2/wire.py": 2466,
-    "services/rag_service.py": 1345
+    "services/rag_service.py": 1345,
+    "services/crisis/support.py": 850,
+    "services/mail/service.py": 802,
+    "services/observability/posthog_client.py": 1162
   }
 }
