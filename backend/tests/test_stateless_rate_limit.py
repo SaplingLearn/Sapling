@@ -14,7 +14,7 @@ is pinned here is the app side:
 * each claim is bounded by CLAIM_TIMEOUT_S, not the client's 30 s;
 * a DbSlot refund deletes exactly its own row, on a background thread;
 * the async twins answer from an `async def` without a sync DB call on the
-  loop, under both values of `async_db_client`.
+  loop.
 """
 from __future__ import annotations
 
@@ -202,12 +202,10 @@ def test_memory_refunds_are_unchanged():
 # ── async twins ─────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("async_mode", ["off", "on"])
-def test_aclaim_on_uses_the_sql_function_off_the_loop(monkeypatch, no_sync_db_on_loop, async_mode):
-    """Inside a request so `async_db_client` applies: off hops the sync rpc to
-    a worker thread, on goes native; neither runs a sync call on the loop."""
+def test_aclaim_on_uses_the_sql_function_off_the_loop(monkeypatch, no_sync_db_on_loop):
+    """Inside a request the rpc goes out on the native client; no sync call
+    runs on the loop."""
     monkeypatch.setenv(FLAG_ENV, "on")
-    monkeypatch.setenv("SAPLING_FLAG_ASYNC_DB_CLIENT", async_mode)
     monkeypatch.setattr(dbconn, "REST_URL", "http://supabase.test/rest/v1")
     seen, timeouts = [], []
 
@@ -233,7 +231,7 @@ def test_aclaim_on_uses_the_sql_function_off_the_loop(monkeypatch, no_sync_db_on
     claim = asyncio.run(run())
     assert claim.slot == rl.DbSlot(9)
     rpc_calls = [on_loop for path, on_loop in seen if path.endswith("/rpc/claim_rate_limit")]
-    assert rpc_calls == [async_mode == "on"]  # native on the loop only when on
+    assert rpc_calls == [True]  # native, on the loop
     assert timeouts == [rl.CLAIM_TIMEOUT_S]  # rpc() and arpc() both bound it
 
 

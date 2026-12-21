@@ -39,8 +39,8 @@ const MANAGE_API = false;
 /** API replicas (#117). Stays 1 until the LAST cut-over step: the first
  * `MANAGE_API = true` apply must keep one replica. Change it to 2 only after
  * the flags in docs/deploy/railway.md "Two API replicas" are on, in order
- * (stateless_rate_limit, stateless_locks, stateless_tutor_sessions;
- * async_db_client optional), as that section's final step. With any of them
+ * (stateless_rate_limit, stateless_locks, stateless_tutor_sessions), as that
+ * section's final step. With any of them
  * off, a second replica splits that state per process (rate budgets double,
  * locks stop excluding, tutor sessions 404 on the other replica).
  * Rollback = set this back to 1. Applies only with MANAGE_API. */
@@ -156,7 +156,6 @@ const FLAG_KILL_SWITCHES = [
   "db_user_scope",
   "llm_budget",
   "llm_outage_drill",
-  "async_db_client",
   "stateless_rate_limit",
   "stateless_locks",
   "stateless_tutor_sessions",

@@ -249,7 +249,7 @@ async def _start(stack: AsyncExitStack) -> None:
     # the tutor-router drain below, whose decisions still use it.
     stack.push_async_callback(typesafe_client.aclose_clients)
     # #117: the async DB seam's per-loop httpx.AsyncClient (built lazily on
-    # first use, flag `async_db_client`); closed after every request-path
+    # first use); closed after every request-path
     # producer below has drained.
     from db import async_connection
     stack.push_async_callback(async_connection.aclose_clients)

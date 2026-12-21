@@ -1,0 +1,23 @@
+-- Retire the feature flags graduated or deleted by Trov ticket 199.
+--
+-- Owner decision 2026-12-20: ship the happy path; a flag stays only as a real
+-- product or operations switch. Each key below left
+-- backend/services/feature_flag_registry.py::REGISTRY in the same change as
+-- this file, so its stored rows are never read again (the admin flags API
+-- 404s on an unknown key, too). Shipped = the feature is always on and its
+-- off path is deleted; deleted = the feature is gone with its flag.
+--
+--   async_db_client            shipped: async handlers always use the native
+--                              async client inside a request.
+--
+-- The rules go first (feature_flag_targets also cascades on the flag's key).
+-- Every key here is unregistered, so no resolution changes. Running it again
+-- deletes nothing.
+SET LOCAL lock_timeout = '5s';
+
+DELETE FROM public.feature_flag_targets WHERE flag_key IN (
+    'async_db_client'
+);
+DELETE FROM public.feature_flags WHERE key IN (
+    'async_db_client'
+);

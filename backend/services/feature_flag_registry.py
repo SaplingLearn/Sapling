@@ -209,16 +209,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "the service role. shadow compares a sample of reads; enforce "
             "applies RLS and fails closed.", False,
             kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
-    # #117 (docs/design/async-db-client.md §3): whether the `a*` twins of
-    # table()'s verbs use the native httpx.AsyncClient ("on") or run the sync
-    # verb on a worker thread ("off": today's client and limiter, reached from
-    # an async def without blocking the loop). Per user; resolved once per
-    # request and memoized beside db_user_scope. Server-only. Kill switch:
-    # SAPLING_FLAG_ASYNC_DB_CLIENT=off. Graduate after one release at 100%.
-    FlagDef("async_db_client", ("off", "on"),
-            "Serve async handlers' database calls from the native async HTTP "
-            "client instead of a worker thread.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
     # #117 (design §5): the per-key rate limiter as a Postgres counter
     # (`claim_rate_limit()` SQL function) instead of per-process memory, so
     # two replicas share one budget. Resolved GLOBALLY (user_id=None): the
