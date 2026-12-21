@@ -134,7 +134,7 @@
   "services/loop/runner.py::reportArgumentType": 2,
   "services/loop/state.py::reportArgumentType": 1,
   "services/loop/state.py::reportReturnType": 1,
-  "services/loop/turn.py::reportArgumentType": 14,
+  "services/loop/turn.py::reportArgumentType": 13,
   "services/loop/turn.py::reportAttributeAccessIssue": 3,
   "services/loop/turn.py::reportCallIssue": 1,
   "services/loop/turn.py::reportOptionalMemberAccess": 10,
