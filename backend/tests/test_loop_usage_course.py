@@ -32,7 +32,6 @@ def test_a_loop_turn_records_the_sessions_course(monkeypatch):
 
     seen = []
     monkeypatch.setattr(turn_mod, "record_agent_usage", lambda result, **kw: seen.append(kw))
-    monkeypatch.setattr(turn_mod, "served_model_name", lambda result, slot: "m")
     monkeypatch.setattr(turn_mod, "_requests_of", lambda result: 1)
     for course, recorded in (("course-1", "course-1"), ("", None)):  # a session with no offering
         fake = SimpleNamespace(run_requests=0, slot="loop_tutor", user_id="u", session_id="s1", course_id=course)

@@ -298,7 +298,6 @@ def test_route_accounts_failed_primary_and_rescue_independently_once(rescue, mon
     )
     counted = MagicMock()
     monkeypatch.setattr(services.ai_budget, "count_tutor_call", counted)
-    setattr_loop(monkeypatch, "served_model_name", lambda *args: "function-loop")
 
     def record(result, **kwargs):
         bills.append((services.loop.continuation._requests_of(result), kwargs["feature"]))
@@ -369,7 +368,6 @@ def test_route_cancellation_keeps_only_known_primary_and_rescue_usage(when, monk
             services.ai_budget, "check", lambda *args, **kwargs: SimpleNamespace(level="ok")
         )
         monkeypatch.setattr(services.ai_budget, "count_tutor_call", MagicMock())
-        setattr_loop(monkeypatch, "served_model_name", lambda *args: "function-loop")
 
         def record(result, **kwargs):
             bills.append(services.loop.continuation._requests_of(result))
