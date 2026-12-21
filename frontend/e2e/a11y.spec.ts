@@ -43,7 +43,7 @@
  *    course that isn't listed" open); the Courses & Semesters hub's "Add your
  *    own course", beside the catalog and alone (a typed school, routed); the
  *    upload dialog's "Add "<text>" as your own course";
- *  - the upload rights notice (flag `document_originals`, #1087) asking for
+ *  - the upload rights notice (#1087) asking for
  *    its confirmation, in the Library's upload dialog and the upload modal.
  *
  * Determinism: function mode (agents/function_handlers_e2e.py) supplies every
@@ -70,6 +70,7 @@ import { markNotesFromClaude, mockMcp } from "./support/mcp";
 import { mintStorageState } from "./support/session";
 import { USER_ACTIVE, USER_CAPPED, USER_LOOP, USER_NEW } from "./support/stack";
 import { liveCheck, liveCheckCard, liveProbe, passQuickGuess, sendInComposer, startTopicSession, startTyped } from "./support/tutor";
+import { forgetUploadRights } from "./support/uploadRights";
 
 const USER_ADMIN = "rich-user-admin"; // seeded with the admin role
 const USER_SECOND = "rich-user-second";
@@ -1227,16 +1228,11 @@ test("upload dialog: a search with no match offers the text as your own course",
 /**
  * Keep uploaded originals (#1087 step 9): the rights notice and its
  * confirmation, in the Library's "Where Does This Belong?" dialog and in the
- * upload modal, before a first upload. The flag is turned on in the browser
- * (the `/api/flags` answer); nothing is uploaded.
+ * upload modal, before a first upload. Nothing is uploaded.
  */
 test("upload rights notice: the Library dialog and the upload modal, asking", async ({ page }) => {
   const fixture = path.join(__dirname, "fixtures", "upload-journey.pdf");
-  await page.route("**/api/flags", async (route) => {
-    const res = await route.fetch();
-    const body = (await res.json()) as { flags?: Record<string, string> };
-    await route.fulfill({ response: res, json: { ...body, flags: { ...(body.flags ?? {}), document_originals: "on" } } });
-  });
+  await forgetUploadRights(page, USER_ACTIVE);
 
   await page.goto("/library");
   await expect(page.getByTestId("library-upload")).toBeEnabled();

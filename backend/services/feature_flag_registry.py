@@ -291,22 +291,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "removed accounts stay out. Global: per-user rules and rollouts do "
             "not apply.", True,
             kind="control", owner="andres"),
-    # #1087 (services/documents/originals.py): keep the file a student
-    # uploads, encrypted in R2 once per school (bytes deduped by sha256 within
-    # the school), link it on `documents.blob_sha256`, and reuse the extracted
-    # text of identical bytes already uploaded in the same school instead of
-    # running OCR again. Off: no hash, no store call, no new column written;
-    # uploads are exactly as before. Per user (the uploader), so targets and
-    # rollouts apply. Client-visible: the upload dialog's rights notice and
-    # the Library's "View original" read it (useFlag). The R2 credentials
-    # (ORIGINALS_R2_*, services/blob_store.py) are read only once it is on
-    # for someone; unset, nothing is stored. Kill switch:
-    # SAPLING_FLAG_DOCUMENT_ORIGINALS=off.
-    FlagDef("document_originals", ("off", "on"),
-            "Keep uploaded originals: store each uploaded file encrypted (once "
-            "per school), link it to the document, and reuse the text already "
-            "read from identical files in the same school.", True,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
     # #1087 (services/documents/blob_gc.py): the daily GC of uploaded
     # originals, a step of the account purge pass. Deletes the R2 objects (and
     # their document_blobs rows) that no document, live or in the Trash,

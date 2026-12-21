@@ -184,9 +184,9 @@ export interface Document {
   /** Set only on the Trash read. */
   deleted_at?: string | null;
   /**
-   * Sapling kept the uploaded file (flag `document_originals`, #1087), so the
-   * owner can open it again (`documentOriginalUrl`). Absent = false: older
-   * documents and uploads made while the flag was off have no original.
+   * Sapling kept the uploaded file (#1087), so the owner can open it again
+   * (`documentOriginalUrl`). Absent = false: older documents, and uploads to
+   * a backend with no object store, have no original.
    */
   has_original?: boolean;
 }

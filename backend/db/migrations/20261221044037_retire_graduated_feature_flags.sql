@@ -24,6 +24,10 @@
 --   embedding_cache            shipped: real-mode indexing always embeds
 --                              identical chunk text once (seeded off by
 --                              20261214234902_embedding_cache.sql).
+--   document_originals         shipped: an upload's original is kept
+--                              wherever the object store (ORIGINALS_R2_*)
+--                              is configured (seeded off by
+--                              20261214235250_document_originals.sql).
 --
 -- The rules go first (feature_flag_targets also cascades on the flag's key).
 -- Every key here is unregistered, so no resolution changes. Running it again
@@ -37,7 +41,8 @@ DELETE FROM public.feature_flag_targets WHERE flag_key IN (
     'stateless_tutor_sessions',
     'mcp_connect',
     'rag_term_preference',
-    'embedding_cache'
+    'embedding_cache',
+    'document_originals'
 );
 DELETE FROM public.feature_flags WHERE key IN (
     'async_db_client',
@@ -46,5 +51,6 @@ DELETE FROM public.feature_flags WHERE key IN (
     'stateless_tutor_sessions',
     'mcp_connect',
     'rag_term_preference',
-    'embedding_cache'
+    'embedding_cache',
+    'document_originals'
 );
