@@ -147,7 +147,6 @@ const HANDLER_VARIABLES = [
  * what the API was told to stop. The nav `hide_*` flags are left out: no job
  * reads them. backend/tests/test_railway_worker_env.py pins this list. */
 const FLAG_KILL_SWITCHES = [
-  "decision_router",
   "product_analytics",
   "llm_fallback",
   "jobs_queue",

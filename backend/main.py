@@ -253,11 +253,6 @@ async def _start(stack: AsyncExitStack) -> None:
     # producer below has drained.
     from db import async_connection
     stack.push_async_callback(async_connection.aclose_clients)
-    # Let in-flight tutor-router decisions finish before the client and the
-    # events worker close: each one emits a decision.made row (bounded by the
-    # router's own backstop).
-    from services import tutor_router
-    stack.push_async_callback(tutor_router.drain_inflight)
     # ADR 0011 / #154: construct + launch DBOS when DBOS_ENABLED=true; no-op
     # passthrough otherwise. Fails loudly (raises) if the operator opted in
     # and launch fails — see services/durable.py::init_dbos. Destroyed BEFORE
@@ -291,14 +286,10 @@ async def _start(stack: AsyncExitStack) -> None:
     # onto each Google account that signs in. Not started anywhere else.
     start_local_seed_watcher()
     stack.push_async_callback(stop_local_seed_watcher)
-    # #672: the decision seam's backends moved from env vars to the
-    # decision_router flag; say so if a deployment still sets the old ones.
-    from services import decisions
-    decisions.warn_removed_env()
     # PKG-15 (review minor 7): let in-flight Jev decision shadows finish (bounded)
     # so their decision.shadow + llm_usage rows reach the event drain, then close
-    # the Jev clients. Registered after the events worker and the tutor-router
-    # drain, so both run before either of those stops. No-ops when Jev never ran
+    # the Jev clients. Registered after the events worker, so they run before
+    # it stops. No-ops when Jev never ran
     # (function mode, or no TYPESAFE_API_KEY).
     from agents import _jev
     from services import learning_decisions

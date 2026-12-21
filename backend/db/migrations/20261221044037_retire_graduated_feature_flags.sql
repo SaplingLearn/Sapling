@@ -28,6 +28,8 @@
 --                              wherever the object store (ORIGINALS_R2_*)
 --                              is configured (seeded off by
 --                              20261214235250_document_originals.sql).
+--   decision_router            deleted: the observe-only tutor router on the
+--                              decision seam (services/decisions.py stays).
 --
 -- The rules go first (feature_flag_targets also cascades on the flag's key).
 -- Every key here is unregistered, so no resolution changes. Running it again
@@ -42,7 +44,8 @@ DELETE FROM public.feature_flag_targets WHERE flag_key IN (
     'mcp_connect',
     'rag_term_preference',
     'embedding_cache',
-    'document_originals'
+    'document_originals',
+    'decision_router'
 );
 DELETE FROM public.feature_flags WHERE key IN (
     'async_db_client',
@@ -52,5 +55,6 @@ DELETE FROM public.feature_flags WHERE key IN (
     'mcp_connect',
     'rag_term_preference',
     'embedding_cache',
-    'document_originals'
+    'document_originals',
+    'decision_router'
 );

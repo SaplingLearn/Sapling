@@ -4536,39 +4536,6 @@ def test_a_released_items_twin_is_a_recheck_whatever_came_between(gate_on, seams
     assert seams.grade.call_args.kwargs["same_session_recheck"] is recheck
 
 
-@pytest.mark.parametrize("streaming", [False, True])
-@pytest.mark.parametrize("router_fails", [False, True])
-def test_active_loop_chat_observes_only_after_persistence_and_router_cannot_fail_it(
-    gate_on, seams, streaming, router_fails
-):
-    order = []
-    seams.save_msg.side_effect = lambda session_id, role, *args, **kwargs: order.append(role)
-    observed = []
-
-    def observe(**kwargs):
-        order.append("observe")
-        observed.append(kwargs)
-        if router_fails:
-            raise RuntimeError("observer unavailable")
-
-    body = {"session_id": "s1", "user_id": "u1", "message": "Explain recursion"}
-    with patch_tutor("observe_tutor_turn", side_effect=observe):
-        if streaming:
-            with patch_loop("stream_structured_turn", _fake_stream()):
-                response = client.post("/api/learn/loop/chat/stream", json=body)
-            assert _sse_events(response.text)[-1]["type"] == "done"
-        else:
-            response = client.post("/api/learn/loop/chat", json=body)
-            assert response.json()["reply"] == ITEM.prompt
-    assert response.status_code == 200
-    assert order == ["user", "assistant", "observe"]
-    assert len(observed) == 1
-    assert observed[0]["session_id"] == "s1"
-    assert observed[0]["message"] == "Explain recursion"
-    assert observed[0]["model_tier"] == "none"
-    assert observed[0]["tutor_model"] is None
-
-
 @pytest.mark.parametrize("path", ["/chat", "/chat/stream", "/check/answer", "/check/answer/stream", "/action", "/probe/answer"])
 def test_active_loop_foreign_pending_session_is_404_without_materialization(gate_on, seams, path):
     from tests.tutor_pending_fake import PENDING_SESSIONS

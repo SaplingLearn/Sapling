@@ -599,8 +599,8 @@ const FLAGS = [
       : [],
   })),
   {
-    key: "decision_router", description: "Tutor turn router on the Jev decision seam (ADR 0027). jev_shadow also runs flash-lite to measure agreement.",
-    variants: ["off", "jev", "jev_shadow"], client_visible: false, default_variant: "off", rollout_percent: 10, rollout_variant: "jev_shadow",
+    key: "llm_outage_drill", description: "Outage drill: fail one provider's model requests so the fallback path is exercised.",
+    variants: ["off", "anthropic", "google", "both"], client_visible: false, default_variant: "off", rollout_percent: 10, rollout_variant: "google",
     updated_at: "2026-03-02T12:00:00Z", updated_by: "rich-user-admin", updated_by_name: "Ada Admin", targets: [],
   },
   {
@@ -1019,9 +1019,9 @@ const ADMIN_BOOK: RecipeBook = {
     persona: "admin",
     run: async (page) => {
       await flagsTab(page);
-      await visible(page, "flag-row-decision_router");
-      await page.getByTestId("flag-row-decision_router").scrollIntoViewIfNeeded();
-      await expect(page.getByTestId("flag-toggle-decision_router")).toHaveCount(0);
+      await visible(page, "flag-row-llm_outage_drill");
+      await page.getByTestId("flag-row-llm_outage_drill").scrollIntoViewIfNeeded();
+      await expect(page.getByTestId("flag-toggle-llm_outage_drill")).toHaveCount(0);
     },
   },
   "admin/flags-confirm-dialog": {
@@ -1054,11 +1054,11 @@ const ADMIN_BOOK: RecipeBook = {
   "admin/flags-panel-invalid": {
     persona: "admin",
     run: async (page) => {
-      await flagsTab(page, FLAGS.map((f) => (f.key === "decision_router" ? { ...f, rollout_percent: 0, rollout_variant: null } : f)));
-      await page.getByTestId("flag-open-decision_router").click();
-      await page.getByTestId("flag-rollout-preset-decision_router-10").click();
-      await expect(page.getByTestId("flag-save-scope-decision_router")).toHaveText("Pick which setting the rollout serves.");
-      await expect(page.getByTestId("flag-save-decision_router")).toBeDisabled();
+      await flagsTab(page, FLAGS.map((f) => (f.key === "llm_outage_drill" ? { ...f, rollout_percent: 0, rollout_variant: null } : f)));
+      await page.getByTestId("flag-open-llm_outage_drill").click();
+      await page.getByTestId("flag-rollout-preset-llm_outage_drill-10").click();
+      await expect(page.getByTestId("flag-save-scope-llm_outage_drill")).toHaveText("Pick which setting the rollout serves.");
+      await expect(page.getByTestId("flag-save-llm_outage_drill")).toBeDisabled();
     },
   },
   "admin/flags-panel-overrides": {

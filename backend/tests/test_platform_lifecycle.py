@@ -37,7 +37,6 @@ def _patch_lifecycle(stack: ExitStack, calls: list[str], *, fail_at: str | None 
     stack.enter_context(patch("services.events_service.start_worker", sync("events.start")))
     stack.enter_context(patch("services.events_service.shutdown", sync("events.shutdown")))
     stack.enter_context(patch("services.typesafe_client.aclose_clients", async_("jev.close")))
-    stack.enter_context(patch("services.tutor_router.drain_inflight", async_("router.drain")))
     stack.enter_context(patch("main.init_dbos", sync("dbos.init")))
     stack.enter_context(patch_documents("drain_post_roll", async_("postroll.drain")))
     stack.enter_context(patch("main.shutdown_dbos", sync("dbos.shutdown")))
@@ -60,7 +59,7 @@ def test_shutdown_stops_producers_before_sinks():
     stopped = calls[len(started):]
     assert stopped == [
         "watcher.stop", "sweeper.stop", "postroll.drain", "dbos.shutdown",
-        "router.drain", "jev.close", "events.shutdown", "posthog.shutdown",
+        "jev.close", "events.shutdown", "posthog.shutdown",
     ]
 
 
@@ -78,7 +77,7 @@ def test_a_startup_failure_tears_down_what_already_started():
     assert "sweeper.start" not in calls
     tail = calls[calls.index("dbos.init") + 1:]
     assert tail == [
-        "dbos.shutdown", "router.drain", "jev.close", "events.shutdown", "posthog.shutdown",
+        "dbos.shutdown", "jev.close", "events.shutdown", "posthog.shutdown",
     ]
 
 

@@ -326,7 +326,7 @@ The guard against a new call site reading ciphertext is not a grep of `routes/`:
 | `LOGFIRE_TOKEN`                   | backend  | Logfire write token; unset = no trace egress. |
 | `CANOPY_METRICS_TOKEN`            | backend  | Bearer token for `GET /api/internal/metrics` (Canopy dashboard); unset = route 404s; set but under 32 bytes = boot refused (`openssl rand -hex 32`). |
 | `ACCOUNT_SYNC_PEER_TOKEN` / `ACCOUNT_SYNC_INBOUND_TOKEN` | backend | Cross-environment admin account copy: the token sent to the peer / the token accepted from it. The inbound token grants read and overwrite of any account's study data; unset = routes 404; set but under 32 bytes = boot refused. It also keys an HMAC signature on every request (method, path + query, timestamp ±300 s, body hash), so a captured request cannot be replayed or re-aimed. Production refuses inbound imports (403); data reaches prod only by prod's own pull. |
-| `TYPESAFE_API_KEY`                | backend  | TypeSafe Jev decision model (`services/typesafe_client.py`), used only when the `decision_router` flag is on. |
+| `TYPESAFE_API_KEY`                | backend  | TypeSafe Jev decision model: the learning system's decisions (`agents/_jev.py`, `services/learning_decisions.py`) in real model mode, and the typed decision seam's `jev` backend (`services/typesafe_client.py`) when a caller names it. |
 | `RECOST_API_KEY`                  | backend  | Optional Recost API-cost telemetry middleware (`main.py`). |
 | `REDIS_URL`                       | backend  | Optional cross-worker OCR/extraction cache; may embed a password. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY`   | frontend | Browser-safe key used only for Realtime room subscriptions. |
