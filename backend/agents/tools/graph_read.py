@@ -388,6 +388,12 @@ class Misconception(BaseModel):
 
 #: Envelope label on each aggregated mistake handed to a classmate's agent.
 CLASS_MISTAKES_SOURCE = "class quiz mistakes aggregated from several students"
+#: Envelope label on the concept a class mistake is filed under (AUD-P6-05).
+CLASS_CONCEPT_SOURCE = "concept name typed by students in this class"
+#: A class concept name handed to the model is clipped to this many
+#: characters: `agents/tools/graph.py::MAX_CONCEPT_NAME_CHARS`, the bound on a
+#: name the tutor's own write tool may add (pinned equal by a test).
+MAX_CLASS_CONCEPT_CHARS = 80
 
 #: Row budget per offering. Applied per-offering rather than shared, so one
 #: class cannot starve another when a student holds two offerings of a course.
@@ -524,9 +530,10 @@ async def read_misconceptions_for_course_tool(
     written quiz answers — peer-derived text. Each one reaches the model
     inside the untrusted envelope (so it reads as data about the class, never
     as an instruction, and cannot forge an END marker); the related concept
-    name, a short scalar, gets delimiter neutralization.
+    name is typed by students too, so it is clipped and enveloped the same
+    way (AUD-P6-05, `_class_concept_for_model`).
     """
-    from services.prompt_safety import neutralize_delimiters, wrap_untrusted
+    from services.prompt_safety import wrap_untrusted
 
     # Class-intel consent, enforced at the tool (#553 review finding 4).
     #
@@ -601,11 +608,24 @@ async def read_misconceptions_for_course_tool(
     return [
         Misconception(
             text=wrap_untrusted(m.text, source=CLASS_MISTAKES_SOURCE),
-            related_concept=(
-                neutralize_delimiters(m.related_concept)
-                if m.related_concept
-                else m.related_concept
-            ),
+            related_concept=_class_concept_for_model(m.related_concept),
         )
         for m in out
     ]
+
+
+def _class_concept_for_model(name: str | None) -> str | None:
+    """AUD-P6-05: a class row's `concept_name` is the raw `graph_nodes` name,
+    which a student types (up to 200 characters), so three accounts that share
+    one name put their words in every classmate's quiz prompt. It gets what
+    the mistake text beside it gets: clipped to the graph tool's own name
+    bound, then the untrusted envelope (which also neutralises a forged
+    delimiter inside it). A name is short, so the envelope's framing costs
+    more than the name; 40 rows at most make that a bounded price."""
+    if not name or not name.strip():
+        return name
+    from agents._bounded import clip_prose_value
+    from services.prompt_safety import wrap_untrusted
+
+    clipped = clip_prose_value(name.strip(), MAX_CLASS_CONCEPT_CHARS, "class concept name")
+    return wrap_untrusted(clipped, source=CLASS_CONCEPT_SOURCE)

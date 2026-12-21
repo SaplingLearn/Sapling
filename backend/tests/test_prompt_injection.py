@@ -425,7 +425,9 @@ class TestToolReturnWrapping:
         assert out[0].text.rstrip().endswith(UNTRUSTED_END)
         assert out[0].text.count(UNTRUSTED_END) == 1
         assert "[(blocked)" in out[0].text
-        assert UNTRUSTED_END not in out[0].related_concept
+        # AUD-P6-05: the concept name is enveloped too; only the real END remains.
+        assert out[0].related_concept.startswith(UNTRUSTED_BEGIN_PREFIX)
+        assert out[0].related_concept.count(UNTRUSTED_END) == 1
 
     def test_quiz_history_tool_wraps_summary(self):
         from agents.tools import quiz_history
