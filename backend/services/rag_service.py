@@ -25,7 +25,6 @@ from services import embedding_cache
 from services.chunk_visibility import SHARED, record_contributors
 from services.encryption import bind, decrypt_if_present, encrypt_if_present
 from services.events_service import log_event
-from services.feature_flags import flag_on
 from services.rag_context import (  # noqa: F401  (re-export: callers and tests import these from here)
     RAG_CONTEXT_ATTRIBUTION,
     RAG_CONTEXT_SOURCE,
@@ -1086,20 +1085,20 @@ class _EmbedPass(NamedTuple):
 def _embedding_cache_active() -> bool:
     """Whether this indexing pass reads and writes `embedding_cache` (#1087).
 
-    Only where a real embed call could happen at all (real model mode, key
-    set: `query_embedding_enabled`) AND flag `embedding_cache` (global) is on.
-    Function mode (#439) never consults the cache, not even the flag: a cache
+    Wherever a real embed call could happen at all (real model mode, key set:
+    `query_embedding_enabled`; the `embedding_cache` rollout flag graduated,
+    Trov ticket 199). Function mode (#439) never consults the cache: a cache
     hit there would index rows that mode has never indexed, so the E2E lanes
     keep exactly today's "not indexed, embedding disabled" outcome."""
-    return query_embedding_enabled() and flag_on("embedding_cache", None)
+    return query_embedding_enabled()
 
 
 def _embed_records(records: list[dict], doc_id: str, *, cache_writes: bool = False) -> _EmbedPass:
     """Embed the records in place.
 
-    With flag `embedding_cache` on (real mode only), the cached vectors are
-    filled in first and only the misses are embedded; `cache_writes` then
-    stores what was embedded. Off, every record is embedded, as before."""
+    In real mode the cached vectors are filled in first and only the misses
+    are embedded; `cache_writes` then stores what was embedded. Elsewhere
+    every record is embedded (or refused by the #439 seam)."""
     if not _embedding_cache_active():
         return _embed_batches(records, doc_id)
     return embedding_cache.embed_through_cache(

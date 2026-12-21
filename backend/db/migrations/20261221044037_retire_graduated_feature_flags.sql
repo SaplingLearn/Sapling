@@ -21,6 +21,9 @@
 --                              is open to every student.
 --   rag_term_preference        shipped: retrieval always serves the
 --                              reader's own term first.
+--   embedding_cache            shipped: real-mode indexing always embeds
+--                              identical chunk text once (seeded off by
+--                              20261214234902_embedding_cache.sql).
 --
 -- The rules go first (feature_flag_targets also cascades on the flag's key).
 -- Every key here is unregistered, so no resolution changes. Running it again
@@ -33,7 +36,8 @@ DELETE FROM public.feature_flag_targets WHERE flag_key IN (
     'stateless_locks',
     'stateless_tutor_sessions',
     'mcp_connect',
-    'rag_term_preference'
+    'rag_term_preference',
+    'embedding_cache'
 );
 DELETE FROM public.feature_flags WHERE key IN (
     'async_db_client',
@@ -41,5 +45,6 @@ DELETE FROM public.feature_flags WHERE key IN (
     'stateless_locks',
     'stateless_tutor_sessions',
     'mcp_connect',
-    'rag_term_preference'
+    'rag_term_preference',
+    'embedding_cache'
 );

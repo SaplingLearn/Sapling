@@ -335,9 +335,6 @@ def _llm_budget_off(request, monkeypatch):
         return
     monkeypatch.setenv("SAPLING_FLAG_LLM_BUDGET", "off")
     monkeypatch.setenv("SAPLING_FLAG_LLM_OUTAGE_DRILL", "off")
-    # `embedding_cache` (#1087) likewise: read on every real-mode indexing
-    # pass. tests/test_embedding_cache.py turns it on per test.
-    monkeypatch.setenv("SAPLING_FLAG_EMBEDDING_CACHE", "off")
     # `check_item_corroborated_keys` (Trov #174) likewise: read on every
     # check-item write. tests/test_check_item_course_material_sources.py
     # exercises the rule directly.
@@ -382,6 +379,29 @@ def _tutor_session_reads_follow_learn_table(monkeypatch):
     from services.tutor import messages as tutor_messages
 
     monkeypatch.setattr(tutor_sessions, "table", lambda name: tutor_messages.table(name))
+    yield
+
+
+@pytest.fixture
+def embedding_cache_db():
+    """Opt a test into the indexing pass's embedding cache
+    (`_embedding_cache_unused` otherwise skips it)."""
+    from services import rag_service
+
+    return rag_service
+
+
+@pytest.fixture(autouse=True)
+def _embedding_cache_unused(request, monkeypatch):
+    """Trov 199: every real-mode indexing pass reads and writes
+    `embedding_cache` (#1087). Hermetic tests that run the real-mode pass
+    fake `course_chunks` and the embed call per test, so here the pass embeds
+    every record without the cache, as before the flag graduated.
+    tests/test_embedding_cache.py asks for `embedding_cache_db`."""
+    from services import rag_service
+
+    if not (_db_opt_in(request) or "embedding_cache_db" in request.fixturenames):
+        monkeypatch.setattr(rag_service, "_embedding_cache_active", lambda: False)
     yield
 
 

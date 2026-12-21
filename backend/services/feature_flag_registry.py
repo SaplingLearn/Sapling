@@ -291,18 +291,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "removed accounts stay out. Global: per-user rules and rollouts do "
             "not apply.", True,
             kind="control", owner="andres"),
-    # #1087 step 4: the embedding cache (services/embedding_cache.py,
-    # table `embedding_cache`). On: indexing looks every chunk's plaintext
-    # sha256 up first and embeds only the misses; shared-visibility passes
-    # store what they embedded. Real model mode only (function mode never
-    # reads it). Global (user_id=None). A cache failure is a miss, never a
-    # failed index. Off = every chunk embedded, as before. Server-only. Kill
-    # switch: SAPLING_FLAG_EMBEDDING_CACHE=off.
-    FlagDef("embedding_cache", ("off", "on"),
-            "Indexing reuses the stored embedding of identical chunk text "
-            "(any course, any upload) instead of embedding it again. Global: "
-            "per-user rules and rollouts do not apply.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
     # #1087 (services/documents/originals.py): keep the file a student
     # uploads, encrypted in R2 once per school (bytes deduped by sha256 within
     # the school), link it on `documents.blob_sha256`, and reuse the extracted
