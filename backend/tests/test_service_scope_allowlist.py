@@ -301,6 +301,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/auth_guard.py", "_checker", "service_scope"): "require_role: authorization read of user_roles",
     ("services/chunk_visibility.py", "record_contributors", "runs_as_service"): "course_chunk_contributors ledger",
     ("services/chunk_visibility.py", "record_sources", "runs_as_service"): "course_chunk_sources ledger",
+    ("services/chunk_visibility.py", "shared_in_reader_school", "runs_as_service"):
+        "chunks_for_ids' school rule (chunk_in_reader_school in code): the source ledger and other students' documents, ids and school ids only",
     ("services/chunk_visibility.py", "resync_user_chunk_visibility", "runs_as_service"):
         "rewrites shared course_chunks visibility",
     ("services/chunk_visibility.py", "withdraw_document_chunks", "runs_as_service"):
