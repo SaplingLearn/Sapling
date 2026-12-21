@@ -9,6 +9,8 @@
 --
 --   async_db_client            shipped: async handlers always use the native
 --                              async client inside a request.
+--   stateless_rate_limit       shipped: rate-limit windows always live in
+--                              Postgres (memory is the DB-down fallback).
 --
 -- The rules go first (feature_flag_targets also cascades on the flag's key).
 -- Every key here is unregistered, so no resolution changes. Running it again
@@ -16,8 +18,10 @@
 SET LOCAL lock_timeout = '5s';
 
 DELETE FROM public.feature_flag_targets WHERE flag_key IN (
-    'async_db_client'
+    'async_db_client',
+    'stateless_rate_limit'
 );
 DELETE FROM public.feature_flags WHERE key IN (
-    'async_db_client'
+    'async_db_client',
+    'stateless_rate_limit'
 );

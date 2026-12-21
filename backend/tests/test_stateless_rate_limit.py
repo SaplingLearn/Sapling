@@ -1,11 +1,10 @@
-"""The Postgres-backed rate limiter behind `stateless_rate_limit` (#117).
+"""The Postgres-backed rate limiter (#117; its rollout flag graduated, Trov 199).
 
 Hermetic: the `claim_rate_limit()` SQL function is faked at the rpc seam (its
 SQL is exercised against a real Postgres when the migration is checked). What
 is pinned here is the app side:
 
-* off (default): today's in-memory limiter, no DB call at all;
-* on: one rpc per claim, as service role, its answer mapped to the same
+* one rpc per claim, as service role, its answer mapped to the same
   RateLimitClaim the in-memory store returns (a DbSlot refund handle, or
   retry_after clamped to [1, window]);
 * a DB failure (or a pre-migration 404) falls back to memory and marks the
@@ -29,14 +28,11 @@ import db.connection as dbconn
 from db import scope as db_scope
 from services import request_limits as rl
 
-FLAG_ENV = "SAPLING_FLAG_STATELESS_RATE_LIMIT"
-
 
 @pytest.fixture(autouse=True)
-def _reset(monkeypatch):
+def _reset(monkeypatch, rate_limit_db):
     rl.reset_db_state()
     monkeypatch.setattr(rl, "_submit_refund", lambda key, hit_id: rl._refund_db(key, hit_id))
-    monkeypatch.delenv(FLAG_ENV, raising=False)
 
 
 class FakeDb:
@@ -74,17 +70,7 @@ def fake_db(monkeypatch):
     return db
 
 
-def test_off_is_the_in_memory_limiter_and_touches_no_db(fake_db):
-    for _ in range(2):
-        assert rl.claim_rate_limit("k", limit=2, window_sec=60).retry_after is None
-    blocked = rl.claim_rate_limit("k", limit=2, window_sec=60)
-    assert blocked.retry_after is not None
-    assert fake_db.rpcs == []
-    assert isinstance(rl._rate_state["k"][0], float)
-
-
-def test_on_claims_through_the_sql_function_as_service(fake_db, monkeypatch):
-    monkeypatch.setenv(FLAG_ENV, "on")
+def test_claims_through_the_sql_function_as_service(fake_db, monkeypatch):
     claim = rl.claim_rate_limit("quiz_generate:u1", limit=8, window_sec=120)
     assert claim == rl.RateLimitClaim(retry_after=None, slot=rl.DbSlot(41))
     assert fake_db.rpcs == [("claim_rate_limit",
@@ -94,15 +80,13 @@ def test_on_claims_through_the_sql_function_as_service(fake_db, monkeypatch):
 
 
 @pytest.mark.parametrize("answered,expected", [(30, 30), (0, 1), (999, 120)])
-def test_on_maps_a_refusal_to_retry_after_clamped_to_the_window(fake_db, monkeypatch,
+def test_maps_a_refusal_to_retry_after_clamped_to_the_window(fake_db, monkeypatch,
                                                                 answered, expected):
-    monkeypatch.setenv(FLAG_ENV, "on")
     fake_db.answer = [{"hit_id": None, "retry_after": answered}]
     assert rl.check_rate_limit("k", limit=1, window_sec=120) == expected
 
 
 def test_a_db_failure_falls_back_to_memory_and_warns_once(fake_db, monkeypatch, caplog):
-    monkeypatch.setenv(FLAG_ENV, "on")
     req = httpx.Request("POST", "http://x/rest/v1/rpc/claim_rate_limit")
     fake_db.error = httpx.HTTPStatusError("404", request=req,
                                           response=httpx.Response(404, request=req))
@@ -115,7 +99,6 @@ def test_a_db_failure_falls_back_to_memory_and_warns_once(fake_db, monkeypatch, 
 
 
 def test_the_claim_is_bounded_by_its_own_short_timeout(fake_db, monkeypatch):
-    monkeypatch.setenv(FLAG_ENV, "on")
     rl.claim_rate_limit("k", limit=1, window_sec=60)
     assert fake_db.timeouts == [rl.CLAIM_TIMEOUT_S]
     assert rl.CLAIM_TIMEOUT_S <= 2
@@ -123,7 +106,6 @@ def test_the_claim_is_bounded_by_its_own_short_timeout(fake_db, monkeypatch):
 
 def test_a_failure_skips_the_db_for_the_down_window(fake_db, monkeypatch):
     """One bounded wait per window during an outage, not one per request."""
-    monkeypatch.setenv(FLAG_ENV, "on")
     clock = [1000.0]
     monkeypatch.setattr(rl.time, "monotonic", lambda: clock[0])
     fake_db.error = httpx.ReadTimeout("slow")
@@ -143,7 +125,6 @@ def test_a_failure_skips_the_db_for_the_down_window(fake_db, monkeypatch):
 
 
 def test_an_unexpected_answer_marks_the_db_down_too(fake_db, monkeypatch):
-    monkeypatch.setenv(FLAG_ENV, "on")
     fake_db.answer = [{"neither": 1}]
     rl.claim_rate_limit("k", limit=1, window_sec=60)
     rl.claim_rate_limit("k2", limit=1, window_sec=60)
@@ -153,7 +134,6 @@ def test_an_unexpected_answer_marks_the_db_down_too(fake_db, monkeypatch):
 def test_the_warning_re_arms_once_the_db_answers_again(fake_db, monkeypatch, caplog):
     """Once per outage, not once per process: a second outage after a
     recovery is news again."""
-    monkeypatch.setenv(FLAG_ENV, "on")
     clock = [1000.0]
     monkeypatch.setattr(rl.time, "monotonic", lambda: clock[0])
     with caplog.at_level(logging.INFO, logger="sapling.request_limits"):
@@ -174,7 +154,6 @@ def test_the_warning_re_arms_once_the_db_answers_again(fake_db, monkeypatch, cap
 
 
 def test_an_unexpected_answer_falls_back_too(fake_db, monkeypatch):
-    monkeypatch.setenv(FLAG_ENV, "on")
     fake_db.answer = []
     claim = rl.claim_rate_limit("k", limit=1, window_sec=60)
     assert claim.retry_after is None and isinstance(claim.slot, float)
@@ -202,10 +181,9 @@ def test_memory_refunds_are_unchanged():
 # ── async twins ─────────────────────────────────────────────────────────────
 
 
-def test_aclaim_on_uses_the_sql_function_off_the_loop(monkeypatch, no_sync_db_on_loop):
+def test_aclaim_uses_the_sql_function_without_blocking_the_loop(monkeypatch, no_sync_db_on_loop):
     """Inside a request the rpc goes out on the native client; no sync call
     runs on the loop."""
-    monkeypatch.setenv(FLAG_ENV, "on")
     monkeypatch.setattr(dbconn, "REST_URL", "http://supabase.test/rest/v1")
     seen, timeouts = [], []
 
@@ -233,12 +211,3 @@ def test_aclaim_on_uses_the_sql_function_off_the_loop(monkeypatch, no_sync_db_on
     rpc_calls = [on_loop for path, on_loop in seen if path.endswith("/rpc/claim_rate_limit")]
     assert rpc_calls == [True]  # native, on the loop
     assert timeouts == [rl.CLAIM_TIMEOUT_S]  # rpc() and arpc() both bound it
-
-
-def test_aclaim_off_is_memory_without_any_hop(fake_db):
-    async def run():
-        return await rl.aclaim_rate_limit("k", limit=1, window_sec=60)
-
-    assert asyncio.run(run()).retry_after is None
-    assert asyncio.run(run()).retry_after is not None
-    assert fake_db.rpcs == []

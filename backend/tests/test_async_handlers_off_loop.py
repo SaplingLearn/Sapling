@@ -13,7 +13,7 @@ Runtime half of design §4.2, end to end: nothing here patches a route's
 The five handlers the design measured: ``quiz.generate_quiz``,
 ``admin_documents.reindex``, ``careers.apply``,
 ``gradescope.save_credentials_via_bu_sso``, ``profile.upload_user_avatar``;
-plus ``extract`` (its limiter becomes a DB call under ``stateless_rate_limit``).
+plus ``extract`` (its limiter is a DB call).
 ``careers.apply`` and ``profile.upload_user_avatar`` awaited nothing but their
 hops, so they are plain ``def`` handlers now (one threadpool hop, by FastAPI);
 the rest hop with ``run_in_threadpool`` -- one pool, AnyIO's 40-token limiter.
@@ -204,10 +204,9 @@ def test_quiz_generate_practise_missed_reads_off_the_loop(wire):
     assert wire.to("GET", "quiz_responses") == [False]
 
 
-def test_extract_rate_limit_runs_off_the_loop(wire, monkeypatch):
-    """With `stateless_rate_limit` on, the OCR limiter is an rpc; it must not
-    run on the loop (the session check beside it can read the account too)."""
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_RATE_LIMIT", "on")
+def test_extract_rate_limit_runs_off_the_loop(wire, monkeypatch, rate_limit_db):
+    """The OCR limiter is an rpc; it must not run on the loop (the session
+    check beside it can read the account too)."""
     wire.rows[("POST", "claim_rate_limit")] = [{"hit_id": 7, "retry_after": None}]
     r = client.post("/api/extract/image", files={"file": ("a.gif", b"GIF8", "image/gif")})
     assert r.status_code == 400  # unsupported type: after the limiter ran

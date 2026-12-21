@@ -406,11 +406,11 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/profiles.py", "live_user_ids", "runs_as_service"):
         "other users' account state (deleted_at) for cross-user lists",
     ("services/request_limits.py", "_claim_db", "service_scope"):
-        "#117 stateless_rate_limit: rate_limit_hits + claim_rate_limit() are service-only",
+        "#117 rate limiter: rate_limit_hits + claim_rate_limit() are service-only",
     ("services/request_limits.py", "_aclaim_db", "service_scope"):
-        "#117 stateless_rate_limit: the async twin of _claim_db",
+        "#117 rate limiter: the async twin of _claim_db",
     ("services/request_limits.py", "_refund_db", "service_scope"):
-        "#117 stateless_rate_limit: deletes the call's own rate_limit_hits row",
+        "#117 rate limiter: deletes the call's own rate_limit_hits row",
     ("services/pg_lease.py", "_claim_db", "service_scope"):
         "#117 stateless_locks: app_leases + claim_lease() are service-only",
     ("services/pg_lease.py", "_renew_db", "service_scope"):

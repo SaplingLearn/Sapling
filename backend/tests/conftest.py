@@ -176,14 +176,34 @@ def _no_shell_slot_overrides(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
-@pytest.fixture(autouse=True)
-def _clear_rate_limit_state():
-    """#544: services/request_limits keeps its sliding windows in a
-    process-global dict, so one test's burst of requests would throttle
-    every later test that hits the same route as the same user. Same
-    reasoning as the lru_cache reset below."""
+@pytest.fixture
+def rate_limit_db():
+    """Opt a test into the limiter's Postgres store (`_clear_rate_limit_state`
+    otherwise answers every claim from memory). The test fakes the rpc."""
     from services import request_limits
 
+    return request_limits
+
+
+@pytest.fixture(autouse=True)
+def _clear_rate_limit_state(request, monkeypatch):
+    """#544: services/request_limits keeps its fallback windows in a
+    process-global dict, so one test's burst of requests would throttle
+    every later test that hits the same route as the same user. Same
+    reasoning as the lru_cache reset below.
+
+    Trov 199: the limiter always claims through Postgres first. The hermetic
+    suite has no database, so every claim here takes the in-memory fallback
+    without the rpc (no extra request on a test's wire, no outage warning);
+    a test that exercises the Postgres store asks for `rate_limit_db`."""
+    from services import request_limits
+
+    if not (_db_opt_in(request) or "rate_limit_db" in request.fixturenames):
+        async def _no_aclaim(*_a, **_k):
+            return None
+
+        monkeypatch.setattr(request_limits, "_claim_db", lambda *_a, **_k: None)
+        monkeypatch.setattr(request_limits, "_aclaim_db", _no_aclaim)
     request_limits._rate_state.clear()
     request_limits.reset_db_state()
     yield

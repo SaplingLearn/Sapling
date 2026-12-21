@@ -209,15 +209,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "the service role. shadow compares a sample of reads; enforce "
             "applies RLS and fails closed.", False,
             kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
-    # #117 (design §5): the per-key rate limiter as a Postgres counter
-    # (`claim_rate_limit()` SQL function) instead of per-process memory, so
-    # two replicas share one budget. Resolved GLOBALLY (user_id=None): the
-    # limiter keys are not always a user. Off = today's in-memory limiter; a
-    # failing DB call falls back to it. Server-only.
-    FlagDef("stateless_rate_limit", ("off", "on"),
-            "Keep rate-limit counters in Postgres so every replica shares one "
-            "budget. Global: per-user rules and rollouts do not apply.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
     # #117 wave 3: the per-process locks (admin account operations,
     # consumed OAuth nonces) also take a Postgres lease
     # (`claim_lease()`, services/pg_lease.py), so they hold across replicas.
