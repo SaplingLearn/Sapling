@@ -372,7 +372,10 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
             </div>
           )}
 
-          <div className="py-0 px-8 flex flex-col gap-2 overflow-y-auto">
+          {/* The rows scroll in a short panel: a region a keyboard can reach and
+              a screen reader can name (WCAG 2.1.1; axe scrollable-region-focusable). */}
+          <div tabIndex={0} role="region" aria-label={n === 1 ? "File to add" : "Files to add"} data-testid="library-upload-rows"
+            className="py-0 px-8 flex flex-col gap-2 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
             {rows.map(r => (
               <FileRow
                 key={r.id}

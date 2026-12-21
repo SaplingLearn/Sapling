@@ -593,6 +593,8 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
                   <StatusBadge status={item.status} />
                   <button
                     data-testid={`upload-modal-file-remove-${idx}`}
+                    aria-label={`Remove ${item.file.name}`}
+                    title="Remove"
                     className="btn btn--ghost btn--sm"
                     disabled={item.status === "uploading"}
                     onClick={() => {
