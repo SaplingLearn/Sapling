@@ -291,19 +291,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "removed accounts stay out. Global: per-user rules and rollouts do "
             "not apply.", True,
             kind="control", owner="andres"),
-    # Sapling MCP (Trov #163/#164, services/mcp/): Claude connects to a
-    # student's Sapling over OAuth and calls tools at /mcp. Off: every /mcp,
-    # /mcp/oauth/*, /.well-known/oauth-* and /api/mcp/* path answers 404, and
-    # the frontend hides the Claude card and the Notes provenance UI.
-    # Per user (targets and rollouts work); the unauthenticated OAuth
-    # endpoints, which know no student yet, are reachable while the flag is on
-    # for ANYONE (`flag_on_for_anyone`), and each step that learns the
-    # student checks the flag for them. Client-visible. Kill switch:
-    # SAPLING_FLAG_MCP_CONNECT=off.
-    FlagDef("mcp_connect", ("off", "on"),
-            "Connect Claude: the Sapling MCP server, its OAuth sign-in and the "
-            "Settings card that manages the connection.", True,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
     # A class's shared RAG pool is keyed on the bare course code, so it spans
     # every term the course has run. On: after the similarity floor,
     # services/rag_service.py asks `chunk_term_affinity()`

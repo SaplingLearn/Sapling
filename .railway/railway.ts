@@ -185,9 +185,6 @@ const FLAG_KILL_SWITCHES = [
   // services/rag_service.py: the embedding cache (#1087). The worker's
   // document.index job embeds chunks, so it reads it.
   "embedding_cache",
-  // services/mcp/: the Sapling MCP (Claude connector), OAuth and /mcp. No job
-  // reads it; shared so the switch reads the same everywhere.
-  "mcp_connect",
   // services/check_item_service.py: the stricter check-item key rule (Trov
   // #174). The worker's check_items.document job drafts items, so it reads it.
   "check_item_corroborated_keys",

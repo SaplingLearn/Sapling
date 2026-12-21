@@ -66,7 +66,7 @@ import { expect, test } from "./support/fixtures";
 import { learningParams } from "./support/params";
 import { showsAnotherItem } from "./support/probe";
 import { holdBuilding } from "./support/quizV2";
-import { forceMcpFlag, markNotesFromClaude, mockMcp } from "./support/mcp";
+import { markNotesFromClaude, mockMcp } from "./support/mcp";
 import { mintStorageState } from "./support/session";
 import { USER_ACTIVE, USER_CAPPED, USER_LOOP, USER_NEW } from "./support/stack";
 import { liveCheck, liveCheckCard, liveProbe, passQuickGuess, sendInComposer, startTopicSession, startTyped } from "./support/tutor";
@@ -359,7 +359,6 @@ test("settings and a profile", async ({ page }) => {
 });
 
 test("connecting Claude: Settings before and after, the consent page and the notes Claude saved", async ({ page, browser }) => {
-  await forceMcpFlag(page);
   const m = await mockMcp(page);
   await page.goto("/settings/connections");
   await expect(page.getByTestId("mcp-server-url")).toBeVisible();

@@ -717,8 +717,7 @@ app.include_router(internal_metrics_router, prefix="/api/internal", dependencies
 # Server-to-server account copy between staging and prod; own bearer token
 # (ACCOUNT_SYNC_INBOUND_TOKEN, unset -> 404), never auth_guard.
 app.include_router(internal_account_sync_router, prefix="/api/internal/account-sync", dependencies=_SVC)
-# Sapling MCP (Trov #163/#164, services/mcp/; all 404 while `mcp_connect` is
-# off). /api/mcp: the session routes (Settings' connection card, the OAuth
+# Sapling MCP (Trov #163/#164, services/mcp/). /api/mcp: the session routes (Settings' connection card, the OAuth
 # authorization endpoint and the consent page's read/decision), user-scoped;
 # the mcp_* tables are service-only and services/mcp/store.py runs as service.
 app.include_router(mcp_router,         prefix="/api/mcp")

@@ -17,6 +17,8 @@
 --   stateless_tutor_sessions   shipped: pending tutor sessions and their
 --                              tombstones always live in
 --                              tutor_pending_sessions.
+--   mcp_connect                shipped: the Sapling MCP (Claude connector)
+--                              is open to every student.
 --
 -- The rules go first (feature_flag_targets also cascades on the flag's key).
 -- Every key here is unregistered, so no resolution changes. Running it again
@@ -27,11 +29,13 @@ DELETE FROM public.feature_flag_targets WHERE flag_key IN (
     'async_db_client',
     'stateless_rate_limit',
     'stateless_locks',
-    'stateless_tutor_sessions'
+    'stateless_tutor_sessions',
+    'mcp_connect'
 );
 DELETE FROM public.feature_flags WHERE key IN (
     'async_db_client',
     'stateless_rate_limit',
     'stateless_locks',
-    'stateless_tutor_sessions'
+    'stateless_tutor_sessions',
+    'mcp_connect'
 );
