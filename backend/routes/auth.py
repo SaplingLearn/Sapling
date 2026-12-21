@@ -74,8 +74,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # #115: user-scoped except `_SVC` endpoints (pre-session OAuth, /pending/*,
-# /test-login; /logout writes users, SELECT-only for students). /me,
-# /local-seed and /realtime-token read only the caller's rows + catalog.
+# /test-login; /logout writes users, SELECT-only for students). /me and
+# /realtime-token read only the caller's rows + catalog. The local-only
+# /local-seed routes are routes/auth_local_seed.py.
 _SVC = [Depends(service_route)]
 
 # Local-dev auto-approve fires ONLY for real local dev, NOT APP_ENV=test (which must
@@ -503,41 +504,6 @@ async def mint_test_session(request: Request):
         path="/",
     )
     return response
-
-
-# ── GET /api/auth/local-seed ──────────────────────────────────────────────────
-
-
-@router.get("/local-seed", include_in_schema=False)
-async def local_seed_status(request: Request):
-    """Where the signed-in account's local sample data stands (#715). LOCAL ONLY.
-
-    On a developer's local stack, services/local_seed_watcher.py copies the
-    rich sample dataset onto each Google account. The post-sign-in routing asks
-    here first: `pending`/`seeding` sends a new account to the hold screen
-    instead of /onboarding, `ready` straight to the dashboard, `failed` (with
-    `error`) offers to continue to onboarding anyway.
-
-    404 — the frontend's cue to keep its normal routing — whenever the watcher
-    would not run (any non-local backend, gated per REQUEST on the same
-    predicate as the seed CLI's guard, checked before the session) and for any
-    account the watcher never seeds: a non-Google fixture account, a missing
-    or soft-deleted one, an ensure_user_exists stub (no google_id). A `pending`
-    answer wakes the watcher so a fresh sign-in waits one seed, not a poll.
-    """
-    from services import local_seed_watcher
-
-    if not local_seed_watcher.watcher_enabled():
-        raise HTTPException(status_code=404, detail="Not Found")
-    user_id = await guard_off_loop(get_session_user_id, request)
-    if not local_seed_watcher.is_oauth_account(user_id):
-        raise HTTPException(status_code=404, detail="Not Found")
-    status = await asyncio.to_thread(local_seed_watcher.status_for, user_id)
-    if status is None:
-        raise HTTPException(status_code=404, detail="Not Found")
-    if status["state"] == "pending":
-        local_seed_watcher.nudge()
-    return status
 
 
 # ── GET /api/auth/realtime-token (RLS step 2e) ────────────────────────────────

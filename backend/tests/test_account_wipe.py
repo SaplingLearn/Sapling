@@ -282,7 +282,7 @@ def test_wipes_the_scope_and_keeps_everything_else(db):
         assert db.of(name, user_id=U) or db.of(name, id=U), name
 
     assert counts == {
-        "enrollments": 2, "documents": 2, "document_folders": 2, "course_chunks": 2,
+        "assignments": 2, "enrollments": 2, "documents": 2, "document_folders": 2, "course_chunks": 2,
         "course_chunk_contributors": 0, "notes": 2, "flashcards": 2, "flashcard_sets": 2,
         "course_concept_exclusions": 2, "tutor_artifacts": 2, "plans": 2,
         "sessions": 2,

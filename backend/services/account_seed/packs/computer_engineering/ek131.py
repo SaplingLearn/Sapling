@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from services.account_seed.schema import (
     Assignment,
+    CardSet,
     Category,
     ChatMessage,
     Concept,
@@ -18,6 +19,7 @@ from services.account_seed.schema import (
     StudyGuide,
     StudyGuideTopic,
     TutorSession,
+    Unit,
 )
 
 # ---------------------------------------------------------------------------
@@ -95,19 +97,19 @@ EK131 = Course(
     ],
     assignments=[
         Assignment(title="Check-off 1: CAD Model of the Base Plate", category="Studio Check-offs",
-                   type="project", due_offset_days=14, points_possible=20, points_earned=20),
+                   type="project", due_in_days=-47, points_possible=20, points_earned=20),
         Assignment(title="Check-off 2: Wire and Test an LED Driver Circuit", category="Studio Check-offs",
-                   type="project", due_offset_days=28, points_possible=20, points_earned=19),
+                   type="project", due_in_days=-33, points_possible=20, points_earned=19),
         Assignment(title="Notebook Review 1", category="Design Notebook", type="homework",
-                   due_offset_days=35, points_possible=15, points_earned=11),
+                   due_in_days=-26, points_possible=15, points_earned=11),
         Assignment(title="Midterm Design Review", category="Studio Check-offs", type="exam",
-                   due_offset_days=49, points_possible=50, points_earned=44, is_midterm=True),
+                   due_in_days=-12, points_possible=50, points_earned=44, is_midterm=True),
         Assignment(title="Check-off 3: 3D-Printed Bracket with a Press Fit", category="Studio Check-offs",
-                   type="project", due_offset_days=70, points_possible=20),
+                   type="project", due_in_days=9, points_possible=20),
         Assignment(title="Notebook Review 2", category="Design Notebook", type="homework",
-                   due_offset_days=84, points_possible=15),
+                   due_in_days=23, points_possible=15),
         Assignment(title="Final Device: Integration and Demo", category="Final Device", type="project",
-                   due_offset_days=98, points_possible=100),
+                   due_in_days=37, points_possible=100),
     ],
     notes=[
         Note(
@@ -269,35 +271,45 @@ EK131 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="On a solderless breadboard, which holes are connected?",
+        Flashcard(concept="Breadboarding and Circuit Wiring", front="On a solderless breadboard, which holes are connected?",
                   back="Groups of five holes on the same side of the center channel share a node; the "
                        "edge rails are each one long node. Nothing crosses the channel unless you wire it."),
-        Flashcard(front="Series resistor for an LED",
+        Flashcard(concept="Breadboarding and Circuit Wiring", front="Series resistor for an LED",
                   back="R = (V_supply - V_forward) / I_target. Red LED on 5 V at 20 mA: "
                        "(5 - 2)/0.020 = 150 ohms."),
-        Flashcard(front="Measuring voltage vs current with a multimeter",
+        Flashcard(concept="Instrumentation and Measurement", front="Measuring voltage vs current with a multimeter",
                   back="Voltage: meter in PARALLEL, across the component. Current: meter in SERIES, "
                        "circuit broken to insert it."),
-        Flashcard(front="Resistor bands brown-black-red",
+        Flashcard(concept="Breadboarding and Circuit Wiring", front="Resistor bands brown-black-red",
                   back="1, 0, then two zeros = 1000 ohms (1 k). First two bands are digits, the third is "
                        "the multiplier."),
-        Flashcard(front="Clearance fit vs interference (press) fit",
+        Flashcard(concept="Tolerances and Fit", front="Clearance fit vs interference (press) fit",
                   back="Clearance: hole larger than shaft, parts slide. Interference: shaft slightly "
                        "larger than the hole, held by friction."),
-        Flashcard(front="Why do printed holes come out undersized?",
+        Flashcard(concept="Prototyping and Fabrication", front="Why do printed holes come out undersized?",
                   back="The plastic shrinks as it cools and the nozzle cuts inside corners, so model a "
                        "hole roughly 0.2-0.4 mm oversize for a sliding fit."),
-        Flashcard(front="What does 10.0 +/- 0.1 mm mean?",
+        Flashcard(concept="Tolerances and Fit", front="What does 10.0 +/- 0.1 mm mean?",
                   back="Any part measuring between 9.9 and 10.1 mm is acceptable. 10.0 is the nominal "
                        "size; 0.1 is the tolerance band."),
-        Flashcard(front="Why triangulate a frame?",
+        Flashcard(concept="Structural Design and Load Paths", front="Why triangulate a frame?",
                   back="A triangle cannot change shape without changing a member's length, so a "
                        "triangulated frame carries load axially instead of bending at the joints."),
-        Flashcard(front="What is a load path?",
+        Flashcard(concept="Structural Design and Load Paths", front="What is a load path?",
                   back="The route a force takes from where it is applied to where it is reacted. Every "
                        "member on that route carries load; members off it are carrying nothing."),
     ],
+    card_sets=[
+        CardSet(name="Press-fit check-off prep", concepts=["Tolerances and Fit", "Prototyping and Fabrication", "Structural Design and Load Paths", "Instrumentation and Measurement", "Breadboarding and Circuit Wiring"],
+                exam="Check-off 3: 3D-Printed Bracket with a Press Fit", days_ago=2),
+    ],
+    units=[
+        Unit(name="Design and making", concepts=["3D Visualization and CAD", "Shop Safety and Hand Tools", "Prototyping and Fabrication", "Tolerances and Fit"]),
+        Unit(name="Circuits and measurement", concepts=["Breadboarding and Circuit Wiring", "Instrumentation and Measurement"]),
+        Unit(name="Systems and teams", concepts=["Structural Design and Load Paths", "Subsystem Integration", "Team Design Process", "Design Documentation"]),
+    ],
     study_guide=StudyGuide(
+        goal="review", depth="deep",
         overview=(
             "The Midterm Design Review is not a written exam — it is a fifteen-minute bench presentation "
             "of your subsystem to the staff. You bring the CAD model, a dimensioned interface drawing, a "
@@ -377,7 +389,7 @@ EK131 = Course(
             correct=[0, 1, 2, 3],
         ),
         QuizAttempt(
-            concept="Tolerances and Fit", difficulty="medium", days_ago=4,
+            concept="Tolerances and Fit", difficulty="medium", days_ago=4, state="abandoned",
             questions=[
                 QuizQuestion(
                     question="In an interference (press) fit, how do the shaft and hole compare?",
@@ -422,6 +434,7 @@ EK131 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=1, ended=True,
         name="Where does the load actually go?",
         topic="Structural Design and Load Paths",
         mode="socratic",

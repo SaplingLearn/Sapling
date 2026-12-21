@@ -316,6 +316,18 @@ def _delete_keys(name: str, keys: list[str], *, key: str = "id",
     return len(keys)
 
 
+def _enrollment_assignments(user_id: str) -> int:
+    """The assignments the enrollments' delete cascades to, counted before it
+    so the wipe's answer matches the review's (`account_summary`)."""
+    ids = _owned_keys("enrollments", user_id)
+    return sum(
+        sum(1 for _ in page_all(table("assignments"), "id",
+                                filters={"enrollment_id": _in_list(ids[i:i + _BATCH])},
+                                order="id"))
+        for i in range(0, len(ids), _BATCH)
+    )
+
+
 def _delete_owned(name: str, user_id: str, key: str = "id") -> int:
     """Delete every row `user_id` owns in `name`; returns the rows deleted.
 
@@ -465,8 +477,9 @@ def _delete_owned_courses(user_id: str, keep: frozenset[str]) -> int:
 def wipe_account_data(user_id: str, *, keep_courses: Iterable[str] = ()) -> dict[str, int]:
     """Delete `user_id`'s account data and reset its counters; keep the account.
 
-    Returns rows deleted per table (directly issued deletes only; FK cascades
-    such as assignments or messages are not counted). Raises `ValueError` for
+    Returns rows deleted per table (directly issued deletes, plus the
+    assignments the enrollments cascade to; other FK cascades such as
+    messages are not counted). Raises `ValueError` for
     a blank id and `AccountWipeIncomplete` when a chunk withdrawal failed.
     ``keep_courses``: owned courses (`courses.owner_user_id`) the wipe leaves
     standing (the account copy's import, which resolved them already).
@@ -479,6 +492,7 @@ def wipe_account_data(user_id: str, *, keep_courses: Iterable[str] = ()) -> dict
     # dependants (gradebook, assignments, gradescope links, topic checklists)
     # all cascade from it. syllabus_doc_id → documents is SET NULL, so this
     # order also never leaves an enrollment pointing at a deleted document.
+    counts["assignments"] = _enrollment_assignments(user_id)
     counts["enrollments"] = _delete_owned("enrollments", user_id)
     counts.update(_wipe_documents(user_id))
     counts.update(_erase_loop_records(user_id))

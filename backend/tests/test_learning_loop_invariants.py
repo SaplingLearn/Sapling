@@ -38,8 +38,18 @@ PURE_MODULES = (
     "item_keys.py",  # A124: the blind solve compared with the key (answers in, decisions out)
     "item_audit.py",  # A124: the stratified audit sample and the Wilson key-error rate
     "stem_match.py",  # A125: does a text quote a posed item's stem (texts in, hashes out)
+    "tex_plain.py",  # A173: LaTeX read as the plain math it renders as (text in, text + spans out)
+    "leak_views.py",  # A173: how the leak detector's views read a text and a key (texts in, readings out)
+    "leak_answer.py",  # A34/A173: the leak detector's final-answer rule and its notations (text in, spans out)
+    "leak_option.py",  # A38: the leak detector's option rule (text in, spans out)
+    "leak_served.py",  # A101/A173: the leak detector's served-mode text preparation (texts in, tokens out)
+    "tex_tables.py",  # A173: the tables tex_plain reads (data only)
+    "tex_spans.py",  # A173: a text's math spans, paired as remark-math pairs them (text in, spans out)
     "item_stats.py",  # A131: classical item analysis of the journal (rows in, statistics out)
     "quiz_evidence.py",  # A132: the quiz's stated confidence and lint gate (values in, decisions out)
+    # A165 (quiz v2 §19.2.3): which quiz FORMATS a student is good at,
+    # from the journal's surface_type (rows in, per-format numbers out).
+    "format_profile.py",
     # A169 (quiz v2 §8.4): the mastery number the quiz shows (learner
     # state in, a number out).
     "shown_mastery.py",

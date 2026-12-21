@@ -526,8 +526,7 @@ def _commit(
         }
     changes = commit_evidence(mapped)
     if changes is None:
-        # Nothing was written (the learning system is off, or the mapping
-        # held no observation): mastery did not move, so it is not said to.
+        # Nothing was written: mastery did not move, so it is not said to.
         return {"moved": False, "unmoved_reason": None, "concepts": []}
     return {"moved": True, "unmoved_reason": None, "concepts": changes}
 
@@ -748,7 +747,7 @@ _LEDGER_REASON = {
 
 def report(item_id: str, *, user_id: str, reason: str, note: str | None = None,
            void_evidence=None, record_report=None) -> dict:
-    """Exclude this item from mastery and record why.
+    """Record a student's report of this item, and say what it changed.
 
     Three things happen, and the order matters.
 
@@ -758,12 +757,10 @@ def report(item_id: str, *, user_id: str, reason: str, note: str | None = None,
     a bad question belong in the existing feedback surface, which is
     encrypted.
 
-    Then the evidence this student already earned on the item is VOIDED
-    (§19.4 row 4) — appended as a void row, never deleted, and the belief
-    recomputed from the non-void journal. Until this existed, the response
-    said `excluded_from_mastery: True` and nothing was excluded: a student
-    who told us the answer key was wrong kept the mastery that wrong key
-    had moved.
+    Then a void of the evidence already earned is ATTEMPTED (§19.4 row 4).
+    Today it is refused for every quiz item: the one void there is (A123)
+    needs a staff `retired` row, which a quiz item never has. So the answer
+    KEEPS the mastery it moved, and `excluded_from_mastery` says so.
 
     Then the report joins the loop's own ledger (§19.2.6), which counts
     DISTINCT reporters and quarantines the question at two. A quiz item's
@@ -785,15 +782,17 @@ def report(item_id: str, *, user_id: str, reason: str, note: str | None = None,
 
     question_hash = str(found.get("question_hash") or "")
     voided = False
+    void_refused = False
     if void_evidence is not None and question_hash:
         # Best effort, and deliberately after the event: a void that fails
         # must not swallow the report. The item is already excluded from
         # everything served NEXT; this is about what it already moved.
         try:
             voided = bool(void_evidence(question_hash))
-        except Exception:  # noqa: BLE001 - the report is the thing to keep
-            logger.warning("quiz_v2: could not void evidence for %s", item_id,
-                           exc_info=True)
+        except Exception as exc:  # noqa: BLE001 - the report is the thing to keep
+            void_refused = True
+            logger.error("quiz_v2: evidence NOT voided for reported item %s (%s): its answer "
+                         "still counts toward mastery", item_id, type(exc).__name__, exc_info=True)
 
     quarantined = False
     if record_report is not None and question_hash:
@@ -806,7 +805,8 @@ def report(item_id: str, *, user_id: str, reason: str, note: str | None = None,
 
     return {
         "reported": True,
-        "excluded_from_mastery": True,
+        # Never claimed when a void was attempted and did not happen.
+        "excluded_from_mastery": not void_refused,
         "reason": reason,
         # What actually happened, rather than what was intended: the summary
         # shows this, and a mastery bar that did not move needs explaining.

@@ -29,8 +29,21 @@ permissions:
 
 jobs:
   integration:
+    # Two legs in parallel, each with its own stack: the plain suite (every PR
+    # and push) and the same suite under `db_user_scope=enforce` (pushes to main
+    # and manual dispatch only; why below, at the test step). Until 2026-12-15
+    # both ran back to back in ONE job under one 30-minute budget; the plain run
+    # grew from ~13 to ~23 minutes, so the enforce run was cancelled mid-suite
+    # on every push to main (runs 49188914830, 49533967296, 49643042234) and
+    # the lane went red having found nothing. The plain leg keeps the job's old
+    # check name, `integration`.
+    name: ${{ matrix.scope == 'enforce' && 'integration (db_user_scope=enforce)' || 'integration' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        scope: ${{ fromJSON(github.event_name == 'pull_request' && '["off"]' || '["off","enforce"]') }}
     defaults:
       run:
         working-directory: backend
@@ -110,36 +123,35 @@ jobs:
       # so nothing here can trip UnregisteredHandlerError. `.env.local.example`
       # (copied to .env above) defines neither variable, so the integration
       # conftest's load_dotenv(override=True) cannot clobber them.
+      #
+      # #115 (RLS step 2, finding H5): the `enforce` leg runs the same lane with
+      # every request as the student under `db_user_scope=enforce`, so a missing
+      # policy or grant, or a code path that needs the service role and is not
+      # marked, fails here instead of 503/404-ing students after the flag moves
+      # in production. The env override beats any stored flag config
+      # (services/feature_flags.py::explain), and the integration conftest
+      # supplies the local stack's public signing + anon keys. The `off` leg
+      # sets the variable EMPTY, which feature_flags reads as unset, so it runs
+      # exactly as the lane always has.
+      #
+      # The enforce leg runs on pushes to main and on a manual dispatch (run
+      # this workflow on a PR branch that touches routes, policies or grants),
+      # NOT on every PR push: Actions minutes are billed, the plain leg already
+      # gates every PR, and `enforce` is not the production default, so a
+      # regression it catches surfaces on main before the flag can move.
+      # The cross-user matrix is left out of it because it already parametrizes
+      # itself over off AND enforce in the plain leg.
+      # test_db_user_scope_lane_db.py fails the enforce leg if the override
+      # stops reaching the app or the local PostgREST rejects the minted token,
+      # so it cannot silently degrade into a second `off` run.
+      #
+      # --durations lists the slowest tests in the log: the lane's run time is
+      # what broke it, so the next person can see where it goes.
       - name: Run integration tests
         env:
           SAPLING_MODEL_MODE: function
           SAPLING_FUNCTION_HANDLERS: agents.function_handlers_e2e
-        run: RUN_INTEGRATION=1 python -m pytest -m integration -q
-      # #115 (RLS step 2, finding H5): the same lane again with every request
-      # running as the student under `db_user_scope=enforce`, so a missing
-      # policy or grant, or a code path that needs the service role and is not
-      # marked, fails a PR here instead of 503/404-ing students after the flag
-      # moves in production. The env override beats any stored flag config
-      # (services/feature_flags.py::explain), and the integration conftest
-      # supplies the local stack's public signing + anon keys.
-      #
-      # Why here: this job already has the stack up, and the rerun costs
-      # minutes. It runs on pushes to main and on a manual dispatch (run this
-      # workflow on a PR branch that touches routes, policies or grants), NOT
-      # on every PR push: Actions minutes are billed, the plain run above
-      # already gates every PR, and `enforce` is not the production default,
-      # so a regression it catches surfaces on main before the flag can move.
-      # The cross-user matrix is left out because it
-      # already parametrizes itself over off AND enforce in the step above.
-      # test_db_user_scope_lane_db.py fails this step if the override stops
-      # reaching the app or the local PostgREST rejects the minted token, so
-      # it cannot silently degrade into a second `off` run.
-      - name: Run integration tests under db_user_scope=enforce
-        if: github.event_name != 'pull_request'
-        env:
-          SAPLING_MODEL_MODE: function
-          SAPLING_FUNCTION_HANDLERS: agents.function_handlers_e2e
-          SAPLING_FLAG_DB_USER_SCOPE: enforce
+          SAPLING_FLAG_DB_USER_SCOPE: ${{ matrix.scope == 'enforce' && 'enforce' || '' }}
         run: >-
-          RUN_INTEGRATION=1 python -m pytest -m integration -q
-          --ignore=tests/integration/test_cross_user_matrix_db.py
+          RUN_INTEGRATION=1 python -m pytest -m integration -q --durations=20
+          ${{ matrix.scope == 'enforce' && '--ignore=tests/integration/test_cross_user_matrix_db.py' || '' }}

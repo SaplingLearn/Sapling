@@ -43,6 +43,7 @@ from services.encryption import (
     encrypt_if_present,
     encrypt_json,
 )
+from services.quiz_v2.shared.identity import display_stem
 
 logger = logging.getLogger(__name__)
 
@@ -506,9 +507,8 @@ def recent_questions(
             qhash = str(row["question_hash"])
             if len(kept) >= per_concept or any(qhash == h for h, _ in kept):
                 continue
-            payload = decrypt_json_column(
-                row.get("payload_json"), bind=_bind(ITEMS, "payload_json", row)) or {}
-            kept.append((qhash, str(payload.get("prompt") or "").strip()))
+            payload = decrypt_json_column(row.get("payload_json"), bind=_bind(ITEMS, "payload_json", row))
+            kept.append((qhash, display_stem(payload or {})))
     return found
 
 

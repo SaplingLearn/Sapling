@@ -84,6 +84,12 @@ from services.documents.errors import OriginalBlocked
 from services.documents.intake import NOTHING, OriginalIntake, take_original_sync
 from services.documents.page_count import page_count_of
 from services.documents_read import saved_document
+from services.document_upload_stages import (  # noqa: F401  (re-export)
+    _ORDER, _RANK, _RUNNING, CLASSIFYING, DONE, ERR_ABANDONED, ERR_AGENT, ERR_BLOCKED,
+    ERR_BUDGET, ERR_EXTRACT, ERR_NO_FILE, ERR_PERSIST, ERR_UNREADABLE, ERR_WORKER,
+    EXTRACTING, EXTRACTING_CONCEPTS, FAILED, INLINE, MERGING, QUEUED, SAVING, TERMINAL,
+    TIMEOUT_MESSAGE, _stage_events, events_between,
+)
 from services.encryption import bind, decrypt_bytes, decrypt_json, encrypt_bytes, encrypt_json
 from services.feature_flags import flag_on
 from services.llm_budget import budget_error_in
@@ -123,40 +129,6 @@ _LEASE_SECONDS = float(os.getenv("JOBS_LEASE_SECONDS", str(jobs.DEFAULT_LEASE_SE
 #: instead of spending a queue attempt on `UploadBusy`.
 _TAKEOVER_WAIT_MAX_SECONDS = _LEASE_SECONDS / 3
 _sleep = time.sleep  # patched in tests
-
-QUEUED = "queued"
-EXTRACTING = "extracting"
-CLASSIFYING = "classifying"
-EXTRACTING_CONCEPTS = "extracting_concepts"
-MERGING = "merging"
-SAVING = "saving"
-DONE = "done"
-FAILED = "failed"
-INLINE = "inline"
-
-#: Stages in the order the worker passes them; the stream emits each one's
-#: events once, in this order, however many it skipped between two polls.
-_ORDER = (QUEUED, EXTRACTING, CLASSIFYING, EXTRACTING_CONCEPTS, MERGING, SAVING, DONE)
-_RANK = {s: i for i, s in enumerate(_ORDER)}
-_RUNNING = frozenset({EXTRACTING, CLASSIFYING, EXTRACTING_CONCEPTS, MERGING, SAVING})
-#: Stages the WORKER never runs from. For a watcher `inline` is not an end:
-#: it means "a request runs it", and that request records done/failed.
-TERMINAL = frozenset({DONE, FAILED, INLINE})
-
-#: error_code values (fixed codes; never an exception message — plaintext).
-ERR_UNREADABLE = "unreadable"
-ERR_EXTRACT = "extract_failed"
-ERR_AGENT = "agent_failed"
-ERR_PERSIST = "persist_failed"
-ERR_WORKER = "worker_failed"
-ERR_NO_FILE = "file_missing"
-ERR_ABANDONED = "abandoned"
-#: #119: the per-user LLM budget refused the upload's model work (agents or
-#: vision OCR). The stream says when it resets; /upload/sync answers 429.
-ERR_BUDGET = "llm_budget"
-#: #1087: the bytes are on the takedown blocklist (document_blob_blocks);
-#: /upload/sync answers 451, the stream says why.
-ERR_BLOCKED = "blocked"
 
 _STATUS_COLUMNS = "id,user_id,request_id,stage,progress,error_code,document_id,job_id,updated_at"
 #: The staged-job machinery (services/staged_jobs.py): the owner tokens live
@@ -635,54 +607,6 @@ def _error_message(code: str | None) -> str:
         ERR_PERSIST: "The document was processed but could not be saved. "
                      "Please try uploading it again.",
     }.get(code or "", "Document processing failed. Please try again.")
-
-
-TIMEOUT_MESSAGE = (
-    "This document is taking longer than usual to process. It will appear in "
-    "your library when it finishes."
-)
-
-
-def _stage_events(stage: str, progress: dict) -> list[SaplingEvent]:
-    """The progress events the inline pipeline emits on entering `stage`:
-    the worker records each pipeline step as a stage, and the events come
-    from the same vocabulary the streaming route uses (document_pipeline)."""
-    from services import document_pipeline as dp
-
-    p = progress or {}
-    if stage == EXTRACTING:
-        return [dp.extracting_text_event()]
-    if stage == CLASSIFYING:
-        return [dp.extracted_text_event(int(p.get("char_count") or 0)),
-                *dp.step_events(dp.PipelineStep(dp.CLASSIFY))]
-    if stage == EXTRACTING_CONCEPTS:
-        return dp.step_events(dp.PipelineStep(
-            dp.CLASSIFIED, category=p.get("category") or "other",
-            is_syllabus=bool(p.get("is_syllabus"))))
-    if stage == MERGING:
-        return dp.step_events(dp.PipelineStep(
-            dp.EXTRACTED, concept_count=int(p.get("concept_count") or 0)))
-    if stage == SAVING:
-        return dp.step_events(dp.PipelineStep(dp.MERGED, merged=int(p.get("merged_count") or 0)))
-    return []
-
-
-def events_between(prev_rank: int, row: dict) -> tuple[list[SaplingEvent], int]:
-    """Every stage's events from just after `prev_rank` up to the row's stage
-    (inclusive), and the new rank. Terminal stages emit nothing here, and
-    neither does an ADOPTED outcome (a document an earlier attempt or another
-    request saved): nothing ran for this watcher to report, so it gets the
-    replay's result + done only — as the inline idempotent replay does —
-    never "Extracted 0 chars"."""
-    stage = row.get("stage")
-    rank = _RANK.get(stage, prev_rank)
-    progress = row.get("progress") or {}
-    if progress.get("adopted"):
-        return [], max(prev_rank, rank)
-    out: list[SaplingEvent] = []
-    for r in range(prev_rank + 1, min(rank, _RANK[SAVING]) + 1):
-        out.extend(_stage_events(_ORDER[r], progress))
-    return out, max(prev_rank, rank)
 
 
 async def _result_payload(upload_id: str, row: dict) -> dict:

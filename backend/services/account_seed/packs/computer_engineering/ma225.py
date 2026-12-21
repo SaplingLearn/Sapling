@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from services.account_seed.schema import (
     Assignment,
+    CardSet,
     Category,
     ChatMessage,
     Concept,
@@ -18,6 +19,7 @@ from services.account_seed.schema import (
     StudyGuide,
     StudyGuideTopic,
     TutorSession,
+    Unit,
 )
 
 # ---------------------------------------------------------------------------
@@ -98,21 +100,21 @@ MA225 = Course(
     ],
     assignments=[
         Assignment(title="HW 1: Vectors, Lines and Planes", category="Homework", type="homework",
-                   due_offset_days=9, points_possible=25, points_earned=25),
+                   due_in_days=-34, points_possible=25, points_earned=25),
         Assignment(title="HW 3: Partial Derivatives and the Chain Rule", category="Homework",
-                   type="homework", due_offset_days=28, points_possible=25, points_earned=23),
+                   type="homework", due_in_days=-15, points_possible=25, points_earned=23),
         Assignment(title="Quiz 2: Gradients and Directional Derivatives", category="Discussion Quizzes",
-                   type="quiz", due_offset_days=37, points_possible=20, points_earned=17),
+                   type="quiz", due_in_days=-6, points_possible=20, points_earned=17),
         Assignment(title="Midterm Exam 1", category="Midterm Exams", type="exam",
-                   due_offset_days=49, points_possible=100, points_earned=88, is_midterm=True),
+                   due_in_days=6, points_possible=100, is_midterm=True),
         Assignment(title="HW 6: Double Integrals over General Regions", category="Homework",
-                   type="homework", due_offset_days=63, points_possible=25, points_earned=20),
+                   type="homework", due_in_days=20, points_possible=25),
         Assignment(title="Quiz 4: Cylindrical and Spherical Coordinates", category="Discussion Quizzes",
-                   type="quiz", due_offset_days=75, points_possible=20),
+                   type="quiz", due_in_days=32, points_possible=20),
         Assignment(title="Midterm Exam 2", category="Midterm Exams", type="exam",
-                   due_offset_days=88, points_possible=100),
+                   due_in_days=45, points_possible=100),
         Assignment(title="Final Exam", category="Final Exam", type="exam",
-                   due_offset_days=110, points_possible=150),
+                   due_in_days=67, points_possible=150),
     ],
     notes=[
         Note(
@@ -268,34 +270,46 @@ MA225 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Directional derivative of f along a direction v",
+        Flashcard(concept="Directional Derivatives", front="Directional derivative of f along a direction v",
                   back="D_u f = grad f . u where u = v/|v|. Normalise v first — forgetting to is the "
                        "classic factor-of-|v| error."),
-        Flashcard(front="In what direction does f increase fastest, and how fast?",
+        Flashcard(concept="The Gradient", front="In what direction does f increase fastest, and how fast?",
                   back="Along grad f, at rate |grad f|. The fastest decrease is along -grad f."),
-        Flashcard(front="Why is the gradient perpendicular to a level curve?",
+        Flashcard(concept="The Gradient", front="Why is the gradient perpendicular to a level curve?",
                   back="Along a level curve f is constant, so D_u f = 0, so grad f . u = 0 — the gradient "
                        "is normal to the direction of travel."),
-        Flashcard(front="Second-derivative test: the discriminant D",
+        Flashcard(concept="Multivariate Minimization", front="Second-derivative test: the discriminant D",
                   back="D = f_xx f_yy - (f_xy)^2. D > 0 with f_xx > 0 is a minimum, D > 0 with f_xx < 0 is "
                        "a maximum, D < 0 is a saddle, D = 0 is inconclusive."),
-        Flashcard(front="Volume element in cylindrical coordinates",
+        Flashcard(concept="Cylindrical and Spherical Coordinates", front="Volume element in cylindrical coordinates",
                   back="dV = r dr dtheta dz. The factor r is the Jacobian, and it is not optional."),
-        Flashcard(front="Volume element in spherical coordinates",
+        Flashcard(concept="Cylindrical and Spherical Coordinates", front="Volume element in spherical coordinates",
                   back="dV = rho^2 sin(phi) drho dphi dtheta, with phi measured from the positive z-axis."),
-        Flashcard(front="Spherical conversion formulas",
+        Flashcard(concept="Cylindrical and Spherical Coordinates", front="Spherical conversion formulas",
                   back="x = rho sin(phi) cos(theta), y = rho sin(phi) sin(theta), z = rho cos(phi). "
                        "The z-component uses the COSINE of phi."),
-        Flashcard(front="When is a vector field F conservative?",
+        Flashcard(concept="Scalar and Vector Fields", front="When is a vector field F conservative?",
                   back="When F = grad f for some scalar potential f. Then line integrals are path "
                        "independent and curl F = 0; on a simply connected domain the converse holds too."),
-        Flashcard(front="Lagrange multipliers",
+        Flashcard(concept="Multivariate Minimization", front="Lagrange multipliers",
                   back="To extremise f subject to g = k, solve grad f = lambda grad g alongside g = k."),
-        Flashcard(front="Stokes's theorem",
+        Flashcard(concept="Stokes's Theorem", front="Stokes's theorem",
                   back="The circulation of F around a closed curve C equals the flux of curl F through any "
                        "surface S bounded by C. Green's theorem is the flat, two-dimensional case."),
     ],
+    card_sets=[
+        CardSet(name="Midterm Exam 1 review", concepts=["Directional Derivatives", "Multivariate Minimization", "The Gradient"],
+                exam="Midterm Exam 1", days_ago=2),
+        CardSet(name="Weak spots", concepts=["Stokes's Theorem", "Scalar and Vector Fields", "Cylindrical and Spherical Coordinates"],
+                only_due=True, shuffle=False, days_ago=6),
+    ],
+    units=[
+        Unit(name="Vectors and derivatives", concepts=["Vectors, Lines and Planes", "Partial Derivatives", "Directional Derivatives", "The Gradient", "Multivariate Minimization"]),
+        Unit(name="Integration", concepts=["Multiple Integration", "Cylindrical and Spherical Coordinates"]),
+        Unit(name="Vector calculus", concepts=["Scalar and Vector Fields", "Potentials", "Stokes's Theorem"]),
+    ],
     study_guide=StudyGuide(
+        goal="exam_prep", depth="standard",
         overview=(
             "Midterm Exam 1 covers weeks 1-7: the geometry of space, partial derivatives, and everything "
             "built on the gradient up to the second-derivative test. No calculators. The gradient block is "
@@ -400,7 +414,7 @@ MA225 = Course(
             correct=[0, 1, 2],
         ),
         QuizAttempt(
-            concept="Cylindrical and Spherical Coordinates", difficulty="hard", days_ago=5,
+            concept="Cylindrical and Spherical Coordinates", difficulty="hard", days_ago=0, state="open",
             questions=[
                 QuizQuestion(
                     question="In spherical coordinates, what is the volume element dV?",
@@ -444,6 +458,7 @@ MA225 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=0, ended=False,
         name="Why the gradient is perpendicular to level curves",
         topic="The Gradient",
         mode="socratic",

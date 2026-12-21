@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from services.account_seed.schema import (
     Assignment,
+    CardSet,
     Category,
     ChatMessage,
     Concept,
@@ -18,6 +19,7 @@ from services.account_seed.schema import (
     StudyGuide,
     StudyGuideTopic,
     TutorSession,
+    Unit,
 )
 
 # ---------------------------------------------------------------------------
@@ -96,21 +98,21 @@ SI480 = Course(
     ],
     assignments=[
         Assignment(title="Case Write-up 1: Finding and Screening Ideas", category="Case Write-ups",
-                   type="homework", due_offset_days=12, points_possible=30, points_earned=28),
+                   type="homework", due_in_days=-61, points_possible=30, points_earned=28),
         Assignment(title="Customer Discovery: Ten Interviews and Findings", category="Team Venture Project",
-                   type="project", due_offset_days=26, points_possible=40, points_earned=37),
+                   type="project", due_in_days=-47, points_possible=40, points_earned=37),
         Assignment(title="Business Model Canvas Presentation", category="Team Venture Project",
-                   type="project", due_offset_days=40, points_possible=50, points_earned=46),
+                   type="project", due_in_days=-33, points_possible=50, points_earned=46),
         Assignment(title="Midterm Exam", category="Exams", type="exam",
-                   due_offset_days=54, points_possible=100, points_earned=79, is_midterm=True),
+                   due_in_days=-19, points_possible=100, points_earned=79, is_midterm=True),
         Assignment(title="Case Write-up 2: Reading a Startup's Financials", category="Case Write-ups",
-                   type="homework", due_offset_days=68, points_possible=30, points_earned=20),
+                   type="homework", due_in_days=-5, points_possible=30, points_earned=20),
         Assignment(title="Pricing and Go-to-Market Memo", category="Team Venture Project",
-                   type="homework", due_offset_days=82, points_possible=30),
+                   type="homework", due_in_days=9, points_possible=30),
         Assignment(title="Final Venture Pitch", category="Team Venture Project", type="project",
-                   due_offset_days=96, points_possible=100),
+                   due_in_days=23, points_possible=100),
         Assignment(title="Final Exam", category="Exams", type="exam",
-                   due_offset_days=109, points_possible=100),
+                   due_in_days=36, points_possible=100),
     ],
     notes=[
         Note(
@@ -274,35 +276,45 @@ SI480 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="The three financial statements, and what each answers",
+        Flashcard(concept="Business Financial Statements", front="The three financial statements, and what each answers",
                   back="Balance sheet: what is owned and owed at an instant. Income statement: profit "
                        "over a period. Cash flow statement: cash in and out over a period."),
-        Flashcard(front="The accounting equation",
+        Flashcard(concept="Business Financial Statements", front="The accounting equation",
                   back="Assets = Liabilities + Shareholders' Equity. It holds on the balance sheet at "
                        "every instant."),
-        Flashcard(front="How can a profitable company run out of cash?",
+        Flashcard(concept="Business Financial Statements", front="How can a profitable company run out of cash?",
                   back="Revenue is booked when earned, not collected. Receivables and inventory tie up "
                        "cash while the income statement already shows the profit."),
-        Flashcard(front="Gross margin",
+        Flashcard(concept="Unit Economics", front="Gross margin",
                   back="(Revenue - COGS) / Revenue. It says whether the product can pay for the company "
                        "around it — the reason software and hardware ventures need different plans."),
-        Flashcard(front="Three screens for a good opportunity",
+        Flashcard(concept="Evaluating an Opportunity", front="Three screens for a good opportunity",
                   back="The problem is painful, it is frequent, and whoever has it holds a budget. "
                        "Failing any one of the three usually sinks the idea."),
-        Flashcard(front="Why not pitch during a discovery interview?",
+        Flashcard(concept="Customer Discovery", front="Why not pitch during a discovery interview?",
                   back="People agree politely with hypotheticals. Ask what they did last time the "
                        "problem came up and what it cost them — past behaviour, not predicted behaviour."),
-        Flashcard(front="Pre-money versus post-money valuation",
+        Flashcard(concept="Venture Capital and Fundraising", front="Pre-money versus post-money valuation",
                   back="Pre-money is the company's value before the new investment; post-money is "
                        "pre-money plus the amount raised. Investor ownership = raise / post-money."),
-        Flashcard(front="What is dilution?",
+        Flashcard(concept="Cap Tables and Equity", front="What is dilution?",
                   back="Issuing new shares means existing shareholders own a smaller percentage of a "
                        "company that is, if the round went well, worth more in total."),
-        Flashcard(front="SAFE or convertible note versus a priced round",
+        Flashcard(concept="Venture Capital and Fundraising", front="SAFE or convertible note versus a priced round",
                   back="It defers setting a valuation until a later priced round, converting then — "
                        "faster and cheaper to paper, at the cost of uncertain final ownership."),
     ],
+    card_sets=[
+        CardSet(name="Final Exam review", concepts=["Cap Tables and Equity", "Venture Capital and Fundraising", "Business Financial Statements", "Unit Economics", "Customer Discovery"],
+                exam="Final Exam", days_ago=2),
+    ],
+    units=[
+        Unit(name="Opportunities", concepts=["Finding Business Ideas", "Evaluating an Opportunity", "Customer Discovery"]),
+        Unit(name="Building the business", concepts=["Business Model Design", "Pricing and Go-to-Market", "The Role of Engineering in a Business", "Unit Economics"]),
+        Unit(name="Money", concepts=["Business Financial Statements", "Venture Capital and Fundraising", "Cap Tables and Equity"]),
+    ],
     study_guide=StudyGuide(
+        goal="review", depth="standard",
         overview=(
             "The Midterm covers weeks 1-7: where ideas come from, screening them, customer discovery, "
             "the business model canvas, and pricing and go-to-market. Financial statements and venture "
@@ -478,6 +490,7 @@ SI480 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=2, ended=True,
         name="Why the profitable company in Case 2 was running out of money",
         topic="Business Financial Statements",
         mode="expository",

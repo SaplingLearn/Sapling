@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from services.account_seed.schema import (
     Assignment,
+    CardSet,
     Category,
     ChatMessage,
     Concept,
@@ -18,6 +19,7 @@ from services.account_seed.schema import (
     StudyGuide,
     StudyGuideTopic,
     TutorSession,
+    Unit,
 )
 
 # ---------------------------------------------------------------------------
@@ -98,21 +100,21 @@ CH131 = Course(
     ],
     assignments=[
         Assignment(title="Problem Set 2: Stoichiometry and Limiting Reagents", category="Problem Sets",
-                   type="homework", due_offset_days=16, points_possible=30, points_earned=29),
+                   type="homework", due_in_days=-54, points_possible=30, points_earned=29),
         Assignment(title="Lab 2: Solution Preparation and Dilution", category="Laboratory",
-                   type="project", due_offset_days=23, points_possible=25, points_earned=23),
+                   type="project", due_in_days=-47, points_possible=25, points_earned=23),
         Assignment(title="Lecture Exam 1", category="Lecture Exams", type="exam",
-                   due_offset_days=37, points_possible=100, points_earned=86, is_midterm=True),
+                   due_in_days=-33, points_possible=100, points_earned=86, is_midterm=True),
         Assignment(title="Problem Set 5: Gas Laws and Intermolecular Forces", category="Problem Sets",
-                   type="homework", due_offset_days=51, points_possible=30, points_earned=25),
+                   type="homework", due_in_days=-19, points_possible=30, points_earned=25),
         Assignment(title="Lab 5: Acid-Base Titration", category="Laboratory", type="project",
-                   due_offset_days=65, points_possible=25, points_earned=21),
+                   due_in_days=-5, points_possible=25, points_earned=21),
         Assignment(title="Lecture Exam 2", category="Lecture Exams", type="exam",
-                   due_offset_days=79, points_possible=100),
+                   due_in_days=9, points_possible=100),
         Assignment(title="Lab 8: Electrochemical Cells and the Voltmeter", category="Laboratory",
-                   type="project", due_offset_days=93, points_possible=25),
+                   type="project", due_in_days=23, points_possible=25),
         Assignment(title="Final Exam", category="Final Exam", type="exam",
-                   due_offset_days=108, points_possible=150),
+                   due_in_days=38, points_possible=150),
     ],
     notes=[
         Note(
@@ -281,37 +283,47 @@ CH131 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="How do you find the limiting reagent?",
+        Flashcard(concept="Stoichiometry", front="How do you find the limiting reagent?",
                   back="Convert each reactant to moles, divide by its coefficient, and the smallest "
                        "quotient is the limiting reagent. Comparing raw masses is the classic trap."),
-        Flashcard(front="Equilibrium constant for N2 + 3 H2 <-> 2 NH3",
+        Flashcard(concept="Chemical Equilibrium", front="Equilibrium constant for N2 + 3 H2 <-> 2 NH3",
                   back="K = [NH3]^2 / ([N2][H2]^3). Products over reactants, each raised to its "
                        "coefficient; pure solids and liquids are omitted."),
-        Flashcard(front="Where do stoichiometric coefficients appear in an ICE table?",
+        Flashcard(concept="Chemical Equilibrium", front="Where do stoichiometric coefficients appear in an ICE table?",
                   back="Only in the Change row, as multipliers of x (-x, -3x, +2x). The Initial and "
                        "Equilibrium rows carry plain concentrations."),
-        Flashcard(front="Q versus K",
+        Flashcard(concept="Chemical Equilibrium", front="Q versus K",
                   back="Q uses current concentrations in the K expression. Q < K shifts right, Q > K "
                        "shifts left, Q = K means equilibrium."),
-        Flashcard(front="What is the only change that alters K itself?",
+        Flashcard(concept="Chemical Equilibrium", front="What is the only change that alters K itself?",
                   back="Temperature. Concentration and pressure changes shift the position of "
                        "equilibrium; a catalyst only changes how fast it is reached."),
-        Flashcard(front="pH of 0.010 M HCl",
+        Flashcard(concept="Acids and Bases", front="pH of 0.010 M HCl",
                   back="HCl is a strong acid, so [H+] = 0.010 M and pH = -log(0.010) = 2.00."),
-        Flashcard(front="Henderson-Hasselbalch equation",
+        Flashcard(concept="Acids and Bases", front="Henderson-Hasselbalch equation",
                   back="pH = pKa + log([A-]/[HA]). When the conjugate base and weak acid are equal in "
                        "concentration, pH = pKa."),
-        Flashcard(front="Sign of delta G and spontaneity",
+        Flashcard(concept="Chemical Thermodynamics", front="Sign of delta G and spontaneity",
                   back="delta G = delta H - T delta S. Negative delta G means spontaneous as written; "
                        "zero means the system is at equilibrium."),
-        Flashcard(front="Oxidation versus reduction",
+        Flashcard(concept="Electrochemistry", front="Oxidation versus reduction",
                   back="Oxidation is loss of electrons and happens at the anode; reduction is gain of "
                        "electrons and happens at the cathode."),
-        Flashcard(front="Why rinse a burette with titrant, not water?",
+        Flashcard(concept="Titrations and Lab Technique", front="Why rinse a burette with titrant, not water?",
                   back="A film of distilled water dilutes the titrant, so every delivered volume is "
                        "weaker than assumed. Rinsing the flask with water is harmless by comparison."),
     ],
+    card_sets=[
+        CardSet(name="Lecture Exam 2 review", concepts=["Electrochemistry", "Chemical Thermodynamics", "Acids and Bases", "Chemical Equilibrium", "Titrations and Lab Technique"],
+                exam="Lecture Exam 2", days_ago=2),
+    ],
+    units=[
+        Unit(name="Matter and bonding", concepts=["Atomic and Molecular Structure", "Theories of Bonding", "Gases, Liquids and Solids"]),
+        Unit(name="Reactions in solution", concepts=["Stoichiometry", "Properties of Solutions", "Titrations and Lab Technique"]),
+        Unit(name="Equilibrium and energy", concepts=["Chemical Equilibrium", "Acids and Bases", "Chemical Thermodynamics", "Electrochemistry"]),
+    ],
     study_guide=StudyGuide(
+        goal="practice", depth="cram",
         overview=(
             "Lecture Exam 1 covers weeks 1-6: stoichiometry, aqueous reactions and solution "
             "concentration, atomic structure and periodic trends, Lewis structures and VSEPR, and the "
@@ -469,6 +481,7 @@ CH131 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=3, ended=True,
         name="Le Chatelier without memorising the cases",
         topic="Chemical Equilibrium",
         mode="expository",

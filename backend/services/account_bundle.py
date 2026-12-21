@@ -84,8 +84,6 @@ imported XP ledger, which is what `xp_service` treats them as (a cache of it).
 
 from __future__ import annotations
 
-import base64
-import binascii
 import json
 import logging
 import uuid
@@ -98,6 +96,11 @@ import httpx
 import config
 from db.connection import page_all, pg_quote_value, table
 from services import encryption
+from services.account_bundle_values import (  # the value walkers, pure
+    _looks_like_ciphertext,
+    _map_nested,
+    _strings,
+)
 from services.custom_courses import ensure_owned_course, set_owned_details, valid_credits
 from services.analytics_consent import clear_analytics_consent_cache
 from services.growth import level_for_xp
@@ -173,20 +176,6 @@ NESTED_ENCRYPTED: dict[str, dict[str, dict[str, str]]] = {
         "reasoning_encrypted": "reasoning_encrypted",
     }},
 }
-
-# base64(nonce || ciphertext || tag): 12-byte nonce + 16-byte GCM tag at least.
-_MIN_CIPHERTEXT_BYTES = 12 + 16
-
-
-def _looks_like_ciphertext(value: str) -> bool:
-    if encryption.is_v2(value):
-        return True
-    try:
-        raw = base64.b64decode(value, validate=True)
-    except (binascii.Error, ValueError):
-        return False
-    return len(raw) >= _MIN_CIPHERTEXT_BYTES
-
 
 def _binding(table_name: str, column: str, row: dict, where: str) -> encryption.Binding:
     try:
@@ -265,19 +254,6 @@ def _encrypt(kind: str, value: Any, binding: encryption.Binding) -> Any:
     return encryption.encrypt_if_present(value, bind=binding)
 
 
-def _strings(value: Any, path: str, skip_keys: Iterable[str]) -> Iterator[tuple[str, str]]:
-    """(path, string) for every string in a JSON value, except under `skip_keys`."""
-    if isinstance(value, str):
-        yield path, value
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            if key not in skip_keys:
-                yield from _strings(item, f"{path}.{key}", skip_keys)
-    elif isinstance(value, list):
-        for i, item in enumerate(value):
-            yield from _strings(item, f"{path}[{i}]", skip_keys)
-
-
 def _assert_no_unlisted_ciphertext(table_name: str, row: dict, listed: Iterable[str]) -> None:
     """Refuse our ciphertext anywhere ENCRYPTED and NESTED_ENCRYPTED do not
     name — a top-level column, or a value inside a JSON column.
@@ -307,18 +283,6 @@ def _assert_no_unlisted_ciphertext(table_name: str, row: dict, listed: Iterable[
                 f"{table_name}.{path} holds ciphertext but is not in account_bundle.ENCRYPTED "
                 "or NESTED_ENCRYPTED; add it there before copying accounts"
             )
-
-
-def _map_nested(value: Any, keys: Iterable[str], fn) -> Any:
-    """`value` with `fn(key, v)` applied to every non-null value under `keys`."""
-    if isinstance(value, dict):
-        return {
-            k: (fn(k, v) if k in keys and v is not None else _map_nested(v, keys, fn))
-            for k, v in value.items()
-        }
-    if isinstance(value, list):
-        return [_map_nested(v, keys, fn) for v in value]
-    return value
 
 
 def _nested_binding(table_name: str, column: str, path: str, row: dict,

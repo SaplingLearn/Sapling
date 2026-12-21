@@ -2495,25 +2495,6 @@ def _gap(why, *cases):
             (MC_REF, MC_FINAL, None, "Look again at (C) - it is right."),
         ),
         *_gap(
-            "(b) LaTeX macros (\\cdot, \\times, \\text{}, \\mathrm{}, \\frac{}{}, \\pi, "
-            "\\sqrt{}, \\left/\\right) read as word tokens that split the run",
-            (DIFF_REF, "6x^2", None, "So you get $6 \\cdot x^{2}$."),
-            (DIFF_REF, "6x^2", None, "So you get $6 \\times x^2$."),
-            (G_REF, "9.8 m/s^2", None, "$g = 9.8\\,\\mathrm{m/s^2}$"),
-            ("It factors as (x-3)^2.", "(x-3)^2", None, "So it is $\\left(x-3\\right)^2$."),
-            (G_REF, "9.8 m/s^2", None, "$g = 9.8\\,\\text{m/s}^2$"),
-            ("x = 1/2", "1/2", None, "x = $\\frac{1}{2}$"),
-            ("The circumference is 2πr.", "2πr", None, "So it is $2\\pi r$."),
-            ("The side is √2.", "√2", None, "So the side is $\\sqrt{2}$."),
-        ),
-        *_gap(
-            "(b) a final answer the generator copied in LaTeX, against a plain hint",
-            ("x = $\\frac{1}{2}x^2$", "$\\frac{1}{2}x^2$", None, "So it is 1/2 x^2"),
-            ("The area is $6 \\cdot x^{2}$.", "$6 \\cdot x^{2}$", None, "So it is 6x^2."),
-            ("The circumference is 2\\pi r.", "2\\pi r", None, "So it is 2πr."),
-            ("The side is $\\sqrt{2}$.", "$\\sqrt{2}$", None, "So the side is √2."),
-        ),
-        *_gap(
             "(b) U+2044 FRACTION SLASH (what NFKC makes of U+00BD) and U+2215 DIVISION SLASH "
             "are not '/', so a vulgar fraction misses 1/2 (and 0.5)",
             ("x = 1/2", "1/2", None, "It is \u00bd"),
@@ -2576,6 +2557,43 @@ def test_known_gaps_of_the_final_answer_rule_are_pinned(reference, final, canoni
     kw = {"final_answer": final, "canonical_answer": canonical}
     leaked, _detector = detect_leak(reference=reference, emitted=hint, rung=Rung.H3, **kw)
     assert leaked is True, hint
+
+
+@pytest.mark.parametrize(
+    "reference,final,canonical,hint",
+    [
+        # LaTeX macros (\\cdot, \\times, \\text{}, \\mathrm{}, \\frac{}{}, \\pi, \\sqrt{},
+        # \\left/\\right) read as word tokens that split the run
+        (DIFF_REF, "6x^2", None, "So you get $6 \\cdot x^{2}$."),
+        (DIFF_REF, "6x^2", None, "So you get $6 \\times x^2$."),
+        (G_REF, "9.8 m/s^2", None, "$g = 9.8\\,\\mathrm{m/s^2}$"),
+        ("It factors as (x-3)^2.", "(x-3)^2", None, "So it is $\\left(x-3\\right)^2$."),
+        (G_REF, "9.8 m/s^2", None, "$g = 9.8\\,\\text{m/s}^2$"),
+        ("x = 1/2", "1/2", None, "x = $\\frac{1}{2}$"),
+        ("The circumference is 2πr.", "2πr", None, "So it is $2\\pi r$."),
+        ("The side is √2.", "√2", None, "So the side is $\\sqrt{2}$."),
+        # a final answer the generator copied in LaTeX, against a plain hint
+        ("x = $\\frac{1}{2}x^2$", "$\\frac{1}{2}x^2$", None, "So it is 1/2 x^2"),
+        ("The area is $6 \\cdot x^{2}$.", "$6 \\cdot x^{2}$", None, "So it is 6x^2."),
+        ("The circumference is 2\\pi r.", "2\\pi r", None, "So it is 2πr."),
+        ("The side is $\\sqrt{2}$.", "$\\sqrt{2}$", None, "So the side is √2."),
+    ],
+)
+def test_the_final_answer_rule_reads_latex_as_it_renders(reference, final, canonical, hint):
+    """Spec §13 A173 (#920): the two LaTeX "(b)" groups of the known gaps
+    below, closed. The detector judges the text as written AND as it renders
+    (learning/tex_plain.py), with the rules built from the final answer the
+    same two ways, so a LaTeX spelling of a plain answer and a plain spelling
+    of a LaTeX answer both state it. tests/test_learning_leak_latex.py holds
+    the rest of that reading."""
+    from learning.ladder import Rung
+    from learning.leak import detect_leak
+
+    kw = {"final_answer": final, "canonical_answer": canonical}
+    leaked, detector = detect_leak(reference=reference, emitted=hint, rung=Rung.H3, **kw)
+    # a reference shorter than LEAK_NGRAM tokens is one gram, so the n-gram rule
+    # (first in the precedence) names some of these
+    assert leaked is True and detector in ("final_answer", "ngram"), hint
 
 
 @pytest.mark.parametrize(
@@ -3593,7 +3611,12 @@ def test_emit_helpers_reach_log_event_without_raising(monkeypatch):
     assert any(row["event_type"] == "zpd.offer" for _, batch in rows for row in batch)
 
 
-_PKG06_MODULES = ("policy", "gates", "leak", "ladder", "loop_state_store", "zpd_events")
+# leak's parts (spec §13 A173: leak_views, leak_answer, leak_option, leak_served) are
+# the detector split by rule; reached through leak itself (and the served scan).
+_PKG06_MODULES = (
+    "policy", "gates", "leak", "ladder", "loop_state_store", "zpd_events",
+    "leak_views", "leak_answer", "leak_option", "leak_served",
+)  # fmt: skip
 # PKG-06b (spec §14 row 06b; HANDOFF-06 "BudgetDecision.tier_ceiling reuses Tier"): the AI budget
 # imports policy's three type aliases, and nothing else from the PKG-06 layer. Matched per import
 # STATEMENT — `from learning.policy import <some of these names>`, absolute — so the bare module

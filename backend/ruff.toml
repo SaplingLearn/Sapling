@@ -62,7 +62,6 @@ max-complexity = 15
 "scripts/backfill_concept_edges.py" = ["C901"]
 "scripts/code_size_ratchet.py" = ["C901"]
 "scripts/prune_junk_concepts.py" = ["C901"]
-"services/account_seed/seeder.py" = ["C901"]
 "services/documents/stream.py" = ["C901"]
 "services/mail/service.py" = ["C901"]
 "services/extraction_backends/docling_backend.py" = ["C901"]

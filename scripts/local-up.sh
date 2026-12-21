@@ -37,6 +37,10 @@ supabase start || { echo "✗ supabase start failed"; exit 1; }
 
 migrate_reload_seed
 
+# Dev-only flag baseline (the trimmed sidebar + the new UI); E2E never runs it.
+echo "▶ Setting local dev feature flags…"
+( cd backend && "$VENV_PY" -m db.seed_local_dev_flags ) || echo "  ⚠ dev flags not set (continuing)"
+
 cat <<'NEXT'
 
 ✅ Local stack is up. Now run, in two terminals:

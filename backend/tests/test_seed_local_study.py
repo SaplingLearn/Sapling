@@ -292,3 +292,37 @@ def test_the_cli_seeds_the_account_it_is_given(local_database, monkeypatch):
     seed.main(["--owner-email", " Developer@Gmail.com "])
     seed.main(["--owner-user-id", OWNER])
     assert seeded == [OWNER, OWNER]
+
+
+# ── seed stages and the SeedResult's counts (docs/design/seed-unification.md) ─
+
+
+def test_apply_reports_coursework_then_study_before_the_rows_they_name(local_database):
+    seen = []
+    seed.apply(OWNER, NOW, report=False, on_stage=lambda key: seen.append(
+        (key, len(local_database.rows["documents"]), len(local_database.rows["quiz_attempts"]))))
+    # Repeats are the caller's StageReporter's to drop; the order is what counts.
+    keys = list(dict.fromkeys(key for key, *_ in seen))
+    assert keys == ["coursework", "study"]
+    first_study = next(entry for entry in seen if entry[0] == "study")
+    assert first_study[1] > 0 and first_study[2] == 0  # documents in, no quiz yet
+
+
+def test_every_table_after_the_first_study_table_is_study():
+    tables = list(data.TABLES)
+    first = min(tables.index(name) for name in seed._STUDY_TABLES)
+    assert set(tables[first:]) == seed._STUDY_TABLES
+
+
+def test_created_counts_new_rows_and_leaves_concepts_the_account_had_out(local_database, monkeypatch):
+    """A concept the account already has is updated in place: written, not created."""
+    cs = next(c for c in data.CLASSES if c.key == "cs101")
+    have = cs.concepts[0].name
+    local_database.rows["graph_nodes"].append({
+        "id": "mine-1", "user_id": OWNER, "course_id": cs.course_id, "concept_name": have,
+    })
+    created = {}
+    written = seed.apply(OWNER, NOW, report=False, created=created)
+    assert created["graph_nodes"] == written["graph_nodes"] - 1
+    assert created["documents"] == written["documents"]
+    assert created["topic_checklists"] == len(data.CLASSES)

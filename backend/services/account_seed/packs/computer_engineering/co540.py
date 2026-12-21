@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from services.account_seed.schema import (
     Assignment,
+    CardSet,
     Category,
     ChatMessage,
     Concept,
@@ -18,6 +19,7 @@ from services.account_seed.schema import (
     StudyGuide,
     StudyGuideTopic,
     TutorSession,
+    Unit,
 )
 
 # ---------------------------------------------------------------------------
@@ -97,19 +99,19 @@ CO540 = Course(
     ],
     assignments=[
         Assignment(title="Partner Brief and Scope Agreement", category="Partner Work", type="project",
-                   due_offset_days=17, points_possible=25, points_earned=24),
+                   due_in_days=-46, points_possible=25, points_earned=24),
         Assignment(title="Reflection Memo 1: Entering the Partnership", category="Reflection Memos",
-                   type="homework", due_offset_days=30, points_possible=15, points_earned=14),
+                   type="homework", due_in_days=-33, points_possible=15, points_earned=14),
         Assignment(title="Midterm Partner Check-in", category="Partner Work", type="exam",
-                   due_offset_days=45, points_possible=50, points_earned=41, is_midterm=True),
+                   due_in_days=-18, points_possible=50, points_earned=41, is_midterm=True),
         Assignment(title="Interview Round and Field Notes", category="Partner Work", type="homework",
-                   due_offset_days=58, points_possible=25, points_earned=22),
+                   due_in_days=-5, points_possible=25, points_earned=22),
         Assignment(title="Reflection Memo 2: Ethics in the Field", category="Reflection Memos",
-                   type="homework", due_offset_days=72, points_possible=15),
+                   type="homework", due_in_days=9, points_possible=15),
         Assignment(title="Draft Deliverable for Partner Review", category="Partner Work", type="project",
-                   due_offset_days=88, points_possible=30),
+                   due_in_days=25, points_possible=30),
         Assignment(title="Final Portfolio and Public Presentation", category="Final Portfolio",
-                   type="project", due_offset_days=102, points_possible=100),
+                   type="project", due_in_days=39, points_possible=100),
     ],
     notes=[
         Note(
@@ -275,35 +277,45 @@ CO540 = Course(
         ),
     ],
     flashcards=[
-        Flashcard(front="Output versus outcome",
+        Flashcard(concept="Impact Measurement", front="Output versus outcome",
                   back="An output is what now exists because of the work (three published videos). An "
                        "outcome is what changed in someone's behaviour or situation because of it."),
-        Flashcard(front="Why does a baseline matter?",
+        Flashcard(concept="Impact Measurement", front="Why does a baseline matter?",
                   back="Without the indicator's value before the work began, any later change cannot be "
                        "attributed to the work. Collect the baseline before production starts."),
-        Flashcard(front="Leading versus lagging indicator",
+        Flashcard(concept="Impact Measurement", front="Leading versus lagging indicator",
                   back="A leading indicator moves early and predicts later change (link click-through); "
                        "a lagging one confirms it after the fact (volunteer signups)."),
-        Flashcard(front="The theory-of-change chain",
+        Flashcard(concept="Theory of Change", front="The theory-of-change chain",
                   back="Inputs, then activities, then outputs, then outcomes, then long-run impact — "
                        "with the assumption between each pair of links stated explicitly."),
-        Flashcard(front="Asset framing versus deficit framing",
+        Flashcard(concept="Ethics of Representation", front="Asset framing versus deficit framing",
                   back="Deficit framing defines a community by what it lacks; asset framing leads with "
                        "its existing strengths, expertise and relationships."),
-        Flashcard(front="What does informed consent require?",
+        Flashcard(concept="Ethics of Representation", front="What does informed consent require?",
                   back="The participant understands how the material will be used, where it will "
                        "appear, and that they can decline or withdraw without penalty."),
-        Flashcard(front="Four questions that turn a wish into a deliverable",
+        Flashcard(concept="Scoping a Deliverable", front="Four questions that turn a wish into a deliverable",
                   back="Who is it for? Where will they see it? What should they do next? What does done "
                        "look like, as a format, quantity and date?"),
-        Flashcard(front="Why does the scope agreement list what is OUT of scope?",
+        Flashcard(concept="Scoping a Deliverable", front="Why does the scope agreement list what is OUT of scope?",
                   back="Adjacent work expands silently otherwise. Naming the website or the posting "
                        "schedule as excluded prevents the awkward later conversation."),
-        Flashcard(front="What belongs in a practicum portfolio besides the finished piece?",
+        Flashcard(concept="Portfolio Documentation", front="What belongs in a practicum portfolio besides the finished piece?",
                   back="The brief, the drafts, the partner's feedback, and a clear statement of what you "
                        "personally contributed — process is assessed alongside product."),
     ],
+    card_sets=[
+        CardSet(name="Draft deliverable prep", concepts=["Theory of Change", "Impact Measurement", "Portfolio Documentation", "Ethics of Representation", "Scoping a Deliverable"],
+                exam="Draft Deliverable for Partner Review", days_ago=2),
+    ],
+    units=[
+        Unit(name="Working with a partner", concepts=["Community Partner Collaboration", "Stakeholder Interviewing", "Scoping a Deliverable", "Professional Communication"]),
+        Unit(name="Making the work", concepts=["Media Production for Advocacy", "Audience and Channel Strategy", "Ethics of Representation"]),
+        Unit(name="Showing the impact", concepts=["Portfolio Documentation", "Impact Measurement", "Theory of Change"]),
+    ],
     study_guide=StudyGuide(
+        goal="exam_prep", depth="deep",
         overview=(
             "The Midterm Partner Check-in is a joint meeting: your partner is in the room, and the "
             "instructor is assessing whether the partnership is actually working, not whether you can "
@@ -439,6 +451,7 @@ CO540 = Course(
         ),
     ],
     session=TutorSession(
+        days_ago=5, ended=True,
         name="Turning the partner's wish into a deliverable",
         topic="Scoping a Deliverable",
         mode="socratic",

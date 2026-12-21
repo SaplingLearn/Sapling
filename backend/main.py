@@ -40,6 +40,7 @@ from routes import promo_card
 from routes.profile import router as profile_router
 from routes.tutor_artifacts import router as tutor_artifacts_router
 from routes.auth_handoff import router as auth_handoff_router
+from routes.auth_local_seed import router as auth_local_seed_router
 from routes.auth_passkeys import router as auth_passkeys_router
 from routes.admin_flags import router as admin_flags_router
 from routes.flags import router as flags_router
@@ -658,8 +659,10 @@ app.include_router(extract.router,     prefix="/api/extract")
 # Auth: user-scoped except the endpoints routes/auth.py marks service itself
 # (the OAuth callback's user upserts, POST /test-login — every Playwright
 # journey signs in through it — /pending/* and /logout). GET /me, /local-seed
-# and /realtime-token run as the student under `enforce`.
+# (routes/auth_local_seed.py) and /realtime-token run as the student under `enforce`.
 app.include_router(auth.router,        prefix="/api/auth")
+# The developer's LOCAL sample data (404 on any other backend): user-scoped too.
+app.include_router(auth_local_seed_router, prefix="/api/auth")
 # sec2 M2: the BFF's single-use OAuth handoff exchange (server to server, no session).
 app.include_router(auth_handoff_router, prefix="/api/auth", dependencies=_SVC)
 # Admin passkeys (the admin step-up itself): outside /api/admin, each handler

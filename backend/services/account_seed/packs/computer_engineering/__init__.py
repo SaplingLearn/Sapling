@@ -33,6 +33,9 @@ from .si480 import SI480
 PACK = MajorPack(
     key="computer_engineering",
     label="Computer Engineering",
+    blurb=(
+        "A computer engineering sophomore carrying five courses, two of them two-credit: calculus, hands-on engineering, chemistry, a COM core and a venture course."
+    ),
     year="Sophomore",
     courses=[MA225, EK131, CH131, CO540, SI480],
     total_xp=1420,

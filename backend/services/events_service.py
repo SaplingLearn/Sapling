@@ -83,7 +83,7 @@ quiz_v2.ungraded              quiz      session_id, item_id, type, reason (§5.4
 quiz_v2.reported              quiz      session_id, item_id, type, reason (never the note)
 quiz_v2.completed             quiz      session_id, answered, correct, elapsed_ms
 quiz_v2.abandoned             quiz      session_id, answered, total
-quiz_v2.generation_failed     quiz      session_id, code, step
+quiz_v2.generation_failed     quiz      session_id, code, step, dropped (per-reason counts, as ready)
 quiz.items_gated              system    questions, grounded, and a count per gate code
                                         (verified / practice / dropped, aligned / misaligned /
                                         alignment_unverified, key_agreed / key_disputed /

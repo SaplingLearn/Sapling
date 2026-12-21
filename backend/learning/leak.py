@@ -76,6 +76,102 @@ number word also when it quantifies a word of `given` ("two nonzero terms"
 for an item asking how many nonzero terms).
 `leak_spans` returns the served-mode hits. Default mode ignores both.
 
+VIEWS (spec §13 A173, #920). The rules above match plain-text tokens, and a
+tutor that writes rendered math (KaTeX, "$…$") spells an answer in source the
+student never sees: "6x^2" is no token run of "$6 \\cdot x^{2}$", "1/2" none
+of "\\frac{1}{2}", "PV = nRT" none of "$P V = n R T$". So EVERY reader —
+detect_leak in default, strict and served mode, leak_spans, served_rules /
+served_text / served_leaked, confront_text_states_answer — judges up to
+three views (learning/leak_views.py reads each), the RAW view's hits first,
+then the RENDERED view's, then the MATH view's:
+
+- RAW: the rules built from the reference, final answer and option text as
+  written, against the emitted text as written (and `given` as written). This
+  is the detector as it was before A173, rule for rule.
+- RENDERED: the rules built from the same three as a student sees them
+  rendered (learning/tex_plain.py with `marks` and `fold`: "\\frac{1}{2}" is
+  "1/2", "x^{2}" is "x^2", "\\cdot" is "*", "\\pi" is "π", wrappers and
+  delimiters dropped, a JSON-eaten "\\frac" read as written; an emphasised
+  capital — "\\boxed{C}", "\\textbf{C}", "\\mathbf{C}", "{\\bf C}",
+  "\\colorbox{yellow}{C}" — keeps its emphasis for rule 2a, as "**C**" does;
+  the ASCII spellings of math are its symbols: "pi/2" is "π/2", ">=" is "≥",
+  "x -> infinity" is "x → ∞"), against the emitted text and `given` read the
+  same way. The fold reads plain text too: a TeX-free text or key with an
+  ASCII spelling has a rendered view.
+- MATH: the emitted text's math spans read as KaTeX sets them (`math=True`:
+  letters apart, source and thin spaces gone — "$P V = n R T$" and
+  "$PV=nRT$" are both "P V =n R T", "$10\\,000$" is "10000"), against the
+  final answer and option text read the same way — a key with no math span
+  as if it stood in one, but only when it LOOKS LIKE MATH (a digit or a math
+  symbol, and no letter run past three letters: "PV = nRT", "2xy", "x ≥ 3";
+  never "mitochondrion" or "an", so "$a_n$" never states "an") — the
+  reference's own spans read as math, and `given` read as math (its spans,
+  and the whole of it letters-apart) for provenance. Read only on a text
+  that opens a math span. The option-letter rule is not read here: with
+  letters apart every letter of a formula would stand alone.
+
+canonical_answer and correct_option are the same in every view. The rendered
+views read numbers within bounds (_MAX_VALUE_DIGITS, _MAX_EXPONENT: a longer
+number is compared by its spelling only), and read a mixed number "2 1/2"
+(KaTeX's "2\\tfrac{1}{2}") as its value. Each view is judged whole and alone
+— its own tokens, its own provenance, its own answer position — and a hit of
+a rendered view is reported in SOURCE coordinates: every rendered character
+carries the span of the source unit it came from (the whole "\\frac{…}{…}"
+for any character of a fraction), so the stream stops before the sentence
+holding it.
+
+Construct boundaries are token boundaries in the rendered views: adjacent
+constructs ("\\frac{1}{2}\\frac{1}{2}") and a construct and the run after it
+render apart, as KaTeX sets them. Inside a rendered view, a hit inside a copy
+of `given` as rendered is not added (that view's own provenance: a prompt's
+"$\\frac{x}{2}$" re-spelled "x/2" adds nothing); it never takes away a hit of
+the raw view.
+
+INVARIANTS.
+
+1. EXACT SUPERSET. The raw view is the detector as it was before A173, rule
+   for rule, on the text, `given` and keys as written, and nothing takes a
+   raw hit away: every verdict, detector name (the raw view's, by its
+   precedence, whenever it fires), `leak_spans` span, `served_leaked` and
+   `confront_text_states_answer` verdict the detector made before A173 it
+   still makes. The rendered and math views only ADD hits. So source the
+   student never sees still states the answer to the raw view, as it always
+   did: "\\right" for the key "right", "\\times" for "time", the "2" of
+   "\\\\[2pt]", "\\hspace{2em}" or "\\phantom{2}", a comment, a "\\kern" length,
+   the "red" of "\\textcolor{red}{…}", and a copy of a LaTeX prompt re-spelled
+   in plain text (or the reverse). These are accepted over-matches: a flagged
+   turn is replaced by the rung's fixed line, a false pass reveals the
+   answer, and three red-team reviews (#920) each found answers a student
+   sees in source a rule had called hidden, so no raw hit is dismissed.
+2. IDENTITY. When no input — the emitted text, the reference, the final
+   answer, the option text, `given` — holds TeX or an ASCII spelling the fold
+   rewrites (leak_views.differs), no other view is read: verdicts and spans
+   are exactly the raw view's. With an ASCII spelling but no TeX, the folded
+   view only adds hits.
+3. No new exception. A final answer that renders to no answer token switches
+   the rendered view off for that item (the math view likewise); numbers are
+   read within bounds; a missing or empty final answer is the ValueError it
+   always was, raised by the raw view.
+
+KNOWN LIMITS. The rendered views' are tex_plain's (its docstring): macro
+definitions ("\\def", "\\gdef", "\\newcommand") are not expanded (the tutor's
+validation refuses them); a notation and its reading in words are different
+runs ("\\sqrt[3]{8}" never states "cube root of 8"), as in plain text; digits
+join across a thin space in math, as on screen ("$1\\,2$" is "12"); a plain
+"2 1/2" is read as a mixed number only where a rendered view is read. Two
+letters in a math span stand apart ("$2xy$" holds the key "2x") and bold math
+is emphasis ("$\\mathbf{A}x = b$" is a pick of A in strict mode): accepted
+over-matches. A word key is matched in the math view only where the text sets
+it as a word.
+
+MODULES. The detector is split by rule; every name callers use is importable
+from learning.leak: learning/leak_option.py (the option rule, WITHHELD),
+learning/leak_answer.py (the final answer, its numbers in other notations,
+token runs up to inflection), learning/leak_served.py (served mode's text
+preparation: answer position, provenance, `GivenText`, `ServedText`,
+`served_text`), learning/leak_views.py (how each view reads a text and a
+key). This module builds the rules per view and judges.
+
 The reference is never parsed for a final answer (A34): extracting one from
 free text is an unbounded heuristic, and the generator knows the answer, so
 it states it. A missing or empty final_answer is a programmer error
@@ -96,244 +192,39 @@ verdict on a text that holds one is what it always was.
 
 from __future__ import annotations
 
-import math
-import os
-import re
-import unicodedata
-from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from typing import Literal, NamedTuple
 
-from learning import _number_words as nw
+from learning import leak_views as lv
 from learning import params
-from learning._confusables import CONFUSABLES
-from learning.checks import (
-    AnswerToken,
-    _stated_value,
-    answer_run,
-    answer_tokens,
-    find_runs,
-    number_value,
-    written_value,
-)
+from learning.checks import AnswerToken, answer_run, answer_tokens  # noqa: F401  (re-exported)
 from learning.ladder import Rung
+from learning.leak_answer import (  # noqa: F401  (re-exported: _TOKEN, _lemma_* for the tests)
+    _MAX_EXPONENT,
+    _TOKEN,
+    _answer,
+    _Answer,
+    _answer_hits,
+    _lemma_index,
+    _lemma_run_hits,
+    _mixed_hits,
+    _Numeric,
+    _numeric,
+    _numeric_hits,
+    _number_word_hits,
+)
+from learning.leak_option import WITHHELD, _option_hits, _option_rule, _OptionRule  # noqa: F401
+from learning.leak_served import (  # noqa: F401  (re-exported: the served-mode API)
+    GivenText,
+    ServedText,
+    _answer_position,
+    _inside_copy,
+    _quantifies_given,
+    given_text,
+    served_text,
+)
 
 Detector = Literal["none", "ngram", "final_answer", "option"]
-WITHHELD = "[withheld]"
-
-_TOKEN = re.compile(r"[A-Za-z0-9]+")
-# PKG-04's canonical_answer is "one number as plain decimal text" (float()-
-# parseable at write time). A sign and an e-notation exponent are not part of
-# the matched mantissa (group 1): "-3" matches a "3", "6.022e23" a "6.022";
-# the whole match, unsigned, is the magnitude a number written in any
-# notation is compared with.
-_CANONICAL = re.compile(
-    r"[-+]?((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?"
-)
-
-
-# ── the option rule (owner decision A38, 06 gap; A38 fix round M1) ──────────
-
-# The detection copy the option rule reads: NFKD per character with combining
-# marks and format characters (zero-width space, joiners, bidi) dropped, then
-# the UTS #39 look-alikes folded to ASCII (the table answer_guard reads). Case
-# is kept (a bare capital is no context, so case matters). Per character, so
-# every character of the copy maps back to the one it came from.
-_LOOKALIKES = str.maketrans(CONFUSABLES)
-_DROPPED_CATEGORIES = frozenset({"Mn", "Me", "Cf"})
-
-
-def _folded(text: str) -> tuple[str, list[int]]:
-    out: list[str] = []
-    origin: list[int] = []
-    for i, ch in enumerate(text):
-        if ch.isascii():
-            piece = ch
-        else:
-            piece = "".join(
-                c
-                for c in unicodedata.normalize("NFKD", ch)
-                if unicodedata.category(c) not in _DROPPED_CATEGORIES
-            ).translate(_LOOKALIKES)
-        out.append(piece)
-        origin.extend([i] * len(piece))
-    return "".join(out), origin
-
-
-# ── keyword contexts (A38 fix round 4: position and punctuation only) ───────
-# The one word list besides the keywords: the closed class of copulas and
-# modals that may part a keyword from its letter ("the answer must be A").
-_COPULA = (
-    r"(?:\s{0,4}'s|\s{1,4}(?:is|was|are|were|would\s+be|should\s+be|must\s+be"
-    r"|has\s+to\s+be|will\s+be|might\s+be|could\s+be|can\s+be|seems(?:\s+to\s+be)?))"
-)
-# Strong keywords: the letter may follow directly ("option C", "choose A over
-# B", "go with a"), a copula and punctuation optional.
-_STRONG_KEYWORDS = (
-    rf"(?:options?|opt\.?|choices?|letters?"
-    rf"|(?:correct|right)\s{{1,4}}(?:option|choice|letter)){_COPULA}?"
-    r"|pick|choose|select|go\s+with"
-    r"|it(?:'s|\s{1,4}(?:is|was|would\s+be|should\s+be|must\s+be))"
-)
-# Weak keywords need a copula or a punctuation separator before the letter:
-# "the answer is A", "answer: A", "so the answer's A" — never "the answer I
-# gave" or "answer a smaller question".
-_WEAK_KEYWORDS = r"answers?|keys?|correct|(?:correct|right)\s{1,4}(?:one|answer)"
-_PUNCTUATION_SEPARATOR = r"\s{0,4}[:=>\-–—→⇒][\s:=>\-–—→⇒]{0,11}"
-_NOT_ALNUM_BEFORE = r"(?<![A-Za-z0-9])"
-# After the letter: no letter or digit, and no "+" or "#" ("C++", "C#").
-_NOT_ALNUM_AFTER = r"(?![A-Za-z0-9+#])"
-# An enumeration of letters is no pick of one ("(A, B, C)", "a, b or c"):
-# neither a letter an enumeration continues after, nor (_enumerated) one it
-# reaches.
-_NOT_ENUM_AFTER = (
-    r"(?![\"'`)\]*_]{0,4}\s{0,2}[,/|]\s{0,2}[\"'`(\[*_]{0,4}[A-Za-z](?![A-Za-z0-9]))"
-    r"(?!\s{1,3}(?:or|and|/)\s{1,3}[A-Za-z](?![A-Za-z0-9]))"
-)
-# A WITHHELD marker (read as _MASKED) may stand for a letter: the letter it
-# parts from another keeps its enumeration reading.
-_ENUM_BEFORE = re.compile(
-    r"(?:(?<![A-Za-z0-9])[A-Za-z]|x{%d})[\"'`)\]*_]{0,4}\s{0,2}(?:[,/|]|\s(?:or|and))"
-    r"\s{0,2}[\"'`(\[*_]{0,4}$" % len(WITHHELD)
-)
-# What may part a keyword from its letter: separators, then opening markup.
-# Bounded and disjoint, so no pattern backtracks more than a few characters.
-_SEPARATORS = r"[\s:=>\-–—→⇒]{0,12}"
-_OPENING = r"[\"'`(\[*_#]{0,4}"
-_CLOSING = r"[\"'`)\]*_]{0,4}"
-_ARROW = r"(?:→|⇒|=>|->)"
-# The letter starts its clause: the text's start, or only spaces and opening
-# markup after punctuation — never a word, a closing bracket or a math
-# operator ("Plan A is the best", "x → c", "f(x) -> c", "x = c").
-_CLAUSE_START = r"(?:(?<![\s\S])|(?<=[^\sA-Za-z0-9\"'`(\[*_#)\]}<>=+\-/^~|→⇒]))\s{0,4}"
-# After a clause-initial letter: a clause break (":", ".", ",", ";", "!",
-# "?", a dash, the end) or a copula/modal ("C is", "A seems", "I would").
-_CLAUSE_BREAK = r"\s{0,4}(?:[:,;!?—–]|\.(?![A-Za-z0-9])|$)"
-_CLAUSE_VERB = (
-    r"(?:'s|\s{1,4}(?:is|was|would|should|must|seems|could|might|will|can)(?![A-Za-z0-9]))"
-)
-# A list of option letters before an arrow ("A/B/C/D → C").
-_LETTER_LIST = r"(?<![A-Za-z0-9])[A-Z](?:\s{0,2}[/,|]\s{0,2}[A-Z]){1,25}(?![A-Za-z0-9])\s{0,4}"
-_POSITION_NOUNS = r"one|option|choice|answer|letter"
-# Strict mode's one exemption: a capital A/I before a lowercase word, or a
-# lowercase a/i before any word, outside a keyword context ("A base case…",
-# "I think…", "Check whether a stopping rule exists.").
-_ARTICLE_AFTER = {True: re.compile(r"\s{1,8}[a-z]"), False: re.compile(r"\s{1,8}[A-Za-z]")}
-
-
-def _enumerated(text: str, start: int) -> bool:
-    """The letter at `start` continues an enumeration ("A, B", "b or c")."""
-    return bool(_ENUM_BEFORE.search(text, max(0, start - params.LEAK_ENUM_LOOKBACK_CHARS), start))
-
-
-class _OptionRule(NamedTuple):
-    context: tuple[re.Pattern[str], ...]  # group "span" (or the whole match) is withheld
-    label: re.Pattern[str]  # "C)" as a list label, never "(see part C)"
-    standalone: re.Pattern[str]  # strict mode: any standalone key letter
-    position: re.Pattern[str] | None  # strict mode: "the third one" for key C
-    article: bool  # the key is A or I: strict mode's article/pronoun exemption
-
-
-def _position_pattern(index: int) -> re.Pattern[str] | None:
-    """Strict mode: the key's position by ordinal ("the third option",
-    "second choice", "the 3rd one"); None past the listed ordinals."""
-    if index >= len(nw.ORDINALS):
-        return None
-    ordinal = f"{nw.ORDINALS[index]}|{index + 1}{nw.ORDINAL_SUFFIXES[index]}"
-    return re.compile(rf"(?i:\b(?:{ordinal})\s{{1,4}}(?:{_POSITION_NOUNS})s?\b)")
-
-
-def _option_rule(correct_option: str | None) -> _OptionRule | None:
-    """The compiled option rules for the key letter, or None when the caller
-    passed no correct_option. ValueError on anything but one ASCII letter
-    (case-insensitive: "c" is key C)."""
-    if correct_option is None:
-        return None
-    upper = str(correct_option).strip().upper()
-    if not re.fullmatch(r"[A-Z]", upper):
-        raise ValueError(f"correct_option {correct_option!r} is not one option letter")
-    lower = upper.lower()
-    letter = f"[{upper}{lower}]"
-    b, a, e = _NOT_ALNUM_BEFORE, _NOT_ALNUM_AFTER, _NOT_ENUM_AFTER
-    # in a keyword context a capital is always the pick; a lowercase letter
-    # only when no word follows it ("the answer is a." — never "It's a trap")
-    keyed = rf"(?:{upper}|{lower}(?!\s{{1,8}}[A-Za-z]))"
-    pick = rf"{_OPENING}(?P<span>{keyed}){a}{e}"
-    context = (
-        # 1. keyword context: the letter is the pick, whatever follows it
-        re.compile(rf"(?i:{b}(?:{_STRONG_KEYWORDS})(?![A-Za-z0-9])){_SEPARATORS}{pick}"),
-        re.compile(
-            rf"(?i:{b}(?:{_WEAK_KEYWORDS})(?:{_COPULA}{_SEPARATORS}|{_PUNCTUATION_SEPARATOR}))"
-            rf"{pick}"
-        ),
-        # an arrow that starts its clause or follows a list of letters
-        re.compile(rf"(?:{_CLAUSE_START}|{_LETTER_LIST}){_ARROW}\s{{0,4}}{pick}"),
-        # 2a. a capital inside brackets, quotes or emphasis
-        re.compile(rf"{b}(?:\(\s?{upper}\s?\)|\[\s?{upper}\s?\])(?![+#])"),
-        re.compile(rf"{b}([\"'`]){upper}\1(?![A-Za-z0-9\"'`+#])"),
-        re.compile(rf"(?<![A-Za-z0-9*_])(\*{{1,2}}|_{{1,2}}){upper}\1(?![A-Za-z0-9*_+#])"),
-        # 2c. clause-initial, then a clause break or a copula/modal
-        re.compile(
-            rf"{_CLAUSE_START}{_OPENING}(?P<span>{letter}){a}{e}{_CLOSING}"
-            rf"(?:{_CLAUSE_BREAK}|(?i:{_CLAUSE_VERB}))"
-        ),
-    )
-    # 2b. a list label: "C)" first on its line or right after a sentence's end
-    label = re.compile(rf"(?:(?<=[\n.;:!?])|(?<![\s\S]))[ \t]{{0,4}}(?P<span>{upper}\))")
-    standalone = re.compile(rf"{b}{letter}(?![A-Za-z0-9])")
-    position = _position_pattern(ord(upper) - ord("A"))
-    return _OptionRule(context, label, standalone, position, upper in "AI")
-
-
-# A WITHHELD marker reads as one lowercase word: it stands for a masked
-# token, so the letters around a marker keep the context they had ("9.8(A)"
-# is no bracketed "(A)", and "a [withheld]" keeps its article reading).
-_MASKED = "x" * len(WITHHELD)
-
-
-def _option_folded(text: str) -> tuple[str, list[int]]:
-    """The copy `_option_hits` reads: folded, every WITHHELD marker as _MASKED
-    (same length, so `origin` still maps each character back)."""
-    folded, origin = _folded(text)
-    return folded.replace(WITHHELD, _MASKED), origin
-
-
-def _option_hits(
-    text: str,
-    option: _OptionRule | None,
-    *,
-    strict: bool = False,
-    gate=None,
-    folded: tuple[str, list[int]] | None = None,
-) -> list[tuple[int, int]]:
-    """The spans (in `text`) of the key letter in an option context — any
-    standalone key letter too when `strict` — read on the folded copy, where
-    every WITHHELD marker reads as one lowercase word (_MASKED). `folded`:
-    `_option_folded(text)`, when the caller has it."""
-    if option is None:
-        return []
-    folded, origin = folded if folded is not None else _option_folded(text)
-    found: list[tuple[int, int]] = []
-    for pattern in option.context:
-        for m in pattern.finditer(folded):
-            if "span" in pattern.groupindex:
-                if not _enumerated(folded, m.start("span")):
-                    found.append(m.span("span"))
-            else:
-                found.append(m.span())
-    found += [m.span("span") for m in option.label.finditer(folded)]
-    if strict:
-        for m in option.standalone.finditer(folded):
-            # 3. every standalone key letter but the article/pronoun reading
-            # (a keyword context was flagged above, whatever follows it)
-            if option.article and _ARTICLE_AFTER[m.group().isupper()].match(folded, m.end()):
-                continue
-            if gate is not None and not gate(folded, m.start(), m.end()):
-                continue  # served mode: a standalone letter counts only in answer position
-            found.append(m.span())
-        if option.position is not None:
-            found += [m.span() for m in option.position.finditer(folded)]
-    return [(origin[start], origin[end - 1] + 1) for start, end in found if end > start]
 
 
 class LeakVerdict(NamedTuple):
@@ -345,219 +236,8 @@ def tokens(text: str) -> list[str]:
     return [t.lower() for t in _TOKEN.findall(text)]
 
 
-class _Answer(NamedTuple):
-    run: tuple[str, ...]  # the final answer as answer-token values
-    canonical: str | None  # the canonical_answer's mantissa, when it is a number
-    magnitude: Decimal | None  # the canonical_answer's full value, unsigned
-
-
-def _canonical_value(canonical_answer: str | None) -> tuple[str | None, Decimal | None]:
-    if canonical_answer is None:
-        return None, None
-    m = _CANONICAL.fullmatch(str(canonical_answer).strip())
-    if not m:
-        return None, None
-    try:
-        magnitude = abs(Decimal(m.group(0).replace(",", "")))
-    except InvalidOperation:
-        magnitude = None
-    return number_value(m.group(1)), magnitude
-
-
-def _answer(final_answer: str | None, canonical_answer: str | None) -> _Answer:
-    if not isinstance(final_answer, str):
-        raise ValueError("final_answer is required (A34): pass the item's decrypted final_answer")
-    run = answer_run(final_answer)
-    if not run:
-        raise ValueError(f"final_answer {final_answer!r} holds no answer token (A34)")
-    return _Answer(run, *_canonical_value(canonical_answer))
-
-
-def _answer_hits(toks: list[AnswerToken], answer: _Answer) -> list[tuple[int, int]]:
-    """The spans of every final-answer run in `toks` and, for a numeric item,
-    of every number with the canonical mantissa, of every number whose written
-    value (its exponent included, spanned too) is the canonical value, and of
-    every number that is that value without its exponent."""
-    values = [t.value for t in toks]
-    k = len(answer.run)
-    hits = [(toks[i].start, toks[i + k - 1].end) for i in find_runs(values, answer.run)]
-    if answer.canonical is not None:
-        hits += [(t.start, t.end) for t in toks if t.number and t.value == answer.canonical]
-    if answer.magnitude is not None:
-        for i, t in enumerate(toks):
-            if not t.number:
-                continue
-            value, last = written_value(values, i)
-            if value == answer.magnitude:
-                hits.append((t.start, toks[last].end))
-            elif Decimal(t.value) == answer.magnitude:
-                # The bare number counts too, whatever exponent follows it (as
-                # the mantissa rule does): a text that drops the exponent
-                # still states the value.
-                hits.append((t.start, t.end))
-    return hits
-
-
-# ── strict mode: a numeric answer's value in other notations (A38 fix round, m7) ──
-
-_WORD = re.compile(r"[A-Za-z]+")
-_WORD_GAP = re.compile(r"[\s-]{1,4}")
-_LATEX_FRACTION = re.compile(
-    r"\\[dt]?frac\s{0,4}\{\s{0,4}(?P<num>[0-9]{1,12}(?:\.[0-9]{1,12})?)\s{0,4}\}"
-    r"\s{0,4}\{\s{0,4}(?P<den>[0-9]{1,12}(?:\.[0-9]{1,12})?)\s{0,4}\}"
-)
-
-
-class _Numeric(NamedTuple):
-    value: Fraction  # the answer's magnitude
-    percent: bool  # the final answer is itself a percentage
-
-
-def _numeric(final_answer: str, answer: _Answer) -> _Numeric | None:
-    """The numeric answer strict mode compares against: the canonical_answer's
-    magnitude, else the value the final answer states; None for a free answer."""
-    toks = answer_tokens(final_answer)
-    percent = any(t.value in ("%", "percent") for t in toks)
-    if answer.magnitude is not None:
-        return _Numeric(Fraction(answer.magnitude), percent)
-    try:
-        stated = _stated_value(toks)
-    except (ArithmeticError, ValueError):
-        return None
-    return None if stated is None else _Numeric(abs(Fraction(stated)), percent)
-
-
-class _Word(NamedTuple):
-    text: str  # lowercased
-    start: int
-    end: int
-
-
-def _integer_phrase(words: list[_Word], i: int, text: str) -> tuple[int, int]:
-    """(index after, value) of the number-word phrase starting at words[i]
-    ("seven", "twenty-five", "one hundred and five"); index i when none."""
-    total = current = 0
-    j = i
-    last = ""  # "unit" | "tens" | "scale"
-    while j < len(words):
-        w = words[j].text
-        if j > i and not _WORD_GAP.fullmatch(text[words[j - 1].end : words[j].start]):
-            break
-        if w == "and" and last == "scale" and j + 1 < len(words):
-            nxt = words[j + 1].text
-            if nxt in nw.UNITS or nxt in nw.TENS:
-                j += 1
-                continue
-            break
-        if w in nw.UNITS and last in ("", "tens", "scale"):
-            if last == "tens" and nw.UNITS[w] >= nw.TEN:
-                break
-            current += nw.UNITS[w]
-            last = "unit"
-        elif w in nw.TENS and last in ("", "scale"):
-            current += nw.TENS[w]
-            last = "tens"
-        elif w in nw.SCALES and last in ("unit", "tens"):
-            scale = nw.SCALES[w]
-            if scale == nw.HUNDRED:
-                current *= nw.HUNDRED
-            else:
-                total += current * scale
-                current = 0
-            last = "scale"
-        else:
-            break
-        j += 1
-    return j, total + current
-
-
-def _number_word_values(text: str) -> list[tuple[Fraction, int, int]]:
-    """Every number written in words in `text`, with its span: integers,
-    fractions ("one half", "a quarter", "three quarters", a bare "half") and
-    percentages ("fifty percent" is 0.5; its integer 50 counts too)."""
-    words = [_Word(m.group().lower(), m.start(), m.end()) for m in _WORD.finditer(text)]
-    out: list[tuple[Fraction, int, int]] = []
-
-    def next_is(k: int, table) -> bool:
-        """words[k] exists, is in `table`, and only a word gap parts it from words[k-1]."""
-        return (
-            k < len(words)
-            and words[k].text in table
-            and bool(_WORD_GAP.fullmatch(text[words[k - 1].end : words[k].start]))
-        )
-
-    i = 0
-    while i < len(words):
-        word = words[i]
-        j, value = _integer_phrase(words, i, text)
-        if j == i:
-            if word.text in ("a", "an") and next_is(i + 1, nw.DENOMINATORS):
-                denominator = words[i + 1]
-                out.append(
-                    (Fraction(1, nw.DENOMINATORS[denominator.text]), word.start, denominator.end)
-                )
-                i += 1
-            elif word.text in nw.HALF_WORDS:
-                out.append((Fraction(1, nw.DENOMINATORS[word.text]), word.start, word.end))
-            i += 1
-            continue
-        if next_is(j, nw.DENOMINATORS):
-            denominator = words[j]
-            out.append(
-                (Fraction(value, nw.DENOMINATORS[denominator.text]), word.start, denominator.end)
-            )
-            i = j + 1
-            continue
-        out.append((Fraction(value), word.start, words[j - 1].end))
-        if next_is(j, nw.PERCENT_WORDS):
-            out.append((Fraction(value, nw.PERCENT), word.start, words[j].end))
-        i = j
-    return out
-
-
-def _number_word_hits(
-    text: str, numeric: _Numeric | None, values: list[tuple[Fraction, int, int]] | None = None
-) -> list[tuple[int, int]]:
-    """Strict mode: the spans where `text` writes the numeric answer's value in
-    words (`values`: `_number_word_values(text)`, when the caller has it)."""
-    if numeric is None:
-        return []
-    if values is None:
-        values = _number_word_values(text)
-    return [(a, b) for value, a, b in values if value == numeric.value]
-
-
-def _numeric_hits(
-    text: str, toks: list[AnswerToken], numeric: _Numeric | None, *, words: bool = True
-) -> list[tuple[int, int]]:
-    """Strict mode: the spans where `text` writes the numeric answer's value
-    as a number word (unless `words` is False), a LaTeX fraction, a percentage
-    or a fraction a/b."""
-    if numeric is None:
-        return []
-    target = numeric.value
-    hits = _number_word_hits(text, numeric) if words else []
-    for m in _LATEX_FRACTION.finditer(text):
-        denominator = Fraction(m.group("den"))
-        if denominator and Fraction(m.group("num")) / denominator == target:
-            hits.append(m.span())
-    for t, nxt in zip(toks, toks[1:], strict=False):
-        if t.number and nxt.value in ("%", "percent") and Fraction(t.value) / nw.PERCENT == target:
-            hits.append((t.start, nxt.end))
-    rest = toks[1:]
-    for t, slash, den in zip(toks, rest, rest[1:], strict=False):
-        if t.number and slash.value == "/" and den.number and Fraction(den.value):
-            if Fraction(t.value) / Fraction(den.value) == target:
-                hits.append((t.start, den.end))
-    if numeric.percent:
-        hits += [
-            (t.start, t.end) for t in toks if t.number and Fraction(t.value) * nw.PERCENT == target
-        ]
-    return hits
-
-
 class _Rules(NamedTuple):
-    """Everything one detect_leak / leak_spans call checks, built once per call."""
+    """Everything ONE VIEW of a detect_leak / leak_spans call checks, built once per call."""
 
     grams: set[tuple[str, ...]]
     n: int
@@ -566,6 +246,90 @@ class _Rules(NamedTuple):
     strict: bool
     option_run: tuple[str, ...]  # strict: the correct option's text as answer tokens
     numeric: _Numeric | None  # strict: the numeric answer's value
+    # The rendered views (A173): numbers are read within bounds, and a mixed
+    # number "2 1/2" states this value (None: the raw view, or no number).
+    mixed: Fraction | None = None
+    bounded: bool = False
+
+
+def _view_rules(
+    reference: str,
+    final_answer: str,
+    canonical_answer: str | None,
+    correct_option: str | None,
+    strict: bool,
+    option_text: str | None,
+    *,
+    rendered: bool = False,
+) -> _Rules:
+    answer = _answer(final_answer, canonical_answer)
+    option = _option_rule(correct_option)
+    n, grams = _reference_grams(reference)
+    option_run = answer_run(option_text) if strict and option_text else ()
+    numeric = _numeric(final_answer, answer, bounded=rendered) if strict else None
+    rules = _Rules(grams, n, answer, option, strict, option_run, numeric)
+    if not rendered:
+        return rules
+    return rules._replace(mixed=_mixed_target(answer, numeric), bounded=True)
+
+
+def _mixed_target(answer: _Answer, numeric: _Numeric | None) -> Fraction | None:
+    """The value a mixed number must have to state the answer (the rendered
+    views): the strict numeric value, else the canonical magnitude."""
+    if numeric is not None:
+        return numeric.value
+    magnitude = answer.magnitude
+    if magnitude is None or (magnitude and abs(magnitude.adjusted()) > _MAX_EXPONENT):
+        return None
+    return Fraction(magnitude)
+
+
+# ── the views (spec §13 A173; module docstring, VIEWS) ──────────────────────
+
+
+def _seen(text: str) -> str:
+    """`text` as the student sees it rendered (learning.leak_views.seen)."""
+    return lv.seen(text)
+
+
+class _ItemRules:
+    """One item's rules for every view, built once per call (or per turn)."""
+
+    __slots__ = ("raw", "tex", "plain", "_inputs", "_math")
+
+    def __init__(self, raw: _Rules, tex: _Rules | None, plain: bool, inputs: tuple) -> None:
+        self.raw = raw  # built from the reference, final answer and option text as written
+        # Built from the same three as rendered; None when the rendered final
+        # answer has no answer token (that view then finds nothing — never a
+        # new ValueError).
+        self.tex = tex
+        # None of the three holds TeX or an ASCII spelling the fold rewrites:
+        # `tex` reads them as `raw` does (with the rendered views' number
+        # bounds), so on a text that is its own rendering it is not read.
+        self.plain = plain
+        self._inputs = inputs
+        self._math: _Rules | None | bool = False  # built on first use
+
+    @property
+    def math(self) -> _Rules | None:
+        """The math view's rules (built on first use; None when its final
+        answer reads to no token). No option-letter rule: letters stand apart
+        in a math span, so every letter of a formula would be a standalone one."""
+        if self._math is False:
+            reference, final_answer, canonical_answer, strict, option = self._inputs
+            try:
+                self._math = _view_rules(
+                    lv.math_seen(reference),
+                    lv.math_key(final_answer),
+                    canonical_answer,
+                    None,
+                    strict,
+                    lv.math_key(option) if option else None,
+                    rendered=True,
+                )
+            except ValueError:
+                self._math = None
+        return self._math  # type: ignore[return-value]
 
 
 def _rules(
@@ -575,77 +339,32 @@ def _rules(
     correct_option: str | None,
     strict: bool,
     option_text: str | None,
-) -> _Rules:
-    answer = _answer(final_answer, canonical_answer)
-    option = _option_rule(correct_option)
-    n, grams = _reference_grams(reference)
-    option_run = answer_run(option_text) if strict and option_text else ()
-    numeric = _numeric(final_answer, answer) if strict else None
-    return _Rules(grams, n, answer, option, strict, option_run, numeric)
-
-
-def _same_lemma(token: str, answer: str) -> bool:
-    """Strict mode (PKG-07 review round 3, C1(c)): `token` states the answer
-    token `answer` — equal, or, both alphabetic, one lemma: a shared stem of at
-    least LEAK_STEM_MIN_CHARS characters covering at least LEAK_STEM_MIN_SHARE
-    of the longer word ("mitochondria"/"mitochondrion", "returns"/"return";
-    never "less"/"lesson"). A structural bound on the endings, never a word list;
-    numbers and symbols are compared exactly (by value, as answer tokens are)."""
-    if token == answer:
-        return True
-    if not (token.isalpha() and answer.isalpha()):
-        return False
-    stem = len(os.path.commonprefix((token, answer)))
-    longer = max(len(token), len(answer))
-    return stem >= max(params.LEAK_STEM_MIN_CHARS, math.ceil(params.LEAK_STEM_MIN_SHARE * longer))
-
-
-def _lemma_index(toks: list[AnswerToken]) -> dict[str, list[int]]:
-    """Where each token value starts ("=" + value) and, for an alphabetic token
-    of at least LEAK_STEM_MIN_CHARS, its stem prefix ("~" + the first
-    LEAK_STEM_MIN_CHARS characters) — the only places `_same_lemma` can match:
-    a non-equal match needs a shared prefix of at least LEAK_STEM_MIN_CHARS
-    between two alphabetic words (PKG-14, spec §13 A101: an exact index, not a
-    heuristic; `_lemma_run_hits` finds the same spans with or without it)."""
-    stem = params.LEAK_STEM_MIN_CHARS
-    index: dict[str, list[int]] = {}
-    for i, t in enumerate(toks):
-        index.setdefault("=" + t.value, []).append(i)
-        if t.value.isalpha() and len(t.value) >= stem:
-            index.setdefault("~" + t.value[:stem], []).append(i)
-    return index
-
-
-def _lemma_starts(index: dict[str, list[int]], first: str) -> list[int]:
-    stem = params.LEAK_STEM_MIN_CHARS
-    starts = set(index.get("=" + first, ()))
-    if first.isalpha() and len(first) >= stem:
-        starts.update(index.get("~" + first[:stem], ()))
-    return sorted(starts)
-
-
-def _lemma_run_hits(
-    toks: list[AnswerToken], run: tuple[str, ...], index: dict[str, list[int]] | None = None
-) -> list[tuple[int, int]]:
-    """The spans where `toks` hold `run` token by token up to inflection
-    (`_same_lemma`). `index`: `_lemma_index(toks)`, when the caller has it —
-    only the positions where run[0] can match are tried."""
-    k = len(run)
-    if not k:
-        return []
-    last = len(toks) - k
-    starts = range(last + 1) if index is None else [i for i in _lemma_starts(index, run[0]) if i <= last]
-    return [
-        (toks[i].start, toks[i + k - 1].end)
-        for i in starts
-        if all(_same_lemma(toks[i + j].value, run[j]) for j in range(k))
-    ]
+) -> _ItemRules:
+    raw = _view_rules(reference, final_answer, canonical_answer, correct_option, strict, option_text)
+    option = option_text if strict and option_text else None  # read in strict mode only
+    inputs = (reference, final_answer, canonical_answer, strict, option)
+    if not (lv.differs(reference) or lv.differs(final_answer) or lv.differs(option)):
+        tex = raw._replace(mixed=_mixed_target(raw.answer, raw.numeric), bounded=True)
+        return _ItemRules(raw, tex, True, inputs)
+    try:
+        tex = _view_rules(
+            _seen(reference),
+            _seen(final_answer),
+            canonical_answer,
+            correct_option,
+            strict,
+            _seen(option) if option else None,
+            rendered=True,
+        )
+    except ValueError:
+        tex = None
+    return _ItemRules(raw, tex, False, inputs)
 
 
 def _final_hits(text: str, toks: list[AnswerToken], rules: _Rules) -> list[tuple[int, int]]:
-    hits = _answer_hits(toks, rules.answer)
+    hits = _answer_hits(toks, rules.answer) + _mixed_hits(text, toks, rules.mixed)
     if rules.strict:
-        hits += _numeric_hits(text, toks, rules.numeric)
+        hits += _numeric_hits(text, toks, rules.numeric, bounded=rules.bounded)
         hits += _lemma_run_hits(toks, rules.answer.run)
     return hits
 
@@ -667,52 +386,6 @@ def _reference_grams(reference: str) -> tuple[int, set[tuple[str, ...]]]:
     ref = tokens(reference)
     n = min(params.LEAK_NGRAM, len(ref))
     return n, _ngrams(ref, n)
-
-
-# ── served mode (PKG-07 fix round 2, N1/n2) ─────────────────────────────────
-
-# Answer position, read on the text before a hit: an answer/result/equals
-# construction or an option keyword (a copula allowed after it), a bare copula,
-# or "=", ":" or an arrow — then separators and opening markup, then the hit.
-_ANSWER_LEAD = re.compile(
-    rf"(?:(?i:{_NOT_ALNUM_BEFORE}(?:answers?|results?|equals?|{_WEAK_KEYWORDS}|{_STRONG_KEYWORDS})"
-    rf"(?:{_COPULA})?)|(?i:{_COPULA})|[=:]|{_ARROW}){_SEPARATORS}{_OPENING}$"
-)
-# Or the hit is a clause on its own: a clause start before it (the text's
-# start or clause punctuation), a clause break after it.
-_CLAUSE_OPEN = re.compile(rf"(?:^|[.;:!?\n—–])\s{{0,4}}{_OPENING}$")
-_CLAUSE_CLOSE = re.compile(rf"{_CLOSING}{_CLAUSE_BREAK}")
-# Or the text names the hit the answer right after it: "<hit> as the (final)
-# answer", "<hit> as your result" (PKG-10 fix round 4, spec §13 A77) — the same
-# answer/result keywords as _ANSWER_LEAD, read after the hit.
-_ANSWER_AFTER = re.compile(
-    rf"{_CLOSING}\s+(?i:as)\s+(?:[\w'-]+\s+){{0,3}}?(?i:answers?|results?)\b"
-)
-_POSITION_WINDOW = params.LEAK_POSITION_WINDOW_CHARS
-
-
-def _answer_position(text: str, start: int, end: int) -> bool:
-    """The hit at text[start:end] is where an answer goes (served mode)."""
-    before = text[max(0, start - _POSITION_WINDOW) : start]
-    if _ANSWER_LEAD.search(before) or _ANSWER_AFTER.match(text, end):
-        return True
-    clause_start = (
-        _CLAUSE_OPEN.search(before)
-        if start > _POSITION_WINDOW
-        else re.search(rf"(?:(?<![\s\S])|[.;:!?\n—–])\s{{0,4}}{_OPENING}$", before)
-    )
-    return bool(clause_start and _CLAUSE_CLOSE.match(text, end))
-
-
-_NEXT_WORD = re.compile(r"[\s\-]{1,4}([A-Za-z]{3,})")
-
-
-def _quantifies_given(text: str, end: int, given_words: set[str]) -> bool:
-    """A number word right before a word the given text holds — the item's own
-    object ("two nonzero terms" for "how many nonzero terms …") — states the
-    count the item asks for (final round)."""
-    m = _NEXT_WORD.match(text, end)
-    return bool(m and m.group(1).lower() in given_words)
 
 
 def confront_text_states_answer(
@@ -739,97 +412,66 @@ def confront_text_states_answer(
     derivative of the inner function") without stating the answer, and the
     tutor reply the line primes is leak-checked on its own."""
     rules = _rules("", final_answer, canonical_answer, correct_option, True, option_text)
-    toks = answer_tokens(text)
-    if _option_hits(text, rules.option, strict=True) or _option_text_hits(toks, rules):
+    if _states_hits(text, rules.raw):
         return True
-    return bool(_final_hits(text, toks, rules))
+    return any(_states_hits(*view) for view in _other_views(text, lv.views_of(text), rules))
 
 
-def _given_grams(given: str) -> set[tuple[str, ...]]:
-    """The LEAK_PROVENANCE_MIN_TOKENS-grams of `given`'s answer tokens."""
-    n = params.LEAK_PROVENANCE_MIN_TOKENS
-    theirs = [t.value for t in answer_tokens(given)]
-    return {tuple(theirs[i : i + n]) for i in range(len(theirs) - n + 1)}
-
-
-def _copied_runs(
-    text: str, given: str, *, toks: list[AnswerToken] | None = None, grams=None
-) -> list[tuple[int, int]]:
-    """The spans of `text` it copied verbatim from `given`: unions of runs of
-    LEAK_PROVENANCE_MIN_TOKENS consecutive answer tokens that `given` also
-    holds consecutively (numbers compared by value). `toks` / `grams`: the
-    text's answer tokens and `_given_grams(given)`, when the caller has them."""
-    n = params.LEAK_PROVENANCE_MIN_TOKENS
-    toks = answer_tokens(text) if toks is None else toks
-    grams = _given_grams(given) if grams is None else grams
-    values = [t.value for t in toks]
-    runs: list[tuple[int, int]] = []
-    for i in range(len(toks) - n + 1):
-        if tuple(values[i : i + n]) in grams:
-            a, b = toks[i].start, toks[i + n - 1].end
-            if runs and a <= runs[-1][1]:
-                runs[-1] = (runs[-1][0], max(runs[-1][1], b))
-            else:
-                runs.append((a, b))
-    return runs
-
-
-def _inside_copy(span: tuple[int, int], runs: list[tuple[int, int]]) -> bool:
-    """The hit lies inside a copied run that reaches past it."""
-    a, b = span
-    return any(ra <= a and b <= rb and (ra < a or b < rb) for ra, rb in runs)
-
-
-class GivenText(NamedTuple):
-    """What served mode reads off the text the model was GIVEN (`given`),
-    computed once and shared by every scan of a turn (PKG-14, spec §13 A101)."""
-
-    grams: set[tuple[str, ...]]  # `_given_grams(given)`: the provenance rule
-    words: set[str]  # its 3+-letter words: `_quantifies_given`
-
-
-def given_text(given: str) -> GivenText:
-    return GivenText(_given_grams(given), {w.lower() for w in re.findall(r"[A-Za-z]{3,}", given)})
-
-
-class ServedText(NamedTuple):
-    """Everything served mode reads off the EMITTED text that does not depend on
-    the item — computed once per scanned text and shared by every item's rules
-    (PKG-14, spec §13 A101: a scan of N items tokenised the text N times)."""
-
-    text: str
-    ascii_spans: list[tuple[int, int]]
-    words: list[str]
-    toks: list[AnswerToken]
-    runs: list[tuple[int, int]]  # spans copied from `given` (provenance)
-    number_words: list[tuple[Fraction, int, int]]
-    folded: tuple[str, list[int]]
-    given_words: set[str]
-    lemma_index: dict[str, list[int]]
-    ngram_sets: dict[int, set[tuple[str, ...]]]  # n → the text's n-grams (filled on use)
-
-
-def served_text(text: str, given: GivenText | str) -> ServedText:
-    if isinstance(given, str):
-        given = given_text(given)
-    ascii_spans = [(m.start(), m.end()) for m in _TOKEN.finditer(text)]
+def _states_hits(text: str, rules: _Rules) -> list[tuple[int, int, Detector]]:
+    """One view of `confront_text_states_answer`: the strict option and final-answer rules' hits."""
     toks = answer_tokens(text)
-    return ServedText(
-        text=text,
-        ascii_spans=ascii_spans,
-        words=[text[a:b].lower() for a, b in ascii_spans],
-        toks=toks,
-        runs=_copied_runs(text, "", toks=toks, grams=given.grams),
-        number_words=_number_word_values(text),
-        folded=_option_folded(text),
-        given_words=given.words,
-        lemma_index=_lemma_index(toks),
-        ngram_sets={},
-    )
+    option = _option_hits(text, rules.option, strict=True) + _option_text_hits(toks, rules)
+    return [(a, b, "option") for a, b in option] + [
+        (a, b, "final_answer") for a, b in _final_hits(text, toks, rules)
+    ]
 
 
-def _served_hits_on(st: ServedText, rules: _Rules) -> list[tuple[int, int, Detector]]:
-    """`_served_hits` on a prepared text: every rule's hits in served mode,
+def _rendered_view(st: ServedText, rules: _ItemRules) -> tuple[ServedText, _Rules] | None:
+    """The rendered view of a served check: (the prepared text as rendered,
+    that view's rules). None when it is the raw view over again (the text,
+    `given` and the rules' inputs are their own renderings) or finds nothing
+    (`rules.tex`)."""
+    if rules.tex is None:
+        return None
+    if st.tex is not None:
+        return st.tex, rules.tex
+    return None if rules.plain else (st, rules.tex)
+
+
+def _mapped(hits: list[tuple[int, int, Detector]], view: ServedText) -> list[tuple[int, int, Detector]]:
+    """A rendered view's hits, their spans mapped back to the SOURCE."""
+    origin = view.origin
+    if origin is None:
+        return hits
+    return [(origin[a][0], origin[b - 1][1], d) for a, b, d in hits if b > a]
+
+
+def _rendered_hits(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
+    """The rendered view's served-mode hits, their spans in the SOURCE."""
+    view = _rendered_view(st, rules)
+    return [] if view is None else _mapped(_view_hits(*view), view[0])
+
+
+def _math_hits(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
+    """The math view's served-mode hits, their spans in the SOURCE."""
+    if st.math is None or rules.math is None:
+        return []
+    return _mapped(_view_hits(st.math, rules.math), st.math)
+
+
+def _raw_hits(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
+    """The raw view's served-mode hits: the detector before A173's."""
+    return _view_hits(st, rules.raw)
+
+
+def _served_hits_on(st: ServedText, rules: _ItemRules) -> list[tuple[int, int, Detector]]:
+    """`_served_hits` on a prepared text: every view's hits (the raw view's
+    first), every span in the source text."""
+    return _raw_hits(st, rules) + _rendered_hits(st, rules) + _math_hits(st, rules)
+
+
+def _view_hits(st: ServedText, rules: _Rules) -> list[tuple[int, int, Detector]]:
+    """One view's hits on its prepared text: every rule's hits in served mode,
     labelled with their detector: copies of `given` dropped, strict number words
     and standalone letters kept only in answer position."""
     text = st.text
@@ -846,9 +488,11 @@ def _served_hits_on(st: ServedText, rules: _Rules) -> list[tuple[int, int, Detec
                 if tuple(words[i : i + n]) in rules.grams
             ]
     toks = st.toks
-    final = _answer_hits(toks, rules.answer)
+    final = _answer_hits(toks, rules.answer) + _mixed_hits(text, toks, rules.mixed, st.memo)
     if rules.strict:
-        final += _numeric_hits(text, toks, rules.numeric, words=False)
+        final += _numeric_hits(
+            text, toks, rules.numeric, words=False, bounded=rules.bounded, memo=st.memo
+        )
         final += _lemma_run_hits(toks, rules.answer.run, st.lemma_index)
         final += [
             (a, b)
@@ -864,7 +508,7 @@ def _served_hits_on(st: ServedText, rules: _Rules) -> list[tuple[int, int, Detec
     return [h for h in hits if not _inside_copy((h[0], h[1]), st.runs)]
 
 
-def _served_hits(text: str, rules: _Rules, given: str) -> list[tuple[int, int, Detector]]:
+def _served_hits(text: str, rules: _ItemRules, given: str) -> list[tuple[int, int, Detector]]:
     """Every rule's hits in served mode (`_served_hits_on` of the prepared text)."""
     return _served_hits_on(served_text(text, given), rules)
 
@@ -876,18 +520,20 @@ def served_rules(
     canonical_answer: str | None = None,
     correct_option: str | None = None,
     option_text: str | None = None,
-) -> _Rules:
+) -> _ItemRules:
     """The strict served-mode rules of one item, built once (PKG-14, spec §13
-    A101) — the rules `detect_leak(strict=True, given=…)` builds per call.
+    A101) — the rules `detect_leak(strict=True, given=…)` builds per call, for
+    every view.
     ValueError exactly where detect_leak raises (no final answer, a bad
     correct_option)."""
     return _rules(reference, final_answer, canonical_answer, correct_option, True, option_text)
 
 
-def served_leaked(st: ServedText, rules: _Rules) -> bool:
+def served_leaked(st: ServedText, rules: _ItemRules) -> bool:
     """`detect_leak(..., strict=True, given=…).leaked` below H6, on a prepared
-    text and prebuilt rules: the same hits, so the same verdict."""
-    return bool(_served_hits_on(st, rules))
+    text and prebuilt rules: the same hits, so the same verdict (a view is
+    read only when the ones before it find nothing)."""
+    return bool(_raw_hits(st, rules) or _rendered_hits(st, rules) or _math_hits(st, rules))
 
 
 def leak_spans(
@@ -938,11 +584,50 @@ def detect_leak(
     if Rung(rung) >= Rung.H6:
         return LeakVerdict(False, "none")
     if given is not None:  # served mode (module docstring)
-        found = {d for _, _, d in _served_hits(emitted, rules, given)}
-        for detector in ("ngram", "final_answer", "option"):
-            if detector in found:
-                return LeakVerdict(True, detector)
-        return LeakVerdict(False, "none")
+        st = served_text(emitted, given)
+        return (
+            _first_detector(_raw_hits(st, rules))
+            or _first_detector(_rendered_hits(st, rules))
+            or _first_detector(_math_hits(st, rules))
+            or _CLEAN
+        )
+    verdict = _view_verdict(emitted, rules.raw)
+    if verdict.leaked:
+        return verdict
+    for view in _other_views(emitted, lv.views_of(emitted), rules):
+        verdict = _view_verdict(*view)
+        if verdict.leaked:
+            return verdict
+    return _CLEAN
+
+
+_CLEAN = LeakVerdict(False, "none")
+
+
+def _other_views(text: str, views: lv.TextViews, rules: _ItemRules):
+    """Outside served mode: (text, rules) of the rendered view, then of the
+    math view — each only where it can find what the views before it cannot.
+    A generator: the math view's rules are built only when it is reached."""
+    if rules.tex is not None:
+        if views.seen is not None:
+            yield views.seen.text, rules.tex
+        elif not rules.plain:
+            yield text, rules.tex
+    if views.math is not None and rules.math is not None:
+        yield views.math.text, rules.math
+
+
+def _first_detector(hits: list[tuple[int, int, Detector]]) -> LeakVerdict | None:
+    """The verdict of one view's hits, by the rules' precedence; None for no hit."""
+    found = {d for _, _, d in hits}
+    for detector in ("ngram", "final_answer", "option"):
+        if detector in found:
+            return LeakVerdict(True, detector)
+    return None
+
+
+def _view_verdict(emitted: str, rules: _Rules) -> LeakVerdict:
+    """One view of a check outside served mode, the rules in their precedence."""
     if rules.grams & _ngrams(tokens(emitted), rules.n):
         return LeakVerdict(True, "ngram")
     toks = answer_tokens(emitted)
