@@ -1,54 +1,33 @@
-"""Upload-time check-item drafting on the job queue (#116 x learning-loop PKG-04).
+"""Upload-time check-item drafting outside the upload request (learning-loop PKG-04).
 
 With the learning loop on, an upload's indexing and its check-item drafting
 run as ONE ordered task (`services/documents/post_roll.py::_index_then_check_items`):
 the items cite the chunks indexing writes, and the A23 source rule reads
-their visibility. With the `jobs_queue` flag on for the uploader that task
-moves to the worker, as `document.index` does for the loop-off upload
-(`services/document_indexing.py::schedule_document_index`): one
-``check_items.document`` job, whose handler runs the same chain
-(`services/documents/post_roll.py::_index_then_draft`) — indexing, then the drafting on
-the job's own thread.
-
-Flag off (the default) nothing here runs: `enqueue_for_document` says no and
-the upload's post-roll runs the chain in-process, unchanged. An enqueue that
-fails runs it in-process too, so turning the flag on never skips an upload's
-drafting.
-
-The payload is ids only (the queue's rule: `jobs.payload` is plaintext). The
-concept names the drafting needs are read back from the document's own
-encrypted `concept_notes`, which the upload stored in the same order the
-in-process path passes them.
-
-Delivery is at least once. A re-run is safe: `index_document` claims the row
-(a finished or held row does nothing), and drafting skips every concept that
-already has its items. A drafting failure is logged and recorded on the
-document (`documents.check_items_status`) exactly where the in-process path
-records it; the job completes, as `document.process` completes on a
-pipeline failure. Nothing schedules a re-run of a `failed` or `unavailable`
-document: `scripts/backfill_check_items.py` (spec §11.7) drafts what a run
-left, run by hand (no job or workflow runs it).
+their visibility. The chain runs in-process (the job queue was dropped on
+2026-12-20, owner decision: not at that scale).
 
 The per-user LLM budget (#119): the work is the uploader's (llm_usage rows are
 attributed to them, `acting_for`), and it is post-response background work, so
-the token budget never refuses a request mid-run (`llm_budget.background_work`)
-— as in-process, where it rides the upload request's own budget decision. The
-uploader's GENERATION budget (`ai_budget.check(..., "generation")`, a fresh
-read) is asked once per document before its drafting starts, on every path
+the token budget never refuses a request mid-run (`llm_budget.background_work`).
+The uploader's GENERATION budget (`ai_budget.check(..., "generation")`, a fresh
+read) is asked once per document before its drafting starts
 (`within_generation_budget`, Z20): a hard-capped student, or an unreadable
 ledger, drafts nothing — the document is indexed, its `pending` mark is taken
 back, and draft on enable claims it once the budget has room.
 
 Draft on enable (owner decision, PR #866 C3): an upload made while the loop
-was still behind its flag (or one the budget or a full queue skipped) drafted
+was still behind its flag (or one the budget or a full pool skipped) drafted
 nothing, so its course had no check items to be checked on. `draft_missing_for_course` runs
 when they start or reopen a loop session for a course: it claims their
 undrafted uploads in it (`check_item_service.claim_undrafted_documents`, the
-`pending` mark the loop's "preparing" state reads) and schedules each on this
-same job path — deduped per document, at most ENABLE_MAX_DOCS a scan, a scan
-at most once per ENABLE_RESCAN_S per student and course in a process, never
-past the student's generation budget (`ai_budget.check(..., "generation")`),
-and the drafting itself always off the request thread.
+`pending` mark the loop's "preparing" state reads) and runs each one's chain
+on check_item_service's bounded drafting pool — at most ENABLE_MAX_DOCS a
+scan, a scan at most once per ENABLE_RESCAN_S per student and course in a
+process, never past the student's generation budget
+(`ai_budget.check(..., "generation")`), and the drafting itself always off
+the request thread. Nothing schedules a re-run of a `failed` or `unavailable`
+document: `scripts/backfill_check_items.py` (spec §11.7) drafts what a run
+left, run by hand.
 """
 from __future__ import annotations
 
@@ -61,13 +40,10 @@ from concurrent.futures import Future
 import httpx
 
 from db.connection import table
-from services import ai_budget, jobs
+from services import ai_budget
 from services.encryption import bind, decrypt_json
-from services.feature_flags import flag_on
 
 logger = logging.getLogger(__name__)
-
-CHECK_ITEMS_DOCUMENT_JOB = "check_items.document"
 
 #: Draft on enable: how long one process waits before it scans one student's
 #: course again. The claim is the cross-process guard (a claimed document is
@@ -84,31 +60,6 @@ _STORE_FAILURES = (httpx.HTTPError, RuntimeError, ValueError)
 _SCANS_MAX = 4096
 _scans: dict[tuple[str, str], float] = {}
 _scans_lock = threading.Lock()
-
-
-def _dedupe_key(doc_id: str) -> str:
-    return f"{CHECK_ITEMS_DOCUMENT_JOB}:{doc_id}"
-
-
-def enqueue_for_document(doc_id: str, *, user_id: str, course_id: str) -> bool:
-    """Hand the upload's index-then-draft chain to the worker. True when it was
-    enqueued; False when `jobs_queue` is off for the uploader or the enqueue
-    failed — the caller then runs the chain itself."""
-    if not flag_on(jobs.JOBS_QUEUE_FLAG, user_id):
-        return False
-    try:
-        jobs.enqueue(
-            CHECK_ITEMS_DOCUMENT_JOB,
-            {"doc_id": doc_id, "user_id": user_id, "course_id": course_id},
-            dedupe_key=_dedupe_key(doc_id),
-        )
-        return True
-    except Exception:  # noqa: BLE001 - a failed enqueue runs the chain in-process (PKG-04)
-        logger.warning(
-            "check items: enqueue failed for doc %s; indexing and drafting in-process",
-            doc_id, exc_info=True,
-        )
-        return False
 
 
 def _concept_names(doc_id: str) -> list[str] | None:
@@ -131,8 +82,8 @@ def _concept_names(doc_id: str) -> list[str] | None:
 
 
 def _draft_document(doc_id: str, user_id: str, course_id: str) -> None:
-    """One document's index-then-draft chain for its uploader — the job's
-    body, and the in-process fallback's: the concept names, then the chain
+    """One document's index-then-draft chain for its uploader, as draft on
+    enable runs it on the drafting pool: the concept names, then the chain
     under the uploader's attribution, never refused by the budget. Only an
     unreadable document row raises; every step of the chain logs its own
     failure."""
@@ -142,22 +93,10 @@ def _draft_document(doc_id: str, user_id: str, course_id: str) -> None:
 
     names = _concept_names(doc_id)
     if names is None:
-        logger.info("check_items.document: doc %s is gone; nothing to index or draft", doc_id)
+        logger.info("check items: doc %s is gone; nothing to index or draft", doc_id)
         return
     with acting_for(user_id), llm_budget.background_work():
         documents._index_then_draft(doc_id, user_id, course_id, names)
-
-
-@jobs.job_handler(CHECK_ITEMS_DOCUMENT_JOB)
-def _run_check_items_document_job(payload: dict) -> None:
-    """Worker side of `enqueue_for_document`: the in-process chain, run for
-    the uploader (`_draft_document`). Only an unreadable document row raises
-    (the queue retries it)."""
-    payload = payload or {}
-    doc_id, user_id, course_id = (payload.get(k) for k in ("doc_id", "user_id", "course_id"))
-    if not all(isinstance(v, str) and v for v in (doc_id, user_id, course_id)):
-        raise jobs.PermanentJobError("check_items.document: payload needs doc_id, user_id, course_id")
-    _draft_document(doc_id, user_id, course_id)
 
 
 # ── draft on enable (C3) ─────────────────────────────────────────────────────
@@ -205,8 +144,8 @@ def _log_failure(doc_id: str, future: Future) -> None:
 
 
 def _draft_in_process(doc_id: str, user_id: str, course_id: str) -> Future | None:
-    """The fallback when the queue does not take a document: the same chain,
-    on check_item_service's bounded drafting pool (never the request's thread
+    """One claimed document's chain on check_item_service's bounded drafting
+    pool (never the request's thread
     or the event loop); a failure is logged off the pool. A drafting the app's
     shutdown dropped has its mark taken back (`shutdown_draft_pool`), and the
     next scan claims the document again."""
@@ -226,8 +165,8 @@ def draft_missing_for_course(
     user_id: str, course_id: str, *, offerings: list[str] | None = None,
 ) -> int:
     """Draft on enable (module docstring): schedule the drafting of the
-    student's uploads in `course_id` that no run has covered, on the
-    `check_items.document` path. Call it where a loop session for the course
+    student's uploads in `course_id` that no run has covered, on the drafting
+    pool. Call it where a loop session for the course
     starts or reopens, with the loop on for the student. Returns how many
     documents it scheduled. `offerings`: the course's offering ids, when the
     caller already read them. A store failure is logged and schedules
@@ -247,9 +186,6 @@ def draft_missing_for_course(
                        course_id, user_id, type(exc).__name__)
         return 0
     for doc_id in claimed:
-        # enqueue_for_document never raises (a failed enqueue answers False)
-        if enqueue_for_document(doc_id, user_id=user_id, course_id=course_id):
-            continue
         try:
             _draft_in_process(doc_id, user_id, course_id)
         except RuntimeError as exc:  # the pool is shutting down with the app

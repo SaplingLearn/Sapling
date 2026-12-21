@@ -46,7 +46,6 @@ from services.request_limits import aenforce_abuse_limit, enforce_abuse_limit, r
 from services.upload_validation import DOCX, PDF, PPTX, XLSX, extension_of, matching_type, too_large_detail
 from models import ScanConceptsBody, UpdateDocumentBody
 from services.durable import workflow_id
-from services import document_jobs
 from services.llm_budget import LLMBudgetExceeded
 from services.documents.errors import ConceptScanFailed, MoveUnavailable
 # The upload's persistence, post-roll side effects, concept scan and SSE event
@@ -305,7 +304,6 @@ def _replay_response(saved: dict) -> dict:
 
 
 @router.post("/upload/sync")
-@document_jobs.records_inline_outcome  # #116: a queued upload taken back records its outcome
 async def upload_document_sync(
     background_tasks: BackgroundTasks,
     request: Request,
@@ -341,13 +339,10 @@ async def upload_document_sync(
 
     filename, file_bytes, content_type = await _read_upload(file)
 
-    # #116: with `jobs_queue` on for the uploader, extraction runs on the
-    # worker (document_jobs); off, it runs here exactly as before.
-    queued = await asyncio.to_thread(document_jobs.should_queue, user_id, len(file_bytes))
     original = await take_original(user_id, offering_id, file_bytes, content_type)  # #1087 (451)
-    extracted_text = original.text or (None if queued else await asyncio.to_thread(  # #117
+    extracted_text = original.text or await asyncio.to_thread(  # #117
         _extract_text_or_422, file_bytes, filename, content_type,
-    ))
+    )
 
     # ── AI: orchestrator (parallel workers + tool-driven graph update) ────────
     # #117: one document.upload per accepted upload attempt — AFTER the
@@ -362,25 +357,9 @@ async def upload_document_sync(
         payload={
             "course_id": course_id,
             "offering_id": offering_id,
-            "char_count": len(extracted_text) if extracted_text is not None else None,
+            "char_count": len(extracted_text),
         },
     )
-
-    if queued:
-        # Same JSON / HTTP errors as below, computed by the worker. None: the
-        # queue could not take it (enqueue failed, no worker picked it up),
-        # so it runs here after all.
-        response = await document_jobs.sync_via_queue(
-            user_id=user_id, offering_id=offering_id, course_id=course_id,
-            request_id=request_id, filename=filename,
-            content_type=content_type, file_bytes=file_bytes,
-        )
-        if response is not None:
-            return response
-    if extracted_text is None:  # queued, and the queue handed it back
-        extracted_text = await asyncio.to_thread(
-            _extract_text_or_422, file_bytes, filename, content_type,
-        )
 
     deps = SaplingDeps(
         user_id=user_id,
@@ -501,28 +480,21 @@ async def upload_document(
     # progress:extracting_text event while OCR runs in a thread. Default
     # behavior is unchanged (synchronous extraction before stream opens)
     # so existing tests and clients keep working.
-    # #116: `jobs_queue` on for the uploader moves extraction and the agents
-    # to the worker; the stream below watches the job instead. If the queue
-    # cannot take it, the in-stream extraction (Phase 0) runs it here.
-    # A replayed upload (same X-Request-ID, already saved) never queues.
-    queued = False if existing else await asyncio.to_thread(
-        document_jobs.should_queue, user_id, len(file_bytes))
     original = await take_original(user_id, offering_id, file_bytes, content_type, skip=bool(existing))
     extracted_text: str | None = original.text or (
-        None if OCR_ASYNC_ENABLED or existing or queued
+        None if OCR_ASYNC_ENABLED or existing
         else await asyncio.to_thread(  # #117: OCR off the event loop
             _extract_text_or_422, file_bytes, filename, content_type,
         )
     )
 
     return EventSourceResponse(
-        # #116: a queued upload this request took back records its outcome.
-        document_jobs.record_inline_outcome(upload_event_stream(
+        upload_event_stream(
             existing=existing, user_id=user_id, course_id=course_id,
             offering_id=offering_id, request_id=request_id, filename=filename,
             content_type=content_type, file_bytes=file_bytes, deps=deps,
-            queued=queued, extracted_text=extracted_text, blob_sha256=original.sha256,
-        )),
+            extracted_text=extracted_text, blob_sha256=original.sha256,
+        ),
         headers={"Cache-Control": SSE_CACHE_CONTROL},
     )
 

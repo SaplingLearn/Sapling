@@ -71,21 +71,6 @@ def test_main_quiets_http_clients():
         assert logging.getLogger(name).level >= logging.WARNING
 
 
-def test_worker_logging_quiets_http_clients(root_at_info):
-    from worker.__main__ import _configure_logging
-
-    root = logging.getLogger()
-    saved_handlers = root.handlers[:]
-    try:
-        for name in log_privacy.HTTP_CLIENT_LOGGERS:
-            logging.getLogger(name).setLevel(logging.NOTSET)
-        _configure_logging("text")
-        for name in log_privacy.HTTP_CLIENT_LOGGERS:
-            assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING
-    finally:
-        root.handlers[:] = saved_handlers
-
-
 # ---------------------------------------------------------------------------
 # Tracebacks: an output-validation failure carries the model's text (which is
 # derived from student content). The record factory redacts it.
@@ -155,17 +140,6 @@ def test_exc_info_kwarg_is_redacted_too(redacting_handler):
     logger, stream = redacting_handler
     logger.warning("guardrails tripped", exc_info=_validation_failure())
     assert SECRET not in stream.getvalue()
-
-
-def test_worker_json_formatter_uses_the_redacted_text():
-    from worker.__main__ import _JsonFormatter
-
-    log_privacy.install_exception_redaction()
-    exc = _validation_failure()
-    record = logging.getLogger("x").makeRecord(
-        "x", logging.ERROR, __file__, 1, "boom", (), (type(exc), exc, exc.__traceback__),
-    )
-    assert SECRET not in _JsonFormatter().format(record)
 
 
 def test_unrelated_exceptions_keep_their_traceback(redacting_handler):

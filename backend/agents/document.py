@@ -38,8 +38,7 @@ One pipeline (#835): `run_document_agents` is the ONLY sequence of agent
 calls an upload makes. It yields a `PipelineStep` at each phase boundary
 (classify, classified, extracted, merged, done) so each caller reports
 progress its own way: the streaming route turns the steps into SSE events
-(services/document_pipeline.py::step_events), the `document.process` worker
-records them as stages on the upload row (services/document_jobs.py), and
+(services/document_pipeline.py::step_events), and
 `process_document` (the `/upload/sync` path) just waits for `done`.
 
 Internal API: the `_step_*` functions defined below are wrapped with

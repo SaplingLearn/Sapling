@@ -12,7 +12,6 @@ root_packages =
     services
     db
     agents
-    worker
     models
     learning
     learning_trial
@@ -21,15 +20,14 @@ root_packages =
 include_external_packages = False
 
 [importlinter:contract:layers]
-name = Layering: routes/worker -> services/agents/models -> db
+name = Layering: routes -> services/agents/models -> db
 type = layers
-# routes and the job worker are the two entry layers and never import each
-# other. services, agents and models import each other in both directions
+# routes are the entry layer. services, agents and models import each other in both directions
 # today (services run agents; agent tools read services; request models
 # validate against service constants), so they share one non-independent layer.
 # db is the bottom: the table()/rpc chokepoint and the ops scripts beside it.
 layers =
-    routes | worker
+    routes
     services : agents : models
     db
 ignore_imports =
@@ -125,11 +123,6 @@ ignore_imports =
     db.e2e_staging_http -> services.encryption
     db.e2e_staging_http -> services.session_tokens
     db.e2e_staging_http -> services.academics
-    # services/ -> routes/: the one left; goes away with the remaining splits.
-    # document_jobs reaches the documents persistence helpers through
-    # routes/documents.py's re-exports (lazily) so a test patch on the route
-    # module still intercepts the queued path (see its module docstring).
-    services.document_jobs -> routes.documents
 
 [importlinter:contract:domains]
 name = Domain packages import each other only through the package __init__
@@ -192,7 +185,6 @@ source_modules =
     services
     db
     agents
-    worker
     models
     learning
     e2e_oracles

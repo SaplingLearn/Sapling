@@ -8,8 +8,8 @@ backend/services/documents/ — the documents domain (#118).
 - ``post_roll``: an upload's best-effort side effects and the SSE route's
   post-roll tasks (``drain_post_roll`` runs at shutdown); with the learning
   loop on, the ordered index-then-draft check-item chain
-  (``_index_then_check_items``; ``_index_then_draft`` is the
-  ``check_items.document`` job's body, services/check_item_jobs.py).
+  (``_index_then_check_items``; ``_index_then_draft`` is also draft on
+  enable's body, services/check_item_drafting.py).
 - ``library``: list / soft-delete / update an owned document (async, ``a*``).
 - ``scan``: the concept scan (concept_scan_agent -> apply_graph_update).
 - ``stream``: the streaming upload's SSE event stream.
@@ -27,8 +27,7 @@ backend/services/documents/ — the documents domain (#118).
 - ``reextract``: the admin re-index's re-extraction from the original.
 
 The upload pipeline itself is ``agents/document.py::run_document_agents``;
-indexing (``services/document_indexing.py``), the queued upload
-(``services/document_jobs.py``), the row read-back
+indexing (``services/document_indexing.py``), the row read-back
 (``services/documents_read.py``) and the progress vocabulary
 (``services/document_pipeline.py``) stay flat. Names keep their leading
 underscores from the route they came out of, so open PRs against

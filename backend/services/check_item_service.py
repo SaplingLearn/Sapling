@@ -4493,7 +4493,7 @@ def claim_undrafted_documents(
 # (queued or running), so a bulk upload never queues hours of drafting ahead
 # of every classmate's; a document past that bound gets its `pending` mark
 # taken back (`clear_drafting`), and draft on enable
-# (services/check_item_jobs.py::draft_missing_for_course) claims it when its
+# (services/check_item_drafting.py::draft_missing_for_course) claims it when its
 # uploader next opens a loop session in the course.
 # The workers are not daemons: concurrent.futures joins them at interpreter
 # exit. So the app's shutdown hook (main.py's lifespan) calls

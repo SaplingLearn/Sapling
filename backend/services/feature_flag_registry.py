@@ -174,25 +174,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "Global. Refused in production without "
             "SAPLING_LLM_FORCE_OUTAGE_ALLOW_PRODUCTION=yes.", False,
             kind="control", owner="andres"),
-    # #116: move background work onto the Postgres job queue. Server-only.
-    # Resolved for the student whose action triggered the work. It covers
-    # course-context aggregation (course_context_service.
-    # refresh_course_context), the upload's first indexing attempt
-    # (document_indexing.schedule_document_index), the upload pipeline
-    # itself (services/document_jobs.py) and the upload's index-then-draft
-    # check-item chain (services/check_item_jobs.py).
-    # On WITHOUT a running `python -m
-    # worker`, aggregation and indexing only queue (class aggregates go stale;
-    # the index sweeper still recovers unindexed documents in production) and
-    # uploads wait PICKUP_GRACE_SECONDS, then run inline. Hence default off.
-    FlagDef("jobs_queue", ("off", "on"),
-            "Run course-context aggregation, document indexing, the upload "
-            "pipeline (extraction + document agents) and the Gradescope sync on "
-            "the job queue instead of in the request. Needs a running `python -m "
-            "worker`; without one aggregation and indexing only queue, and "
-            "uploads and Gradescope syncs fall back to inline after a short "
-            "wait.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
     # #115 (RLS step 2, docs/security/rls-step2-plan.md §4.4): whether a
     # request's PostgREST calls run as the student (a backend-minted JWT, RLS
     # applies) instead of the service role. shadow = service answers, a

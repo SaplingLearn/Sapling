@@ -3170,7 +3170,7 @@ def test_a_topic_only_session_lands_on_the_enrolled_offering(gate_on, seams, enr
 def test_a_session_start_schedules_the_courses_undrafted_uploads(gate_on, seams, path):
     """Draft on enable (PR #866 C3): starting a loop session for a course
     schedules the student's uploads there that the loop never drafted
-    (check_item_jobs.draft_missing_for_course: throttled, the drafting off
+    (check_item_drafting.draft_missing_for_course: throttled, the drafting off
     the request's thread, never raises), so a student who gets the loop
     after uploading is not left with nothing to be checked on."""
     topic_p, offering_p, graph_p = _opener_patches()

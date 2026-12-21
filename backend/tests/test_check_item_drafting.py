@@ -1,13 +1,11 @@
-"""Upload-time check-item drafting on the job queue (#116 x learning-loop PKG-04).
+"""Upload-time check-item drafting (learning-loop PKG-04) and draft on enable.
 
-services/check_item_jobs.py moves the loop's ordered index-then-draft chain
-(services/documents/post_roll.py::_index_then_check_items) to the worker when the
-`jobs_queue` flag is on for the uploader, exactly as main's
-`schedule_document_index` moves the plain first index attempt. Pinned here:
-flag off runs the chain in-process unchanged, flag on enqueues one job and
-runs nothing in the request, a failed enqueue falls back in-process, and the
-job's handler runs the same chain (indexing, then drafting on its own thread)
-for the uploader, never refused by the per-user LLM budget.
+services/documents/post_roll.py::_index_then_check_items runs the loop's
+ordered index-then-draft chain in-process (the job queue that could carry it
+was dropped on 2026-12-20). Pinned here: the chain's order, its generation
+budget gate, draft on enable (services/check_item_drafting.py) running each
+claimed document's chain for the uploader on the drafting pool, never refused
+by the per-user LLM budget.
 """
 from __future__ import annotations
 
@@ -16,143 +14,77 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from services import ai_budget
-from services import check_item_jobs as cij
-from services import jobs
+from services import check_item_drafting as cij
 from services.encryption import encrypt_json
-
-
-# ── enqueue_for_document ────────────────────────────────────────────────────
-
-
-def test_flag_off_enqueues_nothing():
-    with patch.object(cij, "flag_on", return_value=False) as flag, \
-         patch.object(jobs, "enqueue") as enqueue:
-        assert cij.enqueue_for_document("doc-1", user_id="u1", course_id="c-1") is False
-    flag.assert_called_once_with("jobs_queue", "u1")
-    enqueue.assert_not_called()
-
-
-def test_flag_on_enqueues_one_job_with_ids_only_and_a_per_document_dedupe_key():
-    with patch.object(cij, "flag_on", return_value=True), \
-         patch.object(jobs, "enqueue", return_value={"id": "j-1", "inserted": True}) as enqueue:
-        assert cij.enqueue_for_document("doc-1", user_id="u1", course_id="c-1") is True
-    enqueue.assert_called_once_with(
-        "check_items.document",
-        {"doc_id": "doc-1", "user_id": "u1", "course_id": "c-1"},
-        dedupe_key="check_items.document:doc-1",
-    )
-
-
-def test_a_failed_enqueue_falls_back_to_the_request(caplog):
-    with patch.object(cij, "flag_on", return_value=True), \
-         patch.object(jobs, "enqueue", side_effect=RuntimeError("jobs migration missing")), \
-         caplog.at_level("WARNING"):
-        assert cij.enqueue_for_document("doc-1", user_id="u1", course_id="c-1") is False
-    assert any("in-process" in r.getMessage() for r in caplog.records)
 
 
 # ── the route's chain ───────────────────────────────────────────────────────
 
 
-def test_the_chain_moves_to_the_worker_when_the_queue_takes_it():
-    from services.documents import post_roll as rd  # spec §13 A149: the chain's home
-
-    with patch.object(rd, "mark_drafting") as mark, \
-         patch.object(rd.check_item_jobs, "enqueue_for_document", return_value=True) as enq, \
-         patch.object(rd, "index_document") as idx, \
-         patch.object(rd, "generate_for_document") as gen, \
-         patch.object(rd, "queue_generation_for_document") as queue:
-        rd._index_then_check_items("doc-1", "u1", "c-1", ["A"])
-    # pending from the upload (A128), then nothing runs in the request
-    mark.assert_called_once_with("doc-1", rd.DRAFTING_PENDING)
-    enq.assert_called_once_with("doc-1", user_id="u1", course_id="c-1")
-    idx.assert_not_called()
-    gen.assert_not_called()
-    queue.assert_not_called()
-
-
-def test_the_chain_runs_in_process_when_the_queue_does_not_take_it():
+def test_the_chain_indexes_then_queues_the_drafting_in_real_mode():
     from services.documents import post_roll as rd  # spec §13 A149: the chain's home
 
     calls = []
-    with patch.object(rd, "mark_drafting"), \
-         patch.object(rd.check_item_jobs, "enqueue_for_document", return_value=False), \
+    with patch.object(rd, "mark_drafting") as mark, \
          patch.object(rd, "model_mode", return_value="real"), \
          patch.object(rd, "index_document", side_effect=lambda d: calls.append(("index", d))), \
          patch.object(rd, "generate_for_document") as gen, \
          patch.object(rd, "queue_generation_for_document",
                       side_effect=lambda d, **k: calls.append(("queue", d))):
         rd._index_then_check_items("doc-1", "u1", "c-1", ["A"])
-    assert calls == [("index", "doc-1"), ("queue", "doc-1")]  # the pre-#116 order
+    # pending from the upload (A128), then index before the drafting
+    mark.assert_called_once_with("doc-1", rd.DRAFTING_PENDING)
+    assert calls == [("index", "doc-1"), ("queue", "doc-1")]
     gen.assert_not_called()
 
 
-def test_inside_a_job_the_drafting_runs_on_the_jobs_own_thread():
-    """The worker has no lifespan to drop a pool's queue at shutdown, and the
-    job's lease and heartbeat cover the run: never queued on the pool there."""
+def test_in_function_mode_the_drafting_runs_here():
+    """The E2E lane: the route runs the chain inline and the upload returns
+    with its items, so the drafting is not queued on the pool."""
     from services.documents import post_roll as rd  # spec §13 A149: the chain's home
 
-    job = jobs.Job(id="j-1", type="check_items.document", payload={}, attempt=1,
-                   max_attempts=5, locked_by="w")
     calls = []
-    token = jobs._CURRENT_JOB.set(job)
-    try:
-        with patch.object(rd, "model_mode", return_value="real"), \
-             patch.object(rd, "index_document", side_effect=lambda d: calls.append(("index", d))), \
-             patch.object(rd, "generate_for_document",
-                          side_effect=lambda d, **k: calls.append(("gen", d, k["flex"]))), \
-             patch.object(rd, "queue_generation_for_document") as queue, \
-             patch.object(rd, "mark_drafting") as mark:
-            rd._index_then_draft("doc-1", "u1", "c-1", ["A"])
-    finally:
-        jobs._CURRENT_JOB.reset(token)
+    with patch.object(rd, "model_mode", return_value="function"), \
+         patch.object(rd, "index_document", side_effect=lambda d: calls.append(("index", d))), \
+         patch.object(rd, "generate_for_document",
+                      side_effect=lambda d, **k: calls.append(("gen", d, k["flex"]))), \
+         patch.object(rd, "queue_generation_for_document") as queue, \
+         patch.object(rd, "mark_drafting") as mark:
+        rd._index_then_draft("doc-1", "u1", "c-1", ["A"])
     assert calls == [("index", "doc-1"), ("gen", "doc-1", True)]
     queue.assert_not_called()
     mark.assert_not_called()  # generate_for_document records its own end
 
 
-def test_a_drafting_failure_inside_a_job_is_logged_never_raised(caplog):
+def test_a_queued_drafting_that_cannot_start_is_marked_failed(caplog):
     from services.documents import post_roll as rd  # spec §13 A149: the chain's home
 
-    job = jobs.Job(id="j-1", type="check_items.document", payload={}, attempt=1,
-                   max_attempts=5, locked_by="w")
-    token = jobs._CURRENT_JOB.set(job)
-    try:
-        with patch.object(rd, "model_mode", return_value="real"), \
-             patch.object(rd, "index_document"), \
-             patch.object(rd, "generate_for_document", side_effect=RuntimeError("boom")), \
-             patch.object(rd, "mark_drafting") as mark, \
-             caplog.at_level("ERROR"):
-            rd._index_then_draft("doc-1", "u1", "c-1", ["A"])
-    finally:
-        jobs._CURRENT_JOB.reset(token)
-    mark.assert_not_called()  # generate_for_document marked `failed` itself
+    with patch.object(rd, "model_mode", return_value="real"), \
+         patch.object(rd, "index_document"), \
+         patch.object(rd, "queue_generation_for_document", side_effect=RuntimeError("boom")), \
+         patch.object(rd, "mark_drafting") as mark, \
+         caplog.at_level("ERROR"):
+        rd._index_then_draft("doc-1", "u1", "c-1", ["A"])
+    mark.assert_called_once_with("doc-1", rd.DRAFTING_FAILED)
     assert any("Check items for doc doc-1 failed" in r.getMessage() for r in caplog.records)
 
 
-@pytest.mark.parametrize("in_job", [False, True])
-def test_upload_drafting_starts_nothing_past_the_uploaders_generation_budget(in_job):
-    """Z20: upload-time drafting (in-process and on the worker) is minutes of
+@pytest.mark.parametrize("mode", ["real", "function"])
+def test_upload_drafting_starts_nothing_past_the_uploaders_generation_budget(mode):
+    """Z20: upload-time drafting is minutes of
     model calls billed to the uploader. It asks the generation budget once per
     document, fresh; past it the document is indexed, nothing is drafted or
     queued, and the `pending` mark is taken back so draft on enable claims it
     when the budget has room."""
     from services.documents import post_roll as rd
 
-    job = jobs.Job(id="j-1", type="check_items.document", payload={}, attempt=1,
-                   max_attempts=5, locked_by="w")
-    token = jobs._CURRENT_JOB.set(job) if in_job else None
-    try:
-        with patch.object(rd, "model_mode", return_value="real"), \
-             patch.object(ai_budget, "check", return_value=MagicMock(level="hard")) as check, \
-             patch.object(rd, "index_document") as idx, \
-             patch.object(rd, "generate_for_document") as gen, \
-             patch.object(rd, "queue_generation_for_document") as queue, \
-             patch.object(rd, "clear_drafting") as clear:
-            rd._index_then_draft("doc-1", "u1", "c-1", ["A"])
-    finally:
-        if token is not None:
-            jobs._CURRENT_JOB.reset(token)
+    with patch.object(rd, "model_mode", return_value=mode), \
+         patch.object(ai_budget, "check", return_value=MagicMock(level="hard")) as check, \
+         patch.object(rd, "index_document") as idx, \
+         patch.object(rd, "generate_for_document") as gen, \
+         patch.object(rd, "queue_generation_for_document") as queue, \
+         patch.object(rd, "clear_drafting") as clear:
+        rd._index_then_draft("doc-1", "u1", "c-1", ["A"])
     check.assert_called_once_with("u1", "generation")
     idx.assert_called_once_with("doc-1")
     gen.assert_not_called()
@@ -160,17 +92,7 @@ def test_upload_drafting_starts_nothing_past_the_uploaders_generation_budget(in_
     clear.assert_called_once_with("doc-1")
 
 
-# ── the worker's handler ────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize("payload", [
-    None, {}, {"doc_id": "doc-1"}, {"doc_id": "doc-1", "user_id": "u1"},
-    {"doc_id": "", "user_id": "u1", "course_id": "c-1"},
-    {"doc_id": "doc-1", "user_id": 3, "course_id": "c-1"},
-])
-def test_the_handler_refuses_a_payload_without_its_three_ids(payload):
-    with pytest.raises(jobs.PermanentJobError):
-        cij._run_check_items_document_job(payload)
+# ── one claimed document's chain (draft on enable) ──────────────────────────
 
 
 def _documents_table(rows):
@@ -179,8 +101,8 @@ def _documents_table(rows):
     return fake
 
 
-def test_the_handler_runs_the_chain_for_the_uploader_with_the_stored_concepts():
-    from services import documents as rd  # the job handler's lookup (spec §13 A149)
+def test_a_document_runs_the_chain_for_the_uploader_with_the_stored_concepts():
+    from services import documents as rd  # _draft_document's lookup (spec §13 A149)
     from services import llm_budget
     from services.request_context import current_acting_user
 
@@ -194,39 +116,31 @@ def test_the_handler_runs_the_chain_for_the_uploader_with_the_stored_concepts():
 
     table = _documents_table([{"id": "doc-1", "concept_notes": notes}])
     with patch.object(cij, "table", table), patch.object(rd, "_index_then_draft", chain):
-        cij._run_check_items_document_job({"doc_id": "doc-1", "user_id": "u1", "course_id": "c-1"})
+        cij._draft_document("doc-1", "u1", "c-1")
     assert seen["args"] == ("doc-1", "u1", "c-1", ["Backprop", "Gradient Descent"])
     # the uploader's work (usage attribution), never refused by the LLM budget
     assert seen["actor"] == "u1" and seen["background"] is True
     filters = table.return_value.select.call_args.kwargs["filters"]
     assert filters == {"id": "eq.doc-1", "deleted_at": "is.null"}
-    assert current_acting_user() is None  # nothing leaks to the worker's next job
+    assert current_acting_user() is None  # nothing leaks to the pool's next run
 
 
-def test_the_handler_does_nothing_for_a_document_that_is_gone():
-    from services import documents as rd  # the job handler's lookup (spec §13 A149)
+def test_a_document_that_is_gone_runs_nothing():
+    from services import documents as rd  # _draft_document's lookup (spec §13 A149)
 
     with patch.object(cij, "table", _documents_table([])), \
          patch.object(rd, "_index_then_draft") as chain:
-        cij._run_check_items_document_job({"doc_id": "doc-1", "user_id": "u1", "course_id": "c-1"})
+        cij._draft_document("doc-1", "u1", "c-1")
     chain.assert_not_called()
 
 
 def test_unreadable_concept_notes_still_index_and_draft_nothing():
-    from services import documents as rd  # the job handler's lookup (spec §13 A149)
+    from services import documents as rd  # _draft_document's lookup (spec §13 A149)
 
     with patch.object(cij, "table", _documents_table([{"id": "doc-1", "concept_notes": "junk"}])), \
          patch.object(rd, "_index_then_draft") as chain:
-        cij._run_check_items_document_job({"doc_id": "doc-1", "user_id": "u1", "course_id": "c-1"})
+        cij._draft_document("doc-1", "u1", "c-1")
     chain.assert_called_once_with("doc-1", "u1", "c-1", [])
-
-
-def test_the_worker_loads_the_check_items_job():
-    from worker.__main__ import HANDLER_MODULES, load_handlers
-
-    assert "services.check_item_jobs" in HANDLER_MODULES
-    assert "check_items.document" in load_handlers()
-    assert jobs.get_handler("check_items.document") is cij._run_check_items_document_job
 
 
 # ── the uploader's loop gate, at run time ───────────────────────────────────
@@ -262,31 +176,18 @@ def scans():
     cij.reset_enable_scans()
 
 
-def test_enable_schedules_each_claimed_document_on_the_job_path(scans):
+def test_enable_runs_each_claimed_document_on_the_drafting_pool(scans):
     from services import check_item_service as svc
 
     with patch.object(svc, "claim_undrafted_documents", return_value=["d1", "d2"]) as claim, \
-         patch.object(cij, "enqueue_for_document", return_value=True) as enqueue, \
-         patch.object(cij, "_draft_in_process") as inline:
+         patch.object(cij, "_draft_in_process") as pool:
         assert cij.draft_missing_for_course("u1", "c-1") == 2
     assert claim.call_args.args == ("u1", "c-1")
     assert claim.call_args.kwargs["limit"] == cij.ENABLE_MAX_DOCS
-    assert [c.args for c in enqueue.call_args_list] == [("d1",), ("d2",)]
-    assert all(c.kwargs == {"user_id": "u1", "course_id": "c-1"} for c in enqueue.call_args_list)
-    inline.assert_not_called()
+    assert [c.args for c in pool.call_args_list] == [("d1", "u1", "c-1"), ("d2", "u1", "c-1")]
 
 
-def test_enable_runs_a_document_the_queue_did_not_take_on_the_drafting_pool(scans):
-    from services import check_item_service as svc
-
-    with patch.object(svc, "claim_undrafted_documents", return_value=["d1"]), \
-         patch.object(cij, "enqueue_for_document", return_value=False), \
-         patch.object(cij, "_draft_in_process") as inline:
-        assert cij.draft_missing_for_course("u1", "c-1") == 1
-    inline.assert_called_once_with("d1", "u1", "c-1")
-
-
-def test_the_in_process_fallback_never_runs_on_the_callers_thread():
+def test_a_document_never_runs_on_the_callers_thread():
     import threading
 
     ran = {}
@@ -338,7 +239,7 @@ def test_enable_claims_nothing_past_the_generation_budget(scans, decision, ok):
     check.assert_called_once_with("u1", "generation")
 
 
-def test_a_failed_scan_or_enqueue_never_fails_the_session(scans):
+def test_a_failed_scan_or_a_closed_pool_never_fails_the_session(scans):
     from services import check_item_service as svc
 
     with patch.object(svc, "claim_undrafted_documents", side_effect=RuntimeError("down")):
@@ -346,7 +247,6 @@ def test_a_failed_scan_or_enqueue_never_fails_the_session(scans):
     cij.reset_enable_scans()
     # the drafting pool refusing work (the app shutting down) skips that one only
     with patch.object(svc, "claim_undrafted_documents", return_value=["d1", "d2"]), \
-         patch.object(cij, "enqueue_for_document", return_value=False), \
          patch.object(cij, "_draft_in_process",
                       side_effect=[RuntimeError("cannot schedule new futures after shutdown"), None]) as inline:
         assert cij.draft_missing_for_course("u1", "c-1") == 2
