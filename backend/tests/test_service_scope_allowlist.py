@@ -165,6 +165,11 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("learning/evidence_transaction.py", "void_pending", "runs_as_service"): "the evidence transaction RPCs are service_role-only (A148)",
     ("learning/evidence_transaction.py", "commit_void_transaction", "runs_as_service"): "the evidence transaction RPCs are service_role-only (A148)",
     ("learning/learner_state.py", "read_states", "runs_as_service"): "learner_state is service-only (A148)",
+    ("learning/review.py", "_scheduled_concept_count", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
+    ("learning/review.py", "item_for_check", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
+    ("learning/review.py", "_due_concepts", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
+    ("learning/review.py", "_next_due_for_concept", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
+    ("learning/review.py", "item", "runs_as_service"): "check_items is a service-only course asset (A148); the quiz's results block (quiz_learning._servable_due_count) builds Study's due queue as the student",
     ("learning/prequestion_store.py", "store_answer", "runs_as_service"): "learning_prequestions is service-only (A148)",
     ("learning/prequestion_store.py", "stored_answer", "runs_as_service"): "learning_prequestions is service-only (A148)",
     ("learning/prequestion_store.py", "releases", "runs_as_service"): "learning_prequestions is service-only (A148)",
@@ -296,6 +301,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/auth_guard.py", "_checker", "service_scope"): "require_role: authorization read of user_roles",
     ("services/chunk_visibility.py", "record_contributors", "runs_as_service"): "course_chunk_contributors ledger",
     ("services/chunk_visibility.py", "record_sources", "runs_as_service"): "course_chunk_sources ledger",
+    ("services/chunk_visibility.py", "shared_in_reader_school", "runs_as_service"):
+        "chunks_for_ids' school rule (chunk_in_reader_school in code): the source ledger and other students' documents, ids and school ids only",
     ("services/chunk_visibility.py", "resync_user_chunk_visibility", "runs_as_service"):
         "rewrites shared course_chunks visibility",
     ("services/chunk_visibility.py", "withdraw_document_chunks", "runs_as_service"):
@@ -368,6 +375,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/llm_budget.py", "read_status", "runs_as_service"):
         "#119 ai_tiers / user_ai_plans / llm_usage are service-only (bucket E)",
     ("services/profile/deletion.py", "delete_account", "service_scope"): "users.deleted_at: account state",
+    ("services/profile/full_export.py", "_page", "runs_as_service"):
+        "the student's own data export (require_self): many exported tables are service-only "
+        "(learning loop, plans, quiz v2); every read is filtered to the student's id or their "
+        "own parent rows' ids, and each row's owner is re-checked",
     ("services/profiles.py", "get_display_name", "runs_as_service"): "other users' names",
     ("services/profiles.py", "get_display_names", "runs_as_service"): "other users' names",
     ("services/profiles.py", "live_user_ids", "runs_as_service"):
@@ -411,6 +422,16 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "M6 per-uploader cap: uploader ids of rows already retrieved for this reader, never text",
     ("services/rag_service.py", "_own_chunk_ids", "runs_as_service"):
         "own_only retrieval: uploader / contributor ids of rows already retrieved for this reader, never text",
+    # The scope="documents" read (study guides, quiz v2, tutor attachments):
+    # its three reads name what a student's token cannot (course_chunk_sources,
+    # `embedding`, `visibility`/`uploader_id`), so as the student it failed
+    # every time and the generators silently lost their passages.
+    ("services/rag_service.py", "_ledger_rows", "runs_as_service"):
+        "course_chunk_sources is service-only: chunk ids of documents the caller proved are the reader's own",
+    ("services/rag_service.py", "_chunk_embeddings", "runs_as_service"):
+        "embedding is not the student's column: vectors of those chunks, ranked in code, never text",
+    ("services/rag_service.py", "chunks_for_ids", "runs_as_service"):
+        "the #629 visibility rule for the ONE named reader, applied in code (shared, uploaded or contributed)",
     ("services/social_cache_service.py", "get_cached_summary", "runs_as_service"): "room_summaries cache",
     ("services/social_cache_service.py", "invalidate", "runs_as_service"): "room_summaries cache",
     ("services/social_cache_service.py", "save_summary", "runs_as_service"): "room_summaries cache",
