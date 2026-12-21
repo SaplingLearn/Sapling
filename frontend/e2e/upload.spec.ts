@@ -51,7 +51,7 @@ import path from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { queryRaw, setUserFlag } from "./support/db";
+import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
 import { BACKEND_URL, USER_ACTIVE } from "./support/stack";
 import { forgetUploadRights } from "./support/uploadRights";
@@ -351,9 +351,9 @@ test("an upload writes its prerequisite edge once (A118)", async ({ page }) => {
 });
 
 /**
- * PR #866 Z14 / Z66: with `db_user_scope=enforce` for the uploader (#115),
- * every PostgREST call of the upload request goes out as the student, under
- * the real RLS policies and grants. The drafting that the upload's post-roll
+ * PR #866 Z14 / Z66: every PostgREST call of the upload request goes out as
+ * the student (#115; the only mode since Trov #199), under the real RLS
+ * policies and grants. The drafting that the upload's post-roll
  * runs reads and writes the loop's service-only tables (check_items and its
  * bookkeeping, spec §13 A148) and the two drafting-status columns of
  * `documents` the student may not UPDATE, so it must run as the service role.
@@ -362,11 +362,10 @@ test("an upload writes its prerequisite edge once (A118)", async ({ page }) => {
  * (tests/test_check_item_drafting_scope.py) mock the identity; this is the one
  * check of the whole chain against the real grants.
  */
-test("an upload by a student under db_user_scope=enforce drafts its check items (#866 Z14, Z66)", async ({
+test("an upload by a student, run as the student under RLS, drafts its check items (#866 Z14, Z66)", async ({
   page,
 }) => {
   await expectFunctionMode();
-  await setUserFlag("db_user_scope", USER_ACTIVE, "enforce");
 
   await uploadFixture(page);
   const docs = (await queryRaw(

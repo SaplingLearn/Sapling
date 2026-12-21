@@ -7,8 +7,7 @@ query string, every header, body) -- not the kwargs each client was handed.
 Pinned:
 
 * header/request parity: every verb's native ``a*`` request equals its sync
-  sibling's under ``db_user_scope`` off / shadow / enforce, and both call the
-  shadow hook with the same arguments;
+  sibling's as the service role and as the student;
 * outside a request the ``a*`` verbs run the sync verb on a worker thread
   (same client, nothing on the loop); inside one they send natively;
 * the native client holds no identity, pools 40 connections, 5 s pool/connect
@@ -47,7 +46,6 @@ LOCAL_SECRET = b"super-secret-jwt-token-with-at-least-32-characters-long"
 OCT_JWK = json.dumps({"kty": "oct", "k": base64.urlsafe_b64encode(LOCAL_SECRET).rstrip(b"=").decode(),
                       "kid": "local-hs"})
 ANON = "anon-key-for-tests"
-SCOPE_ENV = "SAPLING_FLAG_DB_USER_SCOPE"
 
 
 # ── The wire ───────────────────────────────────────────────────────────────
@@ -102,9 +100,8 @@ def _fresh(monkeypatch):
         monkeypatch.setattr(config, "SESSION_SECRET", "s" * 64)
         monkeypatch.setattr(auth_guard, "SESSION_SECRET", "s" * 64)
     user_jwt.clear_token_cache()
-    for env in (SCOPE_ENV, user_jwt.SIGNING_KEY_ENV, user_jwt.ANON_KEY_ENV):
+    for env in (user_jwt.SIGNING_KEY_ENV, user_jwt.ANON_KEY_ENV):
         monkeypatch.delenv(env, raising=False)
-    db_scope._warned.clear()
     adb._seen.clear()
     yield
     user_jwt.clear_token_cache()
@@ -120,13 +117,6 @@ def keys(monkeypatch):
 def real_guard(monkeypatch):
     monkeypatch.setattr(auth_guard, "_decode_session", auth_guard._real_decode_session)
     monkeypatch.setattr(auth_guard, "get_session_user_id", auth_guard._real_get_session_user_id)
-
-
-@pytest.fixture
-def shadow_calls(monkeypatch):
-    seen: list[tuple] = []
-    monkeypatch.setattr(dbconn, "_maybe_shadow", lambda *a, **k: seen.append((a, k)))
-    return seen
 
 
 def _cookie(user_id: str) -> dict:
@@ -181,27 +171,24 @@ async def _async_handler():
 # ── Parity on the wire ─────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("scope_mode", ["off", "shadow", "enforce"])
+@pytest.mark.parametrize("identity", [
+    # The hermetic suite's service-role answer (conftest `_db_scope_as_service`).
+    "service",
+    # The real resolver: the student's minted token.
+    pytest.param("student", marks=pytest.mark.real_db_scope),
+])
 def test_native_requests_match_the_sync_client_on_the_wire(
-        wire, real_guard, keys, shadow_calls, monkeypatch, scope_mode):
-    monkeypatch.setenv(SCOPE_ENV, scope_mode)
+        wire, real_guard, keys, monkeypatch, identity):
 
     assert _app(_sync_handler).get("/probe", cookies=_cookie("u1")).status_code == 200
-    sync_seen, sync_shadow = wire.seen(), list(shadow_calls)
+    sync_seen = wire.seen()
     wire.requests.clear()
-    shadow_calls.clear()
     assert _app(_async_handler).get("/probe", cookies=_cookie("u1")).status_code == 200
 
     assert len(sync_seen) == 9
     assert wire.seen() == sync_seen
-    # The shadow hook is asked about the same reads, with the same arguments.
-    assert shadow_calls == sync_shadow
-    if scope_mode == "enforce":
-        assert all(dict(h)["apikey"] == ANON for _m, _u, h, _b in sync_seen)
-        assert sync_shadow == []
-    else:
-        assert all(dict(h)["apikey"] == dbconn.SUPABASE_KEY for _m, _u, h, _b in sync_seen)
-        assert len(sync_shadow) == 2  # the two reads; writes and rpc never
+    expected = ANON if identity == "student" else dbconn.SUPABASE_KEY
+    assert all(dict(h)["apikey"] == expected for _m, _u, h, _b in sync_seen)
 
 
 def test_outside_a_request_the_sync_verb_runs_on_a_thread(wire, monkeypatch):
@@ -225,14 +212,15 @@ def test_scope_is_resolved_once_per_request_off_the_loop(wire, real_guard, monke
                         or "off")
     _app(_async_handler).get("/probe", cookies=_cookie("u1"))
     keys_asked = [(k, u) for k, u, _loop in calls]
-    assert keys_asked.count((db_scope.FLAG_KEY, "u1")) == 1
+    assert ("async_db_client", "u1") not in keys_asked  # graduated (Trov #199)
+    assert ("db_user_scope", "u1") not in keys_asked  # retired (Trov #199)
     # A cold flag store is read off the loop, never inline.
     assert all(loop is None for _k, _u, loop in calls)
     assert wire.threads == [True] * 9
 
 
+@pytest.mark.real_db_scope
 def test_service_scope_across_an_await_stays_service(wire, real_guard, keys, monkeypatch):
-    monkeypatch.setenv(SCOPE_ENV, "enforce")
 
     async def handler():
         with db_scope.service_scope():
@@ -272,8 +260,8 @@ def test_http_errors_surface_identically(wire, real_guard, monkeypatch):
     assert outcomes == {"sync": 500, "async": 500}
 
 
-def test_enforce_403_is_scoped_access_denied_on_the_native_path(wire, real_guard, keys, monkeypatch):
-    monkeypatch.setenv(SCOPE_ENV, "enforce")
+@pytest.mark.real_db_scope
+def test_scoped_403_is_scoped_access_denied_on_the_native_path(wire, real_guard, keys, monkeypatch):
     monkeypatch.setattr(db_scope, "_emit", lambda *a, **k: None)
     wire.status = lambda request: 403
     seen = {}
@@ -392,11 +380,10 @@ def test_a_sync_handler_never_trips_it(wire, real_guard, no_sync_db_on_loop):
 
 def test_the_native_do_nothing_upsert_reports_the_same_op_as_the_sync_client(wire, real_guard, monkeypatch):
     """aupsert(ignore_duplicates=True) (save_message's messages write) names its
-    op "insert" to the scope seam and the refusal mapping, like the sync
-    client: a DO NOTHING conflict needs only the INSERT grant/policy."""
+    op "insert" to the refusal mapping, like the sync client: a DO NOTHING
+    conflict needs only the INSERT grant/policy."""
     seen = []
-    real_headers, real_raise = adb._headers, dbconn._raise_for_status
-    monkeypatch.setattr(adb, "_headers", lambda name, op, **kw: seen.append(op) or real_headers(name, op, **kw))
+    real_raise = dbconn._raise_for_status
     monkeypatch.setattr(dbconn, "_raise_for_status",
                         lambda r, scoped, name, op: seen.append(op) or real_raise(r, scoped, name, op))
 
@@ -407,5 +394,5 @@ def test_the_native_do_nothing_upsert_reports_the_same_op_as_the_sync_client(wir
         return {}
 
     _app(handler).get("/probe", cookies=_cookie("u1"))
-    # (the request's own scope resolution may read flags first: only the writes count)
-    assert [op for op in seen if op != "select"] == ["insert", "insert", "upsert", "upsert"]
+    # (the request's own mode resolution may read flags first: only the writes count)
+    assert [op for op in seen if op != "select"] == ["insert", "upsert"]

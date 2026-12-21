@@ -19,7 +19,7 @@ blocking the event loop.
 What the native path shares with the sync one, so the two cannot drift:
 
 * identity -- ``db.connection._scope_headers`` is asked right before every
-  request, exactly as the sync verbs ask it (off / shadow / enforce, the
+  request, exactly as the sync verbs ask it (the student's token, the
   ``service_scope`` opt-outs, fail-closed errors). The client itself holds NO
   identity: the service-role ``apikey`` + ``Authorization`` are set per
   request when the scope answers "service", so whichever request builds a
@@ -27,11 +27,9 @@ What the native path shares with the sync one, so the two cannot drift:
 * errors -- the same ``db.connection._raise_for_status`` (so
   ``httpx.HTTPStatusError`` / ``ScopedAccessDenied`` / ``ScopeUnavailable``
   surface identically and main.py's handlers need no async variant);
-* shadow reads -- the same ``db.connection._maybe_shadow`` (a non-blocking
-  submit to the shadow pool);
 * request shape -- each verb builds the same params/headers/json as its sync
-  sibling; ``tests/test_async_db_client.py`` pins that on the wire under
-  ``db_user_scope`` off / shadow / enforce.
+  sibling; ``tests/test_async_db_client.py`` pins that on the wire as the
+  service role and as the student.
 
 Encryption is unchanged: the seam moves bytes, call sites still
 ``encrypt_if_present`` before a write and ``decrypt_if_present`` after a read.
@@ -51,7 +49,6 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import functools
-import inspect
 import logging
 import threading
 import weakref
@@ -204,36 +201,12 @@ def _native() -> bool:
     return _scope.current_state() is not None
 
 
-async def _prime_scope() -> None:
-    """Resolve this request's ``db_user_scope`` variant OFF the loop before
-    the first native call asks for headers: a cold flag snapshot is a sync
-    read, and ``resolve_headers`` would otherwise do it inline. After this,
-    header resolution is pure CPU (a cached or freshly minted JWT)."""
-    if _scope.in_service_scope():
-        return
-    state = _scope.current_state()
-    if state is None or state.get(_scope.SCOPE_KEY) == _scope.SERVICE:
-        return
-    if state.get(_scope.MODE_KEY) is None:
-        await anyio.to_thread.run_sync(_scope.request_mode, state)
-
-
-def _accepts_write_op(fn) -> bool:
-    try:
-        return "write_op" in inspect.signature(fn).parameters
-    except (TypeError, ValueError):
-        return False
-
-
-def _headers(target: str, write_op: Optional[str] = None, **write_kw) -> Optional[dict]:
+def _headers(target: str) -> Optional[dict]:
     """``db.connection._scope_headers`` for one native call, asked exactly as
-    the sync verbs ask it (a ``_scope_headers`` that also takes the write
-    details, harden2/w5b, gets them too)."""
+    the sync verbs ask it. Pure CPU (a cached or freshly minted JWT)."""
     fn = _conn()._scope_headers
     token = _IN_ASYNC_SEAM.set(True)
     try:
-        if write_op is not None and _accepts_write_op(fn):
-            return fn(target, write_op, **write_kw)
         return fn(target)
     finally:
         _IN_ASYNC_SEAM.reset(token)
@@ -283,7 +256,6 @@ class AsyncTableMixin:
         if not _native():
             return await _offload(self._sync.select, columns, filters=filters, order=order,
                                   limit=limit, offset=offset, timeout=timeout)
-        await _prime_scope()
         c = _conn()
         params: dict = {"select": columns}
         if filters:
@@ -299,10 +271,7 @@ class AsyncTableMixin:
         r = await _async_client().get(self.url, params=params,
                                       headers=_identity(None, scoped), **kw)
         c._raise_for_status(r, scoped, self.name, "select")
-        rows = r.json()
-        if scoped is None:
-            c._maybe_shadow(self.name, self.url, params, None, timeout, rows)
-        return rows
+        return r.json()
 
     async def aselect_with_count(
         self,
@@ -316,7 +285,6 @@ class AsyncTableMixin:
         if not _native():
             return await _offload(self._sync.select_with_count, columns, filters=filters,
                                   order=order, limit=limit, offset=offset, timeout=timeout)
-        await _prime_scope()
         c = _conn()
         params: dict = {"select": columns}
         if filters:
@@ -334,8 +302,6 @@ class AsyncTableMixin:
                                       headers=_identity(headers, scoped), **kw)
         c._raise_for_status(r, scoped, self.name, "select")
         rows = r.json()
-        if scoped is None:
-            c._maybe_shadow(self.name, self.url, params, headers, timeout, rows)
         total = 0
         cr = r.headers.get("Content-Range") or r.headers.get("content-range")
         if cr and "/" in cr:
@@ -348,8 +314,7 @@ class AsyncTableMixin:
     async def ainsert(self, data) -> list:
         if not _native():
             return await _offload(self._sync.insert, data)
-        await _prime_scope()
-        scoped = _headers(self.name, "insert", data=data)
+        scoped = _headers(self.name)
         r = await _async_client().post(self.url, json=data, headers=_identity(None, scoped))
         _conn()._raise_for_status(r, scoped, self.name, "insert")
         return r.json()
@@ -359,9 +324,8 @@ class AsyncTableMixin:
         if not _native():
             return await _offload(self._sync.update, data, filters,
                                   prefer_return_minimal=prefer_return_minimal)
-        await _prime_scope()
         headers = {"Prefer": "return=minimal"} if prefer_return_minimal else None
-        scoped = _headers(self.name, "update", data=data, filters=filters)
+        scoped = _headers(self.name)
         r = await _async_client().patch(self.url, params=filters, json=data,
                                         headers=_identity(headers, scoped))
         _conn()._raise_for_status(r, scoped, self.name, "update")
@@ -380,14 +344,13 @@ class AsyncTableMixin:
         if not _native():
             return await _offload(self._sync.upsert, data, on_conflict,
                                   ignore_duplicates=ignore_duplicates, columns=columns)
-        await _prime_scope()
         resolution = "ignore-duplicates" if ignore_duplicates else "merge-duplicates"
         headers = {"Prefer": f"return=representation,resolution={resolution}"}
         params = {"on_conflict": on_conflict}
         if columns:
             params["select"] = columns
         op = _conn().conflict_op(ignore_duplicates)  # DO NOTHING is an "insert"
-        scoped = _headers(self.name, op, data=data)
+        scoped = _headers(self.name)
         r = await _async_client().post(self.url, headers=_identity(headers, scoped),
                                        params=params, json=data)
         _conn()._raise_for_status(r, scoped, self.name, op)
@@ -396,8 +359,7 @@ class AsyncTableMixin:
     async def adelete(self, filters: dict) -> list:
         if not _native():
             return await _offload(self._sync.delete, filters)
-        await _prime_scope()
-        scoped = _headers(self.name, "delete", filters=filters)
+        scoped = _headers(self.name)
         r = await _async_client().delete(self.url, params=filters,
                                          headers=_identity(None, scoped))
         _conn()._raise_for_status(r, scoped, self.name, "delete")
@@ -411,19 +373,12 @@ async def arpc(function_name: str, params: dict, *, timeout: float | None = None
     kw: dict[str, Any] = {"timeout": timeout} if timeout is not None else {}
     if not _native():
         return await _offload(c.rpc, function_name, params, **kw)
-    await _prime_scope()
     url = f"{c.REST_URL}/rpc/{function_name}"
     target = f"rpc/{function_name}"
-    # Same rule as the sync rpc(): a read-only function in SHADOW_READ_RPCS is
-    # not noted as a write and is shadow-compared like a select.
-    read_only = function_name in c.SHADOW_READ_RPCS
-    scoped = _headers(target, None if read_only else "rpc", data=params)
+    scoped = _headers(target)
     r = await _async_client().post(url, json=params, headers=_identity(None, scoped), **kw)
     c._raise_for_status(r, scoped, target, "rpc")
-    rows = r.json()
-    if scoped is None and read_only:
-        c._maybe_shadow(target, url, {}, None, None, rows, op="rpc", json_body=params)
-    return rows
+    return r.json()
 
 
 async def apage_all(

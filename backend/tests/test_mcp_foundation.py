@@ -14,7 +14,7 @@ What is pinned:
 * revocation: Disconnect and sign-out-everywhere (sessions_valid_after);
 * GET/PATCH/DELETE /api/mcp/connection shapes;
 * ``whoami`` through the official MCP SDK client, run as the student
-  (db_user_scope enforce: the student's JWT on its reads, never service).
+  (the student's JWT on its reads, never service; `real_db_scope`).
 """
 from __future__ import annotations
 
@@ -664,6 +664,7 @@ async def _whoami_via_sdk(app, access_token: str):
                 return tools, result, bad
 
 
+@pytest.mark.real_db_scope
 def test_whoami_through_the_sdk_runs_as_the_student(client, db, events, user_jwt_key):
     import main
 

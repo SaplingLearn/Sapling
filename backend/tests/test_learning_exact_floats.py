@@ -17,8 +17,8 @@ import pathlib
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
 
-#: Spec §13 A148: the one other way the backend reaches PostgREST. Under the
-#: `db_user_scope` flag (RLS step 2, #115) db/user_jwt.py sends the anon key as
+#: Spec §13 A148: the one other way the backend reaches PostgREST. For a
+#: student's request (RLS step 2, #115) db/user_jwt.py sends the anon key as
 #: `apikey` with a backend-minted JWT whose role is `authenticated`, and
 #: 20261109032302_learning_loop_rls.sql gives `authenticated` the same setting.
 USER_SCOPED_SEAM = "db/user_jwt.py"
@@ -26,7 +26,7 @@ USER_SCOPED_SEAM = "db/user_jwt.py"
 
 def test_the_backend_reaches_postgrest_with_the_service_key_or_the_user_scope_only():
     """The role setting covers every PostgREST read because the backend sends
-    the service key, or (db_user_scope) a minted `authenticated` JWT whose
+    the service key, or (a student's request) a minted `authenticated` JWT whose
     role carries the setting too; any other anon-key client would bypass it."""
     from db import connection
 

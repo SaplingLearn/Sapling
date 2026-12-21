@@ -173,22 +173,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "uploads and Gradescope syncs fall back to inline after a short "
             "wait.", False,
             kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
-    # #115 (RLS step 2, docs/security/rls-step2-plan.md §4.4): whether a
-    # request's PostgREST calls run as the student (a backend-minted JWT, RLS
-    # applies) instead of the service role. shadow = service answers, a
-    # sampled share of reads is re-run as the student and divergence logged
-    # (db.rls_shadow_divergence); enforce = the student's token, fail closed.
-    # Per user, so per-user/role rules and rollouts work ("admins on enforce").
-    # Resolved once per request, as service (db/scope.py). Server-only. Kill
-    # switch: SAPLING_FLAG_DB_USER_SCOPE=off. NB the ADR 0029 fail-closed
-    # answer ("off") is the LESS secure side for this flag: a flag-store
-    # outage downgrades everyone to service role (accepted during rollout;
-    # graduate the flag once prod has run enforce at 100%).
-    FlagDef("db_user_scope", ("off", "shadow", "enforce"),
-            "Run each request's database calls as the student (RLS) instead of "
-            "the service role. shadow compares a sample of reads; enforce "
-            "applies RLS and fails closed.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
     # Hourly ops alert emails to admins (services/spend_alerts.py): today's AI
     # spend over budget, per-student spend outliers, and spikes in
     # auth.permission_denied / error.5xx. Resolved GLOBALLY (user_id=None).

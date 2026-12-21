@@ -241,7 +241,7 @@ def _persist_document(
     that raised after its row was written (`_written_despite`) returns as a
     save does.
 
-    The insert runs as the service role whatever `db_user_scope` says: the
+    The insert runs as the service role, not as the student: the
     row carries what the server decided about the document (`shareability`,
     its confidence, the share screen's `share_block_reason`, its place in the
     indexing queue), and those columns are not the student's to write

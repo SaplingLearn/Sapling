@@ -198,8 +198,8 @@ def test_after_a_failure_the_call_is_skipped_for_the_backoff_window(caplog):
 # ── Identity: the affinity read runs as whoever the retrieval runs as ────────
 
 def test_the_affinity_read_is_not_service_scoped():
-    """Under db_user_scope=enforce it must reach PostgREST with the student's
-    token, so the function's COALESCE(app_auth.uid(), p_reader) answers for
+    """It must reach PostgREST with the student's token (every request runs
+    as the student, db/scope.py), so the function's COALESCE(app_auth.uid(), p_reader) answers for
     the JWT's user. A `runs_as_service` wrapper would send the service key."""
     from db import scope
 
@@ -214,9 +214,3 @@ def test_the_affinity_read_is_not_service_scoped():
     assert seen == [False]
 
 
-def test_the_affinity_rpc_is_a_shadow_read():
-    """Read-only, so under db_user_scope=shadow it is compared, not recorded
-    as a write."""
-    from db.connection import SHADOW_READ_RPCS
-
-    assert "chunk_term_affinity" in SHADOW_READ_RPCS

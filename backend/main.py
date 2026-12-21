@@ -490,9 +490,9 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     )
 
 
-# #115 (RLS step 2, db/scope.py): the user-scoped client's three refusals. All
-# three exist only once the `db_user_scope` flag is past `off`, and none of
-# them ever falls back to the service role:
+# #115 (RLS step 2, db/scope.py): the user-scoped client's three refusals.
+# Every request runs as the student, and none of them ever falls back to the
+# service role:
 # - a user-scoped write PostgREST refused (RLS WITH CHECK / no grant) reads
 #   as "not found", the same answer a row the policy hides already gives;
 # - the user-scoped credential could not be built, or PostgREST rejected it
@@ -593,12 +593,12 @@ app.add_exception_handler(crisis_support.CrisisAnswered, crisis_support.answered
 # just in the nav. Which routers each flag gates — and the paths another
 # visible surface still needs — is services/feature_flags.py::NAV_FEATURE_API.
 #
-# #115 (RLS step 2): routers whose DB calls run as the service role even when
-# the `db_user_scope` flag puts every other request under the student's own
-# token (docs/security/rls-step2-plan.md §3.2, §4.3). `_SVC` marks the
-# request; `_ADMIN_SVC` also checks admin on every request, whatever the flag
-# (P1-05; tests/test_admin_routes_guarded.py holds every /api/admin route to
-# it). Every router mounted below without one of these is user-scoped.
+# #115 (RLS step 2): routers whose DB calls run as the service role, while
+# every other request runs under the student's own token
+# (docs/security/rls-step2-plan.md §3.2, §4.3). `_SVC` marks the request;
+# `_ADMIN_SVC` also checks admin on every request (P1-05;
+# tests/test_admin_routes_guarded.py holds every /api/admin route to it).
+# Every router mounted below without one of these is user-scoped.
 _SVC = [Depends(service_route)]
 _ADMIN_SVC = [Depends(admin_service_route)]
 app.include_router(graph.router,       prefix="/api/graph")
@@ -606,8 +606,8 @@ app.include_router(topic_checklist_router, prefix="/api/topic-checklist")
 # Before /api/learn: its `/artifacts/...` paths are this router's (the Tutor's artifacts pane, §13 A154).
 app.include_router(tutor_artifacts_router, prefix="/api/learn/artifacts")
 app.include_router(learn.router,       prefix="/api/learn")
-# Learning loop (the tutor; always on). Service role under db_user_scope
-# (#115): the loop's tables are service-only (bucket E,
+# Learning loop (the tutor; always on). Service role (#115): the loop's
+# tables are service-only (bucket E,
 # spec §13 A148) and every handler checks ownership in code (require_self /
 # the session's owner), which the cross-user matrix pins.
 # #866 Z37: hide_study 404s Study's paths of it (review queue, retention check).
@@ -617,7 +617,7 @@ app.include_router(
     dependencies=nav_feature_path_gate("/api/learn/loop") + _SVC,
 )
 # Tutor plans (docs/design/tutor-plans-backend.md; always on, like the loop).
-# Service role under db_user_scope (#115), as the loop router: plans and
+# Service role (#115), as the loop router: plans and
 # plan_sessions are service-only like the loop's tables, and every handler
 # checks ownership in code (require_self; a plan is read by its owner's id).
 app.include_router(learn_plans.router, prefix="/api/learn/plans", dependencies=_SVC)
@@ -707,7 +707,7 @@ app.include_router(mcp_router,         prefix="/api/mcp")
 # session; mcp_* are service-only.
 app.include_router(mcp_oauth_router, prefix="", dependencies=_SVC)
 # The MCP server itself: bearer MCP tokens only (never a session cookie), the
-# tools run as the student (services/mcp/gate.py stamps db_user_scope enforce).
+# tools run as the student (services/mcp/gate.py stamps the db subject).
 app.router.routes.append(
     Route("/mcp", endpoint=McpEndpoint(), methods=["GET", "POST", "DELETE"], include_in_schema=False)
 )

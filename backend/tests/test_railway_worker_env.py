@@ -71,7 +71,6 @@ EXCLUDED = {
     "ACCOUNT_SYNC_PEER_TOKEN": "admin account-copy routes only",
     "ACCOUNT_SYNC_PEER_URL": "admin account-copy routes only",
     "CANOPY_METRICS_TOKEN": "the internal metrics route only",
-    "DB_USER_SCOPE_SHADOW_SAMPLE_RATE": "per-request RLS shadow; a worker runs as service role",
     "EMAIL_ASSET_BASE_URL": "email routes only; no job sends email",
     "EMAIL_FROM": "email routes only; no job sends email",
     "EMAIL_REPLY_TO": "email routes only; no job sends email",
@@ -155,6 +154,7 @@ def test_the_boot_requirements_and_the_review_list_are_shared():
     shared = _shared()
     for name in ("APP_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_KEY", "ENCRYPTION_KEY",
                  "SESSION_SECRET", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
+                 "SUPABASE_JWT_SIGNING_KEY", "SUPABASE_ANON_KEY",
                  "SAPLING_MODEL_MODE", "OCR_ENGINE", "GEMINI_VISION_OCR_ENABLED",
                  "GEMINI_VISION_OCR_MAX_PAGES", "GOT_OCR_ENABLED", "GOT_OCR_MODEL_PATH",
                  "REDIS_URL", "EVENTS_LOGGING_ENABLED", "EVENTS_QUEUE_MAX",

@@ -423,9 +423,8 @@ def read_config(*, timeout: float | None = None,
     page of each, spend one budget, each read is granted no more than what is
     left of it, and no read is started once it is spent
     (:class:`StoreDeadlineExceeded`). The admin path passes none."""
-    # Service role (#115): the flag store is service-only, it is read before
-    # a request's identity is settled, and `db_user_scope` itself is decided
-    # from it — a scoped read would recurse into its own answer.
+    # Service role (#115): the flag store is service-only and it is read
+    # before a request's identity is settled.
     # The `table("…")` calls stay inline and literal: the schema-drift
     # inventory resolves a `page_all(table("x"), …)` site by reading that
     # first argument, and anything wrapped around it is a hole in the check.

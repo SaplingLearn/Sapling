@@ -66,8 +66,10 @@ const BOOT_VARIABLES = [
   "SESSION_SECRET",
   "ANTHROPIC_API_KEY",
   "GEMINI_API_KEY",
-  // read at boot: freeze_model_mode(), config's db_user_scope key warning.
+  // read at boot: freeze_model_mode().
   "SAPLING_MODEL_MODE",
+  // validate_config(): every request runs as the student (db/scope.py), so a
+  // deployed backend refuses to boot without these two.
   "SUPABASE_JWT_SIGNING_KEY",
   "SUPABASE_ANON_KEY",
 ];
@@ -147,7 +149,6 @@ const FLAG_KILL_SWITCHES = [
   "product_analytics",
   "llm_fallback",
   "jobs_queue",
-  "db_user_scope",
   "llm_budget",
   "llm_outage_drill",
   // services/spend_alerts.py: the API's hourly admin alert emails. No job
@@ -197,8 +198,8 @@ const MODEL_SLOT_VARIABLES = WORKER_AGENT_TASKS.flatMap((task) => [
 
 /** Names from the lists above that the API service does NOT set in this
  * project (runbook step 3 fills it from `railway variables`). They are not
- * referenced. Never put a BOOT_VARIABLES name here except the three optional
- * ones (SAPLING_MODEL_MODE, SUPABASE_JWT_SIGNING_KEY, SUPABASE_ANON_KEY). */
+ * referenced. Never put a BOOT_VARIABLES name here except the optional one
+ * (SAPLING_MODEL_MODE). */
 const NOT_ON_API: string[] = [];
 
 const SHARED_VARIABLES = [
