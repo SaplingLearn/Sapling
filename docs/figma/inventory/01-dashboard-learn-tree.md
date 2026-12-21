@@ -4,7 +4,7 @@ Paths relative to `frontend/src/` unless noted; specs in `frontend/e2e/`; seed =
 
 **Seed users:** `rich-user-active` (6 courses, graph in all 4 tiers, sessions `rich-sess-cs-recursion` 4 msgs + `rich-sess-math-vectors` 2 msgs, streak 12) · `rich-user-second` (2 courses) · `rich-user-new` (no enrollments → empty states). Frozen clock 2026-03-11.
 
-**Global switches (localStorage):** `sapling_layout` = `sidebar` (default) | `topnav` (legacy 3-col dashboard) · `sapling_disclaimer_ack=true` · `sapling_model_pref` = `fast|smart` · `sapling_shared_ctx` · `sapling_learn_rail_open` = `1|0`. Mobile = < 768px (`lib/useIsMobile.ts`). Route transitions show each route's own `loading.tsx` skeleton (`dashboard-skeleton`, …); there is no generic `(shell)/loading.tsx`. No flag/role gating in these three screens. `components/companion/*` is public-pages only.
+**Global switches (localStorage):** `sapling_disclaimer_ack=true` · `sapling_model_pref` = `fast|smart` · `sapling_shared_ctx` · `sapling_learn_rail_open` = `1|0`. Mobile = < 768px (`lib/useIsMobile.ts`). Route transitions show each route's own `loading.tsx` skeleton (`dashboard-skeleton`, …); there is no generic `(shell)/loading.tsx`. No flag/role gating in these three screens. `components/companion/*` is public-pages only.
 
 ## Shared: KnowledgeGraph
 
@@ -36,16 +36,11 @@ Paths relative to `frontend/src/` unless noted; specs in `frontend/e2e/`; seed =
 | dashboard/courses-key-hidden | No overlay | 0 courses | Dashboard.tsx:1200 | — |
 | dashboard/suggest-banner | "Try this next: {concept}" + Start quiz + Dismiss; node pulses | `?suggest=<name>` | Dashboard.tsx:763-783 | — |
 | dashboard/fullscreen-graph | Fullscreen overlay + Esc hint + × | "Fullscreen graph" btn | Dashboard.tsx:1044-1070 | — (aria-label) |
-| dashboard/manage-courses-modal | Semester pills, course rows (color, delete), add-course search, "Personal learning · Coming soon" | cog / topnav "Courses & Semesters" | ManageCoursesModal.tsx:108-262 | dashboard-courses-manage |
+| dashboard/manage-courses-modal | Semester pills, course rows (color, delete), add-course search, "Personal learning · Coming soon" | the Courses card's Manage → | ManageCoursesModal.tsx:108-262 | dashboard-courses-manage |
 | dashboard/manage-courses-modal-empty | "No semesters yet…" / "No courses in this semester yet." / "No matches." | `rich-user-new` | ManageCoursesModal.tsx:135-208 | — |
 | dashboard/manage-courses-searching | "Searching…", results Add / Adding… / Already taken | type in search | ManageCoursesModal.tsx:205-241 | — |
 | dashboard/toast-* | Color updated / Removed X / Failed… | modal actions (500 for failures) | ManageCoursesModal.tsx:285-299; ToastProvider.tsx:100-150 | role=status |
-| dashboard/topnav-populated | 3-col legacy: courses+upcoming / hero+graph / actions, week streak strip, MiniStats, Learn next | `sapling_layout=topnav` | Dashboard.tsx:807-972 | dashboard-review-due |
-| dashboard/topnav-streak-strip | 7 day marks done/today/missed/future + copy | last_studied dates this week | Dashboard.tsx:887-916, 131-182 | — |
-| dashboard/topnav-learn-next-empty | "Nothing suggested yet — start a session." | recommendations [] / 500 | Dashboard.tsx:936-938 | — |
-| dashboard/topnav-courses-empty | "No enrolled courses yet." / "Nothing enrolled this semester." | 0 courses | Dashboard.tsx:816-822 | — |
 | dashboard/mobile-sidebar | Single column hero, full-width review, Library+Start row, graph, stats | < 768 | Dashboard.tsx:717-761 | dashboard-review-due |
-| dashboard/mobile-topnav-courses / -stats | Tab bar "My Courses \| Stats & More" | < 768 + topnav | Dashboard.tsx:976-1018 | — |
 
 **Transitions:** loading→populated|error · error –Retry→ loading · key toggle ↔ expanded · expanded –cog→ manage modal –×/Esc→ back · modal term pill → scoped (maybe empty-term) · Fullscreen ↔ × · graph node → `/learn?topic=…&mode=socratic&course=…` · review-due → `/quiz?scope=due&from=dashboard&return=/dashboard` (or `/quiz?from=dashboard`) · Search/Library → /library · Start learning / View all → /learn · resume-{id} → `/learn?resume={id}` · Calendar → → /calendar · suggest Start quiz → `/quiz?concept={id}&from=dashboard`; Dismiss strips param · topnav Tree → /tree, Learn-next → /learn?topic, Study room → /social · mobile tabs ↔.
 

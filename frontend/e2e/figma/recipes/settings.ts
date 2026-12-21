@@ -72,7 +72,7 @@ async function pinTimers(page: Page, delays: number[]): Promise<void> {
 
 /**
  * Swallow every leave/blur event from here on, so a JS hover/focus state
- * (nav hover wash, TopNav dropdown, Tooltip, chart crosshair) survives the
+ * (nav hover wash, Tooltip, chart crosshair) survives the
  * harness parking the mouse at (0,0) and blurring focus.
  */
 async function freezePointer(page: Page): Promise<void> {
@@ -1673,26 +1673,6 @@ const CHROME: RecipeBook = {
       await link.hover();
       await expect.poll(() => link.evaluate((el) => (el as HTMLElement).style.background), { timeout: T }).not.toBe("transparent");
       await freezePointer(page);
-    },
-  },
-  "shell/topnav-desktop": {
-    run: async (page) => {
-      await storage(page, { sapling_layout: "topnav" });
-      await page.goto("/dashboard");
-      await visible(page, "app-shell");
-      await expect(page.getByRole("button", { name: "Learn", exact: true })).toBeVisible({ timeout: T });
-    },
-  },
-  "shell/topnav-group-open": {
-    run: async (page) => {
-      await storage(page, { sapling_layout: "topnav" });
-      await page.goto("/dashboard");
-      await visible(page, "app-shell");
-      const trigger = page.getByRole("button", { name: "Learn", exact: true });
-      await trigger.hover();
-      await expect(trigger).toHaveAttribute("aria-expanded", "true", { timeout: T });
-      await freezePointer(page);
-      await expect(page.getByRole("link", { name: /Tutor/ }).first()).toBeVisible();
     },
   },
   "shell/role-student": {

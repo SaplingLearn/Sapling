@@ -6,7 +6,7 @@
  * reports everything.
  *
  * Surfaces and states:
- *  - the shell's top-navigation layout, wide and on a phone with its menu open;
+ *  - the shell on a phone (the PhoneNav bar), with its menu open;
  *  - dashboard (and its courses key open), library (documents, a document's
  *    details dialog, the upload menu), study (the Study hub with its
  *    tools and a Flashcards card with reviews due, its course picker open, the deadlines pop-up, the dates
@@ -142,20 +142,17 @@ test("dashboard", async ({ page }) => {
   await expectAccessible(page, "dashboard");
 });
 
-test("shell: the top navigation layout, wide and on a phone with its menu open", async ({ page }) => {
-  // The other shell skin a student can pick (Settings → Preferences → Layout),
-  // and the one every phone gets.
-  await page.addInitScript(() => {
-    window.localStorage.setItem("sapling_layout", "topnav");
-  });
+test("shell: on a phone, the nav bar and its menu open", async ({ page }) => {
+  // The side rail is the one layout; a phone has no room for it and gets
+  // PhoneNav's bar instead.
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/dashboard");
   await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
-  // this layout's dashboard has no plan card; its greeting types itself out.
-  // The line varies with the hour and the day (lib/greeting.ts); every one
-  // ends with the name. Its accessible name leaves out the typing caret.
+  // The greeting types itself out. The line varies with the hour and the day
+  // (lib/greeting.ts); every one ends with the name. Its accessible name
+  // leaves out the typing caret.
   await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName(/, Rich\??$/);
-  await expectAccessible(page, "shell: top navigation");
-  await page.setViewportSize({ width: 390, height: 844 });
+  await expectAccessible(page, "shell: phone");
   const menu = page.getByRole("button", { name: /^Navigation menu/ });
   await menu.click();
   await expect(menu).toHaveAttribute("aria-expanded", "true");
@@ -344,7 +341,7 @@ test("settings and a profile", async ({ page }) => {
   const loaded: Record<string, () => ReturnType<Page["getByText"]>> = {
     profile: () => page.getByRole("button", { name: /Sign out/ }),
     cosmetics: () => page.getByRole("heading", { level: 2, name: "Cosmetics" }), // the tab is named Cosmetics too
-    preferences: () => page.getByTestId("settings-layout"), // the Layout row's pills
+    preferences: () => page.getByTestId("settings-font-size"), // the Text size row's pills
     notifications: () => page.getByTestId("settings-toggle-notification_email"),
     data: () => page.getByTestId("settings-analytics-toggle"),
   };

@@ -15,7 +15,7 @@
  *   6. The rail floats: a fixed 64px slot, opened over the page from the
  *      toggle, closed by Escape, a press outside or a navigation
  *
- * Module mocks mirror TopNav.test.tsx: next/navigation, next/link, useUser,
+ * Module mocks: next/navigation, next/link, useUser,
  * and the presentational Avatar/Icon are stubbed so the tests can drive route
  * + collapse state without standing up real context or the SVG sprite.
  */

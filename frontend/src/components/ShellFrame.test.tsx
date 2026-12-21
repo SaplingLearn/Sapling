@@ -1,21 +1,20 @@
 // @vitest-environment jsdom
 /**
- * ShellFrame: on desktop (the side-nav layout) the page is a rounded panel
- * inside the nav's colour and the nav floats; phones and the top-nav layout
- * have no frame.
+ * ShellFrame: on desktop the page is a rounded panel inside the nav's colour
+ * and the side rail floats; a phone has PhoneNav's bar and no frame. There is
+ * no layout preference: a stale `sapling_layout` in storage changes nothing.
  */
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 
 const { state } = vi.hoisted(() => ({
-  state: { mobile: false, pref: "sidebar" as "sidebar" | "topnav" },
+  state: { mobile: false },
 }));
 
 vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: () => state.mobile }));
-vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => [state.pref, vi.fn()] }));
 vi.mock("./SideNav", () => ({ SideNav: () => <aside data-testid="sidenav" /> }));
-vi.mock("./TopNav", () => ({ TopNav: () => <nav data-testid="topnav" /> }));
+vi.mock("./PhoneNav", () => ({ PhoneNav: () => <nav data-testid="phonenav" /> }));
 vi.mock("./SessionFeedbackGlobal", () => ({ SessionFeedbackGlobal: () => null }));
 vi.mock("./AchievementUnlockWatcher", () => ({ AchievementUnlockWatcher: () => null }));
 vi.mock("./NavFeatureGate", () => ({ NavFeatureGate: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
@@ -31,9 +30,12 @@ function renderShell() {
 }
 
 beforeEach(() => {
-  Object.assign(state, { mobile: false, pref: "sidebar" });
+  Object.assign(state, { mobile: false });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
 
 describe("ShellFrame — the frame", () => {
   it("desktop: the page is a rounded panel 8px inside the nav's colour", () => {
@@ -49,19 +51,22 @@ describe("ShellFrame — the frame", () => {
     expect(twStyle(main).overflowY).toBe("auto");
   });
 
-  it("on a phone or with the top-nav preference: no frame (there is no rail to frame)", () => {
+  it("desktop: the side rail even when an old top-bar preference is stored", () => {
+    window.localStorage.setItem("sapling_layout", "topnav");
+    renderShell();
+    expect(screen.getByTestId("sidenav")).toBeTruthy();
+    expect(screen.queryByTestId("phonenav")).toBeNull();
+    expect(document.querySelector("[data-shell-frame]")).toBeTruthy();
+  });
+
+  it("on a phone: the phone bar and no frame (there is no rail to frame)", () => {
     state.mobile = true;
     const { main } = renderShell();
-    expect(screen.getByTestId("topnav")).toBeTruthy();
+    expect(screen.getByTestId("phonenav")).toBeTruthy();
+    expect(screen.queryByTestId("sidenav")).toBeNull();
     expect(document.querySelector("[data-shell-frame]")).toBeNull();
     // No rounded panel around the page either: <main> sits straight in the column.
     expect(document.querySelector("[data-shell-panel]")).toBeNull();
     expect(main.closest("[data-shell-panel]")).toBeNull();
-    cleanup();
-    state.mobile = false;
-    state.pref = "topnav";
-    renderShell();
-    expect(screen.getByTestId("topnav")).toBeTruthy();
-    expect(document.querySelector("[data-shell-frame]")).toBeNull();
   });
 });
