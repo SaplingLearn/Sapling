@@ -215,7 +215,7 @@ Every seal and open passes `bind=encryption.bind(table, column, row)`; `bind` re
 | `encrypt_json` / `decrypt_json` | Compact JSON, then seal / open. `decrypt_json` re-raises an encryption refusal rather than falling back. |
 | `decrypt_json_column`  | Read guard for a JSON column that may still hold legacy JSONB (`dict`/`list`) rather than ciphertext. |
 
-Three settings control the format. They are environment variables rather than feature flags on purpose — every encrypt and decrypt reads them synchronously (async handlers, offline scripts, the worker, the boot key check), and the ciphertext format must not vary per student:
+Three settings control the format. They are environment variables rather than feature flags on purpose — every encrypt and decrypt reads them synchronously (async handlers, offline scripts, the boot key check), and the ciphertext format must not vary per student:
 
 | Variable | Default | Effect |
 |---|---|---|
@@ -242,7 +242,6 @@ Three settings control the format. They are environment variables rather than fe
 | `sessions` | `summary_json` | `id` | Tutoring session summary. |
 | `documents` | `summary`, `concept_notes`, `extracted_text` | `id` | `extracted_text` is the full OCR/extraction text of an upload (migration 0030). |
 | `notes` | `title`, `body`, `last_summary` | `id` | Notetaker content. |
-| `document_uploads` | `file_data`, `result` | `id` | Queued-upload staging (#116). `file_data` is the raw file via `encrypt_bytes` and is cleared at a terminal stage. |
 | `course_chunks` | `chunk_text` | `id` | The RAG chunk store (ADR 0025 / #484), uniform across document *and* catalog rows. Ids are content hashes over the plaintext, and sealing happens after the embedding pass. |
 | `topic_checklists` | `content` | `enrollment_id` | The material-derived topic outline. |
 | `assignments` | `notes`, `points_possible`, `points_earned` | `id` | Gradebook; the points columns carry numeric semantics and are read with `decrypt_numeric`. Calendar sync writes through the same columns. |
@@ -262,7 +261,7 @@ Not a column, bound the same way: the pending sign-up link's claims (`services/a
 
 - **`newsletter_emails.email`** (ADR 0026). The table doubles as the beta allowlist: a `UNIQUE` constraint, a lookup index and two upserts key on the address, and AES-GCM's per-call nonce breaks value equality. Its `first_name` is encrypted.
 - **`course_chunks.embedding`** (ADR 0025). pgvector must compute distance over it. An embedding is a lossy but real representation of its source text, and embedding inversion recovers substantial content, so encrypting `chunk_text` is defense in depth and **not** chunk confidentiality. This is the largest residual exposure in this section.
-- **Scalar and structural columns beside encrypted payloads**, kept plaintext so the app can filter, sort, count and cache: quiz `score`/`total`/`difficulty`/`completed_at` and the non-text columns of `quiz_responses`; `assignments.title`/`due_date`; `room_summaries.member_hash` (the cache key); `documents.file_name` and `document_uploads.file_name`; `sessions.topic`/`name`; `notes.tags`; `flashcards.topic`; `graph_nodes.concept_name`; and `room_messages.user_name`, which duplicates a display name that *is* encrypted on `user_profiles`. `docs/security/data-inventory.md` §"Plaintext personal fields beside encrypted twins" is the full list.
+- **Scalar and structural columns beside encrypted payloads**, kept plaintext so the app can filter, sort, count and cache: quiz `score`/`total`/`difficulty`/`completed_at` and the non-text columns of `quiz_responses`; `assignments.title`/`due_date`; `room_summaries.member_hash` (the cache key); `documents.file_name`; `sessions.topic`/`name`; `notes.tags`; `flashcards.topic`; `graph_nodes.concept_name`; and `room_messages.user_name`, which duplicates a display name that *is* encrypted on `user_profiles`. `docs/security/data-inventory.md` §"Plaintext personal fields beside encrypted twins" is the full list.
 - **Job payloads** (`jobs.payload`) carry plaintext ids only; the content stays in the row the job names.
 - **Supabase Storage objects** — avatars, chat images, issue screenshots, résumés — are not application-encrypted. The `avatars` bucket is public.
 - **Telemetry.** `events` and `llm_usage` hold ids, counts, enums, model/token/cost; raw content reaches them only as a 16-hex `content_fp` fingerprint (`services/events_service.py`). PostHog receives the same content-free shapes (ADR 0028).
@@ -295,7 +294,7 @@ The guard against a new call site reading ciphertext is not a grep of `routes/`:
 - `backend/tests/test_encryption_canary.py` — the boot check and the stricter script guard.
 - `backend/tests/test_chunk_text_encryption.py` (+ `tests/integration/test_chunk_text_encryption_db.py`) — `chunk_text` is stored as ciphertext, the embedding is computed from the **plaintext**, ids stay plaintext content hashes, and the catalog and dedupe read paths decrypt before comparing.
 - `backend/tests/test_backfill_encryption.py`, `test_backfill_encryption_aad.py`, `test_assignment_notes_encryption.py`.
-- The `ciphertext` E2E oracle (`cd backend && python -m e2e_oracles`) samples every registered column, opens each value under its own row's binding, and reports a moved value or a legacy v1 value as a finding. Its manifest is derived from `ENCRYPTED_COLUMNS`, less the two exclusions named with reasons in `e2e_oracles/gather.py::CIPHERTEXT_EXCLUDED` (`document_uploads.file_data`, binary and cleared when an upload finishes; `encryption_key_check.canary`, deliberately v1).
+- The `ciphertext` E2E oracle (`cd backend && python -m e2e_oracles`) samples every registered column, opens each value under its own row's binding, and reports a moved value or a legacy v1 value as a finding. Its manifest is derived from `ENCRYPTED_COLUMNS`, less the one exclusion named with its reason in `e2e_oracles/gather.py::CIPHERTEXT_EXCLUDED` (`encryption_key_check.canary`, deliberately v1).
 
 ---
 
@@ -303,7 +302,7 @@ The guard against a new call site reading ciphertext is not a grep of `routes/`:
 
 **Files:** `backend/config.py`, `backend/.env.example`, `backend/services/encryption.py`, `backend/db/user_jwt.py`, `backend/services/typesafe_client.py`, `backend/main.py`, `frontend/wrangler.toml`, `frontend/.env.example`
 
-*Verified against the code on 2026-11-14.* `.env`, `.env.local`, and other secret files are gitignored. Backend secrets are Railway service variables (the `worker` service references them from the API service, `.railway/railway.ts`); frontend secrets are Cloudflare Worker secrets or Workers Builds build variables. Where each one is set, its blast radius and how to rotate it: [`docs/security/incident-response.md` §4](docs/security/incident-response.md#4-key-and-secret-rotation).
+*Verified against the code on 2026-11-14.* `.env`, `.env.local`, and other secret files are gitignored. Backend secrets are Railway service variables on the API service; frontend secrets are Cloudflare Worker secrets or Workers Builds build variables. Where each one is set, its blast radius and how to rotate it: [`docs/security/incident-response.md` §4](docs/security/incident-response.md#4-key-and-secret-rotation).
 
 **Secrets** (names exactly as the code reads them):
 
@@ -344,7 +343,7 @@ The guard against a new call site reading ciphertext is not a grep of `routes/`:
 | `SAPLING_FLAG_<KEY>`              | backend  | Per-process feature-flag override that beats every stored rule; the incident kill switch. |
 | `OCR_ENGINE`, `GOT_OCR_ENABLED`   | backend  | OCR backend selection. |
 
-`ENCRYPTION_KEY` is validated when `services/encryption.py` is imported (missing, non-hex or wrong-length values raise). `validate_config()` runs at the start of the API lifespan and of `python -m worker`, before any request is served, and and refuses to boot without `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, and, outside local `APP_ENV`s, a `SESSION_SECRET` of at least 32 bytes. The encryption-key canary (`services/encryption_canary.py`) then refuses to boot with a key that cannot open the database's `encryption_key_check` row.
+`ENCRYPTION_KEY` is validated when `services/encryption.py` is imported (missing, non-hex or wrong-length values raise). `validate_config()` runs at the start of the API lifespan, before any request is served, and refuses to boot without `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, and, outside local `APP_ENV`s, a `SESSION_SECRET` of at least 32 bytes. The encryption-key canary (`services/encryption_canary.py`) then refuses to boot with a key that cannot open the database's `encryption_key_check` row.
 
 ### Supabase key split
 
@@ -438,7 +437,7 @@ Security-relevant packages currently in use:
 - `google-auth-oauthlib`, `google-api-python-client` — OAuth flow and Calendar.
 - `pydantic-ai-slim[google,anthropic]>=1.107.7,<2`, `anthropic>=0.108.0,<1` — the only LLM seam.
 - `logfire[fastapi]` — tracing (scrubbed, see §7).
-- `docling>=2.15,<3`, `transformers>=4.46,<5`, `torch>=2.5,<3` — OCR / document extraction, worker image only.
+- `docling>=2.15,<3`, `transformers>=4.46,<5`, `torch>=2.5,<3` — OCR / document extraction, `full` image only.
 
 **Frontend (`frontend/package.json`)**
 - `@supabase/supabase-js` — Realtime client.

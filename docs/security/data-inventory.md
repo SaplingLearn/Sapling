@@ -71,7 +71,6 @@ personalisation. It is not a privacy inventory.
 |---|---|---|---|---|---|---|---|
 | `documents` | `file_name`, `summary`, `concept_notes`, `extracted_text` (full OCR text of the upload), `flashcards` (jsonb), `category`, `shareability`, `index_error` | Uploaded course material and student work | Partial: `summary`, `concept_notes`, `extracted_text`. `file_name`, `flashcards` and `category` are plaintext. | Owner (`/api/documents/*`); Admin (`/api/admin/documents/unindexed`: ids and status) | Student delete is a **soft delete** (`deleted_at`) that also withdraws the document's chunks. The row and its text stay. The wipe hard-deletes. | ANT (full text to the classifier, summary, concepts, syllabus, concept-scan, flashcard and study-guide agents; page images to `ocr_vision` if `GEMINI_VISION_OCR_ENABLED`); GEM (text sample for `course_relevance`) | M: `0025`, `0030`, `20260920080526`, `20260921063714`; C: `services/documents/library.py:60-76`, `services/rag_service.py:153` |
 | `document_folders` | `name` | Library folders the student files documents into | No (a plaintext label, like `flashcard_sets.name`) | Owner (`/api/documents/folders`) | Student delete route exists (its documents stay, unfiled). Wiped. | none | M: `20261125062932`; C: `services/documents/folders.py` |
-| `document_uploads` | `file_data` (the raw file), `file_name`, `result`, `error_code` | Queued upload pipeline | Partial: `file_data` (`encrypt_bytes`) and `result`. `file_name` is plaintext. | Owner (upload progress); Service | `file_data` is cleared at a terminal stage (per CLAUDE.md, unverified). Terminal rows are pruned after 2 days by `prune_document_uploads`, which `jobs.prune` calls. Wiped. | as `documents` | M: `20261108212226`; C: `services/document_jobs.py:271,933`, `services/jobs.py:313-320` |
 | `course_chunks` | `chunk_text`, `embedding`, `uploader_id`, `doc_id`, `visibility` | RAG chunk store, shared across a course | Yes (`chunk_text`). `embedding` (768-d vector of the plaintext) is not encrypted. | Owner (own private rows). **Peers**: rows with `visibility='shared'` are retrieved into classmates' tutor and quiz prompts. A row is shared only for `course_material` above the confidence floor, when the uploader's `share_class_context` is true. | Withdrawn on document delete and when consent changes. Private orphans are deleted on wipe. Shared rows that another live document also produces stay. | GEM (chunk text embedded at index time); ANT (retrieved chunks go into prompts, the classmates' included) | M: `0039`, `20260920072705`; C: `services/chunk_visibility.py`, `services/tutor/run.py:343` |
 | `course_chunk_contributors`, `course_chunk_sources` | `user_id` / `doc_id` per chunk | Joint ownership, so a student can withdraw their chunks | No | Owner; Service | Removed by withdrawal and the wipe | none | M: `20260920072705`, `20261106055333` |
 | Redis OCR cache (optional, off unless `REDIS_URL` is set) | Extracted text keyed by `sha256(file bytes)` | Avoid re-running OCR | **No**: plaintext in Redis | Service | 30-day TTL | Redis host (provider not in the repo) | C: `services/extraction_service.py:390,427-439` |
@@ -125,7 +124,7 @@ personalisation. It is not a privacy inventory.
 | `enrollments` | `user_id`, `offering_id`, `nickname`, `color`, `letter_scale`, `curve_*`, `syllabus_doc_id` | Which courses a student takes (reveals school, term and schedule) | No | Owner (`/api/graph/{id}/courses`, `/api/gradebook`); Service (classmate directory and matching by school/course) | Hard delete via `DELETE /api/graph/{id}/courses/{course}`. Wiped. | none | M: `0001`→`0020` rename |
 | `assignments` | `title`, `due_date`, `notes`, `points_possible`, `points_earned`, `google_event_id`, `gradescope_assignment_id`, `curve_class_mean/sd` | Gradebook and calendar | Partial: `notes`, `points_possible`, `points_earned`. `title` and `due_date` are plaintext. | Owner (`/api/gradebook`, `/api/calendar`) | Cascades from enrollments. Wiped. | GCal (on sync/export, title and **decrypted notes** are written to the student's Google Calendar); GS (grades imported from Gradescope) | M: `0021`, `0042`; C: `routes/calendar.py:520-590`, `services/calendar_service.py:96` |
 | `gradebook_categories` | `name`, `weight`, `drop_lowest` | Gradebook | No | Owner | Cascades | none | M: `0021` |
-| `gradescope_course_links`, `gradescope_syncs` | `gradescope_course_id`, `stage`, `error_code`, `counts` | Gradescope linkage and queued syncs | No | Owner; Service | Cascades from enrollments. Terminal syncs are pruned after 2 days. | GS | M: `0027`, `20261108214227` |
+| `gradescope_course_links` | `gradescope_course_id` | Gradescope linkage | No | Owner; Service | Cascades from enrollments. (`gradescope_syncs`, the queued-sync staging, was dropped with the job queue: `20261221050013`.) | GS | M: `0027` |
 | Google Calendar import (not stored) | Event `summary` and `description` from the student's primary calendar | Pre-fill assignments | n/a | Owner | Returned to the browser. Stored only if the student saves it. | GCal (scope `calendar.readonly`) | C: `routes/calendar.py:450-490`, `config.py:46-49` |
 
 ## 9. Social and rooms
@@ -171,7 +170,6 @@ personalisation. It is not a privacy inventory.
 |---|---|---|---|---|---|---|---|
 | `admin_audit_log` | `actor_id`, `target_id`, `payload`. Allowlist actions record the **plaintext email** in `target_id` and `payload` (bulk approve stores the whole list). | Admin audit trail | No | Admin (`/api/admin/audit`) | Indefinite. Kept on wipe. | none | M: `0010`; C: `services/admin/allowlist.py:171-256` |
 | `job_applications` | `full_name`, `email`, `phone`, `linkedin_url`, `resume` (path in the private `application_resumes` bucket), `portfolio_link` | Public careers form (applicants, not students) | **No** | Service only (no admin route found; read through the Supabase dashboard, unverified) | **Indefinite: no deletion code found** | none | M: `0001`, `0029`; C: `routes/careers.py:50-95` |
-| `jobs` | `payload` (ids only, per CLAUDE.md, unverified), `last_error` | Postgres job queue | No | Admin (`/api/admin/jobs`, counts) | Succeeded jobs pruned after 14 days. Dead letters are never pruned. | none | M: `20261108095241`, `20261108213623`; C: `services/jobs.py:292-320` |
 | `encryption_key_check`, `app_leases`, `feature_flags`, `feature_flags_version`, `schema_migrations` | none (`feature_flags.updated_by` is an admin id) | Ops | n/a | Service/Admin | n/a | none | M: as named (`schema_migrations` is created by `db/migrate.py`) |
 
 ## Storage buckets (Supabase Storage)
@@ -182,7 +180,7 @@ personalisation. It is not a privacy inventory.
 | `issues-media-files` | Issue-report screenshots (they may show student screens) | Private (5 MB, image types only) | Indefinite: no deletion code found | M: `0029`; C: `routes/feedback.py:21,108` |
 | `application_resumes` | Applicant résumés | Private | Indefinite: no deletion code found | M: `0029`; C: `routes/careers.py:10,50` |
 
-Uploaded documents are not kept in Storage. Their bytes sit encrypted in `document_uploads.file_data` until the pipeline finishes, and their text is kept in `documents.extracted_text` (C: `services/document_jobs.py:271`).
+Uploaded documents are not kept in Storage. Their bytes stay in the upload request's memory while the pipeline runs (the queued-upload staging table `document_uploads` was dropped with the job queue, `20261221050013`), and their text is kept in `documents.extracted_text`.
 
 ---
 
@@ -230,7 +228,7 @@ These are observations from reading the code. None was tested against a live env
    - `newsletter_emails.email` with `joined_user_id` maps a plaintext address to an account, which
      undoes much of what `users.email` encryption protects.
    - Student-typed or derived text is plaintext in `sessions.topic`/`name`,
-     `tutor_pending_sessions.topic`, `documents.file_name`, `document_uploads.file_name`,
+     `tutor_pending_sessions.topic`, `documents.file_name`,
      `notes.tags`, `flashcards.topic`, `assignments.title`, `messages.graph_update_json`,
      `graph_nodes.concept_name` and `room_activity.detail`.
    - `user_profiles.website`/`year`/`majors`/`minors`/`learning_style` are plaintext.

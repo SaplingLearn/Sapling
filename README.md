@@ -89,7 +89,7 @@ More screens (calendar, planner, achievements, study hub) are in [`frontend/publ
 - **XP and leaderboard:** levels from XP, plus a weekly leaderboard (everyone, friends, or school) on the Achievements page.
 - **Course planner:** a placeholder page today ("Coming soon"); semester planning is not built yet.
 - **Waitlist and email:** students outside the allowlist can join a waitlist from the pending page; welcome and approval emails go out through Resend, with one-click unsubscribe.
-- **Admin panel:** role-based access, user approval, feature flags (global or per student), usage analytics, and the job queue.
+- **Admin panel:** role-based access, user approval, feature flags (global or per student), and usage analytics.
 - **Admin tools:** seed, wipe, or copy a test account's study data; per-user daily LLM token budgets; and email broadcasts with preview and test sends.
 
 ## Tech stack and architecture
@@ -97,14 +97,14 @@ More screens (calendar, planner, achievements, study hub) are in [`frontend/publ
 | Layer | Technology |
 | --- | --- |
 | Frontend | Next.js 16 (App Router, TypeScript), D3.js for the graph, Vitest + React Testing Library |
-| Backend | FastAPI (Python 3.13), Pydantic AI agents for every LLM call. A Postgres-backed job queue (`python -m worker`) runs uploads, indexing, and Gradescope sync off the request path when the `jobs_queue` flag is on. |
+| Backend | FastAPI (Python 3.13), Pydantic AI agents for every LLM call. Uploads, indexing and Gradescope sync run in the API process, off the event loop (threads and post-response tasks). |
 | AI | Anthropic Claude for all agents by default (`claude-haiku-5-5` for extraction/quiz/notes, `claude-sonnet-5-5` for the tutor; [ADR 0030](docs/decisions/0030-swap-the-agents-llm-provider-from-gemini-to-anthropic-claude.md)). Google Gemini serves RAG embeddings, and any agent can be pointed back at a `gemini-*` model per task via `SAPLING_MODEL_<TASK>`. |
 | Database | Supabase (PostgreSQL + pgvector), accessed through PostgREST with the service role. Row Level Security locks the public anon key out of the tables. |
 | Security | Google OAuth, HMAC-signed session cookies, AES-256-GCM column encryption for PII and student content. See [SECURITY.md](SECURITY.md). |
 | Streaming | Server-Sent Events (`sse-starlette`) for upload progress and the streaming tutor |
 | OCR | Docling, with GOT-OCR 2.0 and Tesseract fallbacks |
 | Observability | Logfire traces (with a scrubber that strips student content before export), optional PostHog analytics ([ADR 0028](docs/decisions/0028-posthog-alongside-in-house-analytics.md)), feature flags ([ADR 0029](docs/decisions/0029-feature-flags.md)) |
-| Deploy | Frontend on Cloudflare Workers (`@opennextjs/cloudflare`). Backend API and job worker on Railway. Separate staging and production environments. |
+| Deploy | Frontend on Cloudflare Workers (`@opennextjs/cloudflare`). Backend API on Railway. Separate staging and production environments. |
 
 ```mermaid
 flowchart LR
@@ -112,8 +112,6 @@ flowchart LR
     FE -->|"/api/* rewrite"| BE["FastAPI backend<br/>(Railway)"]
     U -->|"realtime room chat"| SB
     BE -->|PostgREST| SB[("Supabase Postgres")]
-    BE -->|"enqueue jobs"| SB
-    WK["Job worker<br/>(python -m worker)"] -->|"claim jobs"| SB
     BE --> AG["Pydantic AI agents"]
     AG --> CL["Anthropic Claude"]
     AG --> GE["Gemini embeddings"]
@@ -171,8 +169,6 @@ python main.py                        # http://localhost:5000  (API docs at /doc
 
 Optional extras: `pip install -r requirements-worker.txt` for Docling/torch OCR of scanned PDFs, and `playwright install chromium` for Gradescope BU SSO sync.
 
-**Job worker:** the `jobs_queue` feature flag (off by default) moves uploads, document indexing, and Gradescope sync onto a Postgres job queue. If you turn it on, also run `python -m worker` from `backend/` (same venv and `.env`) in a second terminal. Without a worker, uploads and syncs fall back to running inline after a short wait, and other queued work waits.
-
 ### 4. Run the frontend
 
 ```bash
@@ -203,7 +199,7 @@ Setup last verified from a fresh clone on 2026-11-09 (Python 3.13, Node 22, npm 
 
 ## Environment variables
 
-Copy the example files as described above. The job worker (`python -m worker`, from `backend/`) reads the same `backend/.env`. Never commit real `.env` files; only the `*.example` templates are tracked. Each template documents its variables inline. These are the ones you will touch most:
+Copy the example files as described above. Never commit real `.env` files; only the `*.example` templates are tracked. Each template documents its variables inline. These are the ones you will touch most:
 
 **`backend/.env`**
 
@@ -297,7 +293,6 @@ Sapling/
 │   ├── services/           Business logic (graph, RAG, encryption, academics, ...)
 │   ├── agents/             Pydantic AI agents; model routing in _providers.py
 │   ├── db/                 connection.py (the only Supabase entry point), migrations/, migrate.py
-│   ├── worker/             Background job worker (uploads, indexing, Gradescope sync)
 │   └── tests/              pytest suite, fixtures in conftest.py, evals/
 ├── frontend/               Next.js app
 │   └── src/
