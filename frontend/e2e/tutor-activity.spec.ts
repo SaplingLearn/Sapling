@@ -95,8 +95,9 @@ test.describe("Tutor: the activity trail", () => {
       await expect(page.getByTestId("tutor-messages").getByTestId("tutor-activity")).toHaveCount(2);
       expect(await seen(page)).toContain("thinking"); // the live row before the first word
       await expect(page.getByTestId("tutor-thinking")).toHaveCount(0); // gone once the reply is in
-      // above the text: the trail is the turn's first child
-      expect(await trail.evaluate((el) => el.parentElement?.firstElementChild === el)).toBe(true);
+      // above the text: the trail is the turn's first child but the tutor's
+      // mark, which stands beside the turn out of its flow (54a6285dd)
+      expect(await trail.evaluate((el) => el.parentElement?.querySelector(":scope > :not([data-testid=tutor-mark])") === el)).toBe(true);
 
       // collapsed; the thought opens to the reasoning
       const thought = trail.getByTestId(THOUGHT_ROW).getByRole("button");

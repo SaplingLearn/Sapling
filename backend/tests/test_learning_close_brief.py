@@ -1525,10 +1525,10 @@ def test_close_store_failure_is_502_and_releases_the_claim(monkeypatch):
 
 
 def test_close_route_materialises_pending_session(monkeypatch):
-    import routes.learn as learn
+    from services.tutor_sessions import PENDING_SESSIONS
 
     tables, events, _ = _wire_close(monkeypatch, session=False)
-    learn.PENDING_SESSIONS["s-pending"] = {
+    PENDING_SESSIONS["s-pending"] = {
         "user_id": UID,
         "mode": "socratic",
         "topic": "Recursion",
@@ -1551,16 +1551,16 @@ def test_close_route_materialises_pending_session(monkeypatch):
         "topic": "Recursion",
         "offering_id": "off-1",
     }
-    assert "s-pending" not in learn.PENDING_SESSIONS
+    assert "s-pending" not in PENDING_SESSIONS
     # a never-materialised session has nothing to read
     assert not [c for c in tables.calls if c[1] in ("messages", "node_mastery_events")]
 
 
 def test_close_route_pending_session_of_another_student_is_404(monkeypatch):
-    import routes.learn as learn
+    from services.tutor_sessions import PENDING_SESSIONS
 
     _wire_close(monkeypatch, session=False)
-    learn.PENDING_SESSIONS["s-other"] = {
+    PENDING_SESSIONS["s-other"] = {
         "user_id": "someone_else",
         "mode": "socratic",
         "topic": "T",
@@ -1568,9 +1568,9 @@ def test_close_route_pending_session_of_another_student_is_404(monkeypatch):
     try:
         r = client.post("/api/learn/loop/close", json={"session_id": "s-other", "user_id": UID})
         assert r.status_code == 404
-        assert "s-other" in learn.PENDING_SESSIONS
+        assert "s-other" in PENDING_SESSIONS
     finally:
-        learn.PENDING_SESSIONS.pop("s-other", None)
+        PENDING_SESSIONS.pop("s-other", None)
 
 
 def test_close_route_unknown_and_foreign_session_are_both_404(monkeypatch):
@@ -2185,11 +2185,11 @@ def test_unreleased_items_come_from_the_claimed_document(monkeypatch):
 
 def test_closing_a_pending_session_sets_its_phase_to_close(monkeypatch):
     """Review MINOR 2: the closed session cannot resume the probe or a teach turn."""
-    import routes.learn as learn
+    from services.tutor_sessions import PENDING_SESSIONS
 
     tables, _, store = _wire_close(monkeypatch, session=False)
     store["row"] = True
-    learn.PENDING_SESSIONS["s-p2"] = {"user_id": UID, "mode": "socratic", "topic": "T"}
+    PENDING_SESSIONS["s-p2"] = {"user_id": UID, "mode": "socratic", "topic": "T"}
     r = client.post("/api/learn/loop/close", json={"session_id": "s-p2", "user_id": UID})
     assert r.status_code == 200
     assert store["doc"]["phase"] == "close"
@@ -2689,10 +2689,10 @@ def _close_out_record():
 def test_close_route_pending_session_is_ended_without_an_award(monkeypatch):
     """A never-materialised session ended by the legacy route earns nothing; its
     loop close only marks the row the close created as ended."""
-    import routes.learn as learn
+    from services.tutor_sessions import PENDING_SESSIONS
 
     tables, _, _ = _wire_close(monkeypatch, session=False)
-    learn.PENDING_SESSIONS["s-pending"] = {
+    PENDING_SESSIONS["s-pending"] = {
         "user_id": UID,
         "mode": "socratic",
         "topic": "Recursion",

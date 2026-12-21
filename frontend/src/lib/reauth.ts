@@ -32,6 +32,10 @@ export const PASSKEY_SETUP_REQUIRED = 'passkey_setup_required';
 export type StepUpCode = typeof REAUTH_REQUIRED | typeof PASSKEY_REQUIRED | typeof PASSKEY_SETUP_REQUIRED;
 const STEP_UP_CODES: ReadonlySet<string> = new Set([REAUTH_REQUIRED, PASSKEY_REQUIRED, PASSKEY_SETUP_REQUIRED]);
 
+/** The Claude consent page (/connect/claude), resumed after a sign-in it
+ *  started; the request id is the backend's 43-character URL-safe secret. */
+const CONSENT_PATH_RE = /^\/connect\/claude\?request=[A-Za-z0-9_-]{43}$/;
+
 /** sessionStorage key: where to land after the step-up sign-in (same tab). */
 export const POST_SIGNIN_PATH_KEY = 'sapling_post_signin_path';
 
@@ -146,10 +150,11 @@ export function startReauth(): void {
 }
 
 /**
- * The admin page `startReauth` left from, or the promo card page a card's
- * sign-in started from (app/card), once, then forgotten. Only an in-app
- * `/admin` path or `/card` (optionally with a well-formed `?c=` code) is
- * honoured, so the stash can never send the browser anywhere else (no open
+ * The admin page `startReauth` left from, the promo card page a card's
+ * sign-in started from (app/card), or the Claude consent page a signed-out
+ * student started from, once, then forgotten. Only an in-app `/admin` path,
+ * `/card` (optionally with a well-formed `?c=` code) or
+ * `/connect/claude?request=<id>` is honoured, so the stash can never send the browser anywhere else (no open
  * redirect).
  */
 export function takePostSignInPath(): string | null {
@@ -162,6 +167,10 @@ export function takePostSignInPath(): string | null {
     return null;
   }
   if (!path) return null;
-  if (!/^\/admin(?:[/?#]|$)/.test(path) && !/^\/card(?:\?c=[A-Za-z0-9_-]{8,64})?$/.test(path)) return null;
+  if (
+    !/^\/admin(?:[/?#]|$)/.test(path)
+    && !/^\/card(?:\?c=[A-Za-z0-9_-]{8,64})?$/.test(path)
+    && !CONSENT_PATH_RE.test(path)
+  ) return null;
   return path;
 }

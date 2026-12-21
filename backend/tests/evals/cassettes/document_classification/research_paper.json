@@ -1,7 +1,7 @@
 {
   "category": "reading",
-  "confidence": 0.95,
+  "confidence": 0.96,
   "is_syllabus": false,
-  "rationale": "The document is a published research paper (Vaswani et al., NeurIPS 2017) with abstract and numbered sections, which fits assigned reading. It is public course-appropriate material, not student work or notes.",
+  "rationale": "Document is the published paper 'Attention Is All You Need' with abstract and numbered introduction, authored by Vaswani et al. This is an assigned-style reading written by its authors, not student work or notes.",
   "shareability": "course_material"
 }

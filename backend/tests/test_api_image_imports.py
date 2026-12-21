@@ -18,7 +18,7 @@ anything is imported. The blocker refuses:
     the explicit list below still is.
   * `playwright` explicitly. The wheel is in the lock, but the API image has
     no Chromium, so the API must not need Playwright to boot: BU SSO is the
-    one caller and it imports it lazily (services/gradescope_service.py).
+    one caller and it imports it lazily (services/gradescope/client.py).
 
 A blocked import raises ImportError, the same as a missing package. Code that
 already treats the OCR stack as optional (extraction_backends, gradescope)

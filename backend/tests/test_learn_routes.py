@@ -28,12 +28,12 @@ client = TestClient(app)
 
 class TestGetCourseIdForTopic:
     def test_empty_topic_returns_empty(self):
-        from routes.learn import _get_course_id_for_topic
+        from services.tutor.course import _get_course_id_for_topic
         with patch_tutor("table"):
             assert asyncio.run(_get_course_id_for_topic("", "u1")) == ""
 
     def test_matches_enrolled_course_code(self):
-        from routes.learn import _get_course_id_for_topic
+        from services.tutor.course import _get_course_id_for_topic
         # Enrollment keys on an offering; the abstract course id (returned to the
         # session + graph) lives at course_offerings.course_id, behind the offering.
         uc = MagicMock()
@@ -58,7 +58,7 @@ class TestGetCourseIdForTopic:
             assert asyncio.run(_get_course_id_for_topic("math", "u1")) == "cid-math"
 
     def test_matches_enrolled_course_name(self):
-        from routes.learn import _get_course_id_for_topic
+        from services.tutor.course import _get_course_id_for_topic
         uc = MagicMock()
         uc.select.return_value = [
             {
@@ -81,7 +81,7 @@ class TestGetCourseIdForTopic:
             assert asyncio.run(_get_course_id_for_topic("biology 101", "u1")) == "cid-bio"
 
     def test_matches_graph_subject_label(self):
-        from routes.learn import _get_course_id_for_topic
+        from services.tutor.course import _get_course_id_for_topic
         uc = MagicMock()
         uc.select.return_value = [
             {
@@ -108,7 +108,7 @@ class TestGetCourseIdForTopic:
             assert asyncio.run(_get_course_id_for_topic("CS - Intro", "u1")) == "cid-x"
 
     def test_concept_node_with_course_id(self):
-        from routes.learn import _get_course_id_for_topic
+        from services.tutor.course import _get_course_id_for_topic
         uc = MagicMock()
         uc.select.return_value = []
 
@@ -128,7 +128,7 @@ class TestGetCourseIdForTopic:
             assert asyncio.run(_get_course_id_for_topic("Recursion", "u1")) == "cid-from-node"
 
     def test_unknown_topic_returns_empty(self):
-        from routes.learn import _get_course_id_for_topic
+        from services.tutor.course import _get_course_id_for_topic
         mock = MagicMock()
         mock.select.return_value = []
         with patch_tutor("table", return_value=add_async_twins(mock)):
@@ -371,7 +371,7 @@ class TestListSessions:
         """The fallback: one count=exact read per session with a one-row body
         (never every message id), at most _SESSION_COUNT_CONCURRENCY in
         flight at once."""
-        from routes import learn
+        from services.tutor.sessions import _SESSION_COUNT_CONCURRENCY
 
         sessions = [{"id": f"s{i}", "topic": "T", "mode": "socratic",
                      "started_at": "2026-01-01T00:00:00", "ended_at": None} for i in range(30)]
@@ -405,7 +405,7 @@ class TestListSessions:
         assert r.status_code == 200
         assert [s["message_count"] for s in r.json()["sessions"]] == list(range(30))
         assert calls == [("id", 1)] * 30
-        assert peak[0] == learn._SESSION_COUNT_CONCURRENCY
+        assert peak[0] == _SESSION_COUNT_CONCURRENCY
 
     @pytest.mark.parametrize("asked,sent", [(10, 10), (500, 100), (0, 100), (-3, 100)])
     def test_limit_is_clamped(self, asked, sent):
@@ -496,7 +496,7 @@ class TestRenameSession:
         )
 
     def test_renames_pending_session(self):
-        from routes.learn import PENDING_SESSIONS
+        from services.tutor_sessions import PENDING_SESSIONS
         PENDING_SESSIONS["pending-1"] = {
             "user_id": "u1",
             "topic": "Old",
@@ -611,7 +611,7 @@ class TestChatViaAgent:
     def test_message_history_loaded_with_decryption(self):
         """`_load_message_history` calls `decrypt_if_present` on each row's
         `content` so the agent never receives ciphertext."""
-        from routes.learn import _load_message_history
+        from services.tutor.messages import _load_message_history
 
         # NEWEST FIRST: since #638 the read is `created_at.desc` with a
         # bound (see tests/test_tutor_history_bound.py), and the loader

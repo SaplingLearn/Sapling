@@ -9,7 +9,8 @@ invariant 1) and the item service hands it this list.
 The four decisions it makes, in order:
 
 **1. Is this evidence at all?** (:func:`exclusions`) An item the gates did not
-verify, one carrying an evidence-excluding lint flag, a reported item, a
+verify, one carrying an evidence-excluding lint flag, one whose key was not
+written from course material (Trov #175), a reported item, a
 concept the farm guard has already counted today, a re-served revealed item,
 a self-assessed "couldn't check": each is scored and shown to the student and
 records NOTHING. The reason comes back with the list so the summary can say
@@ -109,6 +110,7 @@ MULTI_PART_TYPES: frozenset[str] = frozenset(
 Exclusion = Literal[
     "not_verified",      # A145: the item gates did not verify the question
     "lint_excluded",     # A132: a cue could have produced the answer
+    "practice_only",     # Trov #175: the key was not written from course material
     "reported",          # the student reported the item
     "farm_guarded",      # A100: this concept already counted in the window
     "revealed",          # a re-served item whose key the student has seen
@@ -138,6 +140,12 @@ class ItemFacts:
     gate_status: str = "verified"
     #: A132: the evidence-excluding lint codes this item carries.
     lint_flags: tuple[str, ...] = ()
+    #: Trov #175: the item's key was written from course material (or the
+    #: catalog) alone. Only material the course itself produced writes keys
+    #: that count; an item written from the student's own notes or work, or
+    #: from nothing the course produced, is practice. The item service decides
+    #: it from the item's stored `key_source`.
+    key_course_material: bool = True
     reported: bool = False
     #: A100: the concept already earned evidence inside the rolling window.
     farm_guarded: bool = False
@@ -206,6 +214,8 @@ def exclusions(grade: Grade, facts: ItemFacts) -> list[Exclusion]:
         reasons.append("not_verified")
     if _lint_excluding(facts.lint_flags):
         reasons.append("lint_excluded")
+    if not facts.key_course_material:
+        reasons.append("practice_only")
     if facts.reported:
         reasons.append("reported")
     if facts.farm_guarded:

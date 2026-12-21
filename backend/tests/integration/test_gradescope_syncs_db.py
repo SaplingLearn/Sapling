@@ -2,7 +2,7 @@
 against real Postgres.
 
 SQL only (no app imports): the hermetic suite (tests/test_gradescope_sync_jobs.py)
-pins what services/gradescope_jobs.py sends; this pins what the table does with
+pins what services/gradescope/jobs.py sends; this pins what the table does with
 it — one ACTIVE (queued/running) sync per (user, enrollment), the stage /
 error_code CHECKs, the compare-and-swap the request and the worker race on
 (exactly one of `queued -> inline` and `queued -> running` wins), the cascades,
@@ -61,7 +61,7 @@ def _sqlstate(conn, sql, params=None) -> str | None:
 
 
 def _swap(conn, sync_id, frm, to) -> int:
-    """The services/gradescope_jobs.py stage swap: PATCH ... WHERE stage = frm."""
+    """The services/gradescope/jobs.py stage swap: PATCH ... WHERE stage = frm."""
     return conn.execute(
         "UPDATE public.gradescope_syncs SET stage = %s WHERE id = %s AND stage = %s",
         (to, sync_id, frm),

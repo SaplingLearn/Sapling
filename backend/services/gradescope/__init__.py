@@ -2,15 +2,14 @@
 backend/services/gradescope/ — the Gradescope domain (#118).
 
 - ``client``: the scraping client over ``gradescopeapi`` + the BU SSO login;
-  was ``services/gradescope_service.py`` (that path is now an alias of it).
+  was ``services/gradescope_service.py``.
 - ``credentials``: stored credentials (save, read/decrypt, log in, record
   connection state, the /status answer).
 - ``links``: (user, course, semester) -> the enrollments a link keys on, and
   the course-link reads/writes.
 - ``sync``: the sync body ``_run_linked_sync`` (inline route + worker).
-- ``jobs``: the queued sync (#116); was ``services/gradescope_jobs.py`` (that
-  path is now an alias of it). Its outcome -> HTTP mapping lives in
-  ``routes/gradescope.py``.
+- ``jobs``: the queued sync (#116); was ``services/gradescope_jobs.py``. Its
+  outcome -> HTTP mapping lives in ``routes/gradescope.py``.
 - ``errors``: domain errors the route maps to HTTP statuses.
 
 Names keep their leading underscores from the route they came out of, so open

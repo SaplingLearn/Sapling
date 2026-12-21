@@ -3,8 +3,9 @@
  * the pop-up surface, and the small glyphs the repo's Icon set doesn't carry.
  *
  * Type and colour come from the app tokens (globals.css), the ones the
- * Dashboard is built on. Titles and figures use the display face, as its
- * `.h-serif` does; micro labels are `.label-micro`; buttons are `.btn`.
+ * Dashboard is built on. The display face (`.h-serif`) is for the page's one
+ * title only; card titles, headings and figures use the sans (`.h-sans`);
+ * micro labels are `.label-micro`; buttons are `.btn`.
  */
 import React from "react";
 import { Icon } from "../Icon";
@@ -16,15 +17,10 @@ export const DISPLAY = "var(--font-display)";
 export const SANS = "var(--font-sans)";
 export const LABEL = "var(--font-sans)";
 
-/** The two parts of the page an exam tab re-scopes, by id: the readiness band
- *  with Up Next, and the roadmap (each tab's `aria-controls`). */
-export const READINESS_ID = "study-hub-readiness";
-export const ROADMAP_ID = "study-hub-roadmap";
-
 /** One line, cut with an ellipsis. */
 export const ELLIPSIS: React.CSSProperties = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
 
-/** The surface of the hub's pop-ups (deadlines, tile menu, Quick Reviews). */
+/** The surface of the hub's pop-ups (a concept's menu). */
 export const POPOVER: React.CSSProperties = {
   background: "var(--bg-panel)",
   border: "1px solid var(--border)",
@@ -39,15 +35,17 @@ export const TOOL: Record<ToolKey, { title: string; icon: GlyphName; bg: string;
   // No Study Guide tint token: a cream built from the amber, under --warn.
   guide: { title: "Study Guide", icon: "file", bg: "color-mix(in srgb, var(--c-amber) 20%, var(--bg-panel))", fg: "var(--warn)" },
 };
-/** The order the tools are offered in. */
-export const TOOL_ORDER: ToolKey[] = ["quiz", "cards", "guide"];
 
 /** The tools on offer: hide_quiz (#620) hides Quiz everywhere it appears. */
 /** Filter hub actions; `key` may be a ToolKey or an extra action (e.g. learn). */
 export const shownTools = <T extends { key: string }>(items: T[], quizShown: boolean): T[] =>
   items.filter(item => item.key !== "quiz" || quizShown);
 
-export type GlyphName = "bulb" | "cards" | "file";
+export type GlyphName = "bulb" | "cards" | "file" | "clock";
+
+/** The Review box's look (learn/review/RailReviews.tsx): the info tint the
+ *  review rows had, beside the tools' own. */
+export const REVIEW_LOOK = { title: "Review", icon: "clock", bg: "var(--info-soft)", fg: "var(--info)" } as const satisfies { title: string; icon: GlyphName; bg: string; fg: string };
 
 export function CardsIcon({ size }: { size: number }) {
   return (
@@ -77,7 +75,7 @@ export function Glyph({ name, size }: { name: GlyphName; size: number }) {
   return name === "cards" ? <CardsIcon size={size} /> : <Icon name={name} size={size} />;
 }
 
-/** A round status dot (legend, prerequisite chips, Quick Reviews). `fixed`
+/** A round status dot (legend, prerequisite chips). `fixed`
  *  keeps it from being squeezed in a row whose text can be cut short. */
 export function StatusDot({ st, size, fixed = false }: { st: Status; size: number; fixed?: boolean }) {
   return <span className={cn("rounded-[50%]", fixed ? "shrink-0" : "")} style={{ width: size, height: size, background: TC[st] }} />;

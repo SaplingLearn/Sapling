@@ -762,7 +762,7 @@ class TestQuizAgentSuccess:
         # The shape that WAS stored, straight off the same helper the route
         # used. This is the legacy wire shape `submit_quiz` expects, answer
         # key included — it just never reaches a browser.
-        from routes.quiz import _agent_question_to_wire
+        from services.quiz.wire import _agent_question_to_wire
 
         wire = _agent_question_to_wire(fake_quiz.questions[0], 1)
         assert wire["explanation"] == "Basic arithmetic."
@@ -774,7 +774,7 @@ class TestQuizAgentSuccess:
         """Written questions have no answer choices; a mixed shape is dropped
         PER ITEM by the route. It must not fail schema validation, which
         would reject the whole Quiz (and 502 the request) over one item."""
-        from routes.quiz import _agent_question_to_wire
+        from services.quiz.wire import _agent_question_to_wire
         q = QuizQuestion(
             question="Define a closure.",
             type="short_answer",
@@ -1005,7 +1005,7 @@ class TestQuizWireFormatContract:
 
     def test_well_formed_question_passes_through(self):
         from agents.quiz import QuizQuestion
-        from routes.quiz import _agent_question_to_wire
+        from services.quiz.wire import _agent_question_to_wire
 
         q = QuizQuestion(
             question="What is 2 + 2?",
@@ -1032,7 +1032,7 @@ class TestQuizWireFormatContract:
         Silent first-option-correct fallback must NOT happen.
         """
         from agents.quiz import QuizQuestion
-        from routes.quiz import _agent_question_to_wire
+        from services.quiz.wire import _agent_question_to_wire
 
         q = QuizQuestion(
             question="What is 2 + 2?",
@@ -1054,7 +1054,7 @@ class TestQuizWireFormatContract:
         """The wrapper trims whitespace before comparing — minor LLM
         whitespace drift shouldn't drop the question."""
         from agents.quiz import QuizQuestion
-        from routes.quiz import _agent_question_to_wire
+        from services.quiz.wire import _agent_question_to_wire
 
         q = QuizQuestion(
             question="What is 2 + 2?",
@@ -1110,7 +1110,7 @@ class TestQuizGrounding:
         return factory
 
     def test_resolve_bu_code_returns_course_code(self):
-        from routes.quiz import _resolve_bu_code
+        from services.quiz.grounding import _resolve_bu_code
         with patch_quiz("table", side_effect=with_async_twins(self._table_factory())):
             lookup = _resolve_bu_code("course-uuid-1")
         assert lookup.code == "CAS CS 330"
@@ -1119,7 +1119,7 @@ class TestQuizGrounding:
     def test_resolve_bu_code_none_for_missing(self):
         """A course with no BU code: `code=None` and NOT failed — nothing went
         wrong, there is simply nothing to resolve."""
-        from routes.quiz import _resolve_bu_code
+        from services.quiz.grounding import _resolve_bu_code
         assert _resolve_bu_code(None) == (None, False)
         with patch_quiz("table", side_effect=with_async_twins(self._table_factory(course_code=None))):
             lookup = _resolve_bu_code("course-uuid-1")
@@ -1130,7 +1130,7 @@ class TestQuizGrounding:
         """E8 mislabelled this as `course_unresolved` — an assertion about the
         course's data — when the read had simply thrown. The tri-state keeps
         "we could not look" separable so the event can say coverage_unknown."""
-        from routes.quiz import _resolve_bu_code
+        from services.quiz.grounding import _resolve_bu_code
 
         def boom(name):
             m = MagicMock()
@@ -1374,7 +1374,7 @@ class TestQuizModelPref:
         falls through to the agent default rather than raising. Pydantic
         validation already restricts the body type to fast|smart|None,
         but we double-belt at the resolver layer."""
-        from routes.quiz import _resolve_model_pref
+        from services.quiz.generation import _resolve_model_pref
         assert _resolve_model_pref(None) is None
         assert _resolve_model_pref("") is None
         assert _resolve_model_pref("auto") is None  # not in the map
@@ -1658,7 +1658,7 @@ class TestQuizContextPromptTemplate:
 
     @staticmethod
     def _template_text() -> str:
-        from routes.quiz import PROMPTS_DIR
+        from services.quiz.submission import PROMPTS_DIR
         import os
         with open(os.path.join(PROMPTS_DIR, "quiz_context_update.txt")) as f:
             return f.read()
@@ -1857,7 +1857,7 @@ class TestDarkScopeAlarmOwnership:
         reporter probes rather than trusting a fact nobody established."""
         import asyncio
 
-        from routes.quiz import _quiz_via_agent
+        from services.quiz.generation import _quiz_via_agent
 
         def run():
             asyncio.run(_quiz_via_agent(

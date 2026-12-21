@@ -54,7 +54,8 @@ test("a plan session's wrap-up: one turn, the read-only bar, no lesson notes, no
     await page.goto("/learn");
     await page.getByTestId(`tutor-course-${COURSE}`).click();
     await page.getByTestId("plan-empty-new").click();
-    await page.getByTestId("new-plan-select-all").click();
+    // the exam pre-picks the concepts it covers (by date, 368e876d1): nothing to pick
+    await expect(page.getByTestId("new-plan-clear-all")).toBeVisible();
     await page.getByTestId("new-plan-create-start").click();
     const phase = page.getByTestId("loop-phase");
     await expect(phase).toHaveAttribute("data-phase", "probe", { timeout: 30_000 });

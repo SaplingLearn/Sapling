@@ -3,7 +3,9 @@ site), mirroring `frontend/src/lib/landing/journalArticles.ts`.
 
 The wire shape is the frontend's own, camelCase keys included: `cat` (the DB
 column is `category`) and `publishedAt` (an ISO `YYYY-MM-DD`). Bodies are typed
-blocks, never markup, so the article page owns all presentation. The motif
+blocks, never markup, so the article page owns all presentation. A block is a
+heading, a paragraph, a list or an image (`img`: a site path, its alt text and
+an optional caption). The motif
 set belongs to the frontend (`components/journal/ArticleArt.tsx`), so a motif
 is any short name here.
 
@@ -35,6 +37,8 @@ ITEM_MAX = 1000
 ITEMS_MAX = 50
 BLOCKS_MAX = 200
 SRC_MAX = 500
+ALT_MAX = 300
+CAPTION_MAX = 300
 MOTIF_MAX = 40
 STYLE_MAX = 40
 
@@ -71,22 +75,46 @@ class ListBlock(_Strict):
     )
 
 
-ArticleBlock = Annotated[Union[HeadingBlock, ParagraphBlock, ListBlock], Field(discriminator="t")]
+def _site_path(v: str) -> str:
+    """Only site paths (`/journal-founding.png`): the frontend renders images
+    with next/image, which has no remotePatterns, so an external URL would
+    fail to render."""
+    if v.startswith("/") and not v.startswith("//"):
+        return v
+    raise ValueError("src must be a site path (/...)")
+
+
+SitePath = Annotated[str, Field(min_length=1, max_length=SRC_MAX), AfterValidator(_site_path)]
+
+
+class ImageBlock(_Strict):
+    """An image in the body (a screenshot, a photograph), drawn at the
+    article's width in the 16/10 box the hero uses."""
+
+    t: Literal["img"]
+    src: SitePath
+    #: What the image shows, for a reader who cannot see it. Required.
+    alt: NonBlank = Field(min_length=1, max_length=ALT_MAX)
+    #: Optional line under the image. Omitted from the wire when unset.
+    caption: Optional[NonBlank] = Field(default=None, min_length=1, max_length=CAPTION_MAX)
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_caption(self, handler: SerializerFunctionWrapHandler) -> dict:
+        data = handler(self)
+        if data.get("caption") is None:
+            data.pop("caption", None)
+        return data
+
+
+ArticleBlock = Annotated[
+    Union[HeadingBlock, ParagraphBlock, ListBlock, ImageBlock], Field(discriminator="t"),
+]
 
 
 class PhotoArt(_Strict):
     kind: Literal["photo"]
-    #: A site path (`/journal-founding.png`). Only site paths: the frontend
-    #: renders photos with next/image, which has no remotePatterns, so an
-    #: external URL would fail to render.
-    src: str = Field(min_length=1, max_length=SRC_MAX)
-
-    @field_validator("src")
-    @classmethod
-    def _site_path(cls, v: str) -> str:
-        if v.startswith("/") and not v.startswith("//"):
-            return v
-        raise ValueError("src must be a site path (/...)")
+    #: A site path (`/journal-founding.png`), by the same rule as a body image.
+    src: SitePath
 
 
 class MotifArt(_Strict):

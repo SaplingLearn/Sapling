@@ -43,6 +43,14 @@ services/account_purge_sweeper.py claims the account and runs
    sign-in by the same person starts a fresh account on it
    (services/auth/signin.py).
 
+Uploaded originals (#1087) are not deleted here: `document_blobs` and their
+R2 objects are per school and hash, shared by every document with the same
+bytes, never one student's rows. Step 1 deletes the student's documents, which
+releases their links, and the originals GC
+(`services/documents/blob_gc.py`, run after the purge in the same daily pass)
+removes each object no document links any more. A takedown record
+(`document_blob_blocks.created_by`) names an admin, never the student.
+
 `KEPT_AFTER_PURGE` names what even the purge keeps, with the reason;
 tests/test_account_purge.py requires every table the admin wipe keeps
 (`account_wipe.KEPT_PER_USER`) to be purged, anonymised or listed there.
@@ -101,6 +109,12 @@ PURGE_DELETES: tuple[tuple[str, str], ...] = (
     # reopened stub must register its own.
     ("admin_passkeys", "user_id"),
     ("admin_passkey_challenges", "user_id"),
+    # Sapling MCP grants (their tokens go by cascade) and open authorization
+    # requests: credentials the wipe keeps. What Claude saved stays as the
+    # student's own rows until the wipe above; mcp_connection_id on them is
+    # nulled by the foreign key.
+    ("mcp_auth_codes", "user_id"),
+    ("mcp_connections", "user_id"),
     # The AI plan (tier + limit override): admin-set account configuration
     # the wipe keeps; a reopened stub starts on Free like any new account.
     ("user_ai_plans", "user_id"),

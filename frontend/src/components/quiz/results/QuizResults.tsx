@@ -148,6 +148,8 @@ export function growthLabel(name: string, before: number, after: number): string
 const UNMOVED_WHY: Record<Exclude<MasteryUnmovedReason, "write_failed">, string> = {
   already_counted: "a question counts toward it once a day",
   not_verified: "a question that didn't pass its checks doesn't count",
+  // Trov #175: written from the student's own notes or work, so practice.
+  practice_only: "a question written from your own notes is practice",
   helped: "a right answer you had help with earns no credit",
   exam_twin: "Exam Twin records your score only",
 };

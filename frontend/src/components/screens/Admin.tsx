@@ -1,5 +1,6 @@
 "use client";
 import React from "react";
+import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion, type MotionProps } from "framer-motion";
 import { TopBar } from "../TopBar";
 import { Icon } from "../Icon";
@@ -40,17 +41,20 @@ import { UsersEmptyRow } from "./admin/UsersEmptyRow";
 import { RemoveAccessDialog } from "./admin/RemoveAccessDialog";
 import { AiPlansTab } from "./admin/AiPlansTab";
 import { PromosTab } from "./admin/PromosTab";
+import { JournalTab } from "./admin/JournalTab";
+import { HeadRow } from "./admin/HeadRow";
+import { AdminHome } from "./admin/AdminHome";
+import { AdminPageHeader } from "./admin/AdminPageHeader";
+import { consoleSection, type SectionKey } from "./admin/sections";
 import { AiUsageDialog } from "./admin/AiUsageDialog";
 import { TierChip } from "./admin/TierChip";
 import { adminErrorMessage } from "@/lib/adminErrors";
 
-type Tab = "users" | "allowlist" | "email" | "roles" | "plans" | "promos" | "flags" | "passkeys" | "achievements" | "cosmetics" | "analytics" | "audit" | "feedback";
-
-/** What each tab draws (function declarations below, hoisted). */
-const TAB_BODIES: Record<Tab, React.ComponentType> = {
+/** What each console section draws (function declarations below, hoisted). */
+const SECTION_BODIES: Record<SectionKey, React.ComponentType> = {
   users: UsersTab, allowlist: AllowlistTab, email: EmailBroadcastsTab, roles: RolesTab, plans: AiPlansTab,
-  promos: PromosTab, flags: FeatureFlagsTab, passkeys: PasskeysTab, achievements: AchievementWiki, cosmetics: CosmeticsTab,
-  analytics: AnalyticsTab, audit: AuditTab, feedback: FeedbackTab,
+  promos: PromosTab, journal: JournalTab, flags: FeatureFlagsTab, passkeys: PasskeysTab, achievements: AchievementWiki,
+  cosmetics: CosmeticsTab, analytics: AnalyticsTab, audit: AuditTab, feedback: FeedbackTab,
 };
 
 const RARITIES: RarityTier[] = ["common", "uncommon", "rare", "epic", "legendary"];
@@ -69,17 +73,6 @@ const SEARCH_DEBOUNCE_MS = 350;
 /** Plain integer, no grouping: the summaries read "1234 users", as before. */
 const plainCount = (v: number) => String(Math.round(v));
 
-/** The admin's table head cells. */
-function HeadRow({ cols }: { cols: string[] }) {
-  return (
-    <thead>
-      <tr className={s.theadRow}>
-        {cols.map(h => <th key={h} className={s.th}>{h}</th>)}
-      </tr>
-    </thead>
-  );
-}
-
 /** Prev/Next under a paged table. */
 function Pager({ page, totalPages, onPage, children }: {
   page: number; totalPages: number; onPage: (p: number) => void; children: React.ReactNode;
@@ -95,13 +88,14 @@ function Pager({ page, totalPages, onPage, children }: {
   );
 }
 
+/**
+ * The admin console. `/admin` is the home: a card for every admin surface.
+ * `/admin?section=<key>` is one section, with a link back to the cards.
+ */
 export function Admin() {
   const gate = useAdminGate();
-  const [tab, setTab] = React.useState<Tab>("users");
-  // The first tab paints still; only a switch fades the new one in.
-  const [switched, setSwitched] = React.useState(false);
-  const m = useMotionPresets();
-  // After an in-place passkey check, a tab whose load failed mounts again.
+  const section = consoleSection(useSearchParams().get("section"));
+  // After an in-place passkey check, a section whose load failed mounts again.
   const [reloads, setReloads] = React.useState(0);
   React.useEffect(() => onReauthResolved((reload) => { if (reload) setReloads((n) => n + 1); }), []);
 
@@ -109,48 +103,35 @@ export function Admin() {
   if (gate === "denied") {
     return (
       <div className={s.root}>
-        <TopBar breadcrumb="Admin" title="Admin Console" subtitle="Staff only" />
+        <TopBar title="Admin Console" subtitle="Staff only" />
         <div className={s.denied}>You don&apos;t have admin access.</div>
       </div>
     );
   }
 
-  const tabs = Object.keys(TAB_BODIES) as Tab[];
+  if (!section) {
+    return (
+      <div className={s.root}>
+        <TopBar
+          title="Admin Console"
+          subtitle="School-wide moderation and catalog management"
+          actions={<span className="chip chip--err">Staff only</span>}
+        />
+        <AdminReauthBanner />
+        <AdminHome />
+      </div>
+    );
+  }
 
   return (
     <div className={s.root}>
-      <TopBar
-        breadcrumb="Admin"
-        title="Admin Console"
-        subtitle="School-wide moderation and catalog management"
-        actions={<span className="chip chip--err">Staff only</span>}
-      />
-      <AdminReauthBanner />
-      <div className={s.tabs}>
-        {tabs.map((t) => (
-          <button
-            key={t}
-            data-testid={`admin-tab-${t}`}
-            onClick={() => { setTab(t); setSwitched(true); }}
-            className={`${s.tab} ${tab === t ? s.tabActive : ""}`}
-          >
-            {t}
-          </button>
-        ))}
+      <AdminPageHeader title={section.label} />
+      <div key={`${section.key}:${reloads}`} className={s.body} data-testid={`admin-section-${section.key}`}>
+        {React.createElement(SECTION_BODIES[section.key])}
       </div>
-      <motion.div
-        key={`${tab}:${reloads}`}
-        className={s.body}
-        {...(m.fade as MotionProps)}
-        initial={switched ? (m.fade.initial as MotionProps["initial"]) : false}
-      >
-        {React.createElement(TAB_BODIES[tab])}
-      </motion.div>
     </div>
   );
 }
-
-// ── Users ────────────────────────────────────────────────────────────────────
 
 function UsersTab() {
   const toast = useToast();

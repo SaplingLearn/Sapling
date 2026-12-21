@@ -19,17 +19,15 @@
  * the paper chooses the concepts and the question types.
  */
 
-import { levelFor, skillPercentOf, type SkillLevel } from "@/lib/levels";
 import { plural } from "@/lib/plural";
 import type { Document } from "@/lib/types";
-import { historyTitle, scorePercent } from "@/lib/quizV2/history";
+import { historyTitle } from "@/lib/quizV2/history";
 import type {
   QuizV2ConceptTile,
   QuizV2Config,
   QuizV2GenerateRequest,
   QuizV2HistoryRow,
   QuizV2Preset,
-  QuizV2Resumable,
   QuizV2ReviewPlan,
   QuizV2SourceSetKind,
   QuizV2TypeKey,
@@ -244,12 +242,6 @@ export function questionsIn(config: QuizV2Config, length: string): number {
   return config.lengths.find((l) => l.key === length)?.items ?? 0;
 }
 
-/** The Start card's lengths: the question count alone, "5", "12", "20".
- *  The names are the Advanced panel's, where there is room for them. */
-export function lengthChips(config: QuizV2Config): { value: string; label: string }[] {
-  return config.lengths.map((l) => ({ value: l.key, label: String(l.items) }));
-}
-
 /** The lengths as tiles: the question count, over the length's name. */
 export function lengthTiles(config: QuizV2Config): { key: string; label: string; sub: string }[] {
   return config.lengths.map((l) => ({ key: l.key, label: String(l.items), sub: l.name }));
@@ -272,12 +264,6 @@ export function minutesFor(config: QuizV2Config, preset: string, length: string)
 /** "9 concepts · about 16 min". */
 export function startSummary(concepts: number, minutes: number): string {
   return `${plural(concepts, "concept")} · about ${minutes} min`;
-}
-
-/** "Quick 5", "Standard 12", "Deep 20"; and the count alone (`short`) for
- *  a field too narrow to hold the three names on one line. */
-export function lengthOptions(config: QuizV2Config): { value: string; label: string; short: string }[] {
-  return config.lengths.map((l) => ({ value: l.key, label: `${l.name} ${l.items}`, short: String(l.items) }));
 }
 
 /**
@@ -490,94 +476,6 @@ export function whenLabel(iso: string | null | undefined, now: Date): string {
   return sameDay(at, now)
     ? "Today"
     : at.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
-
-export interface HistoryLine {
-  id: string;
-  title: string;
-  /** "Today", "Nov 24"; "" when the time cannot be read. */
-  when: string;
-  /** The concepts it covered, in the order it asked about them. */
-  conceptIds: string[];
-  /** "Nov 24 · 12 questions". */
-  meta: string;
-  /** "83%", or "" when the session kept no score. */
-  score: string;
-}
-
-/** One finished quiz, as the home lists it. */
-export function historyLine(row: QuizV2HistoryRow, now: Date): HistoryLine {
-  const percent = scorePercent(row);
-  const when = whenLabel(row.completed_at, now);
-  return {
-    id: row.id,
-    title: historyTitle(row),
-    when,
-    conceptIds: row.concepts.map((c) => c.concept_id),
-    meta: [when, row.questions ? plural(row.questions, "question") : ""].filter(Boolean).join(" · "),
-    score: percent === null ? "" : `${percent}%`,
-  };
-}
-
-export interface ResumeLine {
-  id: string;
-  title: string;
-  conceptIds: string[];
-  /** "3 of 12 answered": how far in, said once. */
-  meta: string;
-}
-
-/** The quiz the student left unfinished, or null when there is none. */
-export function resumeLine(found: QuizV2Resumable | null): ResumeLine | null {
-  const session = found?.session;
-  const total = found?.progress?.total ?? 0;
-  if (!session || total === 0) return null;
-  const concepts = found?.concepts ?? [];
-  return {
-    id: session.id,
-    title: conceptsTitle(concepts),
-    conceptIds: concepts.map((c) => c.concept_id),
-    meta: `${found?.progress?.answered ?? 0} of ${total} answered`,
-  };
-}
-
-// ── the mastery card ────────────────────────────────────────────────────────
-
-export interface MasterySummary {
-  /** Whole percent, the average shown mastery of the concepts: 0–99, never
-   *  100, as every screen shows a skill (`skillPercentOf`). */
-  percent: number;
-  /** How many of the concepts sit on each rung of the ladder (spec §13
-   *  A160): the same four levels the dashboard's course bars split by. */
-  levels: Record<SkillLevel, number>;
-  /** "2 weak points · 1 due", or the concept furthest behind. */
-  line: string;
-}
-
-/**
- * How the student stands on a set of concepts: the average of their shown
- * mastery, then what in it needs attention. Null for no concepts.
- */
-export function masterySummary(
-  tiles: readonly QuizV2ConceptTile[],
-  ids: ReadonlySet<string>,
-  dueIds: ReadonlySet<string>,
-): MasterySummary | null {
-  const chosen = tiles.filter((t) => ids.has(t.concept_id));
-  if (chosen.length === 0) return null;
-  const percent = skillPercentOf(chosen.reduce((sum, t) => sum + t.mastery, 0) / chosen.length);
-  const levels: Record<SkillLevel, number> = { profic: 0, develop: 0, novice: 0, not_started: 0 };
-  // A concept with no measure yet is shown as 0: it is Not started.
-  for (const t of chosen) levels[levelFor(t.mastery > 0 ? t.mastery : null)] += 1;
-  const weak = chosen.filter((t) => t.misconception).length;
-  const due = chosen.filter((t) => dueIds.has(t.concept_id)).length;
-  const parts = [
-    weak > 0 ? plural(weak, "weak point") : "",
-    due > 0 ? `${due} due` : "",
-  ].filter(Boolean);
-  if (parts.length > 0) return { percent, levels, line: parts.join(" · ") };
-  const lowest = chosen.reduce((a, b) => (b.mastery < a.mastery ? b : a));
-  return { percent, levels, line: chosen.length > 1 ? `${lowest.name} is furthest behind` : lowest.name };
 }
 
 // ── where a session opens ───────────────────────────────────────────────────

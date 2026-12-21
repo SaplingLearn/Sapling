@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * BUILD, through the page: the concept map and the tray. It is a step entered
- * from the home ("Build one by hand", a deck, "Sort it"), so every spec here
- * starts on the home and goes in the way a student does.
+ * from the list ("Build a set by hand", a set's "Edit set", "Sort it" in Make
+ * cards), so every spec here starts on the list and goes in the way a student does.
  *
  * What it pins is what the builder pinned when it WAS the home: ticking,
  * columns, the tray's counts, Start (with and without generation), saving and
@@ -13,9 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, cleanup, waitFor, within, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}));
+vi.mock("next/navigation", async () => (await import("@/test-utils/mockNavigation")).navigation);
 
 vi.mock("@/context/UserContext", () => ({
   useUser: () => ({ userId: "u1", userReady: true }),
@@ -52,6 +50,13 @@ vi.mock("@/lib/api", () => ({
 
 vi.mock("@/lib/topicChecklistApi", () => ({
   getTopicChecklist: vi.fn(),
+  refreshTopicChecklist: vi.fn(),
+}));
+
+vi.mock("@/lib/studyApi", () => ({
+  getStudyDaily: vi.fn(),
+  setStudyDailyGoal: vi.fn(),
+  getStudyNext: vi.fn(),
 }));
 
 // The real module's constants (the description's length limits) with every
@@ -75,6 +80,7 @@ import {
   card,
   deck,
   deferred,
+  editSet,
   findTile,
   generated,
   home,
@@ -113,7 +119,7 @@ describe("Flashcards builder: the concept map", () => {
     expect(within(screen.getByTestId("flashcards-tile-n3")).getByText("No cards yet")).toBeTruthy();
     // Another course's concept is not on this map.
     expect(screen.queryByRole("checkbox", { name: /^Limits/ })).toBeNull();
-    // The describe field lives in the home's hero, not here.
+    // The describe field lives in Make cards on the list, not here.
     expect(screen.queryByRole("textbox", { name: "Describe a set" })).toBeNull();
   });
 
@@ -129,7 +135,7 @@ describe("Flashcards builder: the concept map", () => {
     expect(screen.queryByRole("button", { name: /Import/ })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "All sets" }));
-    expect(await screen.findByRole("button", { name: /Build one by hand/ })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Build a set by hand" })).toBeTruthy();
     expect(screen.queryByRole("checkbox", { name: /^Variables/ })).toBeNull();
   });
 
@@ -207,9 +213,9 @@ describe("Flashcards builder: the concept map", () => {
 describe("Flashcards builder: saved sets", () => {
   it("opening a deck loads its set: exactly its concepts, its options and its name", async () => {
     mocks.sets.mockResolvedValue({ sets: [savedSet(), POINTERS_SET] });
-    const user = await home();
+    await home();
 
-    await user.click(screen.getByRole("button", { name: "Open Midterm crunch" }));
+    await editSet("Midterm crunch");
     await findTile("Variables");
 
     // "Graphs" is not on the course map: it is one of the student's own.
@@ -226,8 +232,8 @@ describe("Flashcards builder: saved sets", () => {
 
   it("only a blank or invalid name in a set is reported as left out", async () => {
     mocks.sets.mockResolvedValue({ sets: [savedSet({ concepts: ["Variables", "   ", "x".repeat(121)] })] });
-    const user = await home();
-    await user.click(screen.getByRole("button", { name: "Open Midterm crunch" }));
+    await home();
+    await editSet("Midterm crunch");
     await findTile("Variables");
 
     expect(ticked()).toEqual(["Variables"]);
@@ -257,7 +263,7 @@ describe("Flashcards builder: saved sets", () => {
     expect(within(await screen.findByTestId("flashcards-deck-s9")).getByText("Exam prep")).toBeTruthy();
     expect(screen.queryByRole("checkbox", { name: /^Sorting/ })).toBeNull();
     // Building another starts clean.
-    await user.click(screen.getByRole("button", { name: /Build one by hand/ }));
+    await user.click(screen.getByRole("button", { name: "Build a set by hand" }));
     await findTile("Variables");
     expect(ticked()).toEqual([]);
     expect(screen.getByRole("textbox", { name: "Set name" })).toHaveValue("");
@@ -267,7 +273,7 @@ describe("Flashcards builder: saved sets", () => {
     mocks.sets.mockResolvedValue({ sets: [POINTERS_SET] });
     mocks.update.mockResolvedValue({ set: { ...POINTERS_SET, concepts: ["Pointers", "Variables"] } });
     const user = await home();
-    await user.click(screen.getByRole("button", { name: "Open Pointers only" }));
+    await editSet("Pointers only");
     await findTile("Variables");
 
     expect(screen.queryByRole("button", { name: "Update set" })).toBeNull();
@@ -284,7 +290,9 @@ describe("Flashcards builder: saved sets", () => {
     });
     expect(await screen.findByText('Updated "Pointers only".')).toBeTruthy();
     expect(mocks.create).not.toHaveBeenCalled();
-    expect(within(await screen.findByTestId("flashcards-deck-s2")).getByText("2 concepts · 3 cards · 1 due")).toBeTruthy();
+    expect(within(await screen.findByTestId("flashcards-deck-s2")).getByText("Your set · 2 concepts")).toBeTruthy();
+    expect(within(deck("s2")).getByText("1 due")).toBeTruthy();
+    expect(deck("s2").querySelector("svg + span")?.textContent).toBe("3");
   });
 
   it("a changed loaded set can be kept and a copy saved as new; a copy drops an exam that is gone", async () => {
@@ -292,7 +300,7 @@ describe("Flashcards builder: saved sets", () => {
     mocks.sets.mockResolvedValue({ sets: [stale] });
     mocks.create.mockResolvedValue({ set: { ...stale, id: "s5", name: "Copy", concepts: ["Variables", "Trees"], exam_id: null } });
     const user = await home();
-    await user.click(screen.getByRole("button", { name: "Open Old midterm" }));
+    await editSet("Old midterm");
     await findTile("Variables");
 
     await user.click(tile("Trees"));
@@ -361,7 +369,7 @@ describe("Flashcards builder: saved sets", () => {
     mocks.sets.mockResolvedValue({ sets: [POINTERS_SET] });
     mocks.update.mockRejectedValue(refused("name must be 1 to 80 characters."));
     const user = await home();
-    await user.click(screen.getByRole("button", { name: "Open Pointers only" }));
+    await editSet("Pointers only");
     await user.click(await findTile("Variables"));
     await user.click(screen.getByRole("button", { name: "Update set" }));
     expect(await screen.findByText("name must be 1 to 80 characters.")).toBeTruthy();
@@ -374,7 +382,7 @@ describe("Flashcards builder: saved sets", () => {
     await user.type(screen.getByRole("textbox", { name: "Set name" }), "Half done");
 
     await user.click(screen.getByRole("button", { name: "All sets" }));
-    await user.click(await screen.findByRole("button", { name: /Build one by hand/ }));
+    await user.click(await screen.findByRole("button", { name: "Build a set by hand" }));
     await findTile("Variables");
 
     expect(ticked()).toEqual([]);
@@ -472,7 +480,7 @@ describe("Flashcards builder: Start", () => {
     mocks.cards.mockResolvedValue({ flashcards: CARDS_NO_DUE });
     mocks.sets.mockResolvedValue({ sets: [savedSet({ concepts: ["Variables", "Recursion"], options: { only_due: true, shuffle: false } })] });
     const user = await home();
-    await user.click(screen.getByRole("button", { name: "Open Midterm crunch" }));
+    await editSet("Midterm crunch");
     await findTile("Variables");
 
     expect(screen.queryByRole("switch", { name: "Only what's due" })).toBeNull();
@@ -561,17 +569,17 @@ describe("Flashcards builder: a reload, and the browser's Back", () => {
     expect(screen.getByRole("textbox", { name: "Set name" })).toHaveValue("Week 3");
     expect(screen.getByRole("switch", { name: "Shuffle" })).not.toBeChecked();
 
-    // Leaving it is leaving it: the home, and a reload there stays home.
+    // Leaving it is leaving it: the list, and a reload there stays there.
     await userEvent.click(screen.getByRole("button", { name: "All sets" }));
-    expect(await screen.findByRole("heading", { name: "What do you want to practice?" })).toBeTruthy();
+    expect(await screen.findByTestId("flashcards-due")).toBeTruthy();
     expect(new URLSearchParams(window.location.search).has("build")).toBe(false);
     cleanup();
     renderPage();
-    expect(await screen.findByRole("heading", { name: "What do you want to practice?" })).toBeTruthy();
+    expect(await screen.findByTestId("flashcards-due")).toBeTruthy();
     expect(screen.queryByRole("complementary", { name: "Your selection" })).toBeNull();
   });
 
-  it("the browser's Back leaves the builder for the home", async () => {
+  it("the browser's Back leaves the builder for the list", async () => {
     const user = await builder();
     await user.click(tile("Variables"));
     expect(new URLSearchParams(window.location.search).get("build")).toBe("1");
@@ -582,7 +590,7 @@ describe("Flashcards builder: a reload, and the browser's Back", () => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
 
-    expect(await screen.findByRole("heading", { name: "What do you want to practice?" })).toBeTruthy();
+    expect(await screen.findByTestId("flashcards-due")).toBeTruthy();
     expect(screen.queryByRole("complementary", { name: "Your selection" })).toBeNull();
   });
 });
@@ -603,7 +611,7 @@ describe("Flashcards builder: your own concepts", () => {
     const stored = savedSet({ id: "s7", name: "With my own", concepts: ["Variables", "Hash tables"], options: { only_due: false, shuffle: true }, exam_id: null });
     mocks.sets.mockResolvedValue({ sets: [stored] });
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Open With my own" }));
+    await editSet("With my own");
     await findTile("Variables");
 
     expect(ticked()).toEqual(["Variables", "Hash tables"]);
@@ -626,7 +634,7 @@ describe("Flashcards builder: your own concepts", () => {
     mocks.sets.mockResolvedValue({ sets: [stored] });
     mocks.generate.mockResolvedValue(generated(made));
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Open Mine" }));
+    await editSet("Mine");
     await findTile("Hash tables");
     mocks.cards.mockResolvedValue({ flashcards: [...CARDS, ...made] });
     await userEvent.click(screen.getByRole("button", { name: "Start" }));

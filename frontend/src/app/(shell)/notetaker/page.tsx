@@ -17,7 +17,6 @@ import {
   extractNoteConcepts,
   generateQuizFromNote,
   sendNoteToTutor,
-  noteChat,
   getGraph,
   type EnrolledCourse,
 } from "@/lib/api";
@@ -35,9 +34,8 @@ import { quizHrefForNote } from "@/lib/quiz/noteHref";
 import { noteTutorHref } from "@/lib/data";
 import { useIsNavHidden } from "@/lib/useNavHidden";
 import { useNoteAutosave } from "@/lib/notes/useNoteAutosave";
-import { CHAT_MESSAGE_MAX } from "@/lib/inputLimits";
-import { CrisisSupportCard, useCrisisSupport } from "@/components/safety/CrisisSupportCard";
-import { crisisSupportIn, crisisSupportInError, markNoteCardShown, type CrisisSupport } from "@/lib/crisisSupport";
+import { useCrisisSupport } from "@/components/safety/CrisisSupportCard";
+import { crisisSupportInError, markNoteCardShown } from "@/lib/crisisSupport";
 import {
   layoutRowStyle,
   notesListRailStyle,
@@ -46,7 +44,7 @@ import {
   chatRailStyle,
 } from "@/lib/notes/notetakerLayout";
 import { sentenceCase } from "@/lib/sentenceCase";
-import { cn } from "@/lib/cn";
+import { AIChatPanel } from "@/components/notetaker/NoteChatPanel";
 import {
   MASTERY_COLOR,
   NoteDetail,
@@ -56,7 +54,18 @@ import {
   type Course,
   type Mastery,
   type Note,
+  relTime,
 } from "@/components/notetaker/NotetakerPanes";
+import {
+  ClaudeNoteStatus,
+  ClaudeNotesBanner,
+  FromClaudeChip,
+  NotesSourceToggle,
+  awaitingReview,
+  focusActiveNoteRow,
+  fromClaude,
+  useClaudeNoteReview,
+} from "@/components/mcp/NotesFromClaude";
 
 type NoteAction = "delete" | "summarize" | "extract" | "quiz" | "tutor";
 
@@ -87,6 +96,8 @@ function apiNoteToNote(n: ApiNote): Note {
     tags: n.tags || [],
     linkedConcepts: [],
     lastSummary: n.last_summary || null,
+    source: n.source ?? "app",
+    reviewState: n.review_state ?? null,
   };
 }
 
@@ -171,6 +182,14 @@ function NotetakerScreen() {
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [conceptPickerOpen, setConceptPickerOpen] = React.useState(false);
   const active = notes.find((n) => n.id === activeId) ?? null;
+  // Notes Claude saved (flag `mcp_connect`): the From Claude filter and review.
+  const review = useClaudeNoteReview({
+    userId,
+    notes,
+    setReviewState: (ids, state) =>
+      setNotes((prev) => prev.map((n) => (ids.includes(n.id) ? { ...n, reviewState: state } : n))),
+  });
+  const onlyClaude = review.on && review.filter === "claude";
 
   const courseFor = React.useCallback(
     (id: string): Course =>
@@ -224,6 +243,7 @@ function NotetakerScreen() {
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     return notes.filter((n) => {
+      if (onlyClaude && !fromClaude(n)) return false;
       if (courseFilter && n.courseId !== courseFilter) return false;
       if (!q) return true;
       const c = courseFor(n.courseId);
@@ -235,7 +255,7 @@ function NotetakerScreen() {
         n.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [notes, query, courseFilter, courseFor]);
+  }, [notes, query, courseFilter, courseFor, onlyClaude]);
 
   // Debounced, per-note autosave for title/body/tags (#768): failed saves keep
   // the edit and retry, a deleted note's queued save is cancelled, and the
@@ -523,6 +543,11 @@ function NotetakerScreen() {
             onCourseFilterChange={setCourseFilter}
             onSelect={setActiveId}
             onCreate={() => setPickerOpen(true)}
+            header={review.on ? <NotesSourceToggle value={review.filter} onChange={review.setFilter} /> : undefined}
+            banner={review.pendingCount > 0
+              ? <ClaudeNotesBanner count={review.pendingCount} busy={review.keeping} onKeepAll={() => void review.keepAll().then((ok) => ok && focusActiveNoteRow())} />
+              : undefined}
+            rowChip={(n) => (review.on && awaitingReview(n) ? <FromClaudeChip testid={`mcp-note-chip-${n.id}`} /> : null)}
           />
         </div>
 
@@ -537,6 +562,10 @@ function NotetakerScreen() {
               onRetrySave={retrySave}
               fullscreen={fullscreen}
               onToggleFullscreen={() => setFullscreen((f) => !f)}
+              banner={review.on && fromClaude(active) && active.reviewState ? (
+                <ClaudeNoteStatus note={active} when={relTime(active.updatedAt)} busy={review.keeping || busy === "delete"}
+                  onKeep={() => review.keep(active.id)} onRemove={deleteActive} />
+              ) : undefined}
             />
           </div>
         </div>
@@ -864,154 +893,5 @@ function ConceptPickerModal({
         </div>
       </div>
     </Dialog>
-  );
-}
-
-type ChatMessage = { role: "user" | "ai"; text: string; crisis?: CrisisSupport };
-
-function AIChatPanel({ noteId, userId }: { noteId: string; userId: string }) {
-  const [messages, setMessages] = React.useState<ChatMessage[]>([]);
-  const [input, setInput] = React.useState("");
-  const [sending, setSending] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-  const scrollRef = React.useRef<HTMLDivElement>(null);
-
-  // Stale-reply guard (#768). The parent keys this panel on the note id, so a
-  // note switch mounts a fresh thread; this ref additionally pins which note a
-  // reply belongs to, and is cleared on unmount / note change, so a reply (or
-  // failure) for a note that is no longer showing is dropped, never appended
-  // to another note's thread.
-  const currentNoteRef = React.useRef<string | null>(noteId);
-  React.useEffect(() => {
-    currentNoteRef.current = noteId;
-    return () => {
-      currentNoteRef.current = null;
-    };
-  }, [noteId]);
-
-  React.useEffect(() => {
-    scrollRef.current?.scrollTo({
-      top: scrollRef.current.scrollHeight,
-      behavior: "smooth",
-    });
-  }, [messages, error]);
-
-  const send = async () => {
-    const text = input.trim();
-    if (!text || sending || !userId) return;
-    const sentFor = noteId;
-    setMessages((prev) => [...prev, { role: "user", text }]);
-    setInput("");
-    setError(null);
-    setSending(true);
-    try {
-      const res = await noteChat(sentFor, userId, text);
-      if (currentNoteRef.current !== sentFor) return;
-      // docs/safety/crisis-support.md: the card instead of a reply (a typed
-      // crisis message), or beside the reply (the note itself matched).
-      const crisis = crisisSupportIn(res);
-      const reply: ChatMessage = { role: "ai", text: res.reply };
-      setMessages((prev) => [
-        ...prev,
-        ...(crisis ? [{ role: "ai" as const, text: "", crisis }] : []),
-        ...(!crisis || res.crisis_support_alongside ? [reply] : []),
-      ]);
-    } catch (e) {
-      console.error("Chat failed", e);
-      if (currentNoteRef.current !== sentFor) return;
-      const crisis = crisisSupportInError(e);
-      // An error state, not a fake AI reply: take the unanswered question back
-      // out of the thread and return it to the composer so it can be resent.
-      setMessages((prev) => {
-        const last = prev[prev.length - 1];
-        const kept = last && last.role === "user" && last.text === text ? prev.slice(0, -1) : prev;
-        return crisis ? [...kept, { role: "ai", text: "", crisis }] : kept;
-      });
-      setInput((cur) => (cur ? cur : text));
-      setError("Sorry — something went wrong. Try again?");
-    } finally {
-      if (currentNoteRef.current === sentFor) setSending(false);
-    }
-  };
-
-  return (
-    <aside
-      className="flex flex-col h-full bg-bg-panel border border-border rounded-lg shadow-sm overflow-hidden"
-    >
-      <div
-        className="py-3.5 px-4 border-b border-b-border flex items-center gap-2"
-      >
-        <Icon name="sparkle" size={13} />
-        <span className="label-micro">Quick questions</span>
-      </div>
-
-      <div
-        ref={scrollRef}
-        className="flex-1 min-h-0 overflow-y-auto py-3.5 px-4 flex flex-col gap-2.5"
-      >
-        {messages.length === 0 ? (
-          <div
-            className="text-sm text-text-muted leading-[1.6]"
-          >
-            Ask Sapling anything about what you&apos;re writing — clarify a concept,
-            check a definition, or surface related ideas.
-          </div>
-        ) : (
-          messages.map((m, i) => m.crisis ? (
-            <CrisisSupportCard key={i} support={m.crisis} />
-          ) : (
-            <div
-              key={i}
-              className={cn("max-w-[85%] py-2 px-[11px] rounded-md text-md leading-[1.5] whitespace-pre-wrap", m.role === "user" ? "self-end" : "self-start", m.role === "user" ? "bg-accent-soft" : "bg-bg-subtle", m.role === "user" ? "text-accent" : "text-text")}
-            >
-              {m.text}
-            </div>
-          ))
-        )}
-        {sending && (
-          <div
-            className="self-start text-sm text-text-muted italic"
-          >
-            Sapling is thinking…
-          </div>
-        )}
-        {error && (
-          <div
-            role="alert"
-            className="self-stretch flex items-center gap-1.5 py-2 px-[11px] rounded-md border border-state-struggle text-state-struggle text-sm leading-[1.5]"
-          >
-            <Icon name="x" size={11} />
-            {error}
-          </div>
-        )}
-      </div>
-
-      <div
-        className="p-2.5 border-t border-t-border flex gap-1.5"
-      >
-        <input
-          value={input}
-          maxLength={CHAT_MESSAGE_MAX}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              send();
-            }
-          }}
-          placeholder="Ask a quick question…"
-          disabled={sending}
-          className="flex-1 min-w-0 py-2 px-2.5 text-md font-sans bg-bg-input border border-border rounded-sm text-text"
-        />
-        <button
-          type="button"
-          onClick={send}
-          className="btn btn--sm btn--primary shrink-0"
-          disabled={!input.trim() || sending}
-        >
-          <Icon name="bolt" size={12} />
-        </button>
-      </div>
-    </aside>
   );
 }

@@ -54,9 +54,8 @@ from services.gradescope.errors import (
     GradescopeLinkError,
     NoCourseLink,
 )
-# Credentials, links and the sync body live in services/gradescope/ (#118);
-# the old names stay importable here.
-from services.gradescope.credentials import (  # noqa: F401  (re-export, #118)
+# Credentials, links and the sync body live in services/gradescope/ (#118).
+from services.gradescope.credentials import (
     AuthMode,
     StoredCreds,
     connection_status,
@@ -66,18 +65,10 @@ from services.gradescope.credentials import (  # noqa: F401  (re-export, #118)
     save_cookie_creds,
     _establish_connection,
     _load_creds,
-    _now_iso,
     _write_connection_state,
 )
-from services.gradescope.links import (  # noqa: F401  (re-export, #118)
-    _all_enrollments_for,
-    _enrollment_for,
-    _enrollments_in,
-    course_links,
-    link_course,
-    linked_course,
-)
-from services.gradescope.sync import _due_to_date_string, _run_linked_sync  # noqa: F401  (re-export, #118)
+from services.gradescope.links import _all_enrollments_for, course_links, link_course, linked_course
+from services.gradescope.sync import _run_linked_sync
 from services.request_context import current_request_id
 from services.request_limits import check_rate_limit
 

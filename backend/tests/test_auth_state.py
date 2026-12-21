@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import routes.auth as auth_module
+from services.auth import oauth_state as oauth_state_module
 from tests.split_patches import set_auth_session_secret
 
 # Build a minimal app that mounts ONLY the auth router so these tests don't
@@ -76,7 +77,7 @@ class TestOAuthCookieRoundTrip:
         # fallback is local-dev only, so the test must declare local mode.
         set_auth_session_secret(monkeypatch, "")
         monkeypatch.setattr("services.auth.oauth_state.IS_LOCAL", True)
-        auth_module._OAUTH_FALLBACK_STORE.clear()
+        oauth_state_module._OAUTH_FALLBACK_STORE.clear()
         payload = {"n": "fallback-nonce", "cv": "verifier", "popup_id": "p"}
         cookie = auth_module._encode_oauth_cookie(payload)
         decoded = auth_module._decode_oauth_cookie(cookie)
@@ -85,7 +86,7 @@ class TestOAuthCookieRoundTrip:
     def test_fallback_unknown_nonce_returns_none(self, monkeypatch):
         set_auth_session_secret(monkeypatch, "")
         monkeypatch.setattr("services.auth.oauth_state.IS_LOCAL", True)
-        auth_module._OAUTH_FALLBACK_STORE.clear()
+        oauth_state_module._OAUTH_FALLBACK_STORE.clear()
         # Build a cookie payload whose nonce was never registered
         bogus = base64.urlsafe_b64encode(
             json.dumps({"n": "ghost", "cv": "x", "popup_id": None}).encode()
@@ -372,14 +373,14 @@ from unittest.mock import MagicMock, patch
 
 class TestLastSignInStamp:
     def test_stamp_seam_writes_last_sign_in_at(self):
-        from routes import auth as auth_routes
+        from services.auth import accounts
 
         with patch("services.auth.accounts.table") as t:
             users_table = MagicMock()
             users_table.update = MagicMock(return_value=[{}])
             t.return_value = users_table
 
-            auth_routes._stamp_last_sign_in_for_test("u1")
+            accounts._stamp_last_sign_in_for_test("u1")
 
         users_table.update.assert_called_once()
         update_payload = users_table.update.call_args.args[0]

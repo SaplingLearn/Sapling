@@ -49,6 +49,21 @@ describe('parseArticle', () => {
     expect(parseArticle(withField({ art: { kind: 'photo', src } }))?.art).toEqual({ kind: 'photo', src });
   });
 
+  it('accepts a body image, with or without a caption', () => {
+    const shot = { t: 'img', src: '/journal/dashboard-2026-02.webp', alt: 'The first dashboard.' };
+    const captioned = { ...shot, caption: 'February 2026.' };
+    expect(parseArticle(withField({ body: [shot, captioned] }))?.body).toEqual([shot, captioned]);
+  });
+
+  it.each([
+    ['a number', 3],
+    ['an empty string', ''],
+    ['null', null],
+  ])('drops an image caption that is %s, keeping the image', (_, caption) => {
+    const shot = { t: 'img', src: '/a.webp', alt: 'A screenshot.' };
+    expect(parseArticle(withField({ body: [{ ...shot, caption }] }))?.body).toEqual([shot]);
+  });
+
   it.each([
     ['not an object', null],
     ['an array', [good]],
@@ -71,6 +86,11 @@ describe('parseArticle', () => {
     ['an empty paragraph', withField({ body: [{ t: 'p', text: '' }] })],
     ['a list with no items', withField({ body: [{ t: 'ul', items: [] }] })],
     ['a list with a non-text item', withField({ body: [{ t: 'ul', items: ['a', 2] }] })],
+    ['an image with no alt text', withField({ body: [{ t: 'img', src: '/a.webp' }] })],
+    ['an image with an empty alt text', withField({ body: [{ t: 'img', src: '/a.webp', alt: ' ' }] })],
+    ['an image with no src', withField({ body: [{ t: 'img', alt: 'x' }] })],
+    ['an image with an external src', withField({ body: [{ t: 'img', src: 'https://x.test/a.png', alt: 'x' }] })],
+    ['a protocol-relative image', withField({ body: [{ t: 'img', src: '//x.test/a.png', alt: 'x' }] })],
   ])('rejects %s', (_label, raw) => {
     expect(parseArticle(raw)).toBeNull();
   });

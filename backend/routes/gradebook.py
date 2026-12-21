@@ -44,8 +44,8 @@ from services.gradebook import (
 )
 from services.gradebook import grades as gradebook_service
 # Enrollment resolution + loaders live in services/gradebook/enrollments.py
-# (#118); the old private names stay importable/patchable here.
-from services.gradebook import (  # noqa: F401  (re-export, #118)
+# (#118).
+from services.gradebook import (
     course_meta as _course_meta,
     enrollment_grade as _enrollment_grade,
     load_assignments as _load_assignments,
@@ -467,6 +467,8 @@ def get_gpa(request: Request, user_id: str = Query(...), semester: str | None = 
         courses.append({
             "course_id": meta["course_id"],
             "course_code": meta["course_code"],
+            # A typed course's code may be "": the frontend labels by name then.
+            "course_name": meta["course_name"],
             "semester": meta["semester"],
             "credits": meta.get("credits"),
             "percent": percent,

@@ -14,6 +14,7 @@ import Dialog from "@/components/Dialog";
 | --- | --- | --- | --- |
 | `onClose` | `() => void` |  |  |
 | `open` | `boolean` |  |  |
+| `appear`? | `boolean` | `true` | False: open already in place, with no enter transition (a dialog that takes the place of another one already on screen). |
 | `dismissible`? | `boolean` | `true` |  |
 | `initialFocusRef`? | `RefObject<HTMLElement \| null>` |  |  |
 
@@ -23,6 +24,7 @@ import Dialog from "@/components/Dialog";
 | --- | --- | --- | --- |
 | `onClose` | `() => void` |  |  |
 | `open` | `boolean` |  |  |
+| `appear`? | `boolean` | `true` | False: the dialog opens already in place, with no fade or scale in. For a dialog that takes the place of another one already on screen (a loading stand-in), so the swap does not animate in a second time. |
 | `dismissible`? | `boolean` | `true` |  |
 | `initialFocusRef`? | `RefObject<HTMLElement \| null>` |  | Element to focus on open. Without it focus lands on the first focusable node in the panel — the close button, since it precedes {children} in the DOM. Form dialogs pass their first field instead. Focus already in the panel by then stays where it is. |
 | `labelledBy`? | `string` |  |  |

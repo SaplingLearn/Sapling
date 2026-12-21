@@ -11,6 +11,11 @@ node through ``graph_service.apply_graph_update``, built the way
 ``services/quiz/submission.py::_quiz_evidence`` builds one, and the graph runs
 BKT on it. Never a flat delta.
 
+Only a guide written from course material alone counts (Trov #176,
+``services/study_guides/practice.py``): a guide with any of the student's own
+notes, recaps or graded work among its sources is practice. Its answers are
+graded, explained and stored as ever; none moves mastery.
+
 It obeys the quiz's evidence rules too (#866 review A8), applied by the quiz's
 own code (``services/question_evidence.py``): a question counts at most once
 per student per rolling 24 h, quiz and guide alike (A94/A100's claim), and
@@ -31,7 +36,7 @@ from models.study_guide import AnswerResult, CheckAnswer, CheckBlock, MasteryCha
 from services import academics, events_service, graph_service
 from services.question_evidence import guard_question_evidence
 from services.quiz import question_hash
-from services.study_guides import signals, store
+from services.study_guides import practice, signals, store
 from services.study_guides.errors import GuideInvalid, GuideNotFound
 from services.study_guides.store import GuideRow
 
@@ -155,13 +160,17 @@ async def aanswer_check(
     counted = await store.arecord_answer(
         guide, block_id, CheckAnswer(option_id=option_id, correct=correct),
     )
-    change = await _acount(guide, block, correct, defer) if counted else None
+    # Trov #176: only a guide written from course material alone moves
+    # mastery; the rest is practice, graded and stored all the same.
+    counts = await practice.achecks_count(guide.user_id, guide.content)
+    change = await _acount(guide, block, correct, defer) if counted and counts else None
     events_service.log_event(
         "study_guide.check_answered",
         category="usage",
         user_id=user_id,
         payload={
             "guide_id": guide_id, "block_id": block_id, "correct": correct, "counted": counted,
+            "practice": not counts,
         },
     )
     return AnswerResult(
@@ -170,4 +179,5 @@ async def aanswer_check(
         explanation=(block.explain_correct if correct else block.explain_incorrect) or "",
         counted=counted,
         mastery=change,
+        practice=not counts,
     )

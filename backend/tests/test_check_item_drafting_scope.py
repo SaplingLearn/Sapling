@@ -102,7 +102,7 @@ def test_an_upload_drafting_run_reads_and_writes_as_the_service_role(enforced, m
     monkeypatch.setattr(svc, "table", rec)
     chunk = {"id": "c1", "chunk_index": 0, "doc_id": "doc-1",
              "chunk_text": "Gradient descent moves each parameter by the learning rate."}
-    monkeypatch.setattr(svc, "source_chunks", lambda row: [dict(chunk)])
+    monkeypatch.setattr(svc, "source_material", lambda row, course_id=None: ("shared", [dict(chunk)]))
     monkeypatch.setattr(svc, "draft_items", lambda *a, **k: None)
     monkeypatch.setattr(svc, "run_agent_sync", lambda _coro: CheckItemsUnavailable(reason="Timeout"))
     monkeypatch.setattr(svc, "log_event", lambda *a, **k: None)

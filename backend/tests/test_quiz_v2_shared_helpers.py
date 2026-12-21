@@ -37,15 +37,6 @@ def test_the_old_identity_module_still_exports_the_moved_names():
     assert old.QUESTION_HASH_LEN == identity.QUESTION_HASH_LEN
 
 
-def test_the_flat_shim_still_aliases_the_identity_module():
-    """``services/quiz_identity.py`` is a sys.modules alias (#118); the move
-    must not have turned it into a second copy."""
-    import services.quiz.identity as pkg
-    import services.quiz_identity as shim
-
-    assert shim is pkg
-
-
 def test_the_package_exports_each_shared_name_lazily():
     import services.quiz_v2 as v2
 
@@ -199,23 +190,21 @@ def test_wire_question_hash_is_none_when_the_shape_has_no_identity(value):
 
 
 @pytest.mark.parametrize(
-    "old,flat,new",
+    "old,new",
     [
-        ("services.quiz.algebra", "services.quiz_algebra", "services.quiz_v2.shared.algebra"),
-        ("services.quiz.repetition", "services.quiz_repetition",
-         "services.quiz_v2.shared.repetition"),
+        ("services.quiz.algebra", "services.quiz_v2.shared.algebra"),
+        ("services.quiz.repetition", "services.quiz_v2.shared.repetition"),
     ],
 )
-def test_a_module_that_moved_whole_is_one_object_under_every_path(old, flat, new):
-    """``algebra`` and ``repetition`` moved into shared/ wholesale. Both old
-    paths are sys.modules ALIASES, not re-exports, so a
+def test_a_module_that_moved_whole_is_one_object_under_every_path(old, new):
+    """``algebra`` and ``repetition`` moved into shared/ wholesale. The old
+    path is a sys.modules ALIAS, not a re-export, so a
     ``patch("services.quiz.repetition.<name>")`` — which the E6 tests use —
     still reaches the code that runs. A re-export would silently stop
     intercepting."""
     import importlib
 
     assert importlib.import_module(old) is importlib.import_module(new)
-    assert importlib.import_module(flat) is importlib.import_module(new)
 
 
 def test_algebra_still_decides_equivalence_the_same_way():

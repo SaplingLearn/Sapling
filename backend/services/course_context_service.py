@@ -323,7 +323,7 @@ def _parse_quiz_context_to_arrays(
     # writes exactly `weak_areas`/`common_mistakes`/`questions_seen_summary`/
     # `recommended_difficulty`/`notes` (every stored row also carries a
     # server-stamped `schema_version`, added by
-    # `services/quiz_context_service.py::save_quiz_context`, not by the
+    # `services/quiz/context.py::save_quiz_context`, not by the
     # model). A prior version of this function read `effective_explanations`
     # here too, which meant `offering_concept_stats.effective_explanations`
     # always persisted an empty array — indistinguishable from "this class
@@ -580,6 +580,21 @@ def _concept_metrics(node_rows: list) -> tuple[dict, list, dict]:
     return concept_metrics, all_scores, node_owner
 
 
+def _is_typed_course_offering(offering_id: str) -> bool:
+    """An offering of a course a student typed themselves
+    (services/custom_courses.py): a class of one, so there are no class
+    aggregates to build. A failed read answers no (the refresh runs, as it
+    did before; its aggregates are the owner's alone either way)."""
+    from services.custom_courses import offering_courses
+
+    try:
+        found = offering_courses([offering_id]).get(offering_id)
+    except Exception:  # noqa: BLE001 — unknown: refresh as before
+        logger.debug("course context: owner read failed for %s", offering_id, exc_info=True)
+        return False
+    return bool(found and found[1])
+
+
 @runs_as_service  # #115: reads every classmate's graph + quiz context; under a user scope it would silently compute class stats from one student
 def update_course_context(offering_id: str) -> None:
     """
@@ -594,6 +609,11 @@ def update_course_context(offering_id: str) -> None:
     offering → its abstract course to read graph_nodes.
     """
     if not offering_id:
+        return
+    if _is_typed_course_offering(offering_id):
+        # A class of one: no aggregates, and none left over from a refresh
+        # that ran while the ownership read was failing.
+        _purge_offering_aggregates(offering_id, "a course a student typed")
         return
 
     # ── 1. Get all students enrolled in this offering via enrollments ─────────

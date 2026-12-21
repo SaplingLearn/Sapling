@@ -29,6 +29,7 @@ has its item dropped rather than served.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -37,7 +38,7 @@ from pydantic_ai import Agent
 from agents._bounded import clip_list_value, clip_prose_value
 from agents._providers import model_for
 from agents.deps import SaplingDeps
-from services.prompt_safety import INJECTION_GUARD_PROMPT
+from services.prompt_safety import INJECTION_GUARD_PROMPT, neutralize_delimiters, wrap_untrusted
 
 logger = logging.getLogger(__name__)
 
@@ -212,6 +213,31 @@ VARIANT_RULES: dict[str, str] = {
 }
 
 
+#: The envelope labels on a brief's untrusted parts (`slot_brief`). Trusted
+#: literals: they say where the text came from, never what it says.
+#: Passages are retrieved course chunks, which can be a classmate's upload; a
+#: twin summary is read off the student's own exam or homework; a shared
+#: scenario and the do-not-repeat stems were written by an earlier model call
+#: from that same material. All of it is data (grounding audit F5).
+PASSAGE_SOURCE = "course material passage"
+TWIN_SOURCE = "summary of a question from the student's own file"
+GROUP_STEM_SOURCE = "shared scenario written from course material"
+AVOID_SOURCE = "questions this student was already asked"
+
+#: A line inside untrusted text that reads as the start of a slot ("SLOT 7"),
+#: whatever its case or indentation. The slot lines are the brief's only
+#: structure, and function mode reads them back
+#: (`function_handlers_e2e._QUIZ_V2_SLOT`), so a passage must not be able to
+#: open one.
+_FORGED_SLOT = re.compile(r"^(\s*)(slot)(?=\s+\d)", re.IGNORECASE | re.MULTILINE)
+
+
+def _untrusted(text: str, source: str) -> str:
+    """`text` inside the untrusted-content envelope, with any line that would
+    read as a SLOT header defanged ("SLOT 7" becomes "(slot) 7")."""
+    return wrap_untrusted(_FORGED_SLOT.sub(r"\1(slot)", text or ""), source)
+
+
 def build_agent() -> Agent[SaplingDeps, WrittenBatch]:
     """One Agent per module (loop spec §8 invariant 12)."""
     return Agent(
@@ -252,7 +278,15 @@ def slot_brief(
     a new context and a new organism — not the same question reworded.
     Handing back the original would be handing a student the answers to a
     paper they may not have had returned yet.
+
+    Every piece of text that came from material or from a student (the
+    passages, ``twin_of``, ``group_stem``, ``avoid``) goes in inside the
+    untrusted-content envelope that ``INJECTION_GUARD_PROMPT`` names, and
+    the concept and section names, short scalars from the student's graph,
+    have the envelope's delimiters defanged (``services/prompt_safety.py``).
     """
+    concept = neutralize_delimiters(concept)
+    section = neutralize_delimiters(section) if section else section
     lines = [
         f"SLOT {slot}",
         f"  type: {type_key} ({type_name})" + (f", variant {variant}" if variant else ""),
@@ -270,8 +304,9 @@ def slot_brief(
     if group_stem:
         lines.append(
             "  shared scenario (shown above this question; the question must be "
-            f"answerable on its own): {group_stem}"
+            "answerable on its own):"
         )
+        lines.append(_untrusted(group_stem, GROUP_STEM_SOURCE))
     if twin_of:
         # Spec §6.8. Said as a prohibition as well as an instruction: the
         # most likely failure is a reworded copy, which teaches recall of
@@ -280,11 +315,15 @@ def slot_brief(
             "  TWIN of a question from the student's own file. Test the SAME "
             "skill at the same difficulty, with different numbers, a "
             "different context and different names. Do NOT reuse its "
-            f"wording, its values or its scenario: {twin_of}"
+            "wording, its values or its scenario. The question it twins:"
         )
+        lines.append(_untrusted(twin_of, TWIN_SOURCE))
     if passages:
         lines.append("  passages (quote nothing verbatim into the prompt):")
-        lines += [f"    [{chunk_id}] {text}" for chunk_id, text in passages]
+        for chunk_id, text in passages:
+            # The marker is ours (a chunk id); only the text is untrusted.
+            lines.append(f"    [{chunk_id}]")
+            lines.append(_untrusted(text, PASSAGE_SOURCE) or "(empty)")
     else:
         lines.append(
             "  passages: none. Write from general knowledge of the course's "
@@ -292,8 +331,8 @@ def slot_brief(
         )
     if avoid:
         lines.append("  do NOT write anything close to these, already asked:")
-        lines += [f"    - {stem}" for stem in avoid]
-    return "\n".join(lines)
+        lines.append(_untrusted("\n".join(f"- {stem}" for stem in avoid), AVOID_SOURCE))
+    return "\n".join(line for line in lines if line)
 
 
 def batch_message(briefs: list[str]) -> str:
@@ -305,6 +344,8 @@ def batch_message(briefs: list[str]) -> str:
 
 
 __all__ = [
+    "AVOID_SOURCE",
+    "GROUP_STEM_SOURCE",
     "HINTS_PER_ITEM",
     "MAX_BATCH_ITEMS",
     "MAX_EXPLANATION_CHARS",
@@ -312,6 +353,8 @@ __all__ = [
     "VARIANT_RULES",
     "MAX_CONCURRENT_BATCHES",
     "MAX_PROMPT_WORDS",
+    "PASSAGE_SOURCE",
+    "TWIN_SOURCE",
     "WrittenBatch",
     "WrittenItem",
     "batch_message",

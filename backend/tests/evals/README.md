@@ -198,7 +198,7 @@ three (about 790 in all when all three tiers and `__v2` were recorded).
 too. The default variant's routable tiers are pinned at 1.0 on every served
 gate by those two files, and every `__v2` floor is pinned at exactly 1.0 on
 every `SERVED_GATES` member of its eval module, plus RawAnswerLeak (which
-`docs/learning-loop/w0-flag-enable-checklist.md` step 3 requires of `__v2`), by
+the retired W0 flag-enable checklist's step 3 required of `__v2`), by
 `tests/test_eval_floors.py`. On a miss fix the prompt, never the pin.
 
 ## Coverage

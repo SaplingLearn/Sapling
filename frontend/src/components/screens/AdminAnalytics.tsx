@@ -17,6 +17,7 @@ import dynamic from "next/dynamic";
 import { useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { TopBar } from "../TopBar";
+import { AdminPageHeader } from "./admin/AdminPageHeader";
 import { useToast } from "../ToastProvider";
 import { HelpAbusePanel } from "./admin/HelpAbusePanel";
 import { HintTrendPanel } from "./admin/HintTrendPanel";
@@ -24,7 +25,6 @@ import { LoopGates } from "./admin/LoopGates";
 import { SelfExplanationPanel } from "./admin/SelfExplanationPanel";
 import { MultiConceptPanel } from "./admin/MultiConceptPanel";
 import { LoopCostPanel } from "./AdminLoopCost";
-import { AdminReauthBanner } from "./admin/AdminReauthBanner";
 import { FadeIn, StaggerBody, StaggerRow } from "./admin/adminMotion";
 import { AnimatedNumber } from "./AnimatedNumber";
 import t from "./admin/adminTable.module.css";
@@ -591,7 +591,7 @@ export function AdminAnalytics() {
   if (gate === "denied") {
     return (
       <div>
-        <TopBar breadcrumb="Admin" title="Analytics" subtitle="Staff only" />
+        <TopBar title="Analytics" subtitle="Staff only" />
         <div className={s.denied}>You don&apos;t have admin access.</div>
       </div>
     );
@@ -644,13 +644,7 @@ function AnalyticsBody() {
 
   return (
     <div className={s.page}>
-      <TopBar
-        breadcrumb="Admin"
-        title="Analytics"
-        subtitle="Usage, LLM cost, and errors"
-        actions={<span className="chip chip--err">Staff only</span>}
-      />
-      <AdminReauthBanner />
+      <AdminPageHeader title="Analytics" subtitle="Usage, LLM cost, and errors" />
       <div className={s.rangeBar}>
         <span className="label-micro">Range</span>
         {PRESETS.map((p) => (

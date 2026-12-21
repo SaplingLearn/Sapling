@@ -427,35 +427,34 @@ class TestDecideVisibility:
                 "u1", shareability="course_material", confidence=0.9, screen=CLEAN
             ) == SHARED
 
-    def test_completed_work_is_private_even_from_a_consenting_student(self):
-        """The AC: a classmate must never be served this student's answers. The
-        consent flag is about sharing the COURSE's material, not about
-        publishing their homework."""
+    @pytest.mark.parametrize(
+        ("opted_in", "shareability", "confidence"),
+        [
+            # The AC: a classmate must never be served this student's answers.
+            # The consent flag is about sharing the COURSE's material, not
+            # about publishing their homework.
+            pytest.param(
+                True, "completed_work", 1.0,
+                id="completed_work_even_from_a_consenting_student",
+            ),
+            pytest.param(True, "personal_notes", 1.0, id="personal_notes_by_default"),
+            # Both gates have to pass, and the #629 consent gate is the second.
+            pytest.param(
+                False, "course_material", 0.9,
+                id="course_material_from_an_opted_out_student",
+            ),
+            # Neither an enum widened upstream nor a garbled value may default
+            # to shareable: the fallback has to be the closed one.
+            pytest.param(True, "public_domain", 1.0, id="an_unknown_shareability_value"),
+        ],
+    )
+    def test_is_private(self, opted_in, shareability, confidence):
         from services.share_screen import CLEAN
         from services.chunk_visibility import PRIVATE, decide_visibility
 
-        with patch("services.chunk_visibility.table", side_effect=self._opted(True)):
+        with patch("services.chunk_visibility.table", side_effect=self._opted(opted_in)):
             assert decide_visibility(
-                "u1", shareability="completed_work", confidence=1.0, screen=CLEAN
-            ) == PRIVATE
-
-    def test_personal_notes_are_private_by_default(self):
-        from services.share_screen import CLEAN
-        from services.chunk_visibility import PRIVATE, decide_visibility
-
-        with patch("services.chunk_visibility.table", side_effect=self._opted(True)):
-            assert decide_visibility(
-                "u1", shareability="personal_notes", confidence=1.0, screen=CLEAN
-            ) == PRIVATE
-
-    def test_course_material_from_an_opted_out_student_is_still_private(self):
-        """Both gates have to pass, and the #629 consent gate is the second."""
-        from services.share_screen import CLEAN
-        from services.chunk_visibility import PRIVATE, decide_visibility
-
-        with patch("services.chunk_visibility.table", side_effect=self._opted(False)):
-            assert decide_visibility(
-                "u1", shareability="course_material", confidence=0.9, screen=CLEAN
+                "u1", shareability=shareability, confidence=confidence, screen=CLEAN
             ) == PRIVATE
 
     def test_a_low_confidence_classification_is_private(self):
@@ -494,17 +493,6 @@ class TestDecideVisibility:
         with patch("services.chunk_visibility.table", side_effect=self._opted(True)):
             assert decide_visibility(
                 "u1", shareability="course_material", confidence=None, screen=CLEAN
-            ) == PRIVATE
-
-    def test_an_unknown_shareability_value_is_private(self):
-        """Neither an enum widened upstream nor a garbled value may default to
-        shareable — the fallback has to be the closed one."""
-        from services.share_screen import CLEAN
-        from services.chunk_visibility import PRIVATE, decide_visibility
-
-        with patch("services.chunk_visibility.table", side_effect=self._opted(True)):
-            assert decide_visibility(
-                "u1", shareability="public_domain", confidence=1.0, screen=CLEAN
             ) == PRIVATE
 
     def test_consent_is_not_read_when_the_document_is_unshareable(self):
@@ -568,6 +556,83 @@ class TestDecideVisibility:
                 "u1", shareability="course_material", confidence=1.0,
                 screen=screen_for_sharing(text),
             ) == PRIVATE
+
+    # ── provenance (grounding audit F6) ──────────────────────────────────────
+    #
+    # Note-derived text and anything the MCP connector wrote are private
+    # whatever the other gates say: the best case for sharing (consent on,
+    # course_material at full confidence, a clean screen) still stays out of
+    # the pool.
+
+    def test_note_content_is_private_even_when_every_other_gate_says_share(self):
+        from services.chunk_visibility import ORIGIN_NOTE, PRIVATE, decide_visibility
+        from services.share_screen import CLEAN
+
+        with patch("services.chunk_visibility.table", side_effect=self._opted(True)):
+            assert decide_visibility(
+                "u1", shareability="course_material", confidence=1.0,
+                screen=CLEAN, origin=ORIGIN_NOTE,
+            ) == PRIVATE
+
+    def test_an_mcp_document_is_private_even_when_every_other_gate_says_share(self):
+        from services.chunk_visibility import SOURCE_MCP, PRIVATE, decide_visibility
+        from services.share_screen import CLEAN
+
+        with patch("services.chunk_visibility.table", side_effect=self._opted(True)):
+            assert decide_visibility(
+                "u1", shareability="course_material", confidence=1.0,
+                screen=CLEAN, source=SOURCE_MCP,
+            ) == PRIVATE
+
+    def test_note_and_mcp_content_never_read_consent(self):
+        """Provenance decides before the settings round trip."""
+        from services.chunk_visibility import ORIGIN_NOTE, SOURCE_MCP, decide_visibility
+        from services.share_screen import CLEAN
+
+        with patch("services.chunk_visibility.shares_class_context") as consent:
+            decide_visibility("u1", shareability="course_material", confidence=1.0,
+                              screen=CLEAN, origin=ORIGIN_NOTE)
+            decide_visibility("u1", shareability="course_material", confidence=1.0,
+                              screen=CLEAN, source=SOURCE_MCP)
+        consent.assert_not_called()
+
+    @pytest.mark.parametrize("kwargs", [{}, {"source": None}, {"source": "app"},
+                                        {"origin": "document"}])
+    def test_app_documents_and_rows_without_provenance_decide_as_before(self, kwargs):
+        """The defaults are today's behaviour, and `app` is the same."""
+        from services.chunk_visibility import SHARED, decide_visibility
+        from services.share_screen import CLEAN
+
+        with patch("services.chunk_visibility.table", side_effect=self._opted(True)):
+            assert decide_visibility(
+                "u1", shareability="course_material", confidence=0.9,
+                screen=CLEAN, **kwargs,
+            ) == SHARED
+
+    @pytest.mark.parametrize("kwargs", [{"origin": "transcript"}, {"source": "import"}])
+    def test_an_unknown_origin_or_source_is_private(self, kwargs):
+        """Like every other unknown answer here: a value widened upstream
+        must not arrive as shareable."""
+        from services.chunk_visibility import PRIVATE, decide_visibility
+        from services.share_screen import CLEAN
+
+        with patch("services.chunk_visibility.table", side_effect=self._opted(True)):
+            assert decide_visibility(
+                "u1", shareability="course_material", confidence=1.0,
+                screen=CLEAN, **kwargs,
+            ) == PRIVATE
+
+    def test_an_mcp_document_is_never_a_check_item_source(self):
+        from services.check_item_service import document_is_item_source
+
+        row = {"id": "d1", "user_id": "u1", "shareability": "course_material",
+               "shareability_confidence": 1.0, "share_block_reason": None,
+               "extracted_text": None, "source": "mcp"}
+        with patch("services.chunk_visibility.table", side_effect=self._opted(True)), \
+             patch("services.check_item_service.decrypt_if_present",
+                   return_value="Week 3: eigenvalues and eigenvectors."):
+            assert document_is_item_source(row) is False
+            assert document_is_item_source({**row, "source": "app"}) is True
 
 
 if __name__ == "__main__":

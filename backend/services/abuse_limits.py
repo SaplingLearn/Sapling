@@ -256,3 +256,28 @@ CARD_CLAIM = abuse_limit(
     "card-claim", limit=20, window_sec=_MINUTE,
     detail="You're claiming cards faster than we can check them.",
 )
+
+# ── Sapling MCP (services/mcp/, Trov #163/#164) ─────────────────────────────
+#: Every request a connection makes to /mcp, keyed by the CONNECTION (not the
+#: student): one runaway agent loop cannot spend another connection's budget.
+#: An agent working through a long task calls a tool every second or two.
+MCP_CALL = abuse_limit(
+    "mcp-call", limit=120, window_sec=_MINUTE,
+    detail="Claude is calling Sapling faster than we can answer.",
+)
+#: The consent page's Allow / Deny, per student.
+MCP_CONSENT = abuse_limit(
+    "mcp-consent", limit=30, window_sec=10 * _MINUTE,
+    detail="That's a lot of connection attempts in a short time.",
+)
+#: The public OAuth endpoints (no session yet). Claude's servers call them
+#: from Anthropic's published egress range, so one address is MANY students:
+#: these are flood ceilings, not per-person budgets.
+MCP_OAUTH_PUBLIC = abuse_limit(
+    "mcp-oauth", limit=600, window_sec=_MINUTE,
+    detail="Too many sign-in requests from this connection.",
+)
+MCP_OAUTH_PUBLIC_SHARED = abuse_limit(
+    "mcp-oauth-shared", limit=3000, window_sec=_MINUTE,
+    detail="We're getting a lot of sign-in requests right now.",
+)

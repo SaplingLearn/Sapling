@@ -153,6 +153,13 @@ def _require_google_creds(user_id: str) -> "Credentials":
         raise _calendar_http_error(e) from e
 
 
+def _all_day_end(due_date: str) -> str:
+    """Google's all-day end date is EXCLUSIVE: an assignment due on the 15th
+    is the event 15th -> 16th. An end equal to the start is an empty range,
+    which Google refuses (from Luke's #917)."""
+    return (date.fromisoformat(due_date[:10]) + timedelta(days=1)).isoformat()
+
+
 def _course_meta_cached(offering_id, cache):
     if not offering_id:
         return {}
@@ -476,7 +483,7 @@ def sync_to_google(body: SyncBody, request: FastAPIRequest):
             "description": decrypt_if_present(
                 a.get("notes"), bind=bind("assignments", "notes", a)) or "",
             "start": {"date": a["due_date"]},
-            "end": {"date": a["due_date"]},
+            "end": {"date": _all_day_end(a["due_date"])},
         }
         created = service.events().insert(calendarId="primary", body=event).execute()
         table("assignments").update(
@@ -536,7 +543,7 @@ def export_to_google(body: ExportBody, request: FastAPIRequest):
             "description": decrypt_if_present(
                 a.get("notes"), bind=bind("assignments", "notes", a)) or "",
             "start": {"date": a["due_date"]},
-            "end": {"date": a["due_date"]},
+            "end": {"date": _all_day_end(a["due_date"])},
         }
         created = service.events().insert(calendarId="primary", body=event).execute()
         # Scope the write-back by enrollment_id membership (defense in depth):

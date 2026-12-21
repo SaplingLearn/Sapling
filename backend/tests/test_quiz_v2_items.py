@@ -37,7 +37,8 @@ class FakeStore:
             "secondary_concept_ids": [],
             "question_hash": "h1",
             "is_returning": False,
-            "generation_meta": {"gate": "verified"},
+            # Trov #175: written from course material, so it may count.
+            "generation_meta": {"gate": "verified", "key_source": "course_material"},
             "session": {"id": "qs_1", "status": status},
         }
 
@@ -154,6 +155,22 @@ def test_the_mastery_change_comes_back_with_the_answer(fake):
     out = answer(fake)
     assert out["mastery"]["moved"] is True
     assert out["mastery"]["concepts"][0]["after"] == 0.64
+
+
+@pytest.mark.parametrize("meta", [
+    {"gate": "verified", "key_source": "not_course_material"},
+    {"gate": "verified", "key_source": "ungrounded"},
+    # stored before the key source was recorded: unknown never counts
+    {"gate": "verified"},
+])
+def test_a_key_not_from_course_material_is_practice(fake, meta):
+    """Trov #175: only a key written from course material counts. The answer
+    is graded and stored; nothing reaches the writer, and the reason says
+    practice."""
+    fake.item["generation_meta"] = meta
+    out = answer(fake, commit_evidence=refuse)
+    assert out["mastery"] == {"moved": False, "unmoved_reason": "practice_only", "concepts": []}
+    assert len(fake.responses) == 1
 
 
 def test_the_feedback_never_carries_the_client_request_id_back(fake):

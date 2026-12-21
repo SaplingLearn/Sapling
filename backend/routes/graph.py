@@ -4,15 +4,20 @@ import uuid
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Query
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from typing import Optional
 from pydantic_ai.exceptions import AgentRunError
 
-from services import abuse_limits, cache, llm_budget
+from services import abuse_limits, cache, crisis_support, llm_budget
 from services.academics import (
-    CourseAtAnotherSchool, require_course_enrollment, require_courses_in_account_school,
+    COURSE_NOT_ENROLLED_DETAIL, CourseAtAnotherSchool, require_course_enrollment,
+    require_courses_in_account_school,
 )
 from services.auth_guard import guard_off_loop, require_self
+from services.custom_courses import (
+    COURSE_CODE_MAX, COURSE_NAME_MAX, DESCRIPTION_MAX, OwnedCourseExists, OwnedCourseNotFound,
+    add_custom_course, clean_text, update_owned_course, valid_credits,
+)
 from services.flashcards.concept_topic import topic_is_graph_concept
 from services.request_limits import enforce_abuse_limit
 from services.graph_service import (
@@ -39,6 +44,9 @@ DESCRIBE_FAILED_DETAIL = "Couldn't describe this concept right now. Try again in
 #: `detail.code` of the 409 an add-course answers for a course at a school
 #: the account is not in (`academics.require_courses_in_account_school`).
 COURSE_AT_ANOTHER_SCHOOL = "course_at_another_school"
+#: `detail.code` of the 409 a typed-course edit answers when the student
+#: already has one of their own courses with that code and name.
+COURSE_EXISTS = "course_exists"
 
 router = APIRouter()
 
@@ -72,6 +80,38 @@ class AddCourseBody(BaseModel):
     # Semester label to enroll into (the active tab in the Courses & Semesters
     # hub). Omitted → the backend falls back to the current term.
     term: Optional[ShortText] = None
+
+
+class AddCustomCourseBody(BaseModel):
+    """A course the student types (services/custom_courses.py): an optional
+    code and a name, private to them."""
+    course_code: str = Field(default="", max_length=COURSE_CODE_MAX)
+    course_name: str = Field(min_length=1, max_length=COURSE_NAME_MAX)
+    color: Optional[str] = Field(default=None, max_length=64)
+    nickname: Optional[ShortText] = None
+    term: Optional[ShortText] = None
+    credits: Optional[int] = None  # 1..12, the GPA weight
+    description: Optional[str] = Field(default=None, max_length=DESCRIPTION_MAX)
+
+    @field_validator("credits", mode="before")
+    @classmethod
+    def _credits(cls, v):  # before parsing: true or "3" is not a credit count
+        return valid_credits(v)
+
+
+class UpdateCustomCourseBody(BaseModel):
+    """An edit of a course the student typed: any of these; `credits` or
+    `description` sent as null (or "" for the description) clears it
+    (`model_fields_set` tells sent from absent)."""
+    course_code: Optional[str] = Field(default=None, max_length=COURSE_CODE_MAX)
+    course_name: Optional[str] = Field(default=None, min_length=1, max_length=COURSE_NAME_MAX)
+    credits: Optional[int] = None
+    description: Optional[str] = Field(default=None, max_length=DESCRIPTION_MAX)
+
+    @field_validator("credits", mode="before")
+    @classmethod
+    def _credits(cls, v):  # before parsing: true or "3" is not a credit count
+        return valid_credits(v)
 
 
 class UpdateCourseColorBody(BaseModel):
@@ -112,6 +152,60 @@ def create_course(user_id: str, body: AddCourseBody, request: Request):
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
     return result
+
+
+@router.post("/{user_id}/courses/custom")
+def create_custom_course(user_id: str, body: AddCustomCourseBody, request: Request):
+    """Add a course the student typed: theirs alone (no classmates, no class
+    pool), schoolless, so the one-school rule never refuses it. Answers like
+    POST /courses: ``{course_id, already_existed, term?}``. Its text reaches
+    the tutor and the topic checklist, so it is crisis-screened first."""
+    # docs/safety/crisis-support.md: first, before the abuse limit and any write
+    if crisis := crisis_support.screen(
+        request, user_id, "course_description", body.course_code, body.course_name, body.description,
+    ):
+        return crisis_support.json_body(crisis, course_id=None, already_existed=False)
+    require_self(user_id, request)
+    enforce_abuse_limit(abuse_limits.GRAPH_EDIT, user_id)
+    code = clean_text(body.course_code, COURSE_CODE_MAX)
+    name = clean_text(body.course_name, COURSE_NAME_MAX)
+    if not name:
+        raise HTTPException(status_code=422, detail="course_name must be non-empty")
+    result = add_custom_course(
+        user_id, code, name, color=body.color, nickname=body.nickname, term=body.term,
+        credits=body.credits, description=body.description,
+    )
+    if "error" in result:
+        raise HTTPException(status_code=404, detail=result["error"])
+    return result
+
+
+@router.patch("/{user_id}/courses/{course_id}/custom")
+def edit_custom_course(user_id: str, course_id: str, body: UpdateCustomCourseBody, request: Request):
+    """Edit a course the student typed (code, name, credits, description). 404 for any
+    course that is not theirs to edit; 409 `course_exists` when they already
+    have one with that code and name. The edited course. Crisis-screened
+    first, as on create."""
+    if crisis := crisis_support.screen(
+        request, user_id, "course_description", body.course_code, body.course_name, body.description,
+    ):
+        return crisis_support.json_body(crisis, course_id=None)
+    require_self(user_id, request)
+    enforce_abuse_limit(abuse_limits.GRAPH_EDIT, user_id)
+    changes = {k: getattr(body, k) for k in body.model_fields_set}
+    if changes.get("course_code") is None:
+        changes.pop("course_code", None)  # null code: leave it (send "" to clear)
+    if "course_name" in changes and not (changes["course_name"] or "").strip():
+        raise HTTPException(status_code=422, detail="course_name must be non-empty")
+    try:
+        return update_owned_course(user_id, course_id, changes)
+    except OwnedCourseNotFound:
+        raise HTTPException(status_code=404, detail=COURSE_NOT_ENROLLED_DETAIL) from None
+    except OwnedCourseExists:
+        raise HTTPException(status_code=409, detail={
+            "code": COURSE_EXISTS,
+            "message": "You already have a course with that code and name.",
+        }) from None
 
 
 @router.patch("/{user_id}/courses/{course_id}/color")

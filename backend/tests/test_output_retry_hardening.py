@@ -32,7 +32,7 @@ from agents.note_summary import note_summary_agent
 from agents.quiz import quiz_agent
 from agents.usage import record_agent_usage
 from main import app
-from routes.quiz import CourseMaterial
+from services.quiz.grounding import CourseMaterial
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_quiz
 

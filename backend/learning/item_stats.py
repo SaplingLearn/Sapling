@@ -22,9 +22,11 @@ graded attempt on it, kept only when that attempt was unassisted:
     not vary — r is undefined there, and a constant outcome is the p-value's
     finding, not a discrimination one;
   • `flags` — `too_easy` (p > ITEM_STATS_EASY_P), `too_hard`
-    (p < ITEM_STATS_HARD_P), `negative_discrimination` (r < 0) and
-    `low_discrimination` (0 ≤ r < ITEM_STATS_LOW_DISCRIMINATION), each only
-    once its own n reaches ITEM_STATS_MIN_N.
+    (p < ITEM_STATS_HARD_P), `negative_discrimination` (r < 0),
+    `low_discrimination` (0 ≤ r < ITEM_STATS_LOW_DISCRIMINATION) and
+    `suspect_key` (Trov #174: p's Wilson upper bound < ITEM_STATS_HARD_P on an
+    item not shown to discriminate), each only once its own n reaches
+    ITEM_STATS_MIN_N.
 
 UNASSISTED is the loop's own definition, never a new one:
   • no help — `assisted` false (unknown help is never unassisted, as the band-
@@ -215,20 +217,42 @@ def _pearson(pairs: list[tuple[float, float]]) -> float | None:
     return max(-1.0, min(1.0, sxy / math.sqrt(sxx * syy)))
 
 
-def flags_for(n: int, p_value: float | None, discrimination_n: int, discrimination: float | None) -> list[str]:
+def flags_for(
+    n: int,
+    p_value: float | None,
+    discrimination_n: int,
+    discrimination: float | None,
+    *,
+    p_ci_high: float | None = None,
+) -> list[str]:
     """The data flags (ITEM_STATS_FLAGS order), each only once its own n
-    reaches ITEM_STATS_MIN_N. A flag asks staff to look; it decides nothing."""
+    reaches ITEM_STATS_MIN_N. A flag asks staff to look; it decides nothing.
+    `suspect_key` (Trov #174) needs `p_ci_high`, the p-value's Wilson upper
+    bound: confidently below ITEM_STATS_HARD_P, on an item not shown to
+    discriminate."""
     out = []
     if p_value is not None and n >= ITEM_STATS_MIN_N:
         if p_value > ITEM_STATS_EASY_P:
             out.append("too_easy")
         if p_value < ITEM_STATS_HARD_P:
             out.append("too_hard")
+    discriminates = (
+        discrimination is not None
+        and discrimination_n >= ITEM_STATS_MIN_N
+        and discrimination >= ITEM_STATS_LOW_DISCRIMINATION
+    )
     if discrimination is not None and discrimination_n >= ITEM_STATS_MIN_N:
         if discrimination < 0.0:
             out.append("negative_discrimination")
         elif discrimination < ITEM_STATS_LOW_DISCRIMINATION:
             out.append("low_discrimination")
+    if (
+        p_ci_high is not None
+        and n >= ITEM_STATS_MIN_N
+        and p_ci_high < ITEM_STATS_HARD_P
+        and not discriminates
+    ):
+        out.append("suspect_key")
     order = {f: i for i, f in enumerate(ITEM_STATS_FLAGS)}
     return sorted(out, key=order.__getitem__)
 
@@ -446,7 +470,7 @@ def item_statistics(
             "p_ci_high": ci[1],
             "discrimination": discrimination,
             "discrimination_n": len(pairs),
-            "flags": flags_for(n, p_value, len(pairs), discrimination),
+            "flags": flags_for(n, p_value, len(pairs), discrimination, p_ci_high=ci[1]),
             "numbers_changed_at": changed.isoformat(),
         }
     return out

@@ -68,7 +68,7 @@ describe("labels and counts", () => {
   });
 
   it("reads the space bar off the sections", () => {
-    expect(sectionBars(guide().content)).toEqual(guide().bars);
+    expect(sectionBars(guide().content, guide().read_sections)).toEqual(guide().bars);
   });
 
   it("counts only read marks that belong to a section of the guide", () => {

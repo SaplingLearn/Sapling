@@ -21,7 +21,7 @@ def list_xp_rules():
     return {"rules": rows or []}
 
 
-def update_xp_rule(key: str, body: UpdateXpRuleBody, actor: str | None):
+def update_xp_rule(key: str, body: UpdateXpRuleBody, actor: str):
     updates: dict = {}
     if body.amount is not None:
         if body.amount < 0:

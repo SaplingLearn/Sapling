@@ -316,9 +316,12 @@ class TestProbeConverter:
         ops.assert_called_once()
 
     def test_a_broken_torch_stack_is_reported_as_unavailable(self):
-        """torchvision is not installed here, so the import itself raises —
-        the same shape as #700's `operator torchvision::nms does not exist`."""
-        with pytest.raises(DoclingUnavailableError) as exc:
+        """The torchvision import raises, the same shape as #700's `operator
+        torchvision::nms does not exist`. Forced with a None entry in
+        sys.modules, so it holds where the OCR stack IS installed
+        (ocr-tests.yml), not only where torchvision is missing."""
+        with patch.dict(sys.modules, {"torchvision": None, "torchvision.ops": None}), \
+             pytest.raises(DoclingUnavailableError) as exc:
             docling_backend._probe_torchvision_ops()
         assert "torch stack is broken" in str(exc.value)
 

@@ -60,8 +60,9 @@ export async function resetGenerationLimit(): Promise<void> {
 }
 
 /**
- * Open the quiz home on the seeded student's course, with one concept as
- * the quiz's subject (the link every "Quiz me on this" button sends).
+ * Open the Quizzes page on the seeded student's course, with one concept as
+ * the quiz's subject (the link every "Quiz me on this" button sends). The
+ * green block (`quiz-v2-start-card`) is there once the plan has been read.
  */
 export async function openQuizV2(
   page: Page,
@@ -75,7 +76,7 @@ export async function openQuizV2(
 /**
  * Build the next quiz from exactly these types.
  *
- * The quiz home offers question mixes, never single types, so the choice
+ * The Quizzes page offers question mixes, never single types, so the choice
  * is made on the wire: the page's one `POST /sessions` is rewritten to the
  * catalog's "custom" mix with these types. Everything else about the
  * request is the page's own. Call it before `startSession`.
@@ -92,14 +93,24 @@ export async function pickTypes(page: Page, keep: readonly QuizV2TypeKey[]): Pro
   });
 }
 
-/** From the quiz home through Building your quiz to the first question. There is
- *  nothing to confirm in between: a built quiz opens on question 1. */
+/** Open the Quizzes page's setup dialog (the green block's Adjust): the
+ *  Start card (what the quiz is on, length, style), Due for review, and the
+ *  ways into the Advanced panel. */
+export async function openSetup(page: Page): Promise<void> {
+  await page.getByTestId("quiz-v2-adjust").click();
+  await expect(page.getByTestId("quiz-v2-setup")).toBeVisible();
+}
+
+/** From the Quizzes page through Building your quiz to the first question:
+ *  Adjust, the length, then the setup's Start. There is nothing to confirm in
+ *  between: a built quiz opens on question 1. */
 export async function startSession(
   page: Page,
   length: "quick" | "standard" | "deep" = "quick",
 ): Promise<void> {
+  await openSetup(page);
   await page.getByTestId(`quiz-v2-length-${length}`).click();
-  await page.getByTestId("quiz-v2-start").click();
+  await page.getByTestId("quiz-v2-setup-start").click();
   // Fail on the error card the moment it shows, instead of waiting out the
   // generation timeout for a question that is not coming.
   const failed = page.getByTestId("quiz-v2-error");

@@ -10,7 +10,6 @@
   "db/scope.py::BLE001": 4,
   "db/scope_report.py::BLE001": 2,
   "db/seed_local_owner.py::BLE001": 1,
-  "db/seed_local_rich.py::BLE001": 1,
   "e2e_oracles/__main__.py::BLE001": 1,
   "e2e_oracles/judges.py::BLE001": 1,
   "learning/evidence_replay.py::B023": 3,

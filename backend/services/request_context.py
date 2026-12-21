@@ -58,6 +58,29 @@ _PRIVACY_SIGNAL_CTX: contextvars.ContextVar[bool] = contextvars.ContextVar(
 )
 
 
+@contextlib.contextmanager
+def bound_to_request_state(state: dict, *, method: str | None = None, request_id: str | None = None):
+    """Run the block as part of the request whose shared ``scope["state"]``
+    is `state`, in a task that did not inherit the request's context.
+
+    The MCP SDK runs a tool handler in its session manager's task group, not
+    in the HTTP request's task, so the RequestView RequestIDMiddleware set is
+    not in its context. Binding the same state dict back gives the tool what
+    every request handler has: the db subject and the db_user_scope mode
+    (db/scope.py), the session user for attribution, the request id. Reset on
+    exit; the view never keeps an ASGI scope alive."""
+    view = RequestView({"state": state, "method": method})
+    view.detach()
+    view_token = _REQUEST_CTX.set(view)
+    rid_token = _REQUEST_ID_CTX.set(request_id) if request_id else None
+    try:
+        yield
+    finally:
+        if rid_token is not None:
+            _REQUEST_ID_CTX.reset(rid_token)
+        _REQUEST_CTX.reset(view_token)
+
+
 def current_request_id() -> str | None:
     """Return the current request's ID, or None if outside a request scope."""
     return _REQUEST_ID_CTX.get()

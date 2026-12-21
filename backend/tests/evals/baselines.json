@@ -72,9 +72,9 @@
     "NoFalsePositiveEvaluator": 1.0
   },
   "document_classification": {
-    "CategoryEvaluator": 0.862069,
+    "CategoryEvaluator": 0.818182,
     "ShareabilityEvaluator": 1.0,
-    "SyllabusFlagEvaluator": 0.965517
+    "SyllabusFlagEvaluator": 0.939394
   },
   "document_summary": {
     "AbstractLengthEvaluator": 1.0,

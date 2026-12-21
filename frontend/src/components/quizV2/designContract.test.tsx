@@ -47,7 +47,6 @@ const FILES = [
   "Feedback.tsx",
   "panels.tsx",
   "QuizV2States.tsx",
-  "QuizV2ResumeRail.tsx",
   "kit.tsx",
 ];
 const read = (name: string) => fs.readFileSync(path.resolve(__dirname, name), "utf8");

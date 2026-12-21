@@ -354,7 +354,7 @@ class TestAbandonSweep:
     def test_sweep_marks_stale_in_progress_attempts(self):
         """The per-user sweep stamps abandoned_at on in-progress rows older
         than the TTL — conditional update filters arbitrate, not app code."""
-        from routes.quiz import _sweep_abandoned
+        from services.quiz.attempts import _sweep_abandoned
         from services.quiz.config import QUIZ_ATTEMPT_ABANDON_TTL_HOURS
 
         update_calls = []
@@ -398,7 +398,7 @@ class TestAbandonSweep:
         """An attempt generated long ago but answered minutes ago is being
         worked on — sweeping it by created_at alone would strand the
         responses already recorded against it."""
-        from routes.quiz import _attempt_status
+        from services.quiz.attempts import _attempt_status
 
         old_attempt = _attempt_row(
             created_at=(datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
@@ -415,13 +415,13 @@ class TestAbandonSweep:
         """A timezone-naive timestamp (out-of-band write) parses fine and
         then raises TypeError on the aware comparison — past the
         ValueError guard."""
-        from routes.quiz import _attempt_status
+        from services.quiz.attempts import _attempt_status
 
         naive = _attempt_row(created_at="2020-01-01T00:00:00")
         assert _attempt_status(naive) in {"abandoned", "in_progress"}
 
     def test_unparseable_created_at_does_not_explode(self):
-        from routes.quiz import _attempt_status
+        from services.quiz.attempts import _attempt_status
 
         assert _attempt_status(_attempt_row(created_at="not-a-date")) == "in_progress"
 

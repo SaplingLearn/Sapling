@@ -23,7 +23,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from main import app
-from routes.flashcards import _course_grounding
+from services.flashcards.context import _course_grounding
 from services.encryption import encrypt
 from services.flashcards.context import FlashcardGrounding
 from services.grounding import Learner, Passages
@@ -991,3 +991,18 @@ class TestFlashcardPassages:
         envelope = prompt[prompt.index("MATERIAL:"):]
         assert "COURSE PASSAGES" in envelope and "A base case stops it." in envelope
         assert envelope.index("A base case stops it.") < envelope.index(UNTRUSTED_END)
+
+
+def test_flashcards_llm_http_error_answers_as_before_the_split():
+    from fastapi import HTTPException
+
+    from routes.flashcards import llm_http_error
+    from services.llm_budget import LLMBudgetExceeded, next_reset
+
+    err = llm_http_error(RuntimeError("model down"))
+    assert isinstance(err, HTTPException)
+    assert (err.status_code, err.detail) == (502, "Gemini error: model down")
+
+    refusal = LLMBudgetExceeded(limit=1, used=2, reset_at=next_reset())
+    with pytest.raises(LLMBudgetExceeded):
+        llm_http_error(refusal)

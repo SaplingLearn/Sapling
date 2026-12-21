@@ -236,7 +236,7 @@ PENDING = "sess-pending"
 
 @pytest.fixture
 def pending_for_owner():
-    from routes.learn import PENDING_SESSIONS
+    from services.tutor_sessions import PENDING_SESSIONS
     PENDING_SESSIONS[PENDING] = {
         "user_id": OWNER,
         "mode": "socratic",
@@ -331,7 +331,7 @@ def _race_payload():
 
 @pytest.fixture
 def race_pending():
-    from routes.learn import PENDING_SESSIONS
+    from services.tutor_sessions import PENDING_SESSIONS
     PENDING_SESSIONS[RACE] = _race_payload()
     yield PENDING_SESSIONS
     PENDING_SESSIONS.pop(RACE, None)
@@ -382,12 +382,13 @@ def _fk_tables(row_inserted, *, sessions_insert):
 
 def _mode_switch_like(session_id, errors):
     """The two steps /mode-switch takes after the ownership check."""
-    from routes import learn
+    from services.tutor.messages import save_message_sync
+    from services.tutor.pending import _consume_pending
 
     def run():
         try:
-            learn._consume_pending(session_id, OWNER)
-            learn.save_message_sync(session_id, "assistant", "Switching modes.")
+            _consume_pending(session_id, OWNER)
+            save_message_sync(session_id, "assistant", "Switching modes.")
         except Exception as e:  # surfaced to the test thread below
             errors.append(e)
 
@@ -521,7 +522,7 @@ def test_failure_after_the_row_insert_retries_without_a_duplicate_row(race_pendi
     """If the greeting write fails after the row went in, the entry stays
     pending (the session is not ready: its greeting is missing) and the next
     request writes only the greeting, not a second `sessions` row."""
-    from routes import learn
+    from services.tutor.pending import _consume_pending
 
     tables = _Tables(session_owner=None)
     tables("messages").insert.side_effect = [RuntimeError("write failed"), []]
@@ -530,9 +531,9 @@ def test_failure_after_the_row_insert_retries_without_a_duplicate_row(race_pendi
         patch("services.events_service.log_event") as log_event,
     ):
         with pytest.raises(RuntimeError):
-            learn._consume_pending(RACE, OWNER)
+            _consume_pending(RACE, OWNER)
         assert RACE in race_pending, "a failed materialisation is not 'ready'"
-        learn._consume_pending(RACE, OWNER)
+        _consume_pending(RACE, OWNER)
 
     tables.mocks["sessions"].upsert.assert_called_once()
     assert tables.mocks["messages"].insert.call_count == 2
@@ -544,7 +545,7 @@ def test_failure_after_the_row_insert_retries_without_a_duplicate_row(race_pendi
 def test_ready_session_takes_no_lock():
     """Fast path: a session that is no longer pending never touches the
     per-session lock registry."""
-    from routes import learn
+    from services.tutor.pending import _consume_pending
 
     tables = _Tables()
     lock = MagicMock(side_effect=AssertionError("lock taken for a ready session"))
@@ -552,7 +553,7 @@ def test_ready_session_takes_no_lock():
         patch_tutor("table", side_effect=with_async_twins(tables)),
         patch_tutor("materialization_lock", lock),
     ):
-        learn._consume_pending(SESSION, OWNER)
+        _consume_pending(SESSION, OWNER)
     assert not lock.called
     assert not tables.touched("sessions", "upsert")
     assert not tables.touched("messages", "insert")
@@ -569,7 +570,7 @@ def test_row_committed_but_response_lost_retries_cleanly(race_pending):
     dropped response). The retry must succeed and leave exactly one row; a
     plain INSERT would hit the duplicate PK on every retry, wedging the
     session until the process restarts."""
-    from routes import learn
+    from services.tutor.pending import _consume_pending
 
     db_rows: dict[str, dict] = {}
     tables = _Tables(session_owner=None)
@@ -600,9 +601,9 @@ def test_row_committed_but_response_lost_retries_cleanly(race_pending):
         patch("services.events_service.log_event") as log_event,
     ):
         with pytest.raises(_CommittedButRaised):
-            learn._consume_pending(RACE, OWNER)
+            _consume_pending(RACE, OWNER)
         assert RACE in race_pending, "still pending: the greeting was never written"
-        learn._consume_pending(RACE, OWNER)
+        _consume_pending(RACE, OWNER)
 
     assert list(db_rows) == [RACE], "the row exists exactly once"
     assert RACE not in race_pending

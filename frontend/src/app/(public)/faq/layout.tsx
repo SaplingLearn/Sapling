@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/seo';
 import React from 'react';
 
 /**
@@ -9,12 +10,12 @@ import React from 'react';
  * — otherwise the route inherits the root's title and its canonical `/`, and
  * the crawler folds /faq into the home page as a duplicate.
  */
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: 'FAQ',
   description:
     'The questions students actually ask about Sapling, answered straight — including the uncomfortable ones.',
-  alternates: { canonical: '/faq' },
-};
+  path: '/faq',
+});
 
 export default function FaqLayout({ children }: { children: React.ReactNode }) {
   return <>{children}</>;

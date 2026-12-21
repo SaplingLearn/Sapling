@@ -24,6 +24,7 @@ export type CheckItemLintFlag =
   | 'key_unsolved'
   | 'key_audit_wrong'
   | 'key_audit_ambiguous'
+  | 'key_uncorroborated'
   | 'unsourced'
   | 'reports_threshold'
   | 'staff_retired';
@@ -114,7 +115,12 @@ export interface AdminAuditSample {
 // backend/learning/item_stats.py): classical item analysis of one course's
 // check items over students' FIRST unassisted attempts. A flag asks staff to
 // look; nothing is written to the item.
-export type ItemStatsFlag = 'too_easy' | 'too_hard' | 'low_discrimination' | 'negative_discrimination';
+export type ItemStatsFlag =
+  | 'too_easy'
+  | 'too_hard'
+  | 'low_discrimination'
+  | 'negative_discrimination'
+  | 'suspect_key';
 export interface ItemStats {
   /** Students whose first attempt on the question was unassisted. */
   n: number;

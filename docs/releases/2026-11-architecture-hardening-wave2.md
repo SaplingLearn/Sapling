@@ -254,7 +254,7 @@ role rule, rollout, default (§8.1 for what that means for turning one off).
 
 | Flag | From | Variants | Scope | Client-visible | Kill switch |
 |---|---|---|---|---|---|
-| `realtime_rls` | #833 | off / on | Per user | **yes** (`Social.tsx` reads it) | `SAPLING_FLAG_REALTIME_RLS=off`. **Retired in code since** (after it reached default `on` on staging and prod): the anon path is gone and nothing new reads it. It stays registered, client-visible and default `on` for one release, only so bundles older than that change keep live chat; **never set it `off`** (it would push those bundles onto the dead anon path). Deleted with its stored rows in a follow-up; see step 1 below. |
+| `realtime_rls` | #833 | off / on | Per user | **yes** (`Social.tsx` reads it) | `SAPLING_FLAG_REALTIME_RLS=off`. **Retired in code since** (after it reached default `on` on staging and prod): the anon path is gone and nothing new reads it. It stays registered, client-visible and default `on` for one release, only so bundles older than that change keep live chat; **never set it `off`** (it would push those bundles onto the dead anon path). Deleted with its stored rows in a follow-up; see step 1 below. **Since deleted** (Trov ticket 189). |
 | `llm_budget` | #838 | off / on | Per user (role rules and rollouts apply) | no | `SAPLING_FLAG_LLM_BUDGET=off` |
 | `llm_outage_drill` | #838 | off / anthropic / google / both | **Global** (`user_id=None`) | no | Unset `SAPLING_FLAG_LLM_OUTAGE_DRILL`, default `off`. Refused in `APP_ENV=production` (also what an unset `APP_ENV` means) unless `SAPLING_LLM_FORCE_OUTAGE_ALLOW_PRODUCTION=yes`. A flag-store outage resolves to `off`, so the store can never arm it. |
 | `async_db_client` | #839 | off / on | Per user, resolved once per request | no | `SAPLING_FLAG_ASYNC_DB_CLIENT=off` |
@@ -294,8 +294,8 @@ on staging before prod:
    a no-op on prod, changes staging when it migrates), the client's anon
    subscription path removed, and nothing reads `realtime_rls` any more. It
    stays registered (and in `.railway/railway.ts`) one release for old
-   bundles; a follow-up deletes it and its stored rows. Nothing manual is
-   left.
+   bundles; a follow-up deletes it and its stored rows (since done, Trov
+   ticket 189). Nothing manual is left.
 2. **`llm_budget`.** Check the seeded default first:
    `GET /api/admin/llm/budgets` (2,000,000 tokens per UTC day, a runaway guard,
    not a study limit). Ladder: admins, then 10/50/100%. Watch 429s with

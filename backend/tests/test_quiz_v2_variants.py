@@ -257,6 +257,28 @@ def test_the_stored_row_records_the_variant(variant_store):
         "mc.single", "mc.multi", "sequence.rank", None, "fill.multi"]
 
 
+def test_the_stored_row_records_what_its_key_was_written_from(monkeypatch):
+    """Trov #175: `generation_meta.key_source` is what `items._commit` reads
+    to keep a key not written from course material out of evidence. A concept
+    with no decided source is ungrounded."""
+    from services.quiz_v2 import grounding
+
+    captured = []
+
+    class _MetaStore(FakeStore):
+        def item_row(self, item, *, key, hints):
+            captured.append(item.generation_meta)
+            return super().item_row(item, key=key, hints=hints)
+
+    monkeypatch.setattr(sessions, "store", _MetaStore())
+    sources = {"n1": grounding.Source(kind=grounding.CATALOG, has_catalog=True,
+                                      key_source="course_material")}
+    sessions._store_items("qs_1", [_checked(0, "mc", ITEMS["mc"]["payload"], ITEMS["mc"]["key"])],
+                          sources)
+    sessions._store_items("qs_1", [_checked(0, "mc", ITEMS["mc"]["payload"], ITEMS["mc"]["key"])], {})
+    assert [m["key_source"] for m in captured] == ["course_material", "ungrounded"]
+
+
 def test_a_spare_is_asked_for_in_the_form_of_the_question_it_replaces():
     from services.quiz_v2 import spares
 

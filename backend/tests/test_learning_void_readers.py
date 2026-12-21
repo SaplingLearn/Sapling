@@ -228,12 +228,12 @@ def test_the_tree_velocity_leaves_out_void_rows_and_keeps_its_api_shape():
 
 
 def test_the_quiz_prompt_velocity_leaves_out_void_rows_before_its_cap():
-    from services import quiz_signals
+    from services.quiz import signals as quiz_signals
 
     handle = _paged([])
     with (
-        patch("services.quiz_signals.voided_event_ids", return_value={"e2", "e1"}) as voids,
-        patch("services.quiz_signals.table", return_value=handle),
+        patch("services.quiz.signals.voided_event_ids", return_value={"e2", "e1"}) as voids,
+        patch("services.quiz.signals.table", return_value=handle),
     ):
         quiz_signals._velocity("n1")
     voids.assert_called_once_with(node_id="n1")

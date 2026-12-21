@@ -1,17 +1,16 @@
 /**
- * Pure derivations behind the Flashcards HOME: the hero's example prompts and
- * figures, and the decks under it.
+ * Pure derivations behind the Flashcards LIST: the decks its rows show, and
+ * the example prompts and figures of Make cards.
  *
- * A DECK is what the home shows for something reviewable:
+ * A DECK is what the list shows for something reviewable:
  *   - "due":  the cards due today, when due dates are tracked and some are due;
  *   - "all":  everything on the course's map, made for the student (not stored);
  *   - "set":  each saved set.
  * A deck is a list of concept NAMES (a set stores names; see flashcardsModel),
  * so two or more can be mixed by taking the union of their names.
  *
- * What a deck says about itself (the chips that peek at its concepts, the
- * mastery counts, the one fact at its foot) is decided by pure helpers in
- * flashcardsModel.
+ * The list's rows (listModel.ts) say what a deck holds: its cards, its
+ * concepts and how many are due.
  *
  * Playing a saved set generates cards for its concepts that have none, like
  * Start in the builder. The "all" deck never generates: one press would pay to
@@ -27,18 +26,12 @@ import {
   type Concept,
 } from "../../study/studyModel";
 import {
-  deckFact,
-  masteryCounts,
-  peekNames,
-  plural,
   resolveSet,
-  setMeta,
   setOptions,
   summarize,
   uniqueNames,
   type ExamRef,
   type HomeModel,
-  type MasteryCounts,
   YOUR_OWN,
   hasName,
   type MapColumn,
@@ -49,26 +42,12 @@ import {
 /** The deck palettes the stylesheet defines (home.module.css, [data-palette]). */
 export const PALETTES = ["green", "blue", "amber", "plum", "clay"] as const;
 export type Palette = (typeof PALETTES)[number];
-/** The automatic decks keep one each: olive for "all", clay for "due". */
+/** Olive: the map's "Your own" column. */
 export const PALETTE_ALL: Palette = "green";
-export const PALETTE_DUE: Palette = "clay";
 
 /** The colours saved sets take, in order. Olive is not one of them: it is
  *  the "everything" deck's, which sits beside the newest set. */
 export const SET_PALETTES: Palette[] = ["blue", "amber", "plum", "clay"];
-
-/**
- * Each saved set's palette: the sets in the order they were made take the
- * colours in turn, so neighbours differ (a hash of the id gave three blues
- * out of five). It does not depend on the order the list
- * arrives in, and making a new set never recolours the others; deleting one
- * moves the sets made after it one colour along.
- */
-export function setPalettes(sets: Pick<FlashcardSet, "id" | "created_at">[]): Map<string, Palette> {
-  const made = [...sets].sort((a, b) =>
-    (a.created_at || "").localeCompare(b.created_at || "") || a.id.localeCompare(b.id));
-  return new Map(made.map((set, i) => [set.id, SET_PALETTES[i % SET_PALETTES.length]]));
-}
 
 /** A column of the builder's map has a colour too: the units take the set
  *  colours left to right, and "Your own" is olive. */
@@ -94,21 +73,13 @@ export interface Deck {
   id: string;
   kind: "set" | "all" | "due";
   name: string;
-  /** The pill on the band: the set's exam, "everything", "due". */
+  /** The set's exam, when it is for one. */
   tag: string | null;
-  /** "6 concepts · 24 cards" */
-  meta: string;
   /** The concepts it reviews, as the map spells them. Empty for "due". */
   names: string[];
   /** The names Start may generate cards for when they have none. */
   generate: string[];
   cards: number;
-  /** A few of the names in it, as chips, and how many more there are. */
-  peek: { shown: string[]; more: number };
-  mastery: MasteryCounts;
-  /** The one fact at its foot, when there is one. */
-  fact: { text: string; urgent: boolean } | null;
-  palette: Palette;
   /** The saved set behind a "set" deck. */
   set: FlashcardSet | null;
   onlyDue: boolean;
@@ -118,59 +89,39 @@ export interface Deck {
 export const ALL_DECK_ID = "auto:all";
 export const DUE_DECK_ID = "auto:due";
 
-/** The decks of the home, in order: due, everything, then the saved sets. */
+/** The decks of the list, in order: due, everything, then the saved sets. */
 export function buildDecks(input: {
   /** null: the list could not be read. */
   sets: FlashcardSet[] | null;
   model: HomeModel;
-  concepts: Concept[];
   exams: ExamRef[];
   courseLabel: string;
-  today: Date;
 }): Deck[] {
-  const { sets, model, concepts, exams, courseLabel, today } = input;
-  /** What every deck made of concepts says about them. */
-  const about = (names: string[], exam: ExamRef | null) => {
-    const sum = summarize(names, model.index, false);
-    return {
-      cards: sum.cards,
-      peek: peekNames(names),
-      mastery: masteryCounts(names, concepts),
-      fact: deckFact({ exam, today, missing: sum.missing.length }),
-    };
-  };
+  const { sets, model, exams, courseLabel } = input;
   const decks: Deck[] = [];
   if (model.dueCards.length) {
-    const topics = uniqueNames(model.dueCards.map(c => c.topic ?? ""));
     decks.push({
-      id: DUE_DECK_ID, kind: "due", name: "Due today", tag: "due",
-      meta: plural(model.dueCards.length, "card"),
+      id: DUE_DECK_ID, kind: "due", name: "Due today", tag: null,
       names: [], generate: [], cards: model.dueCards.length,
-      peek: peekNames(topics), mastery: masteryCounts(topics, concepts), fact: null,
       // #866 K53: in the server's review order, most at risk first (playDue)
-      palette: PALETTE_DUE, set: null, onlyDue: true, shuffle: false,
+      set: null, onlyDue: true, shuffle: false,
     });
   }
   const everything = model.columns.flatMap(col => col.items).filter(item => !item.custom).map(item => item.name);
   if (everything.length) {
-    const said = about(everything, null);
     decks.push({
-      id: ALL_DECK_ID, kind: "all", name: courseLabel ? `All of ${courseLabel}` : "All your cards", tag: "everything",
-      meta: `${plural(everything.length, "concept")} · ${plural(said.cards, "card")}`,
-      names: everything, generate: [], ...said,
-      palette: PALETTE_ALL, set: null, onlyDue: false, shuffle: true,
+      id: ALL_DECK_ID, kind: "all", name: courseLabel ? `All of ${courseLabel}` : "All your cards", tag: null,
+      names: everything, generate: [], cards: summarize(everything, model.index, false).cards,
+      set: null, onlyDue: false, shuffle: true,
     });
   }
-  const palettes = setPalettes(sets ?? []);
   for (const set of sets ?? []) {
     const names = resolveSet(set.concepts, model.columns).names;
     const options = setOptions(set);
     const exam = exams.find(e => e.id === set.exam_id) ?? null;
     decks.push({
       id: set.id, kind: "set", name: set.name, tag: exam?.title ?? null,
-      meta: setMeta(set, model.index),
-      names, generate: names, ...about(names, exam),
-      palette: palettes.get(set.id) ?? SET_PALETTES[0], set,
+      names, generate: names, cards: summarize(names, model.index, false).cards, set,
       onlyDue: options.onlyDue && model.index.showDue, shuffle: options.shuffle,
     });
   }

@@ -1,0 +1,92 @@
+name: OCR tests
+
+# The three backend test files ci.yml leaves out because they need the OCR
+# stack the API lockfile deliberately excludes (Trov ticket 186): Docling, GOT-OCR's
+# transformers + torch, and the tesseract binary. Before this workflow they ran
+# nowhere. The stack is installed the way the Dockerfile's `heavy` stage
+# installs it (CPU torch first, the lock hash-checked, then
+# requirements-worker.txt under the lock as constraints), so these tests see
+# the same package set the worker image runs.
+#
+# Manual, weekly, and on a PR that touches the OCR code, its tests or its
+# dependencies: the OCR install is about 2 GB and the Docling test downloads
+# its layout models on first use, so this does not gate every PR.
+#
+# Not run here: test_ocr_pipeline.py's three live tests. They call a real
+# model and a live Supabase, are opt-in by RUN_LIVE_OCR_PIPELINE=1, and this
+# repository holds no model key or Supabase credentials for CI. They skip; the
+# file's eight mocked tests run.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/ocr-tests.yml'
+      - 'backend/services/extraction_backends/**'
+      - 'backend/services/extraction_service.py'
+      - 'backend/requirements-worker.txt'
+      - 'backend/requirements.lock'
+      - 'backend/scripts/lock_constraints.py'
+      - 'backend/tests/test_docling_integration.py'
+      - 'backend/tests/test_ocr_pipeline.py'
+      - 'backend/tests/test_extraction_backends.py'
+  schedule:
+    - cron: "17 7 * * 1"  # Mondays 07:17 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ocr-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ocr:
+    name: OCR tests (Docling, GOT-OCR, tesseract)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: System packages (as the Dockerfile's heavy stage)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr libgl1 libglib2.0-0
+      - name: Cache Docling and Hugging Face models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/docling
+          key: ocr-models-${{ hashFiles('backend/requirements-worker.txt') }}
+      - name: Install the OCR stack (the Dockerfile's steps 1 to 4)
+        run: |
+          pip install --no-deps --index-url https://download.pytorch.org/whl/cpu \
+            --report /tmp/cpu-index-report.json "torch>=2.5,<3" torchvision
+          pip install --require-hashes -r requirements.lock
+          python scripts/lock_constraints.py constraints requirements.lock > /tmp/lock-constraints.txt
+          python scripts/lock_constraints.py pin >> /tmp/lock-constraints.txt
+          pip install -c /tmp/lock-constraints.txt -r requirements-worker.txt
+          python scripts/lock_constraints.py verify requirements.lock
+          python scripts/lock_constraints.py cpu-torch
+          pip check
+      - name: Run the OCR test files
+        env:
+          # The same non-secret dummies ci.yml uses.
+          ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+          GEMINI_API_KEY: dummy-not-used-in-tests
+          ANTHROPIC_API_KEY: dummy-not-used-in-tests
+          SUPABASE_URL: https://dummy.supabase.co
+          SUPABASE_SERVICE_KEY: dummy-service-key
+          SESSION_SECRET: dummy-session-secret
+        run: |
+          python -m pytest -q -rs \
+            tests/test_docling_integration.py \
+            tests/test_ocr_pipeline.py \
+            tests/test_extraction_backends.py

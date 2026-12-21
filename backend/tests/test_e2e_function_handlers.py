@@ -33,10 +33,8 @@ from agents.note_concepts import note_concepts_agent
 from agents.note_summary import note_summary_agent
 from agents.quiz import quiz_agent
 from agents.summary import summary_agent
-from routes.quiz import (
-    _agent_question_to_wire,
-    _resolve_model_pref as _resolve_quiz_model_pref,
-)
+from services.quiz.generation import _resolve_model_pref as _resolve_quiz_model_pref
+from services.quiz.wire import _agent_question_to_wire
 
 
 @pytest.fixture(autouse=True)
@@ -432,6 +430,33 @@ def test_env_module_registers_upload_pipeline_handlers_on_dispatch(e2e_seam):
     assert result.output.is_syllabus is False
     for task in ("classifier", "summary", "concepts"):
         assert task in providers._FUNCTION_HANDLERS
+
+
+def test_env_module_classifier_calls_a_students_own_notes_personal(e2e_seam):
+    """Trov #173: who wrote a document decides course_material. The scripted
+    classifier answers `personal_notes` when the upload says a student (or an
+    AI tool, for them) wrote it, read from the WRAPPED prompt the upload
+    pipeline sends, and keeps the instructor fixture shared."""
+    from agents.function_handlers_e2e import (
+        E2E_DOC_SHAREABILITY,
+        E2E_DOC_STUDENT_SHAREABILITY,
+    )
+    from services.prompt_safety import wrap_document_input
+
+    def classify(text: str):
+        with classifier_agent.override(model=model_for("classifier")):
+            return classifier_agent.run_sync(wrap_document_input(text), deps=_deps()).output
+
+    assert E2E_DOC_STUDENT_SHAREABILITY == "personal_notes"
+    assert classify("my notes from lecture 7\nbackprop = chain rule").shareability == (
+        E2E_DOC_STUDENT_SHAREABILITY
+    )
+    assert classify("ChatGPT summary of week 4\nmerge sort is n log n").shareability == (
+        E2E_DOC_STUDENT_SHAREABILITY
+    )
+    assert classify("Lecture 7: Backpropagation\nThe chain rule ...").shareability == (
+        E2E_DOC_SHAREABILITY
+    )
 
 
 def test_env_module_summary_handler_passes_real_output_schema(e2e_seam):
@@ -1540,7 +1565,7 @@ def test_e2e_decision_answers_are_the_shared_fixture():
 
     from agents._decision_fixtures import DECISION_ANSWERS
 
-    src = Path(__file__).resolve().parents[1] / "agents" / "function_handlers_e2e.py"
+    src = Path(__file__).resolve().parents[1] / "agents" / "e2e_handlers" / "decisions.py"
     tree = ast.parse(src.read_text(encoding="utf-8"))
     (assign,) = [n for n in tree.body if isinstance(n, ast.Assign)
                  and any(getattr(t, "id", None) == "E2E_DECISION_ANSWERS" for t in n.targets)]

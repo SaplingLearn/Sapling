@@ -280,7 +280,7 @@ def test_wipe_runs_before_any_account_data_is_written(db):
 
 def test_returns_major_wiped_and_created_counts(db):
     out = _seed(db)
-    assert out["major"] == PACK.key
+    assert out["major"] == out["source"] == PACK.key
     assert out["wiped"] == {"notes": 3, "documents": 1}
     created = out["created"]
     assert created["enrollments"] == 4
@@ -490,7 +490,7 @@ def test_graph_nodes_carry_tier_and_study_history(db):
 
 
 def test_quiz_attempts_store_the_real_wire_shape(db):
-    from routes.quiz import _is_wire_question, _strip_answer_key
+    from services.quiz.wire import _is_wire_question, _strip_answer_key
 
     _seed(db)
     first = db.rows["quiz_attempts"][0]

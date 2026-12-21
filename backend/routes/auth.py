@@ -47,26 +47,19 @@ from services.auth_guard import clear_account_state_cache, get_session_user_id, 
 from services.promo_cards import card_code_from, card_cookie_fields
 from services.auth.handoff import clean_binding, mint_handoff, mint_test_handoff, signin_cookie_name
 from services.session_tokens import mint_session, session_cookie_name
-# Re-exports (#118): moved names routes/calendar.py, routes/admin.py, scripts
-# and tests still import from here.
-from services.auth.accounts import _mark_welcomed, _stamp_last_sign_in_for_test, _welcome_due  # noqa: F401
-from services.auth.dev_login import (  # noqa: F401
-    TEST_AUTH_ENVS, TEST_LOGIN_DEFAULT_TTL_SECONDS, TEST_LOGIN_MAX_TTL_SECONDS, _test_auth_enabled,
+# Moved to services/auth/ (#118): the names this module still uses.
+from services.auth.dev_login import (
+    TEST_LOGIN_DEFAULT_TTL_SECONDS, TEST_LOGIN_MAX_TTL_SECONDS, _test_auth_enabled,
 )
-from services.auth.oauth_state import (  # noqa: F401
-    OAUTH_STATE_COOKIE, _OAUTH_COOKIE_MAX_AGE, _OAUTH_FALLBACK_STORE, _REDIRECT_TOKEN_TTL_SECONDS,
-    _clamp_redirect_ttl, _clean_popup_id, _clean_return_to, _consume_oauth_nonce,
+from services.auth.oauth_state import (
+    OAUTH_STATE_COOKIE, _OAUTH_COOKIE_MAX_AGE, _REDIRECT_TOKEN_TTL_SECONDS,
+    _clean_popup_id, _clean_return_to, _consume_oauth_nonce,
     _decode_oauth_cookie, _decode_state, _encode_oauth_cookie, _encode_state,
-    _generate_pkce_pair, _google_client_config, _parse_redirect_ttl, clear_consumed_oauth_nonces,
-    clear_oauth_cookie,
+    _generate_pkce_pair, _google_client_config, clear_oauth_cookie,
 )
-from services.auth.pending import (  # noqa: F401
-    _PENDING_TOKEN_TTL_SECONDS, _mint_pending_token, _pending_token_claims, _pending_token_email,
-)
-from services.auth.signin import _email_verified  # noqa: F401
-from services.auth.waitlist import (  # noqa: F401
-    _mark_waitlist_joined, _pending_standing, _waitlist_entries, _waitlist_entry,
-)
+from services.auth.pending import _mint_pending_token, _pending_token_claims
+from services.auth.signin import _email_verified
+from services.auth.waitlist import _pending_standing, _waitlist_entry
 
 try:
     from google_auth_oauthlib.flow import Flow
@@ -81,8 +74,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # #115: user-scoped except `_SVC` endpoints (pre-session OAuth, /pending/*,
-# /test-login; /logout writes users, SELECT-only for students). /me,
-# /local-seed and /realtime-token read only the caller's rows + catalog.
+# /test-login; /logout writes users, SELECT-only for students). /me and
+# /realtime-token read only the caller's rows + catalog. The local-only
+# /local-seed routes are routes/auth_local_seed.py.
 _SVC = [Depends(service_route)]
 
 # Local-dev auto-approve fires ONLY for real local dev, NOT APP_ENV=test (which must
@@ -512,41 +506,6 @@ async def mint_test_session(request: Request):
     return response
 
 
-# ── GET /api/auth/local-seed ──────────────────────────────────────────────────
-
-
-@router.get("/local-seed", include_in_schema=False)
-async def local_seed_status(request: Request):
-    """Where the signed-in account's local sample data stands (#715). LOCAL ONLY.
-
-    On a developer's local stack, services/local_seed_watcher.py copies the
-    rich sample dataset onto each Google account. The post-sign-in routing asks
-    here first: `pending`/`seeding` sends a new account to the hold screen
-    instead of /onboarding, `ready` straight to the dashboard, `failed` (with
-    `error`) offers to continue to onboarding anyway.
-
-    404 — the frontend's cue to keep its normal routing — whenever the watcher
-    would not run (any non-local backend, gated per REQUEST on the same
-    predicate as the seed CLI's guard, checked before the session) and for any
-    account the watcher never seeds: a non-Google fixture account, a missing
-    or soft-deleted one, an ensure_user_exists stub (no google_id). A `pending`
-    answer wakes the watcher so a fresh sign-in waits one seed, not a poll.
-    """
-    from services import local_seed_watcher
-
-    if not local_seed_watcher.watcher_enabled():
-        raise HTTPException(status_code=404, detail="Not Found")
-    user_id = await guard_off_loop(get_session_user_id, request)
-    if not local_seed_watcher.is_oauth_account(user_id):
-        raise HTTPException(status_code=404, detail="Not Found")
-    status = await asyncio.to_thread(local_seed_watcher.status_for, user_id)
-    if status is None:
-        raise HTTPException(status_code=404, detail="Not Found")
-    if status["state"] == "pending":
-        local_seed_watcher.nudge()
-    return status
-
-
 # ── GET /api/auth/realtime-token (RLS step 2e) ────────────────────────────────
 
 #: ``detail.code`` of the ONE 503 the browser treats as "no live chat for this
@@ -575,9 +534,8 @@ def realtime_token(request: Request):
     is unset or unusable (fail closed: never a service-role or anon fallback;
     the room then works over REST only). Any other 503 (e.g. the guard could
     not read the account) is transient and has no such code. ``no-store``: it
-    is a credential. No feature flag: the endpoint stopped reading
-    ``realtime_rls`` with the anon path's removal (the flag stays registered
-    one release for old bundles only; see services/feature_flags.py).
+    is a credential. No feature flag: ``realtime_rls`` stopped gating it
+    when the anon path was removed, and the flag is deleted.
     """
     from db import user_jwt
 

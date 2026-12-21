@@ -285,8 +285,41 @@ def test_answers_recorded_through_the_endpoint_beat_an_empty_payload(
     assert _attempt_row(db_conn, quiz_id, "score")["score"] == 3
 
 
+@pytest.fixture
+def course_material_keys(monkeypatch):
+    """Trov #175: only a key written from course material moves mastery, and
+    the function-mode seam retrieves nothing, so this lane's quizzes are
+    `ungrounded` (practice). A test about what the submit does WITH evidence
+    stamps its quiz's keys as course material at generate time; the rule
+    itself is pinned by the ungrounded test below."""
+    from services import grounding
+    from services.quiz.grounding import CourseMaterial
+
+    monkeypatch.setattr(
+        CourseMaterial, "key_source",
+        property(lambda _self: grounding.provenance.KEY_COURSE_MATERIAL),
+    )
+
+
+def test_an_ungrounded_quiz_is_practice_and_moves_no_mastery(authed_client, db_conn):
+    """Trov #175 against real Postgres: a quiz written with nothing from the
+    course in its prompt is scored and stored, and is no mastery evidence."""
+    quiz_id = _generate(authed_client).json()["quiz_id"]
+    events_before = _mastery_event_count(db_conn)
+    assert _mastery(db_conn) == pytest.approx(SEEDED_MASTERY)
+
+    submitted = authed_client.post("/api/quiz/submit", json={"quiz_id": quiz_id, "answers": []})
+    assert submitted.status_code == 200, submitted.text
+
+    assert _mastery(db_conn) == pytest.approx(SEEDED_MASTERY, abs=1e-6), (
+        "an ungrounded quiz moved mastery"
+    )
+    assert _mastery_event_count(db_conn) == events_before
+    assert _attempt_row(db_conn, quiz_id, "completed_at")["completed_at"] is not None
+
+
 def test_a_replayed_submit_is_a_409_and_re_applies_no_mastery(
-    authed_client, db_conn
+    authed_client, db_conn, course_material_keys
 ):
     """#129/D: the atomic `completed_at` claim. A double submit must not
     double-count mastery, and the real constraint is what enforces it."""

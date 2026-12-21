@@ -72,10 +72,10 @@ main-nav destination (all but Dashboard): `on` drops it from both nav skins
 to `/dashboard`; `off`, the fail-closed answer, leaves it visible. The rest
 are rollout switches for the hardening work, analytics and the decision
 seam: `decision_router`, `product_analytics`, `llm_fallback`, `llm_budget`,
-`llm_outage_drill`, `jobs_queue`, `db_user_scope`, `realtime_rls`,
+`llm_outage_drill`, `jobs_queue`, `db_user_scope`,
 `async_db_client`, `stateless_rate_limit`, `stateless_locks` and
 `stateless_tutor_sessions` (rollout order and kill switches in the
-`docs/releases/2026-11-architecture-hardening*.md` release notes); of these, only `product_analytics` and `realtime_rls` are
+`docs/releases/2026-11-architecture-hardening*.md` release notes); of these, only `product_analytics` is
 client-visible. The admin API itself is the one place that does NOT fail closed on a
 DB error — it raises, so a broken flag store shows up as an error rather
 than a deceptively healthy "off".

@@ -2,6 +2,6 @@
   "category": "reading",
   "confidence": 0.8,
   "is_syllabus": true,
-  "rationale": "Weekly list of required texts with a reading-response deadline defines course schedule and deliverables, but the document is primarily an assigned-reading list rather than a full syllabus. Blank course-issued reading assignments are course material.",
+  "rationale": "A week-by-week list of assigned texts with course instructions (bring printed text, weekly reading responses due), written in the course's voice. It is a reading list that also sets course structure, so is_syllabus is true.",
   "shareability": "course_material"
 }

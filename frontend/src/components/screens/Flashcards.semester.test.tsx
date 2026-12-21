@@ -20,9 +20,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, waitFor, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(""),
-}));
+vi.mock("next/navigation", async () => (await import("@/test-utils/mockNavigation")).navigation);
 
 vi.mock("@/context/UserContext", () => ({
   useUser: () => ({ userId: "u1", userReady: true }),
@@ -61,6 +59,13 @@ vi.mock("@/lib/api", () => ({
 
 vi.mock("@/lib/topicChecklistApi", () => ({
   getTopicChecklist: vi.fn(async () => ({ topics: [] })),
+  refreshTopicChecklist: vi.fn(),
+}));
+
+vi.mock("@/lib/studyApi", () => ({
+  getStudyDaily: vi.fn(async () => ({ goal_minutes: 30, today: "2026-11-12", days: [] })),
+  setStudyDailyGoal: vi.fn(),
+  getStudyNext: vi.fn(),
 }));
 
 // The real module's constants (the description's length limits) with every
@@ -144,13 +149,15 @@ describe("Flashcards fetch respects the active semester", () => {
     mockedGenerate.mockResolvedValue({ flashcards: [made] });
 
     renderFlashcards();
-    await userEvent.click(await screen.findByRole("button", { name: /Build one by hand/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Build a set by hand" }));
     await userEvent.click(await screen.findByRole("checkbox", { name: /^Recursion/ }));
 
     expect(mockedGraph).toHaveBeenCalledTimes(1);
     expect(mockedGraph).toHaveBeenCalledWith("u1", "Fall 2025");
-    expect(mockedChecklist).toHaveBeenCalledTimes(1);
-    expect(mockedChecklist).toHaveBeenCalledWith("u1", "c1", "Fall 2025");
+    // Read by the page and by the Study shell's own outline read (the shell's
+    // is not on the read cache): every read is scoped to the term.
+    expect(mockedChecklist).toHaveBeenCalled();
+    expect(mockedChecklist.mock.calls.every(c => c[1] === "c1" && c[2] === "Fall 2025")).toBe(true);
     expect(mockedFlashcards).toHaveBeenCalledTimes(1);
 
     mockedFlashcards.mockResolvedValue({ flashcards: [made] });

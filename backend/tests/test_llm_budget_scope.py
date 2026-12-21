@@ -195,7 +195,7 @@ def test_the_upload_job_runs_as_its_user_and_clears_it(monkeypatch):
 
 
 def test_the_gradescope_job_runs_as_its_user_and_clears_it(monkeypatch):
-    from services import gradescope_jobs as gj
+    from services.gradescope import jobs as gj
 
     seen, updates = [], []
     t = MagicMock()

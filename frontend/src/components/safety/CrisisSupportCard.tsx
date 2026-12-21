@@ -118,14 +118,17 @@ export function CrisisSupportCard({
 export function CrisisSupportDialog({
   support,
   onClose,
+  zIndex,
 }: {
   support: CrisisSupport | null;
   onClose: () => void;
+  /** Over a surface that is itself a dialog (Dialog's default is 100). */
+  zIndex?: number;
 }) {
   const titleId = useId();
   if (!support) return null;
   return (
-    <Dialog open onClose={onClose} labelledBy={titleId} showCloseButton={false} padding="0" size="md">
+    <Dialog open onClose={onClose} labelledBy={titleId} showCloseButton={false} padding="0" size="md" zIndex={zIndex}>
       <CrisisSupportCard support={support} onDismiss={onClose} titleId={titleId} bare />
     </Dialog>
   );
@@ -138,9 +141,11 @@ export function CrisisSupportDialog({
  * once the student closes the card (a result shown alongside it that leaves
  * the page, like opening the tutor, waits for that). A card that arrives
  * while one is showing replaces it, but every `afterClose` still pending
- * runs, in order, when the student closes it.
+ * runs, in order, when the student closes it. `zIndex` puts the card over a
+ * surface that is itself a dialog (render `dialog` beside that dialog, not
+ * inside it).
  */
-export function useCrisisSupport() {
+export function useCrisisSupport({ zIndex }: { zIndex?: number } = {}) {
   const [support, setSupport] = useState<CrisisSupport | null>(null);
   const afterCloseRef = useRef<Array<() => void>>([]);
   const intercept = useCallback((response: unknown, afterClose?: () => void): boolean => {
@@ -157,6 +162,6 @@ export function useCrisisSupport() {
     afterCloseRef.current = [];
     for (const then of pending) then();
   }, []);
-  const dialog = <CrisisSupportDialog support={support} onClose={close} />;
+  const dialog = <CrisisSupportDialog support={support} onClose={close} zIndex={zIndex} />;
   return { intercept, dialog, support };
 }

@@ -1,7 +1,7 @@
 {
   "category": "assignment",
-  "confidence": 0.93,
+  "confidence": 0.9,
   "is_syllabus": false,
-  "rationale": "This is a math problem set containing the student's own written solutions ('My solution', 'My answer') to course problems, so it shows this student's attempted answers rather than a blank handout.",
+  "rationale": "Student's name is written on it and it contains worked solutions to problem set questions ('My solution', 'My answer'), so it is the student's own completed work rather than course material.",
   "shareability": "completed_work"
 }

@@ -1,7 +1,7 @@
 {
   "category": "reading",
-  "confidence": 0.8,
+  "confidence": 0.85,
   "is_syllabus": false,
-  "rationale": "A list of suggested and assigned readings with page ranges for a course, with no schedule of deliverables or grading policy beyond noting readings are not graded. It is course-produced material fine for any enrolled student.",
+  "rationale": "A list of assigned and optional readings with page ranges and office-hours guidance, written in the course's voice rather than a student's. It is not a full syllabus with grading or deliverables, so is_syllabus is false.",
   "shareability": "course_material"
 }

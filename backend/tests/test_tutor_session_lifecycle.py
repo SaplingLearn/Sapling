@@ -23,7 +23,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-import routes.learn as learn
 from main import app
 from services import tutor_sessions
 from tests.agent_run_fakes import run_result
@@ -103,7 +102,7 @@ def h():
             "tables": tables, "agent": agent, "log_event": log_event,
             "award": award, "streak": streak, "ach": ach,
         }
-    learn.PENDING_SESSIONS.pop(SESSION, None)
+    tutor_sessions.PENDING_SESSIONS.pop(SESSION, None)
 
 
 def _end():
@@ -193,7 +192,9 @@ TURN = "turn-0001-abcd"
 
 
 def test_turn_message_ids_are_session_scoped():
-    assert learn._turn_message_id("s1", TURN, "user") != learn._turn_message_id("s2", TURN, "user")
+    from services.tutor.messages import _turn_message_id
+
+    assert _turn_message_id("s1", TURN, "user") != _turn_message_id("s2", TURN, "user")
 
 
 

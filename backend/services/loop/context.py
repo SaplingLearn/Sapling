@@ -17,10 +17,34 @@ from services.graph_context import build_graph_context_block
 from services.prompt_safety import wrap_untrusted
 from services.rag_service import chunks_for_ids, format_rag_context, retrieve_chunks_detailed
 
-from services.loop.constants import _CATALOG_HEADER, _SOURCE_HEADER, _SOURCE_LABEL
+from services.loop.constants import (
+    _CATALOG_HEADER, _OWN_DESCRIPTION_HEADER, _OWN_DESCRIPTION_LABEL, _SOURCE_HEADER, _SOURCE_LABEL,
+)
 
 
 # ── Context and run assembly ───────────────────────────────────────────────
+
+
+def _course_blocks(course_id: str, context, out: dict | None) -> tuple[list[str], str | None]:
+    """(the course block, the course's chunk partition): the catalog entry of
+    a catalog course, or (A typed course has none) the description the
+    student wrote, labelled as theirs and inside the untrusted envelope."""
+    blocks: list[str] = []
+    info = _get_course_info(course_id) if course_id else {}
+    # The chunk partition (a typed course's own, never its code); an info
+    # without one names the code, which is the catalog course's partition.
+    bu_code = info["partition"] if "partition" in info else info.get("course_code")
+    if not context.catalog:
+        return blocks, bu_code
+    catalog = _get_catalog_chunk(bu_code) if bu_code else ""
+    if catalog:
+        blocks.append(_CATALOG_HEADER + catalog)
+    own = wrap_untrusted(info.get("own_description") or "", source=_OWN_DESCRIPTION_LABEL)
+    if own:
+        blocks.append(_OWN_DESCRIPTION_HEADER + own)
+    if blocks and out is not None:
+        out["course"] = True  # the activity trail's "Read the course description"
+    return blocks, bu_code
 
 
 def _context_blocks(
@@ -35,14 +59,7 @@ def _context_blocks(
     empty result would) — the outage is reported, never blocking. `out` also
     receives what the activity trail shows of the context: `course` (the
     catalog text), `passages`, `concepts` (the graph block's)."""
-    blocks: list[str] = []
-    bu_code = _get_course_info(course_id).get("course_code") if course_id else None
-    if context.catalog and bu_code:
-        catalog = _get_catalog_chunk(bu_code)
-        if catalog:
-            blocks.append(_CATALOG_HEADER + catalog)
-            if out is not None:
-                out["course"] = True  # the activity trail's "Read the course description"
+    blocks, bu_code = _course_blocks(course_id, context, out)
     if context.rag_k and bu_code:
         got = retrieve_chunks_detailed(
             user_message, course_id=bu_code, k=context.rag_k, user_id=user_id

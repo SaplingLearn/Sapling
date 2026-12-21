@@ -71,6 +71,19 @@ def test_the_read_is_the_students_own_served_questions(items):
     assert asked["limit"] == store.RECENT_SCAN_ROWS
 
 
+def test_the_writer_is_shown_the_question_not_only_its_prompt(items):
+    """A true/false prompt is "True or false?": a do-not-repeat list of
+    that, fifteen times, tells the writer nothing it can steer round."""
+    row = _row("qi_1", "n1", "h1", "True or false?")
+    row["payload_json"] = encryption.encrypt_json(
+        {"prompt": "True or false?", "statement": "Crossing over happens in prophase II.",
+         "calculation": False},
+        bind=encryption.bind(store.ITEMS, "payload_json", row))
+    items([row])
+    assert store.recent_questions(USER, ["n1"]) == {
+        "n1": [("h1", "True or false? Crossing over happens in prophase II.")]}
+
+
 def test_a_diagram_is_not_remembered_as_a_repeat(items):
     """A drawn diagram's prompt is one fixed sentence and its chips are the
     parts' names: the same identity every time, so remembering it would

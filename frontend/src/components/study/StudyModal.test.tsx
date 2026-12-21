@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
 import React from "react";
 import { __resetScrollLocksForTests } from "@/lib/useScrollLock";
-import { StudyModal } from "./StudyModal";
+import { EXIT_MS, StudyModal } from "./StudyModal";
 
 afterEach(() => {
   cleanup();
@@ -51,6 +51,37 @@ describe("StudyModal", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("study-modal-backdrop"));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("plays its exit when closed: no longer a dialog at once, gone after EXIT_MS", () => {
+    // The suite's default is reduced motion (vitest.setup.ts); this one moves.
+    const mm = vi.spyOn(window, "matchMedia").mockReturnValue({ matches: false } as MediaQueryList);
+    vi.useFakeTimers();
+    const props = { onClose: vi.fn(), label: "Exams and deadlines", width: 720, maxHeight: 760, top: 120, gap: 16 };
+    const { rerender } = render(<StudyModal open {...props}><button type="button">Save Dates</button></StudyModal>);
+    expect(screen.getByRole("dialog", { name: "Exams and deadlines" })).toBeTruthy();
+    rerender(<StudyModal open={false} {...props}><button type="button">Save Dates</button></StudyModal>);
+    // Still drawn for the exit, but hidden and inert: not a dialog any more.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const leaving = screen.getByTestId("study-modal-closing");
+    expect(leaving.getAttribute("aria-hidden")).toBe("true");
+    expect(leaving.hasAttribute("inert")).toBe(true);
+    act(() => { vi.advanceTimersByTime(EXIT_MS); });
+    expect(screen.queryByTestId("study-modal-closing")).toBeNull();
+    // Opened again mid-exit, it is a dialog again at once.
+    rerender(<StudyModal open {...props}><button type="button">Save Dates</button></StudyModal>);
+    expect(screen.getByRole("dialog", { name: "Exams and deadlines" })).toBeTruthy();
+    vi.useRealTimers();
+    mm.mockRestore();
+  });
+
+  it("with reduced motion, closes without an exit", () => {
+    const mm = vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+    const props = { onClose: vi.fn(), label: "Exams and deadlines", width: 720, maxHeight: 760, top: 120, gap: 16 };
+    const { rerender } = render(<StudyModal open {...props}><button type="button">Save Dates</button></StudyModal>);
+    rerender(<StudyModal open={false} {...props}><button type="button">Save Dates</button></StudyModal>);
+    expect(screen.queryByTestId("study-modal-closing")).toBeNull();
+    mm.mockRestore();
   });
 
   it("locks the page's scroll container while open", () => {

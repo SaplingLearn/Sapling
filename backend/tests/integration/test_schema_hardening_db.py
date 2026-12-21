@@ -1,7 +1,6 @@
 """The two schema-hardening migrations, against real Postgres.
 
-The hermetic twin (tests/test_schema_hardening_migrations.py) pins the guards
-in the files' text. This proves what they do to a database: that a clean one
+This proves what they do to a database: that a clean one
 ends up fully constrained, and that one holding rows which break the new rules
 (what staging and production may hold) still migrates, says which rules those
 rows broke and how many rows, and leaves every one of those rows writable: a

@@ -25,6 +25,14 @@ export function tutorCourseHref(courseId: string): string {
   return `/learn?${new URLSearchParams({ course: courseId, view: "course" })}`;
 }
 
+/** New plan in the Tutor for a course: with `milestone` (an exam's or an
+ *  assignment's id), that one picked under "Studying for" (the calendar's
+ *  Prepare); without, nothing picked (New plan's own default). */
+export function tutorNewPlanHref(courseId: string, milestone?: string | null): string {
+  const id = milestone?.trim();
+  return `/learn?${new URLSearchParams(id ? { course: courseId, milestone: id } : { course: courseId, view: "new-plan" })}`;
+}
+
 /** One session or chat in the Tutor (open, or read-only once ended). */
 export function tutorSessionHref(sessionId: string): string {
   return `/learn?${new URLSearchParams({ resume: sessionId })}`;

@@ -1,7 +1,7 @@
 {
   "category": "assignment",
-  "confidence": 0.8,
+  "confidence": 0.85,
   "is_syllabus": false,
-  "rationale": "This is a blank final exam prompt with identification terms and an essay question, with no student answers or scores present. Blank assignment handouts count as course material under the shareability rules.}",
+  "rationale": "This is a blank final exam with numbered sections, point values, and essay prompts, with no student answers or grading marks. Exam questions as the course released them are course material, and no exam category exists, so assignment is the closest fit.",
   "shareability": "course_material"
 }

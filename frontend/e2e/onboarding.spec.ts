@@ -293,8 +293,8 @@ test("a new student walks the whole flow and lands in the app, with no birthday 
 
     // The save says only whether the student is under 18: no date, no age.
     expect(Object.keys(body).sort()).toEqual([
-      "accepted_privacy_version", "accepted_terms_version", "course_ids", "first_name",
-      "last_name", "majors", "minors", "under_18", "user_id", "year",
+      "accepted_privacy_version", "accepted_terms_version", "course_ids", "custom_courses", "first_name",
+      "last_name", "majors", "minors", "school_name", "under_18", "user_id", "year",
     ]);
     expect(body).toMatchObject({
       user_id: USER_NEW,
@@ -304,6 +304,9 @@ test("a new student walks the whole flow and lands in the app, with no birthday 
       majors: ["Computer Science"],
       minors: [OWN_MINOR],
       course_ids: [COURSE_ENG, COURSE_HIST],
+      // A Boston University student who typed no course: the keys are sent all the same.
+      custom_courses: [],
+      school_name: null,
       under_18: false,
     });
     expect(JSON.stringify(body)).not.toMatch(/2000|June|birth|dob/i);

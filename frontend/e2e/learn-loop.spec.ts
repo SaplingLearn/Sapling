@@ -37,7 +37,7 @@ import { LOOP_STREAM_CAPTURE_SCRIPT, loopStreamCompleted, markLoopStream, readLo
 import { mintStorageState } from "./support/session";
 import { USER_CAPPED, USER_LOOP } from "./support/stack";
 import {
-  answeredChecks, idkThroughCheckIn, liveCheck, liveCheckCard, liveProbe, sendInComposer, startTopicSession, startTyped, typeInComposer,
+  answeredChecks, idkThroughCheckIn, liveCheck, liveCheckCard, liveProbe, LOOP_COURSE, sendInComposer, startTopicSession, startTyped, typeInComposer,
 } from "./support/tutor";
 import { saveTutorRow } from "./support/tutorRows";
 
@@ -110,6 +110,8 @@ const WORKED_EXAMPLE_PROMPT = "Why does each step of that worked example follow 
 // Mirrors backend/db/seed_local_rich.py::CAPPED_FLASHCARD (id, front).
 const CAPPED_CARD_ID = "rich-fc-capped-1";
 const CAPPED_CARD_FRONT = "What is a bit?";
+/** A card the K14 journey imports and marks due, so the hub offers the queue. */
+const DUE_CARD_FRONT = "How many bits are in a byte?";
 
 // Harness constants (†, not learning parameters — see PKG-13 §Named constants).
 const LOOP_JOURNEY_TIMEOUT_MS = 240_000;
@@ -1169,9 +1171,9 @@ test("budget cap: tutor chat pauses on /learn; review still serves and grades on
   expect(await page.getByText("[e2e-function-model]").count()).toBe(0); // no model turn ran
 
   // ── /study: review keeps working at the hard level ───────────────────────
-  // The queue is the Study hub's Review row, opened in its modal.
+  // The queue opens from the Study hub's Flashcards card ("Review now"), in its modal.
   await page.goto("/study");
-  await page.getByTestId("study-rail-review").click();
+  await page.getByTestId("study-tool-review").click();
   await expect(page.getByTestId("review-due-panel")).toBeVisible();
   await expect(page.getByTestId("review-item")).toContainText(CAPPED_CARD_FRONT);
   await page.getByTestId("review-flip").click();
@@ -1207,16 +1209,42 @@ test("Study: a never-rated card is a new card, and the queue keeps the student's
     [CAPPED_CARD_ID],
   );
   const { context, page } = await signIn(browser, USER_CAPPED, "Casey Cap");
+  // With a course the hub's one way into the queue is the Flashcards card's
+  // "Review now" (#1030, owner 2026-12-11), shown only with reviews DUE, and a
+  // new card is not due (K14). So the student also has one card due today,
+  // rated before (imported through the app, so its text is sealed as the app
+  // seals it): the queue serves it first, new cards being last in DASH order.
+  const imported = await page.request.post("/api/flashcards/import/commit", {
+    data: { user_id: USER_CAPPED, course_id: LOOP_COURSE, topic: "Binary Numbers", cards: [{ front: DUE_CARD_FRONT, back: "8 bits." }], dedup: false },
+  });
+  expect(imported.ok()).toBe(true);
+  expect(((await imported.json()) as { inserted: number }).inserted).toBe(1);
+  await queryRaw(
+    `UPDATE flashcards SET fsrs_s = 5, fsrs_d = 5, reps = 1, last_rating = 3,
+            last_reviewed_at = now() - interval '6 days', due_at = now() - interval '1 hour'
+      WHERE user_id = $1 AND id <> $2`,
+    [USER_CAPPED, CAPPED_CARD_ID],
+  );
   await page.goto("/study");
-  // The queue is the Study hub's Review row, opened in its modal.
+  // The queue opens from the Study hub's Flashcards card ("Review now"), in its
+  // modal; the card counts the due review only, never the new card (K14).
+  await expect(page.getByTestId("study-tool-status-cards")).toHaveText(/^1 review due/);
   const served = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/learn/loop/review/next");
-  await page.getByTestId("study-rail-review").click();
+  await page.getByTestId("study-tool-review").click();
   const response = await served;
   // K17: the review is keyed on the student's local day (JS getTimezoneOffset)
   const offset = await page.evaluate(() => new Date().getTimezoneOffset());
   expect(new URL(response.url()).searchParams.get("tz_offset_min")).toBe(String(offset));
-  const body = (await response.json()) as { new_total: number; item: { id: string; new?: boolean } | null };
-  expect(body.new_total).toBeGreaterThanOrEqual(1);
+  const body = (await response.json()) as { due_total: number; new_total: number; item: { id: string; new?: boolean } | null };
+  expect(body.due_total).toBe(2);
+  expect(body.new_total).toBe(1);
+  // the due review first, and it is no new card
+  await expect(page.getByTestId("review-item")).toContainText(DUE_CARD_FRONT);
+  await expect(page.getByTestId("review-new-card")).toHaveCount(0);
+  await page.getByTestId("review-flip").click();
+  await page.getByTestId("review-rate-3").click();
+  await page.getByTestId("review-next").click();
+  // then the never-rated card, as a new card
   await expect(page.getByTestId("review-item")).toContainText(CAPPED_CARD_FRONT);
   await expect(page.getByTestId("review-new-card")).toHaveText("New card");
   await page.getByTestId("review-flip").click();
@@ -1250,7 +1278,7 @@ test("Study: a check the grader could not grade moves on and comes back with wha
   const { context, page } = await signIn(browser, USER_CAPPED, "Casey Cap");
   try {
     await page.goto("/study");
-    await page.getByTestId("study-rail-review").click();
+    await page.getByTestId("study-tool-review").click();
     await expect(page.getByTestId("review-item")).toContainText("Binary Numbers");
     // The function-mode grader is unsure on this token on both slots: unavailable
     const typed = `a binary digit ${GRADER_UNSURE_TOKEN}`;
@@ -1505,9 +1533,10 @@ test("phone retention entry creates no pose until requested and respects real de
   await page.setViewportSize({ width: 320, height: 844 });
   let opens = 0;
   page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/learn/loop/posttest/start") opens += 1; });
-  await page.goto("/study");
-  // The retention check is the Study hub's rail row, opened in its modal.
-  await page.getByTestId("study-rail-retention").click();
+  // The hub with a course has no Review box (owner, 2026-12-11): the check's
+  // entry is the retention deep link (the nav dot's and the Dashboard's),
+  // which opens it in the hub's modal.
+  await page.goto(`/study?retention-course=${LOOP_COURSE}`);
   await expect(page.getByTestId("retention-open")).toBeEnabled();
   expect(opens).toBe(0);
   const response = page.waitForResponse((result) => new URL(result.url()).pathname === "/api/learn/loop/posttest/start");

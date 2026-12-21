@@ -582,7 +582,7 @@ function advanceOf(
 /** Where the question came from, named once, in what "Why?" opens. */
 function sourceTextOf(item: QuizV2Item): string | null {
   const source = item.source_json;
-  return source ? sourceLabel(source.kind, source.doc_title, source.locator) : null;
+  return source ? sourceLabel(source.kind, source.doc_title, source.locator, source.source_kind) : null;
 }
 
 /** The drawer's section, or none when the material has no passage. */

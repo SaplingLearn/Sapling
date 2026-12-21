@@ -10,6 +10,7 @@ import {
   getCourses,
   getGradescopeStatus,
   listGradescopeCourses,
+  listGradescopeLinks,
   type GradescopeCourse,
   deleteGradescopeCredentials,
   type GradescopeStatus,
@@ -17,23 +18,25 @@ import {
 import { syncMatchingGradescopeCourses } from "@/lib/gradescopeMatching";
 import { humanizeError } from "@/lib/errorMessage";
 import { useCalendarConnectError } from "@/lib/useCalendarConnectError";
-import {
-  gradescopeConnectionState,
-  gradescopeModeLabel,
-  gradescopeReauthShort,
-} from "@/components/Gradebook/gradescopeState";
-import { cn } from "@/lib/cn";
+import { gradescopeConnectionState } from "@/components/Gradebook/gradescopeState";
 import { plural } from "@/lib/plural";
+import { now } from "@/lib/testMode";
+import { useCardOpen } from "@/components/connections/ConnectionCard";
+import { GradescopeCard, type LinkedCourse } from "@/components/connections/GradescopeCard";
+import { GoogleCalendarSection } from "@/components/connections/GoogleCalendarCard";
+import { ago } from "@/components/mcp/format";
+import { useFlag } from "@/context/FlagsContext";
+import { ClaudeSection, MCP_FLAG } from "@/components/mcp/ClaudeSection";
 
 /**
- * Connected Accounts — settings surface for managing third-party
- * integrations Sapling syncs with. Currently lists Gradescope; future
- * providers (Canvas, Blackboard, Google Classroom) drop in as more
- * <ProviderCard /> entries.
+ * Connected Accounts: the settings page for the accounts Sapling works with.
+ * Each is one shared ConnectionCard (components/connections): Claude (flag
+ * `mcp_connect`), then Gradescope and Google Calendar under "Course tools".
  */
 export function ConnectedAccounts() {
   const { userId, userReady, signOut } = useUser();
   const toast = useToast();
+  const claudeOn = useFlag(MCP_FLAG) === "on";
   useCalendarConnectError();
 
   const [status, setStatus] = React.useState<GradescopeStatus | null>(null);
@@ -43,6 +46,8 @@ export function ConnectedAccounts() {
   const [syncing, setSyncing] = React.useState(false);
   const syncingRef = React.useRef(false);
   const [syncSummary, setSyncSummary] = React.useState("");
+  const [linked, setLinked] = React.useState<LinkedCourse[] | null>(null);
+  const [gsOpen, setGsOpen] = useCardOpen(userId, "gradescope");
 
   // Latest-wins: the mount load and the post-dialog / post-disconnect
   // reloads can overlap, and an older answer must not repaint the card.
@@ -68,6 +73,38 @@ export function ConnectedAccounts() {
   React.useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // Linked courses: the student's courses and which have a Gradescope link,
+  // read again after every status read (a sync can add links).
+  const gsConnected = status ? gradescopeConnectionState(status) === "connected" : false;
+  const lastSynced = status?.last_synced_at ?? null;
+  React.useEffect(() => {
+    if (!userId || !gsConnected) return;
+    let cancelled = false;
+    Promise.all([getCourses(userId), listGradescopeLinks(userId)]).then(
+      ([sapling, links]) => {
+        if (cancelled) return;
+        const ids = new Set((links?.links ?? []).map((l) => l.sapling_course_id));
+        const seen = new Map<string, LinkedCourse>();
+        for (const c of sapling?.courses ?? []) {
+          if (seen.has(c.course_id)) continue;
+          seen.set(c.course_id, {
+            id: c.course_id,
+            label: `${c.course_code} · ${c.nickname || c.course_name}`,
+            color: c.color || "var(--sap-400)",
+            linked: ids.has(c.course_id),
+          });
+        }
+        setLinked([...seen.values()]);
+      },
+      () => {
+        if (!cancelled) setLinked(null); // the list is extra: no list, no error
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, gsConnected, lastSynced]);
 
   const syncCourses = React.useCallback(async (verifiedCourses?: GradescopeCourse[]) => {
     if (!userId || syncingRef.current) return;
@@ -118,26 +155,25 @@ export function ConnectedAccounts() {
 
   return (
     <>
-      <ConnectionsFrame onSignOut={handleSignOut}>
-        <ProviderCard
-          name="Gradescope"
-          domain="gradescope.com"
-          loading={loading}
-          status={status}
-          onConnect={() => { setReconnect(false); setConnectOpen(true); }}
-          onReconnect={() => { setReconnect(true); setConnectOpen(true); }}
-          onDisconnect={onDisconnect}
-        />
-        {status && gradescopeConnectionState(status) === "connected" && (
-          <section className="mt-5 rounded-lg border border-border p-4">
-            <h3 className="m-0 font-medium text-text">Gradescope courses</h3>
-            <p className="text-sm text-text-dim">Upcoming assignments sync when the course name or code and term match a Sapling class.</p>
-            <button type="button" className="btn" disabled={syncing} onClick={() => { void syncCourses(); }}>
-              {syncing ? "Syncing…" : "Sync now"}
-            </button>
-            {syncSummary && <p role="status" className="mb-0 text-sm text-text-dim">{syncSummary}</p>}
-          </section>
-        )}
+      <ConnectionsFrame onSignOut={handleSignOut} withAssistants={claudeOn}>
+        {userId && <ClaudeSection userId={userId} />}
+        <CourseTools>
+          <GradescopeCard
+            loading={loading}
+            status={status}
+            linked={linked}
+            syncing={syncing}
+            syncSummary={syncSummary}
+            syncedAgo={status?.last_synced_at ? ago(status.last_synced_at, now()) : null}
+            open={gsOpen}
+            onToggleOpen={() => setGsOpen(!gsOpen)}
+            onConnect={() => { setReconnect(false); setConnectOpen(true); }}
+            onReconnect={() => { setReconnect(true); setConnectOpen(true); }}
+            onDisconnect={onDisconnect}
+            onSync={() => { void syncCourses(); }}
+          />
+          {userId && <GoogleCalendarSection userId={userId} />}
+        </CourseTools>
       </ConnectionsFrame>
 
       {userId && (
@@ -165,23 +201,51 @@ const noop = () => {};
 export function ConnectedAccountsLoading() {
   return (
     <ConnectionsFrame onSignOut={noop}>
-      <ProviderCard
-        name="Gradescope"
-        domain="gradescope.com"
-        loading
-        status={null}
-        onConnect={noop}
-        onReconnect={noop}
-        onDisconnect={noop}
-      />
+      <CourseTools>
+        <GradescopeCard
+          loading
+          status={null}
+          linked={null}
+          syncing={false}
+          syncSummary=""
+          syncedAgo={null}
+          open
+          onToggleOpen={noop}
+          onConnect={noop}
+          onReconnect={noop}
+          onDisconnect={noop}
+          onSync={noop}
+        />
+      </CourseTools>
     </ConnectionsFrame>
+  );
+}
+
+/** Gradescope and Google Calendar, under their own heading. */
+function CourseTools({ children }: { children: React.ReactNode }) {
+  return (
+    <section aria-labelledby="course-tools-heading" className="flex flex-col gap-3">
+      <h3 id="course-tools-heading" className="h-serif m-0 text-xl">
+        Course tools
+      </h3>
+      {children}
+    </section>
   );
 }
 
 /** The same frame as /settings (the section list beside the content), so
  *  Connected accounts reads as one more section of that page; then the
  *  page's heading and its copy, over the provider cards. */
-function ConnectionsFrame({ onSignOut, children }: { onSignOut: () => void; children: React.ReactNode }) {
+function ConnectionsFrame({
+  onSignOut,
+  withAssistants = false,
+  children,
+}: {
+  onSignOut: () => void;
+  /** Claude is offered here too (flag `mcp_connect`): the intro names assistants. */
+  withAssistants?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <FullHeightScreen>
       <TopBar title="Settings" />
@@ -192,9 +256,9 @@ function ConnectionsFrame({ onSignOut, children }: { onSignOut: () => void; chil
             <header className="mb-6">
               <h2 className="h-serif text-2xl m-0">Connected accounts</h2>
               <p className="text-sm text-text-dim mt-1 mb-0 max-w-160">
-                Link the platforms you already use so Sapling can pull grades,
-                assignments, and deadlines into one place. Credentials are
-                encrypted at rest; you can disconnect anytime.
+                {withAssistants
+                  ? "Apps Sapling syncs with, and assistants that can work with your courses."
+                  : "Link the platforms you already use so Sapling can pull grades, assignments, and deadlines into one place. Credentials are encrypted at rest; you can disconnect anytime."}
               </p>
             </header>
             {children}
@@ -202,139 +266,5 @@ function ConnectionsFrame({ onSignOut, children }: { onSignOut: () => void; chil
         </div>
       </div>
     </FullHeightScreen>
-  );
-}
-
-// Copy for the last sync attempt's failure code (routes/gradescope.py). An
-// auth failure isn't listed: it surfaces as the needs-reauth state instead.
-const SYNC_ERROR_COPY: Record<NonNullable<GradescopeStatus["last_sync_error"]>, string | null> = {
-  auth_failed: null,
-  fetch_failed: "Gradescope was unavailable",
-  write_failed: "grades couldn't be saved",
-  partial_write: "some grades couldn't be saved",
-};
-
-// ───────────────────────────────────────────────────────────────────────────
-// ProviderCard — one row per integration. Same shape regardless of
-// connection state; the trailing button(s) and status badge change.
-// ───────────────────────────────────────────────────────────────────────────
-function ProviderCard({
-  name,
-  domain,
-  loading,
-  status,
-  onConnect,
-  onReconnect,
-  onDisconnect,
-}: {
-  name: string;
-  domain: string;
-  loading: boolean;
-  status: GradescopeStatus | null;
-  onConnect: () => void;
-  onReconnect: () => void;
-  onDisconnect: () => void;
-}) {
-  // #770: "has a credentials row" is not "connected". Rejected credentials are
-  // their own state (reconnect), and a failed status read is unknown.
-  const state = status ? gradescopeConnectionState(status) : null;
-  const connected = state === "connected" || state === "needs_reauth"; // credentials saved
-  const needsReauth = state === "needs_reauth";
-  const modeLabel = status ? gradescopeModeLabel(status) : "";
-  const syncProblem = state === "connected" && status?.last_sync_error
-    ? SYNC_ERROR_COPY[status.last_sync_error]
-    : null;
-  return (
-    <section
-      className="py-5 px-6 bg-bg-panel border border-border rounded-md flex gap-6 items-center flex-wrap"
-    >
-      <div className="flex-[1_1_280px] min-w-0">
-        <div
-          className="flex items-baseline gap-2.5 mb-1"
-        >
-          <h2
-            className="font-display font-medium text-2xl tracking-[-0.01em] text-text m-0"
-          >
-            {name}
-          </h2>
-          <span
-            className="mono text-xs text-text-muted tracking-[-0.01em]"
-          >
-            {domain}
-          </span>
-        </div>
-        <div
-          className="mono text-md mb-1.5"
-          style={{ color: loading
-              ? "var(--text-muted)"
-              : needsReauth
-                ? "var(--err)"
-                : connected
-                  ? "var(--sap-600)"
-                  : "var(--text-muted)" }}
-        >
-          {loading
-            ? "Checking…"
-            : state === null
-              ? "Couldn't check status"
-              : needsReauth
-                ? (status ? gradescopeReauthShort(status) : "")
-                : connected
-                  ? `Session saved · ${modeLabel}`
-                  : "Not connected"}
-        </div>
-        <p
-          className="font-serif text-md leading-[1.55] text-text-dim m-0 max-w-130"
-        >
-          Syncs assignments and grades from matching courses. Connect with BU SSO + Duo
-          or your Gradescope email and password.
-        </p>
-        {connected && status?.last_synced_at && (
-          <div
-            className="mono text-xs text-text-muted mt-2 tracking-[-0.01em]"
-          >
-            Last sync · {new Date(status.last_synced_at).toLocaleString()}
-          </div>
-        )}
-        {syncProblem && (
-          <div
-            className="mono text-xs text-err mt-1 tracking-[-0.01em]"
-          >
-            Last attempt · {syncProblem}
-            {status?.last_attempt_at ? ` · ${new Date(status.last_attempt_at).toLocaleString()}` : ""}
-          </div>
-        )}
-      </div>
-
-      <div className="flex gap-2.5 flex-wrap">
-        {connected ? (
-          <>
-            <button
-              type="button"
-              className={cn(needsReauth ? "btn btn--primary" : "btn", "py-2 px-3.5 text-md")}
-              onClick={onReconnect}
-            >
-              Reconnect
-            </button>
-            <button
-              type="button"
-              className="btn btn--danger py-2 px-3.5 text-md"
-              onClick={onDisconnect}
-            >
-              Disconnect
-            </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            className="btn btn--primary py-2.5 px-4 text-md"
-            onClick={onConnect}
-            disabled={loading}
-          >
-            Connect
-          </button>
-        )}
-      </div>
-    </section>
   );
 }

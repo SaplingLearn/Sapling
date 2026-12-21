@@ -2,7 +2,7 @@
 
 integration.yml runs this lane with the flag unset (``off``) on every PR that
 touches backend/, supabase/ or scripts/ and on every push to main, and on
-main (and a manual dispatch) runs it a second time with
+main (and a manual dispatch) runs it again, in a parallel job, with
 ``SAPLING_FLAG_DB_USER_SCOPE=enforce``, so every request a test
 drives through the app (quiz, uploads, study days, gradescope links, …) also
 runs as the student, under the RLS policies and grants. That second run is

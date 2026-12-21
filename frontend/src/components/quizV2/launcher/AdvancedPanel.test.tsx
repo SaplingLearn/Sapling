@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The Advanced panel, opened from the quiz home: hand-picked concepts,
- * files, length and question mix, and "Copy an exam's format".
+ * The Advanced panel, opened from the Quizzes page's setup dialog (Adjust):
+ * hand-picked concepts, files, length and question mix, and "Copy an exam's
+ * format".
  *
  * Drawn through the page rather than alone, because what matters is the
  * request each of its two buttons ends in.
@@ -16,22 +17,20 @@ const router = { push: vi.fn(), replace };
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
   useSearchParams: () => params.value,
+  usePathname: () => "/quiz",
 }));
-vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1" }) }));
+vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1", userReady: true }) }));
 
 const flags = vi.hoisted(() => ({ value: {} as Record<string, string> }));
 vi.mock("@/context/FlagsContext", () => ({
   useFlag: (key: string) => flags.value[key] ?? "off",
   useFlagMap: () => ({ flags: {}, ready: true }),
 }));
-vi.mock("../../studyGuide/home/useTermCourses", () => ({
-  useTermCourses: () => ({
-    courses: [{ course_id: "c1", course_code: "CS 111", course_name: "Intro to CS" }],
-    enrolled: [],
-    ready: true,
-    failed: false,
-  }),
-}));
+vi.mock("@/components/study/shell/useListShell", async () => {
+  const { fakeShell } = await import("../list/testShell");
+  const courses = [{ course_id: "c1", course_code: "CS 111", course_name: "Intro to CS" }];
+  return { useListShell: () => fakeShell({ courses, ready: true, pick: () => {} }, params.value) };
+});
 
 const api = vi.hoisted(() => ({
   config: vi.fn(),
@@ -53,17 +52,23 @@ vi.mock("@/lib/quizV2/api", () => ({
 }));
 vi.mock("@/lib/api", () => ({
   getDocuments: (...a: unknown[]) => api.documents(...a),
-  getGraph: () => Promise.resolve({ nodes: [], edges: [] }),
+  getGraph: () => Promise.resolve({ nodes: [{ id: "n1", course_id: "c1" }], edges: [] }),
 }));
 
 import { CONFIG, DOCUMENTS, PLAIN_TILES, SETUP } from "./fixtures";
-import { QuizLauncher } from "./QuizLauncher";
+import { QuizzesPage } from "../list/QuizzesPage";
 
-/** The home, with the Advanced panel open. */
+/** The page, with the setup dialog open (the green block's Adjust). */
+const openSetup = async (query = "") => {
+  params.value = new URLSearchParams(query);
+  render(<QuizzesPage />);
+  fireEvent.click(await screen.findByTestId("quiz-v2-adjust"));
+  return screen.findByTestId("quiz-v2-setup");
+};
+
 /** Open the panel from the Start card's button for one of its two jobs. */
 const openPanel = async (query = "", mode: "pick" | "twin" = "pick") => {
-  params.value = new URLSearchParams(query);
-  render(<QuizLauncher />);
+  await openSetup(query);
   fireEvent.click(await screen.findByTestId(mode === "pick" ? "quiz-v2-advanced-open" : "quiz-v2-twin-open"));
   return screen.findByTestId("quiz-v2-advanced");
 };
@@ -91,8 +96,7 @@ afterEach(() => {
 // ── concepts ────────────────────────────────────────────────────────────────
 
 it("reads the Library only once the panel is opened", async () => {
-  params.value = new URLSearchParams();
-  render(<QuizLauncher />);
+  await openSetup();
   const open = await screen.findByTestId("quiz-v2-advanced-open");
   expect(api.documents).not.toHaveBeenCalled();
   fireEvent.click(open);
@@ -267,19 +271,21 @@ it("opens on the job its button named, says which in its title, and has no switc
 });
 
 it("shows each length as its count over its name, on the panel and the Start card", async () => {
-  await openPanel();
-  expect(screen.getByTestId("quiz-v2-advanced-length-standard")).toHaveTextContent(/^12Standard$/);
+  await openSetup();
   expect(screen.getByTestId("quiz-v2-length-standard")).toHaveTextContent(/^12Standard$/);
+  fireEvent.click(screen.getByTestId("quiz-v2-advanced-open"));
+  expect(screen.getByTestId("quiz-v2-advanced-length-standard")).toHaveTextContent(/^12Standard$/);
 });
 
 // ── style and length ────────────────────────────────────────────────────────
 
 it("calls the style and the length what the Start card calls them", async () => {
-  const panel = await openPanel();
   const labels = (root: HTMLElement) =>
     Array.from(root.querySelectorAll(".label-micro")).map((el) => el.textContent);
-  expect(labels(screen.getByTestId("quiz-v2-start-card"))).toEqual(["Studying for", "Length", "Style"]);
-  expect(labels(panel)).toEqual(["Concepts", "Unit 2", "Unit 1", "Files", "Length", "Style"]);
+  await openSetup();
+  expect(labels(screen.getByTestId("quiz-v2-setup-card"))).toEqual(["Studying for", "Length", "Style"]);
+  fireEvent.click(screen.getByTestId("quiz-v2-advanced-open"));
+  expect(labels(await screen.findByTestId("quiz-v2-advanced"))).toEqual(["Concepts", "Unit 2", "Unit 1", "Files", "Length", "Style"]);
 });
 
 it("draws the files while they load as rows in outline", async () => {
@@ -325,9 +331,8 @@ it("offers the generic exam mix to a course with no exam", async () => {
   ]);
 });
 
-it("starts from the home's length, and leaves the home's alone", async () => {
-  params.value = new URLSearchParams();
-  render(<QuizLauncher />);
+it("starts from the setup's length, and leaves the setup's alone", async () => {
+  await openSetup();
   fireEvent.click(await screen.findByTestId("quiz-v2-length-quick"));
   fireEvent.click(screen.getByTestId("quiz-v2-advanced-open"));
   expect(screen.getByTestId("quiz-v2-advanced-length-quick")).toHaveAttribute("aria-checked", "true");

@@ -36,7 +36,7 @@
 import React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { TopBar } from "../TopBar";
-import { AdminReauthBanner } from "./admin/AdminReauthBanner";
+import { AdminPageHeader } from "./admin/AdminPageHeader";
 import { useToast } from "../ToastProvider";
 import { useAdminGate } from "./admin/useAdminGate";
 import { CheckItemsPageSkeleton, QueueSkeleton } from "./admin/AdminPageSkeletons";
@@ -81,6 +81,7 @@ export const LINT_FLAG_LABELS: Record<CheckItemLintFlag, string> = {
   key_unsolved: "An independent solve found the passages don't settle it",
   key_audit_wrong: "An audit found the key wrong",
   key_audit_ambiguous: "An audit found the question ambiguous",
+  key_uncorroborated: "The key rests on one upload: no second course-material source agrees",
   // spec §13 A123: why staff hold it (the database sets these from the decision)
   reports_threshold: "Quarantined by student reports",
   staff_retired: "Retired — waiting to be removed",
@@ -124,6 +125,7 @@ export const ITEM_STATS_FLAG_LABELS: Record<ItemStatsFlag, string> = {
   too_hard: "Too hard: few get it right first time — check the key",
   low_discrimination: "Low discrimination: doesn't separate stronger from weaker students",
   negative_discrimination: "Negative discrimination: stronger students get it wrong more often — check the key",
+  suspect_key: "Suspect key: very few students get it right and it doesn't separate stronger students — check the key",
 };
 
 const REASONS = Object.keys(REPORT_REASON_LABELS) as LoopReportReason[];
@@ -143,7 +145,7 @@ export function AdminCheckItems() {
   if (gate === "denied") {
     return (
       <div>
-        <TopBar breadcrumb="Admin" title="Check-item review" subtitle="Staff only" />
+        <TopBar title="Check-item review" subtitle="Staff only" />
         <div className={s.denied}>
           You don&apos;t have admin access.
         </div>
@@ -160,13 +162,10 @@ function ReviewBody() {
   const [switched, setSwitched] = React.useState(false);
   return (
     <div>
-      <TopBar
-        breadcrumb="Admin"
+      <AdminPageHeader
         title="Check-item review"
         subtitle="Learning-loop questions the linter flagged, a key check held or students reported"
-        actions={<span className="chip chip--err">Staff only</span>}
       />
-      <AdminReauthBanner />
       <div role="tablist" className={s.tabs}>
         {VIEWS.map((v) => (
           <button

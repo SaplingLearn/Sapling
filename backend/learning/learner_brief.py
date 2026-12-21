@@ -274,6 +274,24 @@ def _fit(sections: list[str], budget: int) -> str:
     return body
 
 
+def _formats_section(user_id: str, course_id: str | None) -> str:
+    """Q6: which question formats this student is strong and weak at.
+
+    LAST of the sections on purpose. The brief has a hard character budget
+    and `_fit` drops what does not fit, so the order is a priority order: a
+    concept's state changes what to teach, a format preference only changes
+    how to ask. It is also silent by default — `brief_line` says nothing
+    until a format is meaningfully strong or weak.
+
+    Structured data only (invariant 8): counts and accuracies, never
+    anything the student wrote.
+    """
+    from learning.format_profile import brief_line
+    from learning.format_profile_store import read_profile
+
+    return brief_line(read_profile(user_id, course_id=course_id))
+
+
 def build_brief(user_id: str, course_id: str | None, node_ids_in_play: list[str]) -> str:
     """The brief, or "" when there is nothing to say. Never raises; for ANY
     input `len(result) <= LEARNER_BRIEF_MAX_CHARS`."""
@@ -293,6 +311,7 @@ def build_brief(user_id: str, course_id: str | None, node_ids_in_play: list[str]
         _section("states", lambda: _states_section(user_id, course_id, node_ids_in_play)),
         _section("closes", closes_block),
         _section("misconceptions", keys_block),
+        _section("formats", lambda: _formats_section(user_id, course_id)),
     ]
     sections = [neutralise_control_tags(s) for s in sections if s]
     if not sections:

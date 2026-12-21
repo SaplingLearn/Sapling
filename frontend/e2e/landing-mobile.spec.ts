@@ -49,7 +49,7 @@ test.use({
 async function openLanding(page: Page, size: Size = PHONE): Promise<void> {
   await page.setViewportSize(size);
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await expect(page.locator('h1[aria-label="Sapling"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(2_500);
 }
 
@@ -148,7 +148,7 @@ const SHORT: Size[] = [
 for (const size of SHORT) {
   test(`${size.width} by ${size.height}: the wordmark stops short of Sign In`, async ({ page }) => {
     await openLanding(page, size);
-    const mark = (await page.locator('h1[aria-label="Sapling"]').boundingBox())!;
+    const mark = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
     const signIn = (await page.getByTestId("signin-trigger").boundingBox())!;
     const sameRow = mark.y < signIn.y + signIn.height && signIn.y < mark.y + mark.height;
     if (sameRow) expect(mark.x + mark.width).toBeLessThanOrEqual(signIn.x - 16);
@@ -301,7 +301,11 @@ async function watchRecording(page: Page): Promise<Watched> {
         const find = (selector: string) => win.querySelector<HTMLElement>(selector);
         const seen: Watched = { follows: win.className.includes("will-change"), shell: 0, lingering: 0, key: "", plan: null };
         const started = performance.now();
-        let last = "";
+        // The picture's place when it last moved, and the frames since. The
+        // camera eases onto its framing on a spring (./camera), which closes
+        // the last hundredths of a pixel for the whole of the pointer's hold:
+        // still means it has moved less than a quarter of a pixel since.
+        let anchor: [number, number] | null = null;
         let still = 0;
         const tick = () => {
           const f = frame.getBoundingClientRect();
@@ -313,8 +317,9 @@ async function watchRecording(page: Page): Promise<Watched> {
           }
           if (!seen.key) seen.key = getComputedStyle(find('[data-testid="dashboard-stage-key"]')!).visibility;
 
-          still = win.style.translate === last ? still + 1 : 0;
-          last = win.style.translate;
+          const [x, y] = (win.style.translate || "0px 0px").split(" ").map((v) => parseFloat(v) || 0);
+          if (anchor && Math.abs(x - anchor[0]) < 0.25 && Math.abs(y - anchor[1]) < 0.25) still += 1;
+          else [anchor, still] = [[x, y], 0];
           const row = find('[data-testid="dashboard-plan-due-demo-homework-6"]')?.getBoundingClientRect();
           const shown = !find('[data-reel-screen="dashboard"]')!.className.includes("invisible");
           if (row && shown && still >= 20 && row.left >= f.left && row.right <= f.right && row.top >= f.top && row.bottom <= f.bottom) {

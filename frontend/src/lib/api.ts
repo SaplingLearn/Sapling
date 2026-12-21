@@ -41,6 +41,7 @@ export * from './api/flashcards';
 export * from './api/gamification';
 export * from './api/gradebook';
 export * from './api/gradescope';
+export * from './api/journal';
 export * from './api/loop';
 export * from './api/notes';
 export * from './api/passkeys';

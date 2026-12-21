@@ -656,10 +656,10 @@ def test_every_other_flashcard_generator_is_guarded_both_ways(posed, records, su
 
         with (
             patch(
-                "services.flashcard_import_service.extraction_service.extract_text_from_file",
+                "services.flashcards.importing.extraction_service.extract_text_from_file",
                 return_value=text,
             ),
-            patch("services.flashcard_import_service._run_flashcard_agent", agent),
+            patch("services.flashcards.importing._run_flashcard_agent", agent),
         ):
             return client.post(
                 "/api/flashcards/import/parse",

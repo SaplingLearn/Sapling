@@ -73,6 +73,39 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "checks ownership in code (require_self; a plan is read by its owner's id)",
     ("main.py", "/api/admin/check-items admin_check_items_router", "admin_service_route"):
         "learning-loop check-item review queue (A113): check_items/reports are service-only",
+    ("main.py", " mcp_oauth_router", "service_route"):
+        "Sapling MCP public OAuth server (discovery, DCR, token): no session; mcp_* are service-only",
+    ("services/mcp/writes.py", "save_note", "service_scope"):
+        "Sapling MCP write tools: the provenance stamp (source/origin='mcp', the connection, review_state) is server-decided and a student's token cannot write it (trg_*_mcp_provenance); every check (scope, course picker, enrollment, ownership) ran as the student first and the write is filtered to the student's own rows",
+    ("services/mcp/writes.py", "update_note", "service_scope"):
+        "Sapling MCP write tools: the provenance stamp (source/origin='mcp', the connection, review_state) is server-decided and a student's token cannot write it (trg_*_mcp_provenance); every check (scope, course picker, enrollment, ownership) ran as the student first and the write is filtered to the student's own rows",
+    ("services/mcp/writes.py", "add_deadline", "service_scope"):
+        "Sapling MCP write tools: the provenance stamp (source/origin='mcp', the connection, review_state) is server-decided and a student's token cannot write it (trg_*_mcp_provenance); every check (scope, course picker, enrollment, ownership) ran as the student first and the write is filtered to the student's own rows",
+    ("services/mcp/writes.py", "update_deadline", "service_scope"):
+        "Sapling MCP write tools: the provenance stamp (source/origin='mcp', the connection, review_state) is server-decided and a student's token cannot write it (trg_*_mcp_provenance); every check (scope, course picker, enrollment, ownership) ran as the student first and the write is filtered to the student's own rows",
+    ("services/mcp/bugs.py", "report_bug", "service_scope"):
+        "Sapling MCP report_bug: source='mcp' and the connection on issue_reports are server-decided (trg_issue_reports_mcp_provenance); the row is the token's student's, after the bugs switch and the abuse limit",
+    ("services/mcp/store.py", "claim_request", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "decide_request", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "delete_expired_requests", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "delete_expired_tokens", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_client", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_code", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_request", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_token", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "insert_client", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "insert_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "insert_request", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "insert_tokens", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "live_connections", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "redeem_code", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "revoke_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "revoke_connection_tokens", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "revoke_token", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "set_request_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "touch_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "update_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
     # ── Endpoints ──
     ("routes/learn.py", "delegate", "service_route"):  # _loop_delegate's closure
         "spec §13 A148: a /api/learn request the loop gate hands to a loop handler runs as the "
@@ -219,6 +252,28 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     # ── Services ──
     ("services/academics.py", "resolve_offering", "service_scope"): "on-demand course_offerings insert (catalog)",
     ("services/academics.py", "school_peer_user_ids", "runs_as_service"): "reads other students' enrollments",
+    ("services/graph_service.py", "_catalog_course_ids", "service_scope"):
+        "reads past RLS which course ids are typed courses, to leave them OUT of a graph others see",
+    ("services/chunk_visibility.py", "withdraw_moved_document_chunks", "runs_as_service"):
+        "a course move rewrites shared course_chunks + both ledgers, like a deletion's withdrawal",
+    ("services/documents/library.py", "_write_move", "runs_as_service"):
+        "a course move writes the drafting mark and index_* (backend columns) with the student's validated filing",
+    ("services/custom_courses.py", "_write_owned", "service_scope"):
+        "a typed course's code/name/credits: courses is SELECT-only for a student's token; owner-scoped",
+    ("services/custom_courses.py", "update_owned_course", "service_scope"):
+        "reads the course past RLS to answer 404 for anything but the caller's own typed course",
+    ("services/custom_courses.py", "fill_code_from_syllabus", "service_scope"):
+        "a syllabus fills the empty code of the uploader's own typed course (courses is SELECT-only for a student)",
+    ("services/custom_courses.py", "owned_course_ids_of", "service_scope"):
+        "the student's own typed courses, for the opt-out's item retirement (runs as a background task)",
+    ("services/custom_courses.py", "offering_courses", "service_scope"):
+        "reads past RLS which offerings are of typed courses and whose (A172 source rule, never returned)",
+    ("services/custom_courses.py", "owned_course_ids", "service_scope"):
+        "reads past RLS which course ids are typed courses, to hide them from staff and backfills",
+    ("services/custom_courses.py", "create_owned_course", "service_scope"):
+        "a student's typed course: courses is SELECT-only for a student's token",
+    ("services/custom_courses.py", "foreign_owned", "service_scope"):
+        "reads past RLS whether a course id is ANOTHER student's typed course (refuse, never return it)",
     ("services/account_credentials.py", "_retry_delete", "runs_as_service"):
         "after the account delete's response: oauth_tokens/gradescope_credentials of a now-deleted account",
     ("services/achievement_service.py", "check_achievements", "runs_as_service"): "awards are server decisions",
@@ -278,7 +333,12 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "(not granted to authenticated); caller checked ownership",
     ("services/documents/persistence.py", "_persist_document", "service_scope"):
         "the upload's documents insert carries the server's share decision (shareability, its "
-        "confidence, share_block_reason) and the index_* queue columns; routes passed require_self",
+        "confidence, share_block_reason), the index_* queue columns and the kept original's "
+        "blob_sha256 (#1087); routes passed require_self",
+    ("services/documents/originals.py", "_svc", "service_scope"):
+        "#1087 uploaded originals: document_blobs / document_blob_blocks are service-only, and the "
+        "upload's text reuse reads classmates' documents rows by blob_sha256 in the uploader's "
+        "school (only the text of byte-identical files, re-sealed for the uploader's own row)",
     ("services/documents_read.py", "saved_document", "runs_as_service"):
         "#116 reads back the uploader's own row the worker saved (select * incl. index columns)",
     ("services/email_service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",

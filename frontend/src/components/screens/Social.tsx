@@ -6,7 +6,10 @@ import { Icon } from "../Icon";
 import { FullHeightScreen } from "../FullHeightScreen";
 import { Avatar } from "../Avatar";
 import { CustomSelect } from "../CustomSelect";
-import { SearchField, Toggle } from "@/components/ui";
+import { Toggle } from "@/components/ui";
+import { SchoolDirectory } from "../social/SchoolDirectory";
+import { UnlistedSchoolNote } from "../social/UnlistedSchoolNote";
+import { useUnlistedSchool } from "@/lib/useOwnSchoolName";
 import { SocialFriendsLoading, SocialMessagesSkeleton, SocialRoomListSkeleton, SocialRoomPaneSkeleton } from "./SocialSkeleton";
 import { useToast } from "../ToastProvider";
 import { useConfirm } from "@/lib/useConfirm";
@@ -33,12 +36,10 @@ import {
   kickMember,
   getRoomActivity,
   findStudyMatches,
-  getStudents,
   acceptFriendRequest,
   declineFriendRequest,
   cancelFriendRequest,
   removeFriend,
-  type StudentRow,
 } from "@/lib/api";
 import type { PublicRoom, RoomMessageRow, RoomOverviewData, Friend } from "@/lib/types";
 import { ROOM_MESSAGE_MAX } from "@/lib/inputLimits";
@@ -366,6 +367,8 @@ export function FriendsPanel() {
   const friends: Friend[] = friendsRead.data?.friends ?? [];
   const incoming: IncomingFriendRequest[] = requestsRead.data?.incoming ?? [];
   const outgoing: OutgoingFriendRequest[] = requestsRead.data?.outgoing ?? [];
+  // No school Sapling lists: nobody can find this student by school yet.
+  const unlisted = useUnlistedSchool(userId);
   const error = friendsRead.error ?? requestsRead.error;
   const loading = (friendsRead.data === undefined || requestsRead.data === undefined) && !error;
   React.useEffect(() => {
@@ -492,7 +495,10 @@ export function FriendsPanel() {
       )}
 
       {friends.length === 0 ? (
-        <div className="text-sm text-text-muted">No friends yet.</div>
+        <>
+          <div className="text-sm text-text-muted">No friends yet.</div>
+          {unlisted && <UnlistedSchoolNote compact testid="social-friends-unlisted-school" />}
+        </>
       ) : (
         friends.map((f) => (
           <FriendRow key={f.user_id} friend={f} onRemove={() => remove(f.user_id)} />
@@ -1419,77 +1425,6 @@ function RoomActivity({ roomId }: { roomId: string }) {
   );
 }
 
-function SchoolDirectory() {
-  const { userId } = useUser();
-  const [students, setStudents] = React.useState<StudentRow[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [q, setQ] = React.useState("");
-
-  React.useEffect(() => {
-    getStudents().then(r => setStudents(r.students || [])).catch(console.error).finally(() => setLoading(false));
-  }, []);
-
-  const filtered = React.useMemo(() => {
-    const t = q.trim().toLowerCase();
-    if (!t) return students;
-    return students.filter(s =>
-      s.name.toLowerCase().includes(t) ||
-      s.courses.some(c => c.toLowerCase().includes(t))
-    );
-  }, [q, students]);
-
-  return (
-    <div className="flex-1 overflow-y-auto py-6 px-8">
-      <div className="max-w-245 my-0 mx-auto">
-        <div className="flex justify-between items-center mb-4">
-          <div>
-            <div className="label-micro">Directory</div>
-            <div className="h-serif text-2xl">Students at your school</div>
-          </div>
-          <SearchField testid="social-directory-search" size="sm" value={q} onChange={setQ} label="Search students"
-            placeholder="Search by name, course, concept" className="flex-none w-65" />
-        </div>
-        {loading ? (
-          <div className="text-text-muted text-md">Loading directory…</div>
-        ) : (
-          // Roster list replaces the previous 280px card grid —
-          // directories of people should scan like a class roster,
-          // not a stock-photo team page.
-          <div className="flex flex-col">
-            {filtered.map((s, i) => (
-              <Link
-                key={s.user_id}
-                href={`/profile/${encodeURIComponent(s.user_id)}`}
-                className={cn("py-3.5 px-1 flex gap-3.5 items-center no-underline text-inherit [transition:background_var(--dur-fast)_var(--ease)]", i === 0 ? "border-t-0" : "border-t border-t-border")}
-              >
-                <Avatar name={s.name} size={40} />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="h-serif text-[15px] font-medium">{s.name}</span>
-                    {s.user_id === userId && <span className="chip chip--accent">You</span>}
-                  </div>
-                  {s.courses.length > 0 && (
-                    <div className="text-xs text-text-muted mt-0.5">
-                      {s.courses.slice(0, 3).join(" · ")}
-                    </div>
-                  )}
-                  <div className="text-2xs text-text-muted mt-1.5">
-                    {s.streak}d streak
-                  </div>
-                </div>
-              </Link>
-            ))}
-            {filtered.length === 0 && (
-              <div className="text-text-muted text-md">No matches.</div>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** The room pane with no room open: the skeleton while rooms load, else the hint. */
 function EmptyRoomPane({ loading }: { loading: boolean }) {
   if (loading) return <SocialRoomPaneSkeleton />;
   return (

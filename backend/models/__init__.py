@@ -465,7 +465,7 @@ class GenerateQuizBody(BaseModel):
     question_format: Literal["multiple_choice", "short_answer", "numeric", "symbolic", "mixed"] = "multiple_choice"
     user_id: Id = "user_andres"
     concept_node_id: Id
-    # Bounds come from services/quiz_config.py — the same constants
+    # Bounds come from services/quiz/config.py — the same constants
     # GET /api/quiz/config serves, so the client can't offer a value
     # this model rejects (#540 A2).
     num_questions: int = Field(default=5, ge=QUIZ_MIN_QUESTIONS, le=QUIZ_MAX_QUESTIONS)
@@ -494,7 +494,7 @@ class GenerateQuizBody(BaseModel):
     # `quiz_responses` rows, so the client only has to name the attempt.
     source_attempt_id: Optional[Id] = None
     # Optional override for that derivation: the identities
-    # (`services/quiz_identity.py::question_hash`) to re-serve. Hashes are
+    # (`services/quiz/identity.py::question_hash`) to re-serve. Hashes are
     # internal — the client projection strips them — so nothing sends this
     # today; it exists for a caller that has already decided which items it
     # wants back. Validated against the source attempt (anything that
@@ -882,6 +882,28 @@ OnboardingYear = Literal["freshman", "sophomore", "junior", "senior", "graduate"
 ONBOARDING_MAX_COURSES = 20
 
 
+#: Bounds of a typed school and a typed course (services/custom_courses.py
+#: holds the same numbers; tests/test_custom_courses.py pins them together).
+CUSTOM_SCHOOL_NAME_MAX = 120
+CUSTOM_COURSE_CODE_MAX = 32
+CUSTOM_COURSE_NAME_MAX = 120
+
+
+class CustomCourseIn(BaseModel):
+    """A course the student typed: an optional code ("" for none) and a name."""
+    course_code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=CUSTOM_COURSE_CODE_MAX)] = ""
+    course_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=CUSTOM_COURSE_NAME_MAX)
+    ]
+
+
+def _blank_to_none(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    v = " ".join(v.split())
+    return v or None
+
+
 class OnboardingBody(BaseModel):
     user_id: Id
     first_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -909,6 +931,15 @@ class OnboardingBody(BaseModel):
     # the current ones (services/legal.py) is a 422 `legal_outdated`.
     accepted_terms_version: ShortText
     accepted_privacy_version: ShortText
+    # The school the student typed when it is not in the catalog (stored 🔒 on
+    # user_profiles.school_name); "" or absent = none.
+    school_name: Optional[str] = Field(default=None, max_length=CUSTOM_SCHOOL_NAME_MAX)
+    # Courses the student typed (services/custom_courses.py): each becomes a
+    # course private to them. Counted with `course_ids` against
+    # ONBOARDING_MAX_COURSES; duplicates (casefolded code + name) collapse.
+    custom_courses: list[CustomCourseIn] = Field(
+        default_factory=list, max_length=ONBOARDING_MAX_COURSES,
+    )
 
     @field_validator("course_ids")
     @classmethod
@@ -916,6 +947,17 @@ class OnboardingBody(BaseModel):
         if len(set(v)) != len(v):
             raise ValueError("course_ids must not repeat a course")
         return v
+
+    @field_validator("school_name")
+    @classmethod
+    def _one_line_school(cls, v: Optional[str]) -> Optional[str]:
+        return _blank_to_none(v)
+
+    @model_validator(mode="after")
+    def _course_cap(self) -> "OnboardingBody":
+        if len(self.course_ids) + len(self.custom_courses) > ONBOARDING_MAX_COURSES:
+            raise ValueError(f"at most {ONBOARDING_MAX_COURSES} courses in all")
+        return self
 
 
 # ── Profile & Settings ───────────────────────────────────────────────────────
@@ -940,6 +982,14 @@ class UpdateProfileBody(BaseModel):
     bio: Optional[str] = Field(default=None, max_length=BIO_MAX)
     location: Optional[ShortText] = None
     website: Optional[str] = None
+    # The school the student typed (🔒 user_profiles.school_name). Sent as
+    # null or "" it is cleared; absent, it is left alone (`model_fields_set`).
+    school_name: Optional[str] = Field(default=None, max_length=CUSTOM_SCHOOL_NAME_MAX)
+
+    @field_validator("school_name")
+    @classmethod
+    def _one_line_school(cls, v: Optional[str]) -> Optional[str]:
+        return _blank_to_none(v)
 
     @field_validator("website")
     @classmethod

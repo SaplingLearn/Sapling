@@ -380,7 +380,7 @@ def test_the_per_request_override_model_is_built_once_per_process():
     """The browser sends a fast/smart pref on every quiz; a fresh model per
     request meant fresh, never-closed provider connection pools."""
     from agents._providers import override_model
-    from routes.quiz import _resolve_model_pref
+    from services.quiz.generation import _resolve_model_pref
 
     a = _resolve_model_pref("smart")
     b = _resolve_model_pref("smart")

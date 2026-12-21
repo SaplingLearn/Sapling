@@ -32,8 +32,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: 'weekly' as const,
       priority: 0.5,
     })),
+    // An article's publish date is the one change date the site knows for
+    // certain; the static routes carry none rather than a made-up one.
     ...articles.map(article => ({
       url: `${base}/news/${article.slug}`,
+      lastModified: article.publishedAt,
       changeFrequency: 'monthly' as const,
       priority: 0.4,
     })),

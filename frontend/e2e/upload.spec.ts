@@ -390,3 +390,37 @@ test("an upload by a student under db_user_scope=enforce drafts its check items 
   };
   await expect.poll(drafting, { timeout: 30_000 }).toEqual({ status: "done", drafted: true });
 });
+
+/**
+ * Keep uploaded originals (#1087 step 9): with `document_originals` on, the
+ * upload modal shows the rights notice and holds the first upload until the
+ * student confirms; the confirmation is remembered, so the next opening shows
+ * the notice without asking again. The flag is turned on in the browser only
+ * (the `/api/flags` answer), so the backend runs this upload exactly as it
+ * runs every other: the journey covers the client's gate, not the storage.
+ */
+test("the upload rights notice asks once, before the first upload (#1087)", async ({ page }) => {
+  await expectFunctionMode();
+  await page.route("**/api/flags", async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json()) as { flags?: Record<string, string> };
+    await route.fulfill({ response: res, json: { ...body, flags: { ...(body.flags ?? {}), document_originals: "on" } } });
+  });
+
+  await openUploadModal(page);
+  await page.getByTestId("upload-modal-file-input").setInputFiles(FIXTURE_PDF);
+  await expect(page.getByTestId("upload-modal-rights")).toBeVisible();
+  await expect(page.getByTestId("upload-modal-submit")).toBeDisabled();
+  await page.getByTestId("upload-modal-rights-confirm").check();
+  await page.getByTestId("upload-modal-submit").click();
+  await expect(page.getByTestId("upload-modal-done")).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId("upload-modal-done").click();
+  await expect(page.getByTestId("upload-modal")).toBeHidden();
+
+  // Opened again: the notice stays, the question is not asked twice.
+  await page.getByRole("button", { name: "Import syllabus" }).click();
+  await page.getByTestId("upload-modal-file-input").setInputFiles(FIXTURE_PDF);
+  await expect(page.getByTestId("upload-modal-rights")).toBeVisible();
+  await expect(page.getByTestId("upload-modal-rights-confirm")).toHaveCount(0);
+  await expect(page.getByTestId("upload-modal-submit")).toBeEnabled();
+});

@@ -1,7 +1,7 @@
 {
   "category": "syllabus",
-  "confidence": 0.85,
+  "confidence": 0.8,
   "is_syllabus": true,
-  "rationale": "Document lists course assessments (lab reports, quizzes, final) and a weekly module schedule for BIO 201, which matches syllabus content. It is a departmental course-information chapter produced for the course, so it is course material.",
+  "rationale": "Document is a department handbook section describing BIO 201 course information, with a required textbook, assessment components, and a weekly topic schedule. Written by the department rather than a student, so it is course material.",
   "shareability": "course_material"
 }

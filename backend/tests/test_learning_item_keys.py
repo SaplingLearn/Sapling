@@ -1106,7 +1106,7 @@ def backfill(monkeypatch):
     monkeypatch.setattr(module, "_project_ref", lambda: "proj-a")
     monkeypatch.setattr(module, "course_concept_names", lambda course: {"learning rate": "Learning Rate"})
     monkeypatch.setattr(
-        module, "key_check_passages", lambda rows, names: {"learning rate": [dict(_CHUNK)]}
+        module, "key_check_passages", lambda rows, names, course_id=None: {"learning rate": [dict(_CHUNK)]}
     )
     yield module
     sys.modules.pop("scripts.backfill_check_item_keys", None)
@@ -1245,7 +1245,7 @@ class TestBackfill:
         assert "unchecked (unavailable): 4" in capsys.readouterr().out
 
     def test_an_item_with_no_source_passage_is_never_solved_blind(self, backfill, monkeypatch, capsys):
-        monkeypatch.setattr(backfill, "key_check_passages", lambda rows, names: {})
+        monkeypatch.setattr(backfill, "key_check_passages", lambda rows, names, course_id=None: {})
         code, rec, calls = _run_backfill(backfill, monkeypatch, ["--apply", "--project", "proj-a"])
         assert code == 1 and calls == [] and rec.writes == []
         assert "unchecked (no_passages): 4" in capsys.readouterr().out

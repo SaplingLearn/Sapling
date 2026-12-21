@@ -14,29 +14,26 @@ import {
   cardsOfCourse,
   conceptMarks,
   courseLabel,
-  dueThisWeek,
   examTabs,
   capRoadmap,
   prerequisitesOf,
-  recentActivity,
   roadmapColumns,
-  upcomingOf,
   type FlashcardRow,
 } from "./hubModel";
+import { sidebarGroups } from "./sidebarModel";
 import type { StudyNext } from "@/lib/studyApi";
 import { CONCEPTS_SHOWN } from "@/lib/conceptCap";
 import {
   categoriesFromChecklist,
   conceptsForCourse,
-  dueReviewsFromNext,
-  dueReviewsQuizHref,
   examQueue,
   examQueueFromNext,
   examScope,
-  quickReviews,
   readiness,
   readinessBand,
+  readyCount,
 } from "./studyModel";
+import type { PlannedConcept } from "@/lib/quiz/types";
 import type { HubState } from "./useHubState";
 import type { StudyGraph, StudyRecords } from "./useStudyData";
 
@@ -54,18 +51,17 @@ export function useHubView(input: {
   today: Date;
   /**
    * W8.3: learner-next buckets. `null` = not read yet or the read failed →
-   * graph-tier Focus / Quick Reviews.
+   * the graph-tier queue for "Do this next".
    */
   learnerNext?: StudyNext | null;
 }) {
   const { course, graph, cards, records, outline, links, outlineReady, st, today, learnerNext = null } = input;
-  const { assignments, attempts, quizSessions, guides } = records;
+  const { assignments } = records;
   const cid = course.course_id;
   const label = courseLabel(course);
 
-  // Dated work: the bell lists what is ahead, the tabs are the exams and quizzes.
+  // Dated work: the sidebar lists it, and an exam or quiz can be selected there.
   const list = React.useMemo(() => assessmentsForCourse(assignments, cid), [assignments, cid]);
-  const upcoming = React.useMemo(() => upcomingOf(list, today), [list, today]);
   const { exams, exam } = React.useMemo(() => examTabs(list, st.exam), [list, st.exam]);
 
   // Concepts, in the outline's categories when it has some.
@@ -75,8 +71,8 @@ export function useHubView(input: {
   );
   const byId = React.useMemo(() => new Map(topics.map(t => [t.id, t])), [topics]);
 
-  // What the selected exam covers. The readiness band, the roadmap and Up
-  // Next all follow it; with nothing linked they are the whole course's.
+  // What the selected exam covers. The readiness figure, the concept list and
+  // Up Next all follow it; with nothing linked they are the whole course's.
   // Until the outline is the selected course's, what the exam covers is not
   // known: the band names the exam over no figure yet, and Up Next waits,
   // rather than showing the whole course's figure with "No topics are linked
@@ -101,43 +97,33 @@ export function useHubView(input: {
     return scopePending ? { ...full, concepts: [], note: null } : full;
   }, [scopePending, topics, links, exam, label, today]);
 
-  // Reviews are picked over the whole course, whichever exam is selected.
-  // With learner-next on, Quick Reviews is the FSRS-due set (same as quiz plan).
-  const reviews = React.useMemo(() => {
-    if (learnerNext) {
-      return dueReviewsFromNext(topics, learnerNext.due.map(c => c.node_id), today);
-    }
-    return quickReviews(topics, today);
-  }, [topics, today, learnerNext]);
-  // W8.3b: Quiz CTA only when Due Reviews is the FSRS-due set (flag-on).
-  const reviewsQuizHref = React.useMemo(() => {
-    if (!learnerNext) return null;
-    return dueReviewsQuizHref(cid, reviews.map(x => x.t.id));
-  }, [learnerNext, cid, reviews]);
-  const recent = React.useMemo(
-    () => recentActivity({ attempts, sessions: quizSessions, cards, guides, topics, course, today }),
-    [attempts, quizSessions, cards, guides, topics, course, today],
+  // The sidebar's rows: each exam's own readiness, once the outline says what it covers.
+  const sidebar = React.useMemo(
+    () => sidebarGroups({ list, topics, links, linksReady: outlineReady, today }),
+    [list, topics, links, outlineReady, today],
   );
   const cardCount = React.useMemo(() => cardCounts(cardsOfCourse(cards, cid)), [cards, cid]);
   const roadmapMarks = { ...marks, lvl: st.lvl, covered: scope?.ids };
-  // The roadmap shows up to CONCEPTS_SHOWN concepts and says so (lib/conceptCap.ts).
+  // The concept list shows up to CONCEPTS_SHOWN concepts and says so (lib/conceptCap.ts).
   const cap = capRoadmap(topics, roadmapMarks, st.allConcepts);
 
   return {
-    label, list, upcoming, soon: dueThisWeek(upcoming, today), exams, exam,
+    label, list, exams, exam, sidebar,
     topics, byId, ...marks, scope, scopePending,
     // The exam Up Next has run out of: its queue is the rest of the course's.
     masteredExam: upNext.fallback && scope ? scope.title : null,
     focusPrereqs: prerequisitesOf(marks.focus, byId),
-    band, ready: readiness(band.concepts),
+    band, ready: readiness(band.concepts), count: readyCount(band.concepts),
+    /** Learner-next's entry for the focus concept (its reason), when it names it. */
+    planned: plannedFor(learnerNext, marks.focus?.id ?? null),
     cardCount,
     columns: roadmapColumns(topics, roadmapMarks, cid, st.openCols, cap.visible),
-    roadmapCap: { total: cap.total, shown: cap.shown, expanded: st.allConcepts, capable: cap.hidden > 0 || (st.allConcepts && cap.total > CONCEPTS_SHOWN) },
-    reviews,
-    /** True when Quick Reviews is the FSRS-due set from learner-next. */
-    reviewsFsrsDue: learnerNext != null,
-    /** W8.3b: Quiz deep link for Due Reviews; null while unread / empty. */
-    reviewsQuizHref,
-    recent,
+    listCap: { total: cap.total, shown: cap.shown, mastered: cap.mastered, expanded: st.allConcepts, capable: cap.hidden > 0 || (st.allConcepts && cap.total > CONCEPTS_SHOWN) },
   };
+}
+
+/** Learner-next's entry for one concept, from whichever bucket names it. */
+function plannedFor(next: StudyNext | null, id: string | null): PlannedConcept | null {
+  if (!next || !id) return null;
+  return [...next.due, ...next.misconceptions, ...next.ready].find(c => c.node_id === id) ?? null;
 }

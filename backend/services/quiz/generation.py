@@ -6,7 +6,7 @@ Quiz generation: the agent run (`_quiz_via_agent`), its error contract
 handler body.
 
 Function bodies are verbatim from the route; names (leading
-underscores included) are unchanged, and routes/quiz.py re-exports them.
+underscores included) are unchanged.
 """
 import asyncio
 import logging
@@ -624,6 +624,10 @@ class _QuestionCollector:
             # a catalog-only course record every question as ungrounded.
             "rag_grounded": material.rag_grounded,
             "catalog": material.has_catalog,
+            # Trov #175: what the keys were written from. Only course
+            # material (or the catalog) counts toward mastery; submit's
+            # `_lint_gate` reads this and keeps the rest as practice.
+            "key_source": material.key_source,
         }
 
     def absorb(self, quiz: Quiz, model: str) -> None:

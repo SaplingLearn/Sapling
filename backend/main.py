@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Route
 
 from config import APP_ENV, FRONTEND_URL, MAX_AVATAR_SIZE, PORT, STORAGE_BUCKET, validate_config
 from services.cors_origins import allowed_origins as cors_allowed_origins
@@ -39,12 +40,14 @@ from routes import promo_card
 from routes.profile import router as profile_router
 from routes.tutor_artifacts import router as tutor_artifacts_router
 from routes.auth_handoff import router as auth_handoff_router
+from routes.auth_local_seed import router as auth_local_seed_router
 from routes.auth_passkeys import router as auth_passkeys_router
 from routes.admin_flags import router as admin_flags_router
 from routes.flags import router as flags_router
 from routes.admin import router as admin_router
 from routes.admin_analytics import router as admin_analytics_router
 from routes.admin_documents import router as admin_documents_router
+from routes.document_originals import router as document_originals_router
 from routes.admin_check_items import router as admin_check_items_router
 from routes.admin_jobs import router as admin_jobs_router
 from routes.admin_passkeys import router as admin_passkeys_router
@@ -61,10 +64,14 @@ from routes.journal import router as journal_router
 from routes.internal_metrics import router as internal_metrics_router
 from routes.topic_checklist import router as topic_checklist_router
 from routes.study import router as study_router
+from routes.mcp import router as mcp_router
+from routes.mcp_oauth import router as mcp_oauth_router
+from routes.mcp_server import McpEndpoint
 from services import ai_budget
 from services.quiz import config as quiz_config, errors as quiz_errors
 from services.feature_flags import nav_feature_gate, nav_feature_path_gate
 from services.llm_budget import LLMBudgetExceeded
+from services.documents.errors import OriginalBlocked
 from db.scope import (
     ScopeUnavailable,
     ScopedAccessDenied,
@@ -551,6 +558,23 @@ async def llm_budget_exceeded_handler(request: Request, exc: LLMBudgetExceeded):
     return JSONResponse(status_code=exc.status_code, content=content, headers=headers)
 
 
+# #1087: an upload of bytes on the takedown blocklist (document_blob_blocks),
+# raised before anything is stored or extracted, by either upload route
+# (services/documents/intake.py). 451 Unavailable For Legal Reasons.
+class _CodedHTTPException(StarletteHTTPException):
+    """An HTTP answer with a typed `error.code` in its body (error_content)."""
+
+    def __init__(self, status_code: int, detail: str, code: str):
+        super().__init__(status_code=status_code, detail=detail)
+        self.code = code
+
+
+@app.exception_handler(OriginalBlocked)
+async def original_blocked_handler(request: Request, exc: OriginalBlocked):
+    return await http_exception_handler(
+        request, _CodedHTTPException(OriginalBlocked.STATUS, exc.detail, OriginalBlocked.CODE))
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     logging.getLogger("main").exception("Unhandled exception")
@@ -634,14 +658,18 @@ app.include_router(extract.router,     prefix="/api/extract")
 # Auth: user-scoped except the endpoints routes/auth.py marks service itself
 # (the OAuth callback's user upserts, POST /test-login — every Playwright
 # journey signs in through it — /pending/* and /logout). GET /me, /local-seed
-# and /realtime-token run as the student under `enforce`.
+# (routes/auth_local_seed.py) and /realtime-token run as the student under `enforce`.
 app.include_router(auth.router,        prefix="/api/auth")
+# The developer's LOCAL sample data (404 on any other backend): user-scoped too.
+app.include_router(auth_local_seed_router, prefix="/api/auth")
 # sec2 M2: the BFF's single-use OAuth handoff exchange (server to server, no session).
 app.include_router(auth_handoff_router, prefix="/api/auth", dependencies=_SVC)
 # Admin passkeys (the admin step-up itself): outside /api/admin, each handler
 # checks the admin role; admin_passkeys / admin_passkey_challenges are service-only.
 app.include_router(auth_passkeys_router, prefix="/api/auth/passkeys", dependencies=_SVC)
 app.include_router(documents.router,   prefix="/api/documents")
+# #1087: a student's own uploaded original (documents.py is at its line cap).
+app.include_router(document_originals_router, prefix="/api/documents")
 app.include_router(flashcards.router,  prefix="/api/flashcards", dependencies=nav_feature_gate("/api/flashcards"))
 app.include_router(study_guide.router, prefix="/api/study-guide", dependencies=nav_feature_gate("/api/study-guide"))
 app.include_router(study_router,       prefix="/api/study", dependencies=nav_feature_gate("/api/study"))
@@ -689,6 +717,19 @@ app.include_router(internal_metrics_router, prefix="/api/internal", dependencies
 # Server-to-server account copy between staging and prod; own bearer token
 # (ACCOUNT_SYNC_INBOUND_TOKEN, unset -> 404), never auth_guard.
 app.include_router(internal_account_sync_router, prefix="/api/internal/account-sync", dependencies=_SVC)
+# Sapling MCP (Trov #163/#164, services/mcp/; all 404 while `mcp_connect` is
+# off). /api/mcp: the session routes (Settings' connection card, the OAuth
+# authorization endpoint and the consent page's read/decision), user-scoped;
+# the mcp_* tables are service-only and services/mcp/store.py runs as service.
+app.include_router(mcp_router,         prefix="/api/mcp")
+# The public OAuth server Claude calls (discovery, registration, token): no
+# session; mcp_* are service-only.
+app.include_router(mcp_oauth_router, prefix="", dependencies=_SVC)
+# The MCP server itself: bearer MCP tokens only (never a session cookie), the
+# tools run as the student (services/mcp/gate.py stamps db_user_scope enforce).
+app.router.routes.append(
+    Route("/mcp", endpoint=McpEndpoint(), methods=["GET", "POST", "DELETE"], include_in_schema=False)
+)
 
 
 @app.get("/api/health")

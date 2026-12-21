@@ -66,7 +66,7 @@ export const STRIP_GUIDE: GuideDetail = {
   created_at: GUIDE_READ_ON.toISOString(),
   saved_at: null,
   new_materials: 0,
-  bars: SECTIONS.map(({ title, tier, weight }) => ({ title, tier, weight })),
+  bars: SECTIONS.map(({ title, tier, weight }) => ({ title, tier, weight, read: false })),
   counts: { sections: SECTIONS.length, blocks: 4, practice: 2, minutes: 35 },
   content: {
     title: TITLE,

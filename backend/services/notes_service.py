@@ -32,8 +32,26 @@ from services.encryption import (
 
 _SELECT_COLS = (
     "id,user_id,offering_id,title,body,tags,"
-    "last_summary,last_summary_at,created_at,updated_at"
+    "last_summary,last_summary_at,created_at,updated_at,"
+    # Sapling MCP provenance (20261212223706): 'app' | 'mcp', and an MCP
+    # note's review state ('pending' | 'kept'), for the "From Claude" UI.
+    "source,review_state"
 )
+
+
+#: Note bounds (the notetaker's inputs carry the same maxLength; the routes'
+#: and the MCP tools' bodies are validated against them). A note body is
+#: plain text; 200k characters is a ~100-page set of lecture notes.
+NOTE_TITLE_MAX = 300
+NOTE_BODY_MAX = 200_000
+NOTE_TAG_MAX = 64
+NOTE_TAGS_MAX = 50
+
+#: The provenance columns a caller stamps on a new note, all three
+#: (20261212223706_mcp_connect.sql). Only the MCP tools pass them, as the
+#: service role: under a student's token trg_notes_mcp_provenance stores
+#: every insert as the app's.
+PROVENANCE_COLUMNS = frozenset({"source", "mcp_connection_id", "review_state"})
 
 
 def _now_iso() -> str:
@@ -56,7 +74,13 @@ async def create_note(
     title: str = "",
     body: str = "",
     tags: list[str] | None = None,
+    *,
+    provenance: dict[str, Any] | None = None,
 ) -> dict:
+    """Insert one note. ``provenance``: the Sapling MCP's stamp (keys of
+    PROVENANCE_COLUMNS only), written by its caller as the service role."""
+    if provenance is not None and set(provenance) != PROVENANCE_COLUMNS:
+        raise ValueError(f"provenance names exactly {sorted(PROVENANCE_COLUMNS)}")
     note_id = str(uuid.uuid4())
     now = _now_iso()
     row = {
@@ -69,6 +93,10 @@ async def create_note(
         "created_at": now,
         "updated_at": now,
     }
+    if provenance:
+        row["source"] = provenance["source"]
+        row["mcp_connection_id"] = provenance["mcp_connection_id"]
+        row["review_state"] = provenance["review_state"]
 
     def _insert() -> None:
         table("notes").insert(row)
@@ -134,7 +162,12 @@ async def update_note(
     note_id: str,
     user_id: str,
     patch: dict[str, Any],
+    *,
+    connection_id: str | None = None,
 ) -> dict | None:
+    """Patch one of the student's notes; None when there is no such note.
+    ``connection_id`` (the Sapling MCP's update_note) narrows the write to a
+    live note that connection made, so Claude can only edit its own notes."""
     update: dict[str, Any] = {"updated_at": _now_iso()}
     if "title" in patch:
         update["title"] = (encrypt_if_present(patch["title"], bind=bind("notes", "title", note_id))
@@ -146,12 +179,21 @@ async def update_note(
         update["tags"] = list(patch["tags"] or [])
     if "offering_id" in patch:
         update["offering_id"] = patch["offering_id"]
+    filters = {"id": f"eq.{note_id}", "user_id": f"eq.{user_id}"}
+    if connection_id is not None:
+        filters.update({
+            "source": "eq.mcp", "mcp_connection_id": f"eq.{connection_id}",
+            "deleted_at": "is.null",
+        })
+    if "review_state" in patch:
+        # Keep (the Notes page's review bar): only a note Claude made has a
+        # review state, so the write is scoped to one (a CHECK and, under a
+        # student's token, trg_notes_mcp_provenance hold the same rule).
+        update["review_state"] = patch["review_state"]
+        filters["source"] = "eq.mcp"
 
     def _do() -> list[dict]:
-        return table("notes").update(
-            update,
-            filters={"id": f"eq.{note_id}", "user_id": f"eq.{user_id}"},
-        ) or []
+        return table("notes").update(update, filters=filters) or []
 
     rows = await asyncio.to_thread(_do)
     if not rows:

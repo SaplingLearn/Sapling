@@ -39,6 +39,9 @@ export function taglineBox(tagline: HTMLElement | null, copy: HTMLElement, stage
   }];
 }
 
+/** The hero heading's text: the wordmark's name plus what the product is. */
+export const HERO_HEADING = 'Sapling, the AI study companion for college courses';
+
 /** The tagline as it reads once it has typed itself in. */
 export const HERO_TAGLINE = 'Grow Your Knowledge';
 
@@ -100,9 +103,12 @@ export function Wordmark({
   return (
     <h1
       ref={ref}
-      aria-label="Sapling"
       className={cn('my-0 [transition:opacity_700ms_ease_300ms,_transform_700ms_ease_300ms]', risen(on), className)}
     >
+      {/* The page's one heading says what Sapling is, in words: the wordmark
+          is a picture, and "Sapling" alone names other products too. Read by
+          screen readers and search engines; the drawn mark stays decorative. */}
+      <span className="sr-only">{HERO_HEADING}</span>
       <div ref={innerRef}>
         <SaplingWordmark width={700} decorative style={FLUID} />
       </div>

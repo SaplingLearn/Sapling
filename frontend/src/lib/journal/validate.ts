@@ -40,8 +40,8 @@ function isIsoDay(v: unknown): v is string {
 
 /**
  * A site path (`/journal-founding.png`), as the backend allows. No external
- * URLs: ArticleArt renders photos with next/image and next.config.ts has no
- * `images.remotePatterns`.
+ * URLs: photo art and body images render with next/image and next.config.ts
+ * has no `images.remotePatterns`.
  */
 function isPhotoSrc(v: unknown): v is string {
   return typeof v === 'string' && v.startsWith('/') && !v.startsWith('//');
@@ -66,6 +66,12 @@ function parseBlock(raw: unknown): ArticleBlock | null {
   if ((raw.t === 'h2' || raw.t === 'p') && isText(raw.text)) return { t: raw.t, text: raw.text };
   if (raw.t === 'ul' && Array.isArray(raw.items) && raw.items.length > 0 && raw.items.every(isText)) {
     return { t: 'ul', items: [...raw.items] };
+  }
+  if (raw.t === 'img' && isPhotoSrc(raw.src) && isText(raw.alt)) {
+    // A caption is optional; anything but a non-empty string is dropped.
+    return isText(raw.caption)
+      ? { t: 'img', src: raw.src, alt: raw.alt, caption: raw.caption }
+      : { t: 'img', src: raw.src, alt: raw.alt };
   }
   return null;
 }

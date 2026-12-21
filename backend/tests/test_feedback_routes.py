@@ -134,7 +134,7 @@ class TestSubmitIssueReport:
     def test_inserts_with_text_uuid_pk(self):
         from services.encryption import bind, decrypt
         recorded: list = []
-        with patch("routes.feedback.table", side_effect=_factory(recorded)):
+        with patch("services.issue_reports.table", side_effect=_factory(recorded)):
             r = client.post(
                 "/api/issue-reports",
                 json={
@@ -188,7 +188,7 @@ class TestFeedbackAuth:
         from services import auth_guard
 
         recorded: list = []
-        with patch("routes.feedback.table", side_effect=_factory(recorded)), \
+        with patch("services.issue_reports.table", side_effect=_factory(recorded)), \
              patch("routes.feedback.get_session_user_id", auth_guard._real_get_session_user_id), \
              patch.object(auth_guard, "_decode_session", auth_guard._real_decode_session):
             r = client.post(
@@ -217,7 +217,7 @@ class TestFeedbackAuth:
 
     def test_issue_report_attributed_to_session_user_not_body(self):
         recorded: list = []
-        with patch("routes.feedback.table", side_effect=_factory(recorded)), \
+        with patch("services.issue_reports.table", side_effect=_factory(recorded)), \
              patch("routes.feedback.get_session_user_id", return_value="session_user"):
             r = client.post(
                 "/api/issue-reports",
@@ -280,7 +280,7 @@ class TestFeedbackEncryption:
     def test_issue_report_topic_and_description_encrypted(self):
         from services.encryption import bind, decrypt
         recorded: list = []
-        with patch("routes.feedback.table", side_effect=_factory(recorded)):
+        with patch("services.issue_reports.table", side_effect=_factory(recorded)):
             r = client.post(
                 "/api/issue-reports",
                 json={

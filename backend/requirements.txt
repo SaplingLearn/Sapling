@@ -138,3 +138,8 @@ urllib3>=2.8.0,<3
 # not an OTel span export.
 # Upper bound: a PostHog major can change the capture/context API surface.
 posthog>=7.0,<8
+
+# The MCP server for Claude connectors (routes/mcp_server.py, services/mcp/,
+# Trov #163/#164): the official Python SDK, streamable HTTP. Pinned exactly: a
+# minor can change the transport or the server API under the /mcp mount.
+mcp==2.3.0

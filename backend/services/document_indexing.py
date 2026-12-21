@@ -14,8 +14,8 @@ transition; no caller writes that column.
 
 Durability comes from the status column, not DBOS. ADR 0011 keeps
 DBOS_ENABLED off in every deployed environment, so a DBOS workflow would buy
-nothing in production. See docs/superpowers/specs/2026-09-21-durable-document-
-indexing-design.md for the state machine.
+nothing in production. The states are the constants below (PENDING ... EXHAUSTED);
+the columns are 20260921063714_document_index_status.sql's.
 """
 from __future__ import annotations
 
@@ -35,8 +35,10 @@ from services.chunk_visibility import (
     decide_visibility,
     record_sources,
     withdraw_document_chunks,
+    withdraw_moved_document_chunks,
 )
 from services.chunker import chunk_for_category
+from services.custom_courses import PARTITION_COLUMNS, chunk_partition
 from services import jobs
 from services.encryption import bind, decrypt, decrypt_if_present
 from services.events_service import log_event
@@ -87,7 +89,8 @@ _BACKOFF_SECONDS = (1, 4)
 #: visible on the admin list and the sweeper never claims them again.
 _NO_TEXT = "no_extracted_text"
 _NO_CHUNKS = "no_chunks"
-_NO_COURSE = "no_course"
+NO_COURSE = "no_course"  # public: a move re-files such a row (services/documents/library.py)
+_NO_COURSE = NO_COURSE
 TERMINAL_ERRORS = frozenset({_NO_TEXT, _NO_CHUNKS, _NO_COURSE})
 
 #: Spec §13 A128: the attempt found the embeddings breaker already open, so it
@@ -95,7 +98,10 @@ TERMINAL_ERRORS = frozenset({_NO_TEXT, _NO_CHUNKS, _NO_COURSE})
 #: row is put back as the attempt found it (no attempt spent, nothing
 #: terminal) and the sweeper re-drives it once the breaker closes. An attempt
 #: whose OWN calls failed and opened the breaker is spent as usual — so a
-#: document whose content makes the service fail still runs out of attempts.
+#: document whose content makes the service fail still runs out of attempts,
+#: UNLESS the failure was an outage of the account (auth or billing, Trov #162:
+#: a 402 from depleted Gemini Prepay credits). That says nothing about the
+#: document, so it defers the same way, the half-open trial's failure included.
 EMBEDDINGS_UNAVAILABLE = "embeddings_unavailable"
 
 
@@ -183,8 +189,18 @@ def index_document(
     # delete path withdrew what was there (#758). The sources this attempt
     # wrote are already in the ledger, so whichever of the two runs second
     # sees the other's effect — the same ordering argument as rag_service's
-    # post-index consent reconcile. A deferred attempt wrote nothing.
-    if outcome.status != SKIPPED and not deferred and _deleted_since_load(doc_id):
+    # post-index consent reconcile. A deferred attempt wrote nothing, unless an
+    # account outage (Trov #162) stopped it after some batches had landed.
+    wrote = not deferred or outcome.chunk_count > 0
+    gone = (outcome.status != SKIPPED and wrote
+            and _deleted_since_load(doc_id, row.get("offering_id")))
+    if gone == MOVED:
+        # A move while this attempt indexed: it wrote to the course the
+        # document LEFT. Fence those writes — withdraw that partition only
+        # (the new course's index may be writing its own meanwhile).
+        logger.info("[RAG] doc %s moved while it indexed — withdrawing the old course's chunks", doc_id)
+        _withdraw_moved(doc_id, row["user_id"], row.get("offering_id"))
+    elif gone:
         logger.info(
             "[RAG] doc %s was deleted while it indexed — withdrawing its chunks",
             doc_id,
@@ -232,6 +248,17 @@ def index_document(
 DOCUMENT_INDEX_JOB = "document.index"
 
 
+#: A document back in the indexing queue: ``pending``, a fresh attempt
+#: budget, no lease, no error (`requeue_document`; a course move writes the
+#: same with the move, services/documents/library.py).
+REQUEUE_COLUMNS = {
+    "index_status": PENDING,
+    "index_attempts": 0,
+    "index_leased_at": None,
+    "index_error": None,
+}
+
+
 @runs_as_service  # #115: index_* are this module's columns, not granted to `authenticated`
 async def requeue_document(doc_id: str, user_id: str) -> None:
     """Put one of ``user_id``'s documents back in the indexing queue:
@@ -242,12 +269,7 @@ async def requeue_document(doc_id: str, user_id: str) -> None:
     student owns the row; the ``user_id`` filter keeps this to that row anyway.
     """
     await table("documents").aupdate(
-        {
-            "index_status": PENDING,
-            "index_attempts": 0,
-            "index_leased_at": None,
-            "index_error": None,
-        },
+        dict(REQUEUE_COLUMNS),
         filters={"id": f"eq.{doc_id}", "user_id": f"eq.{user_id}"},
         prefer_return_minimal=True,
     )
@@ -323,29 +345,76 @@ def _load(doc_id: str) -> dict | None:
     return rows[0] if rows else None
 
 
-def _deleted_since_load(doc_id: str) -> bool:
-    """Whether the row is gone or soft-deleted now. A failed read says no:
-    retrieval refuses chunks whose every source is deleted anyway."""
+def _deleted_since_load(doc_id: str, offering_id: str | None = None) -> bool | str:
+    """Whether the row is gone or soft-deleted now: True. Or, when the row is
+    live but filed under another course than ``offering_id`` (a move while
+    this attempt indexed, services/documents/library.py): MOVED. Else False.
+    A failed read says False: retrieval refuses chunks whose every source is
+    deleted anyway, and the move withdraws the old partition again after its
+    own write."""
     try:
         rows = table(_TABLE).select(
-            "deleted_at", filters={"id": f"eq.{doc_id}"}, limit=1,
+            "deleted_at,offering_id", filters={"id": f"eq.{doc_id}"}, limit=1,
         )
     except Exception:
         logger.warning("[RAG] could not re-check doc %s for deletion", doc_id,
                        exc_info=True)
         return False
-    return not rows or rows[0].get("deleted_at") is not None
+    if not rows or rows[0].get("deleted_at") is not None:
+        return True
+    if "offering_id" in rows[0] and rows[0].get("offering_id") != offering_id:
+        return MOVED
+    return False
 
 
-def _course_code(offering_id: str | None) -> str | None:
-    """The BU course code chunks are partitioned by, via the offering."""
+#: `_deleted_since_load`'s answer for a document moved while it indexed.
+MOVED = "moved"
+
+
+def _withdraw_moved(doc_id: str, user_id: str, offering_id: str | None) -> None:
+    """The moved document's chunks in the partition of ``offering_id`` (the
+    course it left), when that is not the partition it is in now (the same
+    rule as the move's, `library._refile_plan`). Never raises: logged; the move re-withdraws after its
+    write, and a later index of the document repeats this fence."""
+    try:
+        old = _course_partition(offering_id)
+        if not old[0] or old == _course_partition(_current_offering(doc_id)):
+            # The same partition (another term of the course, or a course
+            # sharing its code): the chunks are where the document is now.
+            return
+        withdraw_moved_document_chunks(doc_id, user_id, old[0])
+    except Exception:
+        logger.error("[RAG] withdrawing moved doc %s's old chunks FAILED", doc_id, exc_info=True)
+
+
+def _current_offering(doc_id: str) -> str | None:
+    """The document's offering now (raises on a failed read)."""
+    rows = table(_TABLE).select("offering_id", filters={"id": f"eq.{doc_id}"}, limit=1) or []
+    return rows[0].get("offering_id") if rows else None
+
+
+def partition_for_offering(offering_id: str | None) -> tuple[str | None, bool]:
+    """(the chunk partition a document filed under ``offering_id`` indexes
+    into, whether that course is a student's typed one): what decides whether
+    moving a document between courses needs its chunks moved too
+    (services/documents/library.py)."""
+    return _course_partition(offering_id)
+
+
+def _course_partition(offering_id: str | None) -> tuple[str | None, bool]:
+    """(the partition chunks are indexed under, whether the course is a
+    student's owned one), via the offering. The partition is
+    `custom_courses.chunk_partition`'s: the course code, or ``custom:<id>``
+    for an owned course; the course id when a catalog row has no code."""
     course_id = offering_course_id(offering_id) if offering_id else None
     if not course_id:
-        return None
+        return None, False
     rows = table("courses").select(
-        "course_code", filters={"id": f"eq.{course_id}"}, limit=1,
+        PARTITION_COLUMNS, filters={"id": f"eq.{course_id}"}, limit=1,
     )
-    return (rows[0].get("course_code") or course_id) if rows else course_id
+    if not rows:
+        return course_id, False
+    return (chunk_partition(rows[0]) or course_id), bool(rows[0].get("owner_user_id"))
 
 
 # ── the claim ───────────────────────────────────────────────────────────────
@@ -415,6 +484,8 @@ class _Prepared(NamedTuple):
     category: str
     chunks: list[str]
     course_code: str
+    #: A student's owned course (services/custom_courses.py): always private.
+    owned: bool = False
 
 
 def _prepared(row: dict) -> _Prepared | IndexOutcome:
@@ -445,10 +516,10 @@ def _prepared(row: dict) -> _Prepared | IndexOutcome:
     if not chunks:
         return IndexOutcome(FAILED, error=_NO_CHUNKS)
 
-    course_code = _course_code(row.get("offering_id"))
+    course_code, owned = _course_partition(row.get("offering_id"))
     if course_code is None:
         return IndexOutcome(FAILED, error=_NO_COURSE)
-    return _Prepared(text, category, chunks, course_code)
+    return _Prepared(text, category, chunks, course_code, owned)
 
 
 def _run(row: dict) -> IndexOutcome:
@@ -456,7 +527,7 @@ def _run(row: dict) -> IndexOutcome:
     prepared = _prepared(row)
     if isinstance(prepared, IndexOutcome):
         return prepared
-    text, category, chunks, course_code = prepared
+    text, category, chunks, course_code, owned = prepared
 
     user_id = row["user_id"]
     # Reproduced from what was stored, never re-decided: re-running the
@@ -476,6 +547,11 @@ def _run(row: dict) -> IndexOutcome:
         shareability=row.get("shareability"),
         confidence=row.get("shareability_confidence"),
         screen=screen_from_stored(row.get("share_block_reason"), text),
+        private_course=owned,
+        # Provenance (grounding audit F6): `_load` reads `*`, so the row
+        # carries documents.source (20261212223706_mcp_connect.sql). `mcp`
+        # is private.
+        source=row.get("source"),
     )
     if visibility == PRIVATE and _feeds_shared_chunks(doc_id):
         # A re-index that now decides PRIVATE (a share-screen rule added since,
@@ -503,6 +579,11 @@ def _run(row: dict) -> IndexOutcome:
     best, error = tried
 
     landed = best.upserted if best is not None else 0
+    if error == EMBEDDINGS_UNAVAILABLE:
+        # Trov #162: an account outage (auth, billing) stopped the attempt, so it is
+        # deferred like an open breaker, whatever already landed. No relevance
+        # score: its embed call would only be refused.
+        return IndexOutcome(PARTIAL if landed else FAILED, landed, EMBEDDINGS_UNAVAILABLE)
     if landed:
         _observe_course_relevance(
             doc_id, course_code, user_id, category,
@@ -573,6 +654,10 @@ def _index_with_retries(
             # own calls may have opened it), so another try would only be
             # refused: the attempt ends here, spent, and the sweeper re-drives
             # the document once the breaker closes — no sleep, no hot retry.
+            # Trov #162: an account outage (auth, billing) is not the
+            # document's doing, so that attempt is deferred, not spent.
+            if getattr(result, "embedding_outage", False):
+                error = EMBEDDINGS_UNAVAILABLE
             break
     return best, error
 

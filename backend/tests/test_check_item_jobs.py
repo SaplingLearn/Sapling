@@ -472,7 +472,7 @@ def test_the_claim_marks_undrafted_course_material_pending_and_the_loop_says_pre
                  check_items_at="2026-01-01T00:00:00Z"),
             _doc("d8", offering_id="off-other"),              # another course
         ],
-        "check_items": [{"id": "i1", "source_document_ids": ["d2"]}],
+        "check_items": [{"id": "i1", "course_id": "c-1", "source_document_ids": ["d2"]}],
     })
     asked = []
     with patch.object(svc, "table", store), \

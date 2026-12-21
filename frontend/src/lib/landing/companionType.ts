@@ -2,9 +2,8 @@
  * Type for the companion pages (/news, /about, /wiki, /faq, /gallery).
  *
  * These three stacks were declared verbatim in seven page files. They are the
- * paper-palette counterpart to the app shell's warm tokens — see
- * docs/audits/frontend-rhythm-audit.md on why the two systems stay separate — and
- * having seven copies is how a system drifts without anyone editing it.
+ * paper-palette counterpart to the app shell's warm tokens, a separate system
+ * on purpose, and having seven copies is how a system drifts without anyone editing it.
  *
  * It also owns the page box. `PAGE_MAX` is the outer border-box every
  * companion page renders into — CompanionShell applies it, pages no longer

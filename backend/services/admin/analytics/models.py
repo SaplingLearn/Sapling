@@ -2,7 +2,7 @@
 backend/services/admin/analytics/models.py
 
 Response models for ``/api/admin/analytics`` (#118: moved verbatim out of
-``routes/admin_analytics.py``, which re-exports them).
+``routes/admin_analytics.py``, which imports the ones it uses).
 """
 from __future__ import annotations
 

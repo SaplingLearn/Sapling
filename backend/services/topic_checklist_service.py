@@ -17,6 +17,7 @@ from pydantic_ai.usage import RunUsage
 
 from agents._resilience import SINGLE_ATTEMPT_SETTING
 from agents._run import run_agent_sync
+from services.custom_courses import screened_description, screened_label
 from agents.topic_checklist import (
     CHECKLIST_LIMITS, PROMPT_VERSION, TopicOutline, checklist_model_names, normalized_name,
     topic_checklist_agent,
@@ -35,6 +36,7 @@ from services.academics import (
 )
 from services.encryption import bind, decrypt_if_present, decrypt_json, encrypt_json
 from services.exam_proximity import is_assessment
+from services.prompt_safety import neutralize_delimiters, wrap_untrusted
 from services.request_limits import check_rate_limit
 from services import ai_budget, checklist_budget, events_service
 from services.checklist_budget_run import ChecklistDispatches
@@ -104,7 +106,7 @@ def resolve_scope(user_id: str, course_id: str, semester: str | None) -> dict:
         raise HTTPException(404, "Semester not found.")
     # No deleted_at filter: nothing ever soft-deleted a catalog course, and
     # the column is dropped (#771, 20261106055333_state_machines_audit).
-    courses = table("courses").select("id,course_code,course_name,description", filters={
+    courses = table("courses").select("id,course_code,course_name,description,owner_user_id", filters={
         "id": f"eq.{course_id}",
     }, limit=1)
     if not courses:
@@ -250,9 +252,19 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
     acc = _SourceBudget(evidence=evidence)
     add_source = acc.add
 
-    add_source("course-description", "BU course description", course.get("description"))
+    # A course the student typed (services/custom_courses.py) is no BU
+    # course: it has no catalog description or catalog chunks, and its code
+    # may name a BU course it is not.
+    owned = bool(course.get("owner_user_id"))
+    if not owned:
+        add_source("course-description", "BU course description", course.get("description"))
+    else:
+        # What the student wrote about their own course: a source like their
+        # uploads (untrusted data, per the prompt), never labelled catalog.
+        add_source("course-description", "The student's own description of this course",
+                   screened_description(course.get("description")))
     # Catalog RAG uses BU codes, while graph/course rows use abstract IDs.
-    catalogs = table("course_chunks").select("id,chunk_text" if evidence else "id", filters={
+    catalogs = [] if owned else table("course_chunks").select("id,chunk_text" if evidence else "id", filters={
         "course_id": f"eq.{course['course_code']}", "category": "eq.catalog",
     }, order="created_at.desc,id", limit=5)
     for row in catalogs:
@@ -275,7 +287,8 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
         add_source(f"document:{row['id']}", row["file_name"], text)
 
     assessments, assessments_left_out = _assessments(
-        scope, "id,title,due_date,assignment_type,notes" if evidence else "id,title,due_date,assignment_type",
+        scope, "id,title,due_date,assignment_type,notes,origin" if evidence
+        else "id,title,due_date,assignment_type",
     )
     for row in assessments:
         if len(row["title"]) > 256:
@@ -283,7 +296,14 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
             row["title"] = row["title"][:256]
         notes = (decrypt_if_present(row.pop("notes", None), bind=bind("assignments", "notes", row))
                  or "") if evidence else ""
-        add_source(f"assessment:{row['id']}", row["title"], f"{row['title']}\n{notes}")
+        text = f"{row['title']}\n{notes}"
+        if row.pop("origin", None) == "mcp":
+            # A deadline Claude added through the Sapling MCP: its title and
+            # notes are agent text, so they reach the model in the untrusted
+            # envelope (an app row's are the student's own, as before).
+            row["title"] = neutralize_delimiters(row["title"])
+            text = wrap_untrusted(text, source="a deadline Claude saved for the student")
+        add_source(f"assessment:{row['id']}", row["title"], text)
 
     # Tracked graph concepts are evidence for material already processed; scores
     # are excluded from the prompt/hash because they change independently.
@@ -293,7 +313,11 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
     for edge_id, text in relationships:
         add_source(f"relationship:{edge_id}", "Tracked course relationship", text)
     payload = {
-        "course": {"code": course["course_code"], "name": course["course_name"]},
+        "course": {"code": screened_label(course["course_code"], "") if owned else course["course_code"],
+                   "name": screened_label(course["course_name"]) if owned else course["course_name"],
+                   # Only a typed course carries the key (the agent's neutral
+                   # wording), so a catalog course's payload and hash are unchanged.
+                   **({"owned": True} if owned else {})},
         "sources": acc.sources,
         "assessments": [{k: r[k] for k in ("id", "title", "due_date", "assignment_type")} for r in assessments],
         # What a topic's concept_ids may name. In the hash, so a graph that

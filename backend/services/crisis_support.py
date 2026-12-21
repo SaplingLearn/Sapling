@@ -127,6 +127,9 @@ Surface = Literal[
     "flashcard_import_paste",
     "flashcard_import_cloze",
     "flashcard_generate",
+    # /api/graph/{uid}/courses/custom (+ its PATCH): a typed course's code,
+    # name and description, which the tutor and the topic checklist read
+    "course_description",
 ]
 SURFACES: tuple[str, ...] = get_args(Surface)
 

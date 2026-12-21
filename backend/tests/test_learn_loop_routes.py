@@ -386,7 +386,7 @@ def seams():
         ns.save_msg = p("save_message")
         ns.events = p("events_service")
         ns.consume = p("_consume_pending")
-        from routes.learn import _consume_pending_off_loop
+        from services.tutor.pending import _consume_pending_off_loop
         ns.consume_async = p("_consume_pending_off_loop", wraps=_consume_pending_off_loop)
         p("_load_message_history", return_value=[])
         ns.blocks = p("_context_blocks", return_value=["CTX"])
@@ -4571,7 +4571,7 @@ def test_active_loop_chat_observes_only_after_persistence_and_router_cannot_fail
 
 @pytest.mark.parametrize("path", ["/chat", "/chat/stream", "/check/answer", "/check/answer/stream", "/action", "/probe/answer"])
 def test_active_loop_foreign_pending_session_is_404_without_materialization(gate_on, seams, path):
-    from routes.learn import PENDING_SESSIONS
+    from services.tutor_sessions import PENDING_SESSIONS
 
     body = {"session_id": "foreign-pending", "user_id": "u1"}
     if "answer" in path:  # an answer body takes its own fields only (spec §13 A127)

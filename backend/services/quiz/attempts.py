@@ -6,7 +6,7 @@ refusals, the lazy abandon sweep, the attempt insert, and the /answer and
 /abandon handler bodies (#542 D2, #541 C1, #537 G4, #760).
 
 Function bodies are verbatim from the route; names (leading
-underscores included) are unchanged, and routes/quiz.py re-exports them.
+underscores included) are unchanged.
 """
 import logging
 from datetime import datetime, timedelta, timezone

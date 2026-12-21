@@ -1,7 +1,7 @@
 {
   "category": "assignment",
-  "confidence": 0.85,
+  "confidence": 0.93,
   "is_syllabus": false,
-  "rationale": "Titled 'Problem Set 3' with numbered proof prompts and a due date, and no worked answers or grades shown, so it is a blank handout. Blank assignment handouts are course material.",
+  "rationale": "Numbered proof questions with a due date and no answers or grades shown, so it reads as a blank problem set handout written by the course. Blank assignment handouts are course material under the shareability rules.",
   "shareability": "course_material"
 }

@@ -321,8 +321,9 @@ def test_account_op_fails_open_when_the_store_is_down(fake, on):
 
 def test_oauth_nonce_replay_on_another_replica_is_refused(fake, on):
     from routes import auth
+    from services.auth import oauth_state
 
-    auth.clear_consumed_oauth_nonces()
+    oauth_state.clear_consumed_oauth_nonces()
     nonce = "raw-nonce-value"
     key = pg_lease.hashed_key("oauth_nonce", nonce)
     fake.rows[key] = ("replica-b", time.monotonic() + 600)
@@ -336,8 +337,9 @@ def test_oauth_nonce_replay_on_another_replica_is_refused(fake, on):
 
 def test_oauth_nonce_flag_off_is_the_in_process_set(fake):
     from routes import auth
+    from services.auth import oauth_state
 
-    auth.clear_consumed_oauth_nonces()
+    oauth_state.clear_consumed_oauth_nonces()
     assert auth._consume_oauth_nonce("n1") is True
     assert auth._consume_oauth_nonce("n1") is False
     assert fake.calls == []

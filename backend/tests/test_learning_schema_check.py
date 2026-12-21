@@ -43,7 +43,7 @@ def test_a_missing_table_or_column_is_one_error_and_never_blocks_boot(caplog):
     errors = {"learning_prequestions": _PgError("PGRST205"), "node_mastery_events": _PgError("42703")}
     with patch.object(check, "table", side_effect=_tables(errors)), caplog.at_level(logging.WARNING):
         missing = check.check_learning_schema()
-    assert missing == ["learning_prequestions", "node_mastery_events(id,multi_concept)"]
+    assert missing == ["learning_prequestions", "node_mastery_events(id,multi_concept,surface_type,part_index)"]
     (record,) = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert "learning_prequestions" in record.getMessage() and "db.migrate" in record.getMessage()
 

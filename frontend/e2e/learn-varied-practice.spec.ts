@@ -188,7 +188,11 @@ test("a proficient student is posed the combination once and its answer is a par
     apex_node: string;
     combo_hashes: string[];
   };
-  const P = await learningParams(["WEIGHT_MULTI_CONCEPT", "LOOP_CHECKS_PER_CONCEPT"]);
+  const P = await learningParams([
+    "WEIGHT_MULTI_CONCEPT",
+    "WEIGHT_SAME_SITTING",
+    "LOOP_CHECKS_PER_CONCEPT",
+  ]);
   const context = await loopContext(browser);
   try {
     // the prerequisite's checks, then the apex's first: single-concept items
@@ -219,7 +223,14 @@ test("a proficient student is posed the combination once and its answer is a par
     expect(rows).toHaveLength(1);
     expect(rows[0].node_id).toBe(seeded.apex_node);
     expect(rows[0].correct).toBe(true);
-    expect(rows[0].weight).toBeCloseTo(Number(P.WEIGHT_MULTI_CONCEPT), 12);
+    // A141's partial observation, and (spec §13 A157, owner decision
+    // 2026-12-08) the apex's SECOND graded answer in this sitting: its first
+    // single check was answered minutes ago, so the same-sitting factor
+    // multiplies in too (learning/evidence.py::weight_factors composes them).
+    expect(rows[0].weight).toBeCloseTo(
+      Number(P.WEIGHT_MULTI_CONCEPT) * Number(P.WEIGHT_SAME_SITTING),
+      12,
+    );
     // the journal says a combination graded the row (its own item row may go later)
     expect(rows[0].multi_concept).toBe(true);
     const singles = (await queryRaw(

@@ -15,7 +15,7 @@ import { SAPLING_WORDMARK_SRC } from "@/components/SaplingWordmark";
 import { Button } from "@/components/ui";
 import { OnboardingGraph } from "./OnboardingGraph";
 import { CONNECTIONS, SCREENS, chaptersOf, type ConnKey, type ScreenId } from "./flow";
-import type { Draft } from "./draft";
+import { withSchool, type Draft } from "./draft";
 import type { Stage } from "./useStage";
 import {
   BirthdayScreen, ConnectScreen, FeaturesScreen, NameScreen, SchoolScreen, TourScreen, type Dob,
@@ -27,6 +27,7 @@ import { LegalStep } from "./LegalStep";
 import { ConsentSheet } from "./ConsentSheet";
 import { Actions, IntroMoment, KeyHints, OutroMoment, Progress, TopBar, Whiteout } from "./chrome";
 import { uiScale } from "./uiScale";
+import { useCompact } from "./useCompact";
 import "./onboarding.css";
 
 const PRIMARY_LABEL: Partial<Record<ScreenId, string>> = { features: "Read the terms", connect: "Finish" };
@@ -39,8 +40,8 @@ function NoticeText({ kind }: { kind: NoticeKind }) {
   if (kind === "courses") {
     return (
       <>
-        None of the courses you picked are in the catalog any more. Search again, or choose
-        &ldquo;My courses aren&apos;t listed&rdquo;.
+        None of the courses you picked are in the catalog any more. Search again, add them
+        yourself, or choose &ldquo;I&apos;ll add them later&rdquo;.
       </>
     );
   }
@@ -118,7 +119,12 @@ function CurrentScreen({
         />
       );
     case "school":
-      return <SchoolScreen school={d.school} onSchool={v => patch({ school: v })} onSignOut={onSignOut} />;
+      return (
+        <SchoolScreen
+          school={d.school} schoolName={d.schoolName}
+          onSchool={v => patch(withSchool(d, v))} onSchoolName={v => patch({ schoolName: v })}
+        />
+      );
     case "studies":
       return (
         <StudiesStep
@@ -129,6 +135,7 @@ function CurrentScreen({
     case "courses":
       return (
         <CourseStep
+          catalog={d.school !== "other"}
           courses={d.courses}
           later={d.coursesLater}
           notice={noticeHere}
@@ -237,6 +244,7 @@ export function OnboardingFrame({
   }, [guided, screen.ch, draft.done]);
 
   useUiScale(rootRef);
+  const compact = useCompact();
 
   // Each screen's heading takes focus as it arrives (and reads out the notice
   // it names), in a layout effect so nothing typed right after is lost.
@@ -272,6 +280,7 @@ export function OnboardingFrame({
           </div>
         </div>
         <Actions
+          compact={compact}
           label={PRIMARY_LABEL[screen.id] ?? "Next"}
           canNext={canNext}
           canBack={draft.screen > 0}

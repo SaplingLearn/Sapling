@@ -37,8 +37,8 @@ from fastapi.testclient import TestClient
 
 from main import app
 from routes import gradescope as gsr
-from services import gradescope_jobs as gj
-from services import gradescope_service as gs
+from services.gradescope import jobs as gj
+from services.gradescope import client as gs
 from services import jobs, request_limits
 from tests.split_patches import patch_gradescope
 

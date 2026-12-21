@@ -103,7 +103,7 @@ def get_students(user_id: str):
     # via the embedded join and dedup, since one abstract course may have several
     # offerings (per term/section) the user is enrolled in.
     enrollment_rows = table("enrollments").select(
-        "user_id,course_offerings(courses(course_name))",
+        "user_id,course_offerings(courses(course_name,owner_user_id))",
         filters={"user_id": f"in.({','.join(visible_ids)})"},
     ) or []
     courses_by_user: dict = defaultdict(set)
@@ -111,7 +111,8 @@ def get_students(user_id: str):
         offering = e.get("course_offerings") or {}
         course = offering.get("courses") or {} if isinstance(offering, dict) else {}
         course_name = course.get("course_name") if isinstance(course, dict) else None
-        if course_name:
+        # A course the student typed themselves is private to them.
+        if course_name and not course.get("owner_user_id"):
             courses_by_user[e["user_id"]].add(course_name)
 
     students = [

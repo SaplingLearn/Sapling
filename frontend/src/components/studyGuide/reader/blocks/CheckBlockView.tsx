@@ -37,7 +37,9 @@ function Result({ block, answer, moved }: { block: CheckBlock; answer: CheckAnsw
 }
 
 /**
- * A check-yourself question. The first answer counts toward mastery.
+ * A check-yourself question. The first answer counts toward mastery, unless
+ * the guide was written from the student's own notes or work (Trov #176):
+ * then every answer is practice.
  *
  * The pick and its explanation are read off the guide, not kept here: a
  * question that is rewritten under the same id starts unanswered.
@@ -69,7 +71,12 @@ export function CheckBlockView({ block }: { block: CheckBlock }) {
       tone="plum"
       icon={<Icon name="bulb" size={15} />}
       label="Check yourself"
-      actions={<span className={s.counts}>Counts toward mastery</span>}
+      actions={
+        <span className={s.counts} data-testid={`guide-check-counts-${block.id}`}>
+          {/* Trov #176: a guide from the student's own notes is practice. */}
+          {guide.checks_count === false ? "Practice only" : "Counts toward mastery"}
+        </span>
+      }
       regenerable={false}
     >
       <div className={s.body}>

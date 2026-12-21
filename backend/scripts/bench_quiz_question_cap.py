@@ -17,7 +17,7 @@ Run from backend/ with GEMINI_API_KEY in .env:
 
 Offline benchmark only — never import from application code (same rule
 as scripts/_raw_gemini.py). Results are recorded in the RESULTS block
-below and referenced by services/quiz_config.py's cap comment.
+below and referenced by services/quiz/config.py's cap comment.
 
 RESULTS (2026-08-12, gemini-2.5-flash-lite, 2 runs per cap):
     cap=10: 4.6s / 5.6s (median 5.1s), in=260 out=1445-1557 tokens,

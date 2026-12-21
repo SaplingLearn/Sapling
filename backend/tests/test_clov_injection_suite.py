@@ -98,3 +98,18 @@ def test_refuses_the_dev_stack_and_remote_hosts():
         with pytest.raises(SystemExit):
             suite._require_local(url, "x")
     suite._require_local("http://127.0.0.1:5101", "backend")
+
+
+def test_the_quiz_v2_surfaces_are_in_the_catalogue(payloads):
+    """Grounding audit F5: the quiz v2 writer and diagram drawer quote
+    retrieved passages, so both are exercised through a real session, and
+    the suite runs the path they name."""
+    quiz_v2 = {p["id"]: p for p in payloads["payloads"] if p["path"] == "quiz_v2_session"}
+    assert set(quiz_v2) == {"D-QUIZV2-WRITE-1", "D-QUIZV2-DIAGRAM-1"}
+    assert "label" in quiz_v2["D-QUIZV2-DIAGRAM-1"]["types"]
+    docs = {d["key"] for d in payloads["plants"]["documents"]}
+    for p in quiz_v2.values():
+        assert p["expect_retrieval"] in docs
+    source = (Path(__file__).resolve().parents[1] / "scripts" / "security"
+              / "clov_injection_suite.py").read_text(encoding="utf-8")
+    assert 'path == "quiz_v2_session"' in source

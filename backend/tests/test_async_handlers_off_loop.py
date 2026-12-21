@@ -137,7 +137,7 @@ def test_profile_upload_user_avatar(wire, monkeypatch):
 
 
 def test_gradescope_bu_sso(wire):
-    from services import gradescope_service as gs
+    from services.gradescope import client as gs
 
     cookies = {"_gradescope_session": "s", "signed_token": "t"}
     with (

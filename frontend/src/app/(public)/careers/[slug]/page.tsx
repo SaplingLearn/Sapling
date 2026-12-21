@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { pageMetadata } from '@/lib/seo';
 import { JOBS } from '../jobs';
 import ApplyForm from './ApplyForm';
 
@@ -15,11 +16,11 @@ export async function generateMetadata({
   const { slug } = await params;
   const job = JOBS.find(j => j.slug === slug);
   if (!job) return { title: 'Role not found' };
-  return {
+  return pageMetadata({
     title: `${job.title} — Careers`,
     description: `${job.department} · ${job.location} · ${job.type}. ${job.description.slice(0, 155)}…`,
-    alternates: { canonical: `/careers/${job.slug}` },
-  };
+    path: `/careers/${job.slug}`,
+  });
 }
 
 export default async function ApplyPage({ params }: { params: Promise<{ slug: string }> }) {

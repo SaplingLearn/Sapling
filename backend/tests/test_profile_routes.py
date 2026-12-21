@@ -251,7 +251,7 @@ class TestStatsStreakIsEffective:
         t = MagicMock()
         t.select.return_value = [{"streak_count": 8, "last_active_date": "2020-01-01"}]
         with patch_profile_table(return_value=t):
-            from routes.profile import _get_user_stats
+            from services.profile.users import _get_user_stats
             assert _get_user_stats(USER_ID)["streak_count"] == 0
 
 
@@ -530,7 +530,7 @@ class TestUpdateProfile:
         with _mock_self(), patch_profile_table(side_effect=table_side_effect):
             r = client.patch(f"/api/profile/{USER_ID}", json={"website": "https://x.io"})
 
-        from routes.profile import _PROFILE_COLS
+        from services.profile.users import _PROFILE_COLS
 
         assert r.status_code == 200
         # update_profile ensures the row twice (via _get_user_or_404, then
@@ -588,8 +588,10 @@ class TestUpdateSettingsVisibility:
         return table_side_effect, captured
 
     def test_school_tier_is_accepted(self):
+        # for a student with a listed school (one without: tests/test_typed_course_parity.py)
         table_side_effect, captured = self._tables()
-        with _mock_self(), patch_profile_table(side_effect=table_side_effect):
+        with _mock_self(), patch_profile_table(side_effect=table_side_effect), \
+                patch("routes.profile.listed_school", return_value="bu"):
             r = client.patch(
                 f"/api/profile/{USER_ID}/settings", json={"profile_visibility": "school"}
             )
@@ -1308,6 +1310,7 @@ class TestGetUserOr404SelectColumns:
         "user_id", "name", "first_name", "last_name", "username", "avatar_url",
         "bio", "location", "website", "year", "majors", "minors",
         "learning_style", "created_at", "updated_at",
+        "school_name",  # 20261212032606_custom_school_courses
     }
 
     def test_select_columns_all_exist_on_their_table_schema(self):
@@ -1625,7 +1628,7 @@ class TestFeaturedAchievementsStatusFilter:
             return m
 
         with patch_profile_table(side_effect=table_side_effect):
-            from routes.profile import _get_featured_achievements
+            from services.profile.achievements import _get_featured_achievements
             _get_featured_achievements(USER_ID)
 
         assert "achievements!inner(" in captured["cols"]
@@ -1776,6 +1779,7 @@ def test_existing_settings_row_is_not_rewritten_674():
 
 def test_uncontended_create_uses_the_upsert_row_without_a_second_select_674():
     from routes import profile
+    from services.profile.users import _SETTINGS_COLS
 
     fake = _SettingsTable()
     with patch_profile_table(side_effect=lambda name: fake):
@@ -1783,7 +1787,7 @@ def test_uncontended_create_uses_the_upsert_row_without_a_second_select_674():
 
     assert fake.selects == 1
     # The representation is projected to the same columns the SELECT reads.
-    assert fake.upsert_columns == [profile._SETTINGS_COLS]
+    assert fake.upsert_columns == [_SETTINGS_COLS]
 
 
 @pytest.mark.parametrize("helper", ["_get_or_create_settings", "_get_or_create_profile"])
@@ -1876,6 +1880,7 @@ def test_get_or_create_sends_do_nothing_on_the_wire(helper, table_name, cols):
     kwargs; this pins what actually goes out."""
     import db.connection as dbconn
     from routes import profile
+    from services.profile import users as profile_users
 
     def _resp(payload):
         r = MagicMock()
@@ -1894,7 +1899,7 @@ def test_get_or_create_sends_do_nothing_on_the_wire(helper, table_name, cols):
     prefer = call.kwargs["headers"]["Prefer"]
     assert "resolution=ignore-duplicates" in prefer, prefer
     assert "resolution=merge-duplicates" not in prefer, prefer
-    assert call.kwargs["params"] == {"on_conflict": "user_id", "select": getattr(profile, cols)}
+    assert call.kwargs["params"] == {"on_conflict": "user_id", "select": getattr(profile_users, cols)}
     assert call.kwargs["json"] == {"user_id": USER_ID}
 
 

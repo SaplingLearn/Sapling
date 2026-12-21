@@ -14,6 +14,36 @@ from services.profile.users import (
 )
 
 
+#: School-bearing enrollments read; the first one with a school answers.
+_SCHOOL_SCAN_LIMIT = 5
+
+
+#: `detail.code` of the 422 a settings PATCH answers when a student with no
+#: listed school asks for "school" profile visibility (nobody would see it).
+NO_LISTED_SCHOOL = "no_listed_school"
+
+
+def listed_school(user_id: str) -> str | None:
+    """The school id of one of the student's school-bearing (catalog)
+    enrollments (enrollments.offering_id → course_offerings.course_id →
+    courses.school_id), or None. Filtered to school-bearing courses BEFORE
+    the limit (inner embeds), so typed courses can never crowd a catalog
+    enrollment out of the page. A typed school name is not a listed school:
+    nobody shares it, so "school" visibility would show the profile to no one."""
+    enrollments = table("enrollments").select(
+        "course_offerings!inner(courses!inner(school_id))",
+        filters={"user_id": f"eq.{user_id}",
+                 "course_offerings.courses.school_id": "not.is.null"},
+        limit=_SCHOOL_SCAN_LIMIT,
+    ) or []
+    for row in enrollments:
+        offering = row.get("course_offerings") or {}
+        course = (offering.get("courses") or {}) if isinstance(offering, dict) else {}
+        if isinstance(course, dict) and course.get("school_id"):
+            return course["school_id"]
+    return None
+
+
 def public_profile(user_id: str, viewer_id: Optional[str]) -> dict:
     """``user_id``'s profile as ``viewer_id`` (None = anonymous) may see it.
     Raises :class:`UserNotFound` for a missing or deleted account.
@@ -84,21 +114,11 @@ def public_profile(user_id: str, viewer_id: Optional[str]) -> dict:
         })
         return profile
 
-    # Resolve school from user's enrolled courses.
-    # School now lives behind enrollments.offering_id → course_offerings.course_id
-    # → courses.school_id (a FK, currently unpopulated). Read through the join but
-    # tolerate a missing/None school; it surfaces as None until school_id is linked.
-    school = None
-    enrollments = table("enrollments").select(
-        "course_offerings(courses(school_id))",
-        filters={"user_id": f"eq.{user_id}"},
-        limit=1,
-    )
-    if enrollments:
-        offering = enrollments[0].get("course_offerings") or {}
-        course = offering.get("courses") or {} if isinstance(offering, dict) else {}
-        if isinstance(course, dict) and course.get("school_id"):
-            school = course["school_id"]
+    # School: the school of a catalog enrollment; a course the student typed
+    # is schoolless. With none, the school the student typed, if any.
+    school = catalog_school = listed_school(user_id)
+    if school is None:
+        school = (user.get("school_name") or "").strip() or None
 
     profile.update({
         "name": user.get("name", ""),
@@ -112,4 +132,10 @@ def public_profile(user_id: str, viewer_id: Optional[str]) -> dict:
         "featured_achievements": _get_featured_achievements(user_id),
         "stats": _get_user_stats(user_id),
     })
+    if is_owner:
+        # The owner's own typed school, as Settings edits it (None = none).
+        profile["school_name"] = (user.get("school_name") or "").strip() or None
+        # Whether the student is enrolled at a catalog school: what "school"
+        # profile visibility needs (the settings PATCH refuses it otherwise).
+        profile["school_listed"] = catalog_school is not None
     return profile

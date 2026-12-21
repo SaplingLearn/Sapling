@@ -85,7 +85,7 @@ def test_the_question_is_resolved_from_the_owned_attempt_row():
 
 def test_a_question_without_a_stored_hash_gets_the_recomputed_identity():
     from services.quiz_ask import resolve_quiz_ask
-    from services.quiz_identity import wire_question_hash
+    from services.quiz.identity import wire_question_hash
 
     q = {"id": 1, "question": "What is X?", "options": [{"label": "A", "text": "x"}, {"label": "B", "text": "y"}]}
     with patch("services.quiz_ask.table", side_effect=_tables(questions=[q])):
@@ -316,7 +316,8 @@ def test_the_materialised_quiz_ask_row_carries_its_teach_doc_so_chat_is_open():
     """The 409 the E2E cycle hit: the follow-up chat's _teaching_open read a
     document with no phase (probe). The pending loop_state is inserted with the
     row, and a teach document passes the teaching check."""
-    from routes.learn import PENDING_SESSIONS, _consume_pending
+    from services.tutor.pending import _consume_pending
+    from services.tutor_sessions import PENDING_SESSIONS
     from services.loop.state import _require_teaching
     from services.loop.opener import quiz_ask_state
 

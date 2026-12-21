@@ -27,7 +27,7 @@ import config
 import routes.auth as auth_module
 import routes.auth_handoff as handoff_routes
 from services import auth_guard, csrf_origin, session_tokens
-from services.auth import handoff
+from services.auth import handoff, oauth_state
 from tests.split_patches import set_auth_table
 
 SECRET = "sec2-auth-sessions-secret-at-least-32-bytes-long"
@@ -390,7 +390,7 @@ def oauth(monkeypatch):
     monkeypatch.setattr(auth_module, "GOOGLE_CLIENT_ID", "cid")
     monkeypatch.setattr(auth_module, "SESSION_SECRET", SECRET)
     monkeypatch.setattr("services.auth.oauth_state.SESSION_SECRET", SECRET)
-    auth_module.clear_consumed_oauth_nonces()
+    oauth_state.clear_consumed_oauth_nonces()
     flow = MagicMock()
     flow.authorization_url.return_value = ("https://accounts.google.com/o/oauth2/auth?x=1", "s")
     flow.credentials = MagicMock(token="access", refresh_token="refresh", expiry=None)

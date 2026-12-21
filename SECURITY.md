@@ -338,7 +338,7 @@ The guard against a new call site reading ciphertext is not a grep of `routes/`:
 |-----------------------------------|----------|------------------------------------------------------------------|
 | `SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_URL` | backend / frontend | Project base URL. |
 | `APP_ENV`                         | backend  | Defaults to `production` (strict). `local`/`development`/`dev`/`test` relax the `SESSION_SECRET` check; `/api/auth/test-login` exists only under `local`/`test`. |
-| `GOOGLE_AUTH_REDIRECT_URI` / `GOOGLE_REDIRECT_URI` | backend | Pinned OAuth callback URLs (sign-in / Calendar). |
+| `GOOGLE_AUTH_REDIRECT_URI` | backend | Pinned sign-in OAuth callback URL. The Calendar callback is derived as `<FRONTEND_URL>/api/calendar/callback` (`config.GOOGLE_CALENDAR_REDIRECT_URI`). |
 | `FRONTEND_URL`                    | backend  | The CORS origin and OAuth redirect target. |
 | `DEPLOY_ENV`                      | frontend | Derives the backend origin (and the legacy cookie domain the session route deletes). `COOKIE_DOMAIN` is no longer used: the session cookie is host-only (§1.3). |
 | `SAPLING_FLAG_<KEY>`              | backend  | Per-process feature-flag override that beats every stored rule; the incident kill switch. |

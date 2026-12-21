@@ -33,7 +33,9 @@ never drafted; it stays uncovered.
 Loads .env.staging without overriding what is already set, like
 scripts/backfill_document_chunks.py, so run it under
 `dotenv -f .env.<env> run -- ...` for any other environment and check the
-`Project:` line it prints first. Usage is recorded against the system actor
+`Project:` line it prints first. Courses a student typed are skipped (spec
+§13 A172: drafted per owner on their own budget;
+scripts/backfill_owned_course_check_items.py re-queues those). Usage is recorded against the system actor
 (NULL user_id), so it never counts toward a student's budget.
 """
 
@@ -60,6 +62,7 @@ from learning.params import (  # noqa: E402
 )
 from services.academics import course_offering_ids  # noqa: E402
 from services.chunk_visibility import COURSE_MATERIAL  # noqa: E402
+from services.custom_courses import owned_course_ids  # noqa: E402
 from services.check_item_service import (  # noqa: E402
     SOURCE_DOCUMENT_COLUMNS,
     concept_key,
@@ -90,11 +93,18 @@ class _GraphNodesRead:
 
 
 def _courses(args) -> list[str]:
+    """The courses to backfill. A course a student typed is never one (spec
+    §13 A172): it is drafted per owner, on the owner's own budget, from the
+    upload hook and draft on enable — never here, under the system actor."""
     if args.course:
-        return [args.course]
-    ids = {r.get("course_id") for r in page_all(_GraphNodesRead(), "course_id", order="id")}
-    ids.discard(None)
-    return sorted(ids)
+        ids = {args.course}
+    else:
+        ids = {r.get("course_id") for r in page_all(_GraphNodesRead(), "course_id", order="id")}
+        ids.discard(None)
+    owned = owned_course_ids(ids)
+    for course in sorted(owned):
+        print(f"  {course}: a student's own typed course — skipped (A172)")
+    return sorted(ids - owned)
 
 
 def _concept_names(course: str) -> list[str]:
@@ -202,7 +212,7 @@ def main(argv: list[str] | None = None) -> None:
             print(f"  {course}: offerings unknown — skipped")
             continue
         docs = _source_documents(offerings)
-        chunks = [c for d in docs for c in source_chunks(d)]
+        chunks = [c for d in docs for c in source_chunks(d, course)]
         print(
             f"  {course} — {len(names)} concept(s), {len(docs)} course_material "
             f"document(s), {len(chunks)} source chunk(s)"

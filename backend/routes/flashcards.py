@@ -46,20 +46,7 @@ from services.flashcards import (
     suggest_flashcard_set,
     update_flashcard_set,
 )
-from services.flashcards.cards import (  # noqa: F401  (re-export, #118)
-    _FSRS_LIST_COLS,
-    _LEGACY_LIST_COLS,
-    _loop_order,
-    _order_due_rows,
-)
 from services.flashcards.integrity import IntegrityRefused
-from services.flashcards.context import (  # noqa: F401  (re-export, #118)
-    _course_grounding,
-    _get_session_summary,
-)
-from services.flashcards.import_flow import (  # noqa: F401  (re-export, #118)
-    MAX_UPLOAD_BYTES as _MAX_UPLOAD_BYTES,
-)
 
 router = APIRouter()
 

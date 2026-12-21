@@ -2,12 +2,11 @@
 import React from "react";
 
 import { Icon } from "@/components/Icon";
-import { Button } from "@/components/ui";
 import { SearchField } from "@/components/ui/SearchField";
 import { SearchFieldMenu } from "@/components/ui/SearchFieldMenu";
+import { cn } from "@/lib/cn";
 
 import { SORTS, type SortKey } from "./guidesModel";
-import s from "./home.module.css";
 
 export interface GuidesToolbarProps {
   query: string;
@@ -17,17 +16,25 @@ export interface GuidesToolbarProps {
   /** Only the guides saved to the Library are shown. */
   savedOnly: boolean;
   onSavedOnly: (savedOnly: boolean) => void;
-  onNew: () => void;
 }
 
-/** Search (with its sort inside it) and Saved on the left, "New study guide" on the right. */
-export function GuidesToolbar({ query, onQuery, sort, onSort, savedOnly, onSavedOnly, onNew }: GuidesToolbarProps) {
+/** Pressed, the lists keep only the guides saved to the Library. */
+const SAVED = cn(
+  "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border-strong bg-bg-panel px-3",
+  "text-md font-semibold whitespace-nowrap text-text transition-colors duration-(--dur-fast) hover:bg-bg-subtle",
+  "aria-pressed:border-accent-border aria-pressed:bg-accent-soft aria-pressed:text-brand-forest",
+);
+
+/**
+ * The Study guides page's toolbar, on the right of "Your guides": search
+ * (with its sort inside it) and Saved. It filters both lists on the page.
+ */
+export function GuidesToolbar({ query, onQuery, sort, onSort, savedOnly, onSavedOnly }: GuidesToolbarProps) {
   return (
-    <div className={s.toolbar}>
-      {/* Its own row at 720px and narrower (`@max-[721px]` is width < 721); Saved and New share the next. */}
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       <SearchField
-        size="lg"
-        className="flex-[0_1_490px] @max-[721px]/guideshome:basis-full"
+        size="sm"
+        className="w-85 max-w-full flex-initial"
         testid="guides-search"
         placeholder="Search your guides"
         label="Search your study guides"
@@ -36,7 +43,7 @@ export function GuidesToolbar({ query, onQuery, sort, onSort, savedOnly, onSaved
         trailing={
           <SearchFieldMenu
             label="Sort"
-            size="lg"
+            size="sm"
             testid="guides-sort"
             value={sort}
             options={SORTS.map(o => ({ value: o.key, label: o.label }))}
@@ -46,18 +53,15 @@ export function GuidesToolbar({ query, onQuery, sort, onSort, savedOnly, onSaved
       />
       <button
         type="button"
-        className={`btn ${s.savedOnly}`}
+        className={SAVED}
         data-testid="guides-saved-only"
         aria-pressed={savedOnly}
         title="Show only the guides saved to your Library"
         onClick={() => onSavedOnly(!savedOnly)}
       >
-        <Icon name="library" size={14} />
+        <Icon name="library" size={13} />
         Saved
       </button>
-      <Button variant="primary" className={s.newGuide} data-testid="guides-new" onClick={onNew}>
-        <Icon name="plus" size={14} /> New study guide
-      </Button>
     </div>
   );
 }

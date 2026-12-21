@@ -1,7 +1,7 @@
 {
   "category": "lecture_notes",
-  "confidence": 0.93,
+  "confidence": 0.8,
   "is_syllabus": false,
-  "rationale": "Titled as a numbered lecture with formal definitions of Fourier coefficients, Parseval's identity, and the Dirichlet kernel, with no personal annotations or graded content. This reads as instructor-style lecture material fine for any enrolled student to study from.",
+  "rationale": "Structured lecture material with a numbered lecture title and formal statements of Fourier coefficients, Parseval's identity, and the Dirichlet kernel, with no first-person or AI-generated signs. It reads as instructor-produced lecture notes, though it could be a student's transcription, so confidence is moderate.",
   "shareability": "course_material"
 }

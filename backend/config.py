@@ -13,7 +13,6 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
-GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "http://localhost:5000/api/calendar/callback")
 GOOGLE_AUTH_REDIRECT_URI = os.getenv("GOOGLE_AUTH_REDIRECT_URI", "http://localhost:5000/api/auth/google/callback")
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
@@ -27,6 +26,22 @@ LOGFIRE_TOKEN = os.getenv("LOGFIRE_TOKEN", "")
 
 PORT = int(os.getenv("PORT", "5000"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
+# The Calendar consent callback. Derived, not configured: the frontend reaches
+# GET /api/calendar/auth-url through its own /api rewrite (API_URL is ''), so
+# the flow's host-only state cookie is set on the FRONTEND host, and Google must
+# call back to that same host or the cookie is missing (calendar_error=
+# invalid_state). A separate env var for it drifted: prod set the sign-in one
+# but not this one and sent Google the localhost default (redirect_uri_mismatch).
+# Register `<FRONTEND_URL>/api/calendar/callback` on the OAuth client.
+GOOGLE_CALENDAR_REDIRECT_URI = FRONTEND_URL.strip().rstrip("/") + "/api/calendar/callback"
+# The API's public origin (https://api.saplinglearn.com): the MCP OAuth issuer
+# and the base of the MCP server URL people add in Claude (<origin>/mcp). Unset,
+# it is GOOGLE_AUTH_REDIRECT_URI's origin, which is always the API host.
+# services/mcp/urls.py reads it.
+MCP_PUBLIC_ORIGIN = (
+    os.getenv("MCP_PUBLIC_ORIGIN")
+    or "{0.scheme}://{0.netloc}".format(_urlparse(GOOGLE_AUTH_REDIRECT_URI))
+).strip().rstrip("/")
 SESSION_SECRET = os.getenv("SESSION_SECRET", "")
 _sc_env = os.getenv("SECURE_COOKIES")
 SECURE_COOKIES: bool = _sc_env.lower() == "true" if _sc_env is not None else FRONTEND_URL.startswith("https://")
@@ -165,7 +180,7 @@ AUTH_SCOPES = [
 # layer can read them, including the db/ ops scripts (.importlinter). The
 # frontend keeps the same two values in frontend/src/lib/legal/versions.ts, and
 # tests/test_legal_versions.py fails when they differ: bump both together.
-TERMS_VERSION = "2026-10-22"
+TERMS_VERSION = "2026-12-12"
 PRIVACY_VERSION = "2026-11-16"
 
 

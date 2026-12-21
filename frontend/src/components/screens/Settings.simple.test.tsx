@@ -52,6 +52,8 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { Settings } from "./Settings";
+import { ApiError } from "@/lib/apiError";
+import { resetOwnSchoolNameCache } from "@/lib/useOwnSchoolName";
 import { fetchSettings, fetchPublicProfile, updateSettings, updateProfile, deleteAccount, fetchCosmetics, fetchCosmeticsCatalog } from "@/lib/api";
 
 const settings = (overrides: Partial<UserSettings> = {}) =>
@@ -71,12 +73,14 @@ async function open(tab?: string) {
 }
 
 beforeEach(() => {
+  resetOwnSchoolNameCache();
   window.localStorage.clear();
   window.history.replaceState(null, "", "/settings");
   __resetAnalyticsForTests();
   __resetAccountSettingsForTests();
   vi.mocked(fetchSettings).mockResolvedValue(settings());
-  vi.mocked(fetchPublicProfile).mockResolvedValue({ id: "u1", name: "Rich Active" } as UserProfile);
+  // A catalog (Boston University) student: every visibility choice is on offer.
+  vi.mocked(fetchPublicProfile).mockResolvedValue({ id: "u1", name: "Rich Active", school: "school-bu", school_listed: true } as UserProfile);
   vi.mocked(updateSettings).mockResolvedValue(settings());
 });
 
@@ -103,6 +107,16 @@ describe("Settings: the section list", () => {
     await open();
     expect(await screen.findByTestId("settings-toggle-notification_push")).toBeInTheDocument();
     expect(screen.getByTestId("settings-tab-notifications")).toHaveAttribute("aria-current", "page");
+  });
+
+  it("keeps the open section in the address, so a remount (changing Layout) comes back to it", async () => {
+    await open("preferences");
+    expect(window.location.search).toBe("?tab=preferences");
+    cleanup();
+    render(<Settings />);
+    expect(await screen.findByTestId("settings-font-size")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("settings-tab-profile"));
+    expect(window.location.pathname + window.location.search).toBe("/settings");
   });
 
   it("says once, at the top, that changes save on their own", async () => {
@@ -191,6 +205,37 @@ describe("Settings: Preferences is one row per choice", () => {
   it("ends with the Quiz defaults block", async () => {
     await open("preferences");
     expect(await screen.findByTestId("quiz-v2-prefs")).toBeInTheDocument();
+  });
+});
+
+describe("Settings: profile visibility without a course from a listed school", () => {
+  it("offers no 'School' choice, and says why", async () => {
+    vi.mocked(fetchPublicProfile).mockResolvedValue({ id: "u1", name: "Rich Active", school: "Tufts", school_name: "Tufts" } as UserProfile);
+    await open("preferences");
+    await screen.findByTestId("settings-visibility-private");
+    await waitFor(() => expect(screen.queryByTestId("settings-visibility-school")).toBeNull());
+    expect(screen.getByText(/none of your courses is from a school Sapling lists yet/)).toBeInTheDocument();
+  });
+
+  it("clearing a typed school doesn't bring the choice back without a listed-school course", async () => {
+    // No typed school and no catalog course (courses added later): still not offered.
+    vi.mocked(fetchPublicProfile).mockResolvedValue(
+      { id: "u1", name: "Rich Active", school: null, school_name: null, school_listed: false } as UserProfile,
+    );
+    await open("preferences");
+    await screen.findByTestId("settings-visibility-private");
+    await waitFor(() => expect(screen.queryByTestId("settings-visibility-school")).toBeNull());
+  });
+
+  it("a listed school keeps it, and a 422 no_listed_school reads as words", async () => {
+    vi.mocked(fetchPublicProfile).mockResolvedValue({ id: "u1", name: "Rich Active", school: "school-bu", school_name: null } as UserProfile);
+    vi.mocked(updateSettings).mockRejectedValueOnce(new ApiError("nope", 422, { code: "no_listed_school" }));
+    await open("preferences");
+    fireEvent.click(await screen.findByTestId("settings-visibility-school"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      "Only people at your school can't be chosen: none of your courses is from a school Sapling lists yet.",
+    ));
+    expect(screen.queryByText(/Sapling lists yet\./)).toBeNull();
   });
 });
 

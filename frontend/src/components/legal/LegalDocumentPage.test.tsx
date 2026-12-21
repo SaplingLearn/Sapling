@@ -25,7 +25,7 @@ describe('public legal pages', () => {
   it('/terms is the shared Terms of Service, dated by its version', () => {
     render(<TermsPage />);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Terms of Service');
-    expect(screen.getByTestId('legal-updated').textContent).toBe('Last updated: October 22, 2026');
+    expect(screen.getByTestId('legal-updated').textContent).toBe('Last updated: December 12, 2026');
     expectWhole(TERMS);
     expect(screen.getByRole('link', { name: 'careers@saplinglearn.com' }).getAttribute('href')).toBe(
       'mailto:careers@saplinglearn.com',

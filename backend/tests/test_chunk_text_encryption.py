@@ -179,7 +179,7 @@ def test_the_catalog_block_decrypts_before_choosing_a_chunk():
     first would never match and the second would be comparing base64 lengths —
     i.e. it would still return *something*, which is how this would have shipped
     unnoticed."""
-    from routes.learn import _get_catalog_chunk
+    from services.tutor.course import _get_catalog_chunk
 
     short_with_prereq = "CS 330. Prerequisites: CS 112."
     long_without = "CS 330. " + ("Algorithms and data structures. " * 20)
@@ -200,7 +200,7 @@ def test_the_quiz_drops_a_catalog_duplicate_after_encryption():
     TEXT. Encryption would break that silently — two ciphertexts of the same
     passage never compare equal — and the only symptom is the course description
     sent to the model twice."""
-    from routes.quiz import BuCodeLookup, _course_material
+    from services.quiz.grounding import BuCodeLookup, _course_material
     from services.rag_service import Retrieval
 
     catalog = "CS 330. Prerequisites: CS 112."

@@ -93,6 +93,22 @@ def wrap_untrusted(text: str, source: str = "") -> str:
     )
 
 
+#: wrap_untrusted's ``source`` label for a note body. A note Claude saved
+#: through the Sapling MCP (``notes.source = 'mcp'``) says so, and says it may
+#: be wrong (MCP spec, "Grounding", rule 2). Both are trusted literals.
+NOTE_BODY_SOURCE = "student note body"
+MCP_NOTE_BODY_SOURCE = (
+    "the student's own note, saved by Claude through the Sapling MCP; it may contain mistakes"
+)
+
+
+def note_body_source(note: dict | None) -> str:
+    """The envelope label for a note row's body (a literal, never note text)."""
+    if isinstance(note, dict) and note.get("source") == "mcp":
+        return MCP_NOTE_BODY_SOURCE
+    return NOTE_BODY_SOURCE
+
+
 def untrusted_envelope_overhead(source: str = "") -> int:
     """Character overhead ``wrap_untrusted`` adds around its content.
 

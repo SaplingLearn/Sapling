@@ -147,6 +147,20 @@ describe('/card', () => {
     expect(await screen.findByTestId('card-invalid')).toBeTruthy();
   });
 
+  it('signed in but waitlisted (403 not_approved): offers the card sign-in, not an error', async () => {
+    user = { isAuthenticated: true, userReady: true };
+    stubCard({
+      preview: live,
+      claim: { status: 403, body: { detail: { code: 'not_approved', message: 'Your account is not approved yet.' } } },
+    });
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign, reload: vi.fn() });
+    render(<CardPage />);
+    fireEvent.click(await screen.findByTestId('card-signin-button'));
+    expect(screen.queryByTestId('card-error')).toBeNull();
+    expect(assign).toHaveBeenCalledWith(`/auth/start?card=${CODE}`);
+  });
+
   it('the card store down shows a retry', async () => {
     stubCard({ preview: { status: 503 } });
     render(<CardPage />);

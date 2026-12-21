@@ -1,7 +1,7 @@
 {
   "category": "other",
-  "confidence": 0.8,
+  "confidence": 0.6,
   "is_syllabus": false,
-  "rationale": "This is a welcome message from the instructor with office-hour and conduct notes, but it contains no schedule, deliverables, or grading policy. It is course-produced material, so it is shareable with enrolled students.",
+  "rationale": "Short welcome message from the instructor (Prof. Lee) with office-hour and integrity notes but no schedule, deliverables, or grading policy, so it is not a syllabus. It fits no content category cleanly, so 'other' with moderate confidence; authored by the course, so course_material.",
   "shareability": "course_material"
 }

@@ -141,7 +141,7 @@ class TestOrchestratorLimitsWired:
             patch_quiz("quiz_agent", mock_quiz_agent),
             patch_quiz("_resolve_model_pref", return_value=None),
         ):
-            from routes.quiz import _quiz_via_agent
+            from services.quiz.generation import _quiz_via_agent
 
             try:
                 _asyncio.run(

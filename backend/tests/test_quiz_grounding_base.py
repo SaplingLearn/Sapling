@@ -93,11 +93,15 @@ def test_the_block_is_byte_identical_to_the_quizs_own_retrieval(index):
     assert m.has_catalog is True
     assert m.bu_code == "CAS CS 330"
     assert (m.course_chunks, m.retrieval_failed, m.resolution_failed) == (None, False, False)
+    # Trov #175: each passage carries its kind. These rows carry none of
+    # `match_course_chunks`' provenance columns, so none is course material,
+    # and the questions written from them would be practice.
     assert m.passages == (
-        {"id": "c1", "text": "Dynamic programming stores subproblem answers."},
-        {"id": "c2", "text": "Memoization is top-down DP."},
-        {"id": None, "text": "Bellman equations."},
+        {"id": "c1", "text": "Dynamic programming stores subproblem answers.", "source_kind": "class_upload"},
+        {"id": "c2", "text": "Memoization is top-down DP.", "source_kind": "class_upload"},
+        {"id": None, "text": "Bellman equations.", "source_kind": "class_upload"},
     )
+    assert m.key_source == "not_course_material"
     # The quiz's profile, for the student taking it, on the pre-read row:
     # no `courses` read, and no coverage count when chunks came back.
     assert (seen["query"], seen["course_id"], seen["k"], seen["user_id"]) == (

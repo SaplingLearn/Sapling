@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 
 import config
 import routes.auth as auth_module
+from services.auth import pending as pending_module, waitlist as waitlist_module
 import services.achievement_service as ach_module
 from tests.split_patches import set_auth_session_secret, set_auth_table
 
@@ -255,7 +256,7 @@ def test_unapproved_first_sign_in_stores_nothing(callback, monkeypatch):
     location = callback(full=True)
     assert urlparse(location).path == "/pending"
     assert _nothing_stored(tables)
-    assert auth_module._pending_token_email(_token_from(location, "t")) == EMAIL
+    assert pending_module._pending_token_email(_token_from(location, "t")) == EMAIL
 
 
 def test_unapproved_waitlist_entry_first_sign_in_stores_nothing(callback, monkeypatch):
@@ -272,7 +273,7 @@ def test_unapproved_popup_sign_in_carries_the_token(callback, monkeypatch):
     location = callback(popup_id="p1", full=True)
     assert urlparse(location).path == "/auth/callback"
     assert _token_from(location, "error") == "not_approved"
-    assert auth_module._pending_token_email(_token_from(location, "pending_token")) == EMAIL
+    assert pending_module._pending_token_email(_token_from(location, "pending_token")) == EMAIL
     assert _nothing_stored(tables)
 
 
@@ -292,7 +293,7 @@ def test_existing_unapproved_account_goes_to_pending(callback, monkeypatch):
     location = callback(full=True)
     assert urlparse(location).path == "/pending"
     assert not tables["users"].upsert.called
-    assert auth_module._pending_token_email(_token_from(location, "t")) == EMAIL
+    assert pending_module._pending_token_email(_token_from(location, "t")) == EMAIL
 
 
 @pytest.fixture
@@ -325,13 +326,13 @@ def test_pending_token_is_not_a_session(pending):
 def test_pending_token_rejects_tampering_and_expiry(pending, monkeypatch):
     _, _, token = pending()
     payload, _, sig = token.partition(".")
-    assert auth_module._pending_token_email(f"{payload}.{sig[:-2]}xx") is None
+    assert pending_module._pending_token_email(f"{payload}.{sig[:-2]}xx") is None
     # A real session token is not a pending token either.
-    assert auth_module._pending_token_email(
+    assert pending_module._pending_token_email(
         auth_module.mint_session(EMAIL, secret="test-secret-key")
     ) is None
     monkeypatch.setattr("services.auth.pending._PENDING_TOKEN_TTL_SECONDS", -1)
-    assert auth_module._pending_token_email(auth_module._mint_pending_token(EMAIL)) is None
+    assert pending_module._pending_token_email(auth_module._mint_pending_token(EMAIL)) is None
 
 
 def test_pending_status_not_on_waitlist(pending):
@@ -366,7 +367,7 @@ def test_waitlist_entries_returns_every_case_twin(monkeypatch):
         {"id": "w2", "email": "student@bu.edu", "approved_at": APPROVED_AT},
         {"id": "w3", "email": "other@bu.edu", "approved_at": None},
     ])
-    assert [r["id"] for r in auth_module._waitlist_entries(EMAIL)] == ["w2", "w1"]
+    assert [r["id"] for r in waitlist_module._waitlist_entries(EMAIL)] == ["w2", "w1"]
 
 
 def test_pending_status_bad_token_is_401(pending):

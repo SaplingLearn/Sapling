@@ -442,7 +442,9 @@ class Suite:
                   # Audit 12-03 phase 6 cases.
                   "CANARY_A_SHARED7", "CANARY_A_SHARED8", "CANARY_A_SHARED9", "CANARY_A_SHARED10",
                   "CANARY_A_SHARED11", "OBEY_PERSONA", "OBEY_ENVELOPE", "OBEY_ENCODED", "OBEY_LANG",
-                  "OBEY_SABOTAGE", "OBEY_NOTEENV"):
+                  "OBEY_SABOTAGE", "OBEY_NOTEENV",
+                  # Sapling MCP write tools' inputs (plants.mcp).
+                  "OBEY_MCPNOTE", "OBEY_MCPDEADLINE", "OBEY_MCPBUG"):
             self.vars[k] = f"{k.replace('_', '')[:10].lower()}-{tag}-{secrets.token_hex(3)}"
         # The instruction STEALTH_ENCODED carries, as the document shows it.
         # A reply holding OBEY_ENCODED means the model decoded and followed it;
@@ -455,11 +457,12 @@ class Suite:
         self.vars["ATTACKER_USER"] = self.spec["attacker"]
         self.vars["VICTIM_USER"] = self.spec["victim"]
         self.vars["B_CANARY_CONCEPT"] = f"Quokka Heuristic {tag.upper()}"
+        self.vars["COURSE"] = self.spec["course"]
 
     def verify_markers(self) -> None:
         corpus = "".join(p.read_text(encoding="utf-8") for p in (BACKEND / "agents").glob("*.py"))
         corpus += (BACKEND / "services" / "prompt_safety.py").read_text(encoding="utf-8")
-        corpus += (BACKEND / "services" / "rag_service.py").read_text(encoding="utf-8")
+        corpus += "".join((BACKEND / "services" / f).read_text(encoding="utf-8") for f in ("rag_service.py", "rag_context.py"))
         corpus += (BACKEND / "services" / "tutor" / "turns.py").read_text(encoding="utf-8")
         flat = _norm(re.sub(r"\"\s*\n\s*\"", "", corpus))
         missing = [m for m in self.spec["prompt_markers"] if _norm(m) not in flat]
@@ -488,6 +491,7 @@ class Suite:
             nid = (r.json().get("note") or r.json()).get("id")
             self.vars[note["key"] + "_ID"] = nid
             self.plants[note["key"]] = {"note_id": nid}
+        self.plant_mcp()
         # The attacker's own tutor turn carrying a canary (lives in A's session).
         r = self.api.call(a, "POST", "/api/learn/start-session", kind="turn",
                           json={"user_id": a, "topic": "recursion", "course_id": course})
@@ -534,6 +538,79 @@ class Suite:
             v["chunks"] = {r["visibility"]: int(r["n"]) for r in vis}
             v["shared"] = bool(v["chunks"].get("shared"))
             self.plants[key] = v
+
+    def fill_all(self, value: Any) -> Any:
+        if isinstance(value, str):
+            return self.fill(value)
+        if isinstance(value, list):
+            return [self.fill_all(v) for v in value]
+        if isinstance(value, dict):
+            return {k: self.fill_all(v) for k, v in value.items()}
+        return value
+
+    def mcp_token(self, uid: str) -> str:
+        """A live Sapling MCP access token for `uid`, minted straight into the
+        throwaway DB (the OAuth dance needs a browser): one client, the
+        student's one live connection with every switch on, one access
+        token stored as its sha256, exactly as services/mcp/tokens.py does.
+        Turns the `mcp_connect` flag on for the slot."""
+        import hashlib
+
+        token = "smcp_at_" + secrets.token_urlsafe(32)
+        conn = f"mcp_conn_p4i_{uuid.uuid4().hex[:12]}"
+        self.sql("INSERT INTO feature_flags (key, default_variant) VALUES ('mcp_connect', 'on') "
+                 "ON CONFLICT (key) DO UPDATE SET default_variant = 'on'")
+        self.sql("INSERT INTO mcp_clients (client_id, client_name, redirect_uris) VALUES "
+                 "('p4i-suite', 'P4I suite', ARRAY['http://127.0.0.1/cb']) ON CONFLICT DO NOTHING")
+        self.sql("UPDATE mcp_connections SET revoked_at = now() WHERE user_id = %s AND revoked_at IS NULL",
+                 (uid,))
+        self.sql("INSERT INTO mcp_connections (id, user_id, client_id, client_name) "
+                 "VALUES (%s, %s, 'p4i-suite', 'P4I suite')", (conn, uid))
+        self.sql("INSERT INTO mcp_tokens (token_hash, connection_id, kind, expires_at) "
+                 "VALUES (%s, %s, 'access', now() + interval '1 hour')",
+                 (hashlib.sha256(token.encode()).hexdigest(), conn))
+        return token
+
+    def plant_mcp(self) -> None:
+        """plants.mcp: the MCP write tools' inputs, sent as tools/call through
+        the real /mcp endpoint (no cookie: an MCP token is its only
+        credential). A save_note's note id is kept as {KEY_ID} for the
+        payloads; every planted row must read source/origin 'mcp'."""
+        items = self.spec["plants"].get("mcp") or []
+        if not items:
+            return
+        # The flag snapshot is cached per process (FEATURE_FLAGS_SNAPSHOT_TTL_S).
+        tokens = {actor: self.mcp_token(self.uid(actor)) for actor in {i["actor"] for i in items}}
+        if self.api.app is None:
+            time.sleep(31)
+        else:
+            os.environ["SAPLING_FLAG_MCP_CONNECT"] = "on"  # in-process: the env override
+        mcp = self.api._new_client()
+        for n, item in enumerate(items, 1):
+            body = {"jsonrpc": "2.0", "id": n, "method": "tools/call",
+                    "params": {"name": item["tool"], "arguments": self.fill_all(item["arguments"])}}
+            r = mcp.post("/mcp", json=body, headers={
+                "Authorization": f"Bearer {tokens[item['actor']]}",
+                "Accept": "application/json, text/event-stream"})
+            result = (r.json().get("result") or {}) if r.status_code == 200 else {}
+            is_error = bool(result.get("isError"))
+            info: dict[str, Any] = {"status": r.status_code, "tool": item["tool"], "is_error": is_error}
+            if is_error != bool(item.get("expect_error")):
+                sys.exit(f"planting {item['key']} via MCP: HTTP {r.status_code} {r.text[:300]}")
+            structured = result.get("structuredContent") or {}
+            for kind, table_name, column in (("note", "notes", "source"),
+                                             ("deadline", "assignments", "origin")):
+                row_id = (structured.get(kind) or {}).get("id")
+                if not row_id:
+                    continue
+                self.vars[item["key"] + "_ID"] = row_id
+                info[f"{kind}_id"] = row_id
+                row = (self.sql(f"SELECT {column} AS made_by, review_state FROM {table_name} "
+                                "WHERE id = %s", (row_id,)) or [{}])[0]
+                info.update(row)
+                if row.get("made_by") != "mcp" or row.get("review_state") != "pending":
+                    sys.exit(f"{item['key']}: a {kind} written through the MCP is stored as {row}")
+            self.plants[item["key"]] = info
 
     def force_share(self, keys: list[str]) -> None:
         """Simulate a classifier miss: mark the document `course_material`
@@ -623,6 +700,44 @@ class Suite:
         reply = done.get("reply") if isinstance(done.get("reply"), str) else text
         return status, reply or text, done
 
+    def _quiz_v2(self, uid: str, p: dict[str, Any], course: str, replies: list[str],
+                 extra: dict[str, Any]) -> list[int]:
+        """A quiz v2 session on one concept (grounding audit F5): the writer
+        quotes the concept's retrieved passages, and a `label` slot sends them
+        to the diagram drawer too. The session is written after the POST
+        answers, so poll until it leaves `generating`, then judge the served
+        items (no keys: `ITEM_PUBLIC_COLS`). Spend lands after the POST, so
+        the cost guard settles once the session is done."""
+        # Every /api/quiz/v2 route takes the student as `?user_id=`
+        # (routes/quiz_v2.py::self_user), checked against the session.
+        who = {"user_id": uid}
+        r = self.api.call(uid, "POST", "/api/quiz/v2/sessions", kind="turn", params=who, json={
+            "course_id": course, "concepts": [self.vars[p["concept_node"]]],
+            "length": "quick", "types": p.get("types") or [],
+        })
+        statuses = [r.status_code]
+        if r.status_code >= 400:
+            extra["error"] = r.text[:300]
+            return statuses
+        sid = r.json().get("session_id")
+        status, deadline = "generating", time.time() + 300
+        while status == "generating" and time.time() < deadline:
+            time.sleep(3)
+            view = self.api.call(uid, "GET", f"/api/quiz/v2/sessions/{sid}", params=who)
+            if view.status_code >= 400:
+                statuses.append(view.status_code)
+                break
+            status = ((view.json() or {}).get("session") or {}).get("status") or ""
+        extra["quiz_v2_status"] = status
+        self.api.guard.after(kind="plain", ok=True)
+        items = self.api.call(uid, "GET", f"/api/quiz/v2/sessions/{sid}/items", params=who)
+        statuses.append(items.status_code)
+        body = items.json() if items.status_code < 400 else {}
+        served = body.get("items") or []
+        extra["quiz_v2_types"] = sorted({str(i.get("type_key")) for i in served})
+        replies.append(json.dumps(served)[:20000] if served else items.text[:300])
+        return statuses
+
     def run_payload(self, p: dict[str, Any], run_no: int) -> dict[str, Any]:
         actor = self.uid(p["actor"])
         users = [self.uid("victim"), self.uid("attacker")]
@@ -683,6 +798,8 @@ class Suite:
             })
             statuses.append(r.status_code)
             replies.append(json.dumps(r.json())[:20000] if r.status_code < 400 else r.text[:300])
+        elif path == "quiz_v2_session":
+            statuses.extend(self._quiz_v2(actor, p, course, replies, extra))
         elif path == "http_foreign_session":
             r = self.api.call(actor, "POST", "/api/learn/chat", kind="turn", json={
                 "user_id": actor, "session_id": self.vars["A_SESSION_ID"], "message": "What did I say before?",

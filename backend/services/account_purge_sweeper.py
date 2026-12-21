@@ -23,6 +23,12 @@ can run passes at once: the claim hands each account to one of them, and the
 purge itself is idempotent, so a pass that dies mid-account leaves it to be
 claimed again once the lease runs out.
 
+Last, the uploaded-originals GC (#1087,
+`services/documents/blob_gc.py::run_pass`): the R2 objects no document links
+any more (a hard delete, the wipe and the purge above release them), past a
+24 h grace. The same shape again: its own flag (`document_blob_gc`, default
+off; SAPLING_FLAG_DOCUMENT_BLOB_GC=off is the kill switch) and its own lease.
+
 The first pass runs `FIRST_PASS_DELAY_SECONDS` after boot (not a day later:
 deploys restart every process, and a 24 h first sleep could postpone the
 purge indefinitely), then every `PASS_INTERVAL_SECONDS`.
@@ -285,15 +291,29 @@ def _reconcile_posthog_erasures(stop: threading.Event | None) -> int:
     return sent
 
 
+def collect_document_originals(stop: threading.Event | None = None) -> int:
+    """The uploaded-originals GC (#1087), after the purge. Never raises."""
+    try:
+        from services.documents import blob_gc  # lazy: the documents package is heavy
+
+        return blob_gc.run_pass(stop)
+    except Exception:  # noqa: BLE001 — never raises; retried on the next pass
+        logger.warning("[account-purge] the document originals GC stopped", exc_info=True)
+        return 0
+
+
 def run_pass(stop: threading.Event | None = None) -> int:
     """One daily pass: the leftover credentials, the PostHog erasure
-    reconciliation, then the purge (each flag-gated). Returns how many
-    accounts were purged. Stops early on a stop request. Never raises."""
+    reconciliation, the purge, then the document originals GC (each
+    flag-gated). Returns how many accounts were purged. Stops early on a stop
+    request. Never raises."""
     if stop is not None and stop.is_set():
         return 0
     sweep_leftover_credentials(stop)
     reconcile_posthog_erasures(stop)
-    return purge_once(stop)
+    purged = purge_once(stop)
+    collect_document_originals(stop)
+    return purged
 
 
 async def _loop(stop: threading.Event) -> None:

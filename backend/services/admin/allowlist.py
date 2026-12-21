@@ -196,7 +196,7 @@ def _approve_waitlist(
 
 
 def approve_allowlist(
-    body: AllowlistEmailBody, actor: str | None, background_tasks,
+    body: AllowlistEmailBody, actor: str, background_tasks,
 ):
     """Approve one address — the bulk path's rules for a single email (#757):
     normalised, case twins reached, `approved_at` never re-stamped, and an
@@ -223,7 +223,7 @@ def approve_allowlist(
     return {"email": row}
 
 
-def approve_allowlist_bulk(body: AllowlistBulkBody, actor: str | None, background_tasks):
+def approve_allowlist_bulk(body: AllowlistBulkBody, actor: str, background_tasks):
     """Approve up to 500 addresses at once (rules: `_approve_waitlist`)."""
     now_iso = datetime.now(timezone.utc).isoformat()
     wanted = body.emails  # normalized: lowercased, stripped, deduped
@@ -259,7 +259,7 @@ def approve_allowlist_bulk(body: AllowlistBulkBody, actor: str | None, backgroun
     return {"approved": len(wanted), "emails": _with_invite_status(rows)}
 
 
-def revoke_allowlist(body: AllowlistEmailBody, actor: str | None):
+def revoke_allowlist(body: AllowlistEmailBody, actor: str):
     """Take an address's approval back — and the access it granted (#757).
 
     Reaches every case twin (sign-in reads the approved twin, so revoking only

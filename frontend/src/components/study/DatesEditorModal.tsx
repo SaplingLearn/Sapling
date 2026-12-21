@@ -53,7 +53,7 @@ export function DatesEditorModal({ editor, drafts, course, isMobile }: {
   return (
     <StudyModal open onClose={editor.close} label="Exams and deadlines" width={720} maxHeight={760} top={isMobile ? 40 : 120} gap={16} initialFocusRef={editor.newNameRef}>
       <div className="flex items-baseline justify-between gap-3">
-        <span className="h-serif text-2xl">Exams and Deadlines</span>
+        <span className="h-sans text-xl">Exams and Deadlines</span>
         <span className="text-sm text-text-muted">{courseTitle(course)}</span>
       </div>
       <div className="label-micro grid grid-cols-[140px_minmax(0,_1fr)_170px_40px] gap-2.5"><span>Type</span><span>Name</span><span>Date</span><span /></div>

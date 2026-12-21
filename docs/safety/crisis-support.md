@@ -174,6 +174,7 @@ PostHog, not to Logfire.
 | `flashcard_set_suggest` | `POST /api/flashcards/sets/suggest` | `description` | instead of sorting a described set |
 | `flashcard_import_paste` | `POST /api/flashcards/import/generate` (`source: "paste"`) | `text` | instead of generating cards from pasted text |
 | `flashcard_import_cloze` | `POST /api/flashcards/import/cloze` | `paragraph` | instead of generating cloze cards |
+| `course_description` | `POST /api/graph/{uid}/courses/custom`, `PATCH /api/graph/{uid}/courses/{course_id}/custom`, `POST /api/onboarding/profile` (its `custom_courses`) | `course_code`, `course_name`, `description` | instead of saving the typed course (or the whole onboarding submit: `{ok: false, user_id, courses_linked: 0, reply, crisis_support}`); the tutor and the topic checklist read these, and a description, code or name stored before this screen is left out of their prompts (a neutral "Your course" for a name) when it matches (`custom_courses.screened_description`, `screened_label`) |
 | `flashcard_generate` | `POST /api/flashcards/generate` | `topic` | instead of generating cards for a typed topic; beside the cards when the topic is one of the student's own graph concepts (`concept_topic.topic_is_graph_concept`, checked only on a match) |
 
 Frontend surfaces that render the card: the tutor (`Learn.tsx`: chat turns

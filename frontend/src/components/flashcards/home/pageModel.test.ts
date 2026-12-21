@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { EnrolledCourse } from "@/lib/api";
 import { flashcardsHref } from "@/lib/toolHrefs";
+import { emptyDraft } from "./flashcardsModel";
 import {
   courseAccent,
   courseLabel,
@@ -9,7 +10,9 @@ import {
   opensBuilder,
   pageGates,
   pageView,
+  arrivalDraft,
   parseArrival,
+  parseOptions,
   startBlocked,
   type Arrival,
   type OpenReview,
@@ -17,7 +20,7 @@ import {
 } from "./pageModel";
 
 const arrival = (over: Partial<Arrival> = {}): Arrival =>
-  ({ courseId: "c1", concepts: ["Recursion"], start: false, review: false, build: false, ...over });
+  ({ courseId: "c1", concepts: ["Recursion"], start: false, review: false, build: false, options: {}, ...over });
 
 const LOADED: PageLoads = {
   cardsLoaded: true, cardsLoading: false, cardsFailed: false,
@@ -29,7 +32,7 @@ const review = (from: OpenReview["from"]): OpenReview => ({ deck: [], title: "Mi
 describe("parseArrival", () => {
   it("reads the course, the concepts and the markers", () => {
     const params = new URLSearchParams("course=c1&concepts=A| B ||C&start=1&review=1&build=1");
-    expect(parseArrival(params)).toEqual({ courseId: "c1", concepts: ["A", "B", "C"], start: true, review: true, build: true });
+    expect(parseArrival(params)).toEqual({ courseId: "c1", concepts: ["A", "B", "C"], start: true, review: true, build: true, options: {} });
   });
 
   it("reads a concept name that holds the separator, as the hub writes it", () => {
@@ -39,7 +42,7 @@ describe("parseArrival", () => {
   });
 
   it("a bare URL asks for nothing", () => {
-    expect(parseArrival(new URLSearchParams(""))).toEqual({ courseId: "", concepts: [], start: false, review: false, build: false });
+    expect(parseArrival(new URLSearchParams(""))).toEqual({ courseId: "", concepts: [], start: false, review: false, build: false, options: {} });
   });
 
   it("start is what the given params say, and only `start=1` says it", () => {
@@ -48,6 +51,23 @@ describe("parseArrival", () => {
     expect(parseArrival(new URLSearchParams("start=1")).start).toBe(true);
     expect(parseArrival(new URLSearchParams("start=yes")).start).toBe(false);
     expect(parseArrival(new URLSearchParams("concepts=A")).start).toBe(false);
+  });
+});
+
+describe("a starting link's options", () => {
+  it("reads back what the hub's setup writes", () => {
+    const href = flashcardsHref("c1", ["A"], { start: true, onlyDue: true, shuffle: false, perConcept: 10, title: "Midterm mix" });
+    const arrived = parseArrival(new URL(href, "http://x").searchParams);
+    expect(arrived.options).toEqual({ onlyDue: true, shuffle: false, perConcept: 10, title: "Midterm mix" });
+    const draft = arrivalDraft(arrived);
+    expect(draft).toMatchObject({ selected: ["A"], onlyDue: true, shuffle: false, perConcept: 10, name: "Midterm mix", givenName: "Midterm mix", setId: null });
+  });
+
+  it("writes nothing for the defaults, and ignores what it does not know", () => {
+    expect(flashcardsHref("c1", ["A"], { start: true, onlyDue: false, shuffle: true, perConcept: 5, title: " " }))
+      .toBe("/flashcards?course=c1&concepts=A&start=1");
+    expect(parseOptions(new URLSearchParams("due=yes&shuffle=no&per=7&title=%20"))).toEqual({});
+    expect(arrivalDraft({ concepts: ["A"], options: {} })).toEqual(emptyDraft(["A"]));
   });
 });
 

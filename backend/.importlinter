@@ -56,6 +56,14 @@ ignore_imports =
     # The rich seed builds its sample study guide from the guide contract's
     # own models, so the seeded content always validates against it.
     db.seed_local_rich -> models.study_guide
+    # The local demo is one of the account seed's sources
+    # (docs/design/seed-unification.md): its owner seed reports the shared
+    # seed stages and counts "upcoming" by the shared rule, never a copy.
+    db.seed_local_rich -> services.account_seed.stages
+    db.seed_local_demo -> services.account_seed.sources
+    # The demo's owner-seed steps, split out of the rich seed (code-size
+    # ratchet), seal the owner's chunks like the rest of it.
+    db.seed_local_demo -> services.encryption
     # The local study seed also stores a course outline under the hash the app
     # would compute for it (so the Study page does not regenerate it), which
     # only the outline service can produce.
@@ -142,6 +150,7 @@ source_modules =
     services.grounding
     services.journal
     services.loop
+    services.mcp
     services.profile
     services.quiz
     services.social
@@ -160,6 +169,7 @@ forbidden_modules =
     services.grounding.*
     services.journal.*
     services.loop.*
+    services.mcp.*
     services.profile.*
     services.quiz.*
     services.social.*

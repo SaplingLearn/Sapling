@@ -14,8 +14,7 @@ these; each of its handlers' bodies lives here under the handler's own name.
 - ``import_flow``: ``import_commit`` / ``import_parse`` / ``import_generate``
   / ``import_cleanup`` / ``import_cloze``.
 - ``importing``: the parsers, the Quizlet scraper, the flashcard-agent calls
-  and the import limiter (was ``services/flashcard_import_service.py``, which
-  stays as an alias shim).
+  and the import limiter (was ``services/flashcard_import_service.py``).
 - ``sets`` / ``suggest``: saved sets, and "describe a set".
 - ``errors``: domain errors ``routes/flashcards.py`` maps to HTTP statuses.
 """

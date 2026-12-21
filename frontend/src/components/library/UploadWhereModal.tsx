@@ -16,12 +16,14 @@ import React from "react";
 
 import { useOverlayBehaviour } from "@/components/Dialog";
 import { ConceptSprout } from "@/components/upload/ConceptSprout";
+import { UploadRightsNotice } from "@/components/upload/UploadRightsNotice";
 import { UploadStageBar } from "@/components/upload/UploadStageBar";
 import { sproutConcepts } from "@/lib/upload/sprout";
 import { doingFor } from "@/lib/upload/stages";
+import { useUploadRights } from "@/lib/upload/uploadRights";
 import type { DocFolder } from "@/lib/types";
 import type { EnrolledCourse } from "@/lib/api";
-import { FMT, FMT_FALLBACK, courseLabel } from "./libraryModel";
+import { FMT, FMT_FALLBACK, courseLabel, courseLabelWithName } from "./libraryModel";
 import { FolderIcon, Glyph, MENU_IN, MenuScrim } from "./primitives";
 import type { UploadRow } from "./useUploadQueue";
 import { cn } from "@/lib/cn";
@@ -46,6 +48,8 @@ export function guessCourse(files: File[], courses: EnrolledCourse[]): string | 
 }
 
 export interface UploadWhereModalProps {
+  /** Whose confirmation the rights notice remembers (`lib/upload/uploadRights.ts`). */
+  userId: string;
   rows: UploadRow[];
   courses: EnrolledCourse[];
   folders: DocFolder[];
@@ -148,7 +152,7 @@ function CoursePicker({
         <span className="font-sans text-base text-text-muted">Course</span>
         {hint && (
           <span className="text-md text-brand-forest font-semibold">
-            Sapling suggests {courseLabel(hint)} · {hint.course_name}
+            Sapling suggests {courseLabelWithName(hint)}
           </span>
         )}
       </div>
@@ -167,7 +171,9 @@ function CoursePicker({
               <span className={cn("w-2.5 h-2.5 rounded-[50%] box-border shrink-0", c.color ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: c.color || "transparent" }} />
               <span className="flex-1 min-w-0">
                 <span className="block text-[15px] font-bold text-ink-800">{courseLabel(c)}</span>
-                <span className="block text-md text-text-muted whitespace-nowrap overflow-hidden text-ellipsis">{c.course_name}</span>
+                {courseLabel(c) !== c.course_name && (
+                  <span className="block text-md text-text-muted whitespace-nowrap overflow-hidden text-ellipsis">{c.course_name}</span>
+                )}
               </span>
               {on && <Glyph name="check" size={14} fill="#445D22" />}
             </button>
@@ -297,7 +303,7 @@ function uploadState(rows: UploadRow[], started: boolean, busy: boolean, finishe
 
 export function UploadWhereModal(props: UploadWhereModalProps) {
   const {
-    rows, courses, folders, courseId, onCourseId, folderId, onFolderId, suggested,
+    userId, rows, courses, folders, courseId, onCourseId, folderId, onFolderId, suggested,
     started, busy, finished, onConfirm, onRetry, onCancelRow, onClose, closing,
   } = props;
 
@@ -306,6 +312,15 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
   // sits inside the Library panel and animates itself. Escape is off while an
   // upload runs, for the same reason the scrim click is.
   const { panelRef, onKeyDown } = useOverlayBehaviour({ open: true, onClose, dismissible: !busy });
+
+  // The rights notice (flag `document_originals`): asked once per account,
+  // before the first upload; the dialog mounts per upload, so it starts fresh.
+  const rights = useUploadRights(userId);
+  const confirm = React.useCallback(() => {
+    if (!rights.ready) return;
+    rights.remember();
+    onConfirm();
+  }, [rights, onConfirm]);
 
   const course = courses.find(c => c.course_id === courseId);
   const grown = React.useMemo(() => sproutConcepts(rows), [rows]);
@@ -383,6 +398,7 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
                 folderId={folderId}
                 onPick={onFolderId}
               />
+              <UploadRightsNotice rights={rights} testid="library-upload-rights" className="mt-3.5" />
             </div>
           )}
 
@@ -391,9 +407,9 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
               started={started}
               busy={busy}
               finished={finished}
-              canConfirm={!!courseId}
+              canConfirm={!!courseId && rights.ready}
               cta={n === 1 ? "Add to Library" : `Add ${n} to Library`}
-              onConfirm={onConfirm}
+              onConfirm={confirm}
               onClose={onClose}
             />
           </div>

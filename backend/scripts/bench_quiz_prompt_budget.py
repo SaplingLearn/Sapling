@@ -45,8 +45,7 @@ a tier the quiz no longer runs on — and it is resolved lazily behind a
 `model_mode()` gate (#439), so a non-real mode fails loudly instead of
 counting tokens against a transport that isn't there.
 
-RESULTS: see the block printed by the run, and the summary recorded in
-docs/quiz-prompt-budget.md.
+RESULTS: see the block printed by the run.
 """
 
 from __future__ import annotations
@@ -259,7 +258,7 @@ def signals_line() -> str:
     The ceiling, deliberately: this is the most the block can cost, and the
     point of measuring it is to decide whether that ceiling is worth paying.
     The per-signal F6 dimensions on `quiz.started` price the real
-    distribution; see docs/quiz-prompt-budget.md.
+    distribution.
     """
     return signal_prompt_block(QuizSignals(
         times_studied=6,
@@ -350,8 +349,8 @@ def main() -> int:
     print(f"  ...+ #553's misconceptions once fixed             "
           f"{with_e6 + misconceptions_cap:>6}")
     print(f"  WORST CASE (every block, every cap)               {worst:>6}")
-    print("\nCompare: the audit estimated ~2-4k in (docs/audits/"
-          "student-data-inventory.md §5.4) with the system prompt at ~800 and "
+    print("\nCompare: the 2026-08-12 student data inventory (§5.4) estimated "
+          "~2-4k in with the system prompt at ~800 and "
           f"the concepts tool at ~250; measured, they are {sys_t} and "
           f"{concepts_cap} at cap.")
     print("NB: tool returns are counted as raw JSON. The wire adds "

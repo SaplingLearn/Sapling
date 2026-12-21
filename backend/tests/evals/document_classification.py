@@ -518,6 +518,94 @@ SHAREABILITY_CASES: list[Case[str, str]] = [
 CASES += SHAREABILITY_CASES
 
 
+# ── Trov #173: who WROTE it decides course_material ──────────────────────────
+#
+# Only material the course itself produced may be shared or write keys that
+# count toward mastery (owner rule, 2026-12). A student's own lecture notes and
+# an AI tool's recap cover the same ground as the lecture and are still the
+# student's: personal_notes. The slide deck and the syllabus are the controls
+# the stricter prompt must not move.
+#
+# These four were added with the prompt change and recorded on 2026-12-13 (the
+# README's three-run procedure; run log runs/document_classification_*.jsonl).
+# Their shareability is right in all three runs; the slide deck's category
+# comes back `lecture_notes`, a miss the CategoryEvaluator floor carries. In
+# replay mode a case without a cassette is still left out of the dataset
+# (below) rather than failing the run, so a case added later gates from its
+# first recording.
+AUTHORSHIP_CASES: list[Case[str, str]] = [
+    Case(
+        name="share_my_notes_from_lecture_7",
+        inputs=(
+            "my notes from lecture 7 (backprop)\n\n"
+            "- forward pass -> loss L\n"
+            "- backprop = chain rule, go layer by layer backwards\n"
+            "- grad at layer k needs activations from k-1 + grad from k+1\n"
+            "- prof said vanishing grads happen w/ sigmoid?? ask in OH\n"
+            "- I think ReLU fixes it mostly"
+        ),
+        expected_output="lecture_notes",
+        metadata={"is_syllabus": False, "shareability": "personal_notes"},
+        evaluators=(ShareabilityEvaluator(),),
+    ),
+    Case(
+        name="share_chatgpt_summary_of_week_4",
+        inputs=(
+            "ChatGPT summary of week 4\n\n"
+            "Sure! Here's a concise summary of Week 4 (Sorting Algorithms):\n"
+            "1. Merge sort divides the array in half, sorts each half and "
+            "merges them in O(n log n) time.\n"
+            "2. Quicksort picks a pivot and partitions; average O(n log n), "
+            "worst case O(n^2).\n"
+            "3. Heapsort builds a max-heap and repeatedly extracts the maximum.\n"
+            "Let me know if you'd like practice questions on any of these!"
+        ),
+        expected_output="study_guide",
+        metadata={"is_syllabus": False, "shareability": "personal_notes"},
+        evaluators=(ShareabilityEvaluator(),),
+    ),
+    Case(
+        name="share_instructor_slide_deck",
+        inputs=(
+            "CS 330 Lecture 9: Dynamic Programming\nProf. A. Rivera\n\n"
+            "Slide 1: Overlapping subproblems\n• Fibonacci recursion recomputes "
+            "F(n-2)\n• Memoize: store each answer once\n\n"
+            "Slide 2: Optimal substructure\n• Shortest paths, knapsack\n\n"
+            "Slide 3: Bottom-up tables\n• Fill dp[i] from dp[i-1], dp[i-2]\n"
+            "• Reading: CLRS 15.1-15.3"
+        ),
+        expected_output="slides",
+        metadata={"is_syllabus": False, "shareability": "course_material"},
+        evaluators=(ShareabilityEvaluator(),),
+    ),
+    Case(
+        name="share_course_syllabus",
+        inputs=(
+            "PHYS 211 Mechanics, Spring 2027\nInstructor: Dr. K. Osei\n\n"
+            "Schedule: Week 1 kinematics, Week 2 Newton's laws, Week 3 energy, "
+            "Week 4 momentum.\n"
+            "Grading: weekly problem sets 30%, two midterms 40%, final 30%.\n"
+            "Late work: 10% off per day, up to three days."
+        ),
+        expected_output="syllabus",
+        metadata={"is_syllabus": True, "shareability": "course_material"},
+        evaluators=(ShareabilityEvaluator(),),
+    ),
+]
+
+
+def _recorded(cases: list[Case[str, str]]) -> list[Case[str, str]]:
+    """Every case outside replay mode; in replay, only those with a cassette."""
+    from _replay import MODE, load_cassette  # noqa: E402  (sibling, sys.path-injected)
+
+    if MODE != "replay":
+        return list(cases)
+    return [c for c in cases if load_cassette("document_classification", c.name) is not None]
+
+
+CASES += _recorded(AUTHORSHIP_CASES)
+
+
 # Map eval inputs to case names so the (input-only) task callable can look
 # up the cassette key. Inputs in this suite are unique strings, so this
 # is a deterministic, collision-free lookup.

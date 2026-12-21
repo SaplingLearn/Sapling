@@ -27,6 +27,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useUser } from "@/context/UserContext";
 import { useToast } from "@/components/ToastProvider";
+import { useCrisisSupport } from "@/components/safety/CrisisSupportCard";
 import { onboardingRedirect } from "@/lib/localSeed";
 import { ageOn, isMinor, isUnder13, rememberUnder13, under13Remembered } from "@/components/onboarding/age";
 import { LAST, SCREENS, screenIndex, stepFrom } from "@/components/onboarding/flow";
@@ -44,20 +45,54 @@ const SIGN_IN_ROUTE = "/?signin=1";
 
 const BIRTHDAY = screenIndex("birthday");
 
-/** #715: on a local backend this account is getting (or has) the sample
- * dataset; the hold screen waits for it and moves on to the dashboard. */
-function useLocalSeedRedirect(replace: (route: string) => void) {
+/** The longest the flow waits on the local-seed check before drawing anyway
+ * (a slow or hung local backend must not hold a real onboarding). */
+export const SEED_CHECK_MAX_MS = 1500;
+
+/**
+ * #715: on a local backend this account may be getting (or have) the sample
+ * dataset; the hold screen waits for it and moves on to the dashboard. The
+ * flow is not drawn until that is known (at most SEED_CHECK_MAX_MS): drawing
+ * it first flashed "Let's Learn About You…" at an account that was about to
+ * be sent to /setting-up. A neutral, busy blank stands in meanwhile.
+ */
+export function Onboarding() {
+  const { replace } = useRouter();
+  const [checked, setChecked] = useState(false);
   useEffect(() => {
     let cancelled = false;
-    void onboardingRedirect().then(route => { if (route && !cancelled) replace(route); });
-    return () => { cancelled = true; };
+    const bound = setTimeout(() => { if (!cancelled) setChecked(true); }, SEED_CHECK_MAX_MS);
+    void onboardingRedirect().then(route => {
+      if (cancelled) return;
+      if (route) {
+        replace(route);
+        return;
+      }
+      clearTimeout(bound);
+      setChecked(true);
+    });
+    return () => {
+      cancelled = true;
+      clearTimeout(bound);
+    };
   }, [replace]);
+  if (!checked) {
+    return (
+      <div data-testid="onboarding-checking" aria-busy="true" className="min-h-screen bg-bg">
+        <p role="status" className="sr-only">Loading…</p>
+      </div>
+    );
+  }
+  return <OnboardingFlow />;
 }
 
-export function Onboarding() {
+function OnboardingFlow() {
   const router = useRouter();
   const { userId, userName, userReady, isAuthenticated, signOut, refreshProfile, markOnboarded } = useUser();
   const toast = useToast();
+  // docs/safety/crisis-support.md: a typed course the save's screen flagged.
+  const crisis = useCrisisSupport();
+  const { intercept } = crisis;
   const { phase, zoom, introText, outroText, whiteout, enter, outro, abort } = useStage();
   const [ageGate, setAgeGate] = useState(false);
   // A birthday under 13, picked and not yet confirmed: kept here, never in the draft.
@@ -74,7 +109,6 @@ export function Onboarding() {
   const guided = useGuidedFlow(flags, userId, draft.screen);
   const leaving = useRef(false);
 
-  useLocalSeedRedirect(router.replace);
   useEffect(() => {
     if (userReady && !isAuthenticated && !leaving.current) router.replace(SIGN_IN_ROUTE);
   }, [userReady, isAuthenticated, router]);
@@ -116,13 +150,18 @@ export function Onboarding() {
     if (failure.kind === "courses") {
       patch({ screen: screenIndex("courses"), courses: [], coursesLater: false });
       setNotice("courses");
+    } else if (failure.kind === "crisis") {
+      // Nothing was saved: back to the courses, the draft (and the course
+      // typed) kept so it can be changed, and the card over it.
+      patch({ screen: screenIndex("courses") });
+      intercept(failure.response);
     } else if (failure.kind === "legal") {
       patch({ screen: screenIndex("terms"), termsEnd: false, termsOk: false, privEnd: false, privOk: false });
       setNotice("legal");
     } else {
       toast.error(failure.message);
     }
-  }, [abort, discard, go, markOnboarded, patch, refreshProfile, toast]);
+  }, [abort, discard, go, intercept, markOnboarded, patch, refreshProfile, toast]);
 
   // Under 13: the birthday screen says so, and nothing the student entered
   // is kept, the birthday included.
@@ -218,6 +257,7 @@ export function Onboarding() {
   const skip = useCallback(() => finish(true), [finish]);
 
   return (
+    <>
     <OnboardingFrame
       stage={{ phase, zoom, introText, outroText, whiteout }}
       draft={draft}
@@ -239,5 +279,7 @@ export function Onboarding() {
       onChangeBirthday={changeBirthday}
       guided={guided}
     />
+    {crisis.dialog}
+    </>
   );
 }

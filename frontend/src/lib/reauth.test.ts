@@ -135,9 +135,18 @@ describe('startReauth / takePostSignInPath', () => {
     expect(takePostSignInPath()).toBeNull();
   });
 
+  it('returns the Claude consent page with its request once (Trov #168)', () => {
+    const path = `/connect/claude?request=${'A1_-'.repeat(10)}abc`;
+    window.sessionStorage.setItem(POST_SIGNIN_PATH_KEY, path);
+    expect(takePostSignInPath()).toBe(path);
+    expect(takePostSignInPath()).toBeNull();
+  });
+
   it.each([
     '//evil.example.org/admin', 'https://evil.example.org', '/dashboard', '/administrator', '',
     '/cards', '/card?c=bad', '/card?c=Lc7mQ2vXk9TzR4bN&next=//evil.example.org', '/card/../dashboard',
+    '/connect/claude', '/connect/claude?request=short', `/connect/claude?request=${'a'.repeat(43)}&next=//evil.example.org`,
+    `/connect/other?request=${'a'.repeat(43)}`,
   ])(
     'refuses %j (only an in-app /admin or /card path)',
     (path) => {

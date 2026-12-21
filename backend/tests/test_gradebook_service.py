@@ -1,7 +1,7 @@
-"""Unit tests for services.gradebook_service."""
+"""Unit tests for services.gradebook.grades."""
 import pytest
 
-from services import gradebook_service as svc
+from services.gradebook import grades as svc
 
 
 # ── category_grade ───────────────────────────────────────────────────────────

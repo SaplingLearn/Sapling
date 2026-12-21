@@ -5,10 +5,9 @@ Split into ``services/quiz/`` in #118. Each handler below is a thin wrapper
 over the same-named function in that package, which holds the handler's body
 verbatim; the wrapper keeps the FastAPI signature and the docstring OpenAPI
 publishes. Every helper, constant and class that used to live in this file
-moved under its old name (``services/quiz/__init__.py`` has the map) and is
-re-exported here, so ``from routes.quiz import _foo`` keeps working. A test
-patch must target the module that LOOKS UP the name now (see
-``tests/split_patches.py``).
+moved under its old name (``services/quiz/__init__.py`` has the map); import
+it from there. A test patch must target the module that LOOKS UP the name
+now (see ``tests/split_patches.py``).
 """
 from fastapi import APIRouter, BackgroundTasks, Request
 
@@ -16,96 +15,6 @@ import services.quiz as quiz_service
 from models import AnswerQuestionBody, GenerateQuizBody, SubmitQuizBody
 from routes._docs import same_doc
 from services.quiz.config import quiz_config_payload
-
-# ── Re-exports: every name that moved out of this file (#118) ────────────────
-from services.quiz.attempts import (  # noqa: F401  (re-export, #118)
-    _abandon_cutoff,
-    _activity_filters,
-    _already_completed,
-    _aload_owned_attempt,
-    _arecent_activity,
-    _attempt_not_found,
-    _attempt_status,
-    _insert_attempt,
-    _latest_answers,
-    _load_owned_attempt,
-    _parse_ts,
-    _recent_activity,
-    _refuse_if_abandoned,
-    _refuse_if_completed,
-    _sweep_abandoned,
-)
-from services.quiz.generation import (  # noqa: F401  (re-export, #118)
-    _MCQ_TOPUP_RULE,
-    _PREF_MODEL_NAMES,
-    _WRITTEN_TOPUP_RULE,
-    GeneratedQuiz,
-    _generate_or_502,
-    _log_generation_failed,
-    _quiz_via_agent,
-    _resolve_model_pref,
-    _topup_format_rule,
-)
-from services.quiz.grounding import (  # noqa: F401  (re-export, #118)
-    _EMPTY_MATERIAL,
-    _RAG_K,
-    _UNKNOWN_MATERIAL,
-    BuCodeLookup,
-    CourseMaterial,
-    CourseRow,
-    _course_material,
-    _course_row,
-    _do_not_repeat_block,
-    _log_rag_uncovered,
-    _resolve_bu_code,
-)
-from services.quiz.history import _MAX_HISTORY_OFFSET  # noqa: F401  (re-export, #118)
-from services.quiz.limits import (  # noqa: F401  (re-export, #118)
-    _USAGE_PAGE,
-    _daily_spend_exceeded,
-    _refund_generate_slot,
-)
-from services.quiz.practice import (  # noqa: F401  (re-export, #118)
-    ReservedMisses,
-    _missed_something,
-    _renumber,
-    _reserved_misses,
-)
-from services.quiz.submission import (  # noqa: F401  (re-export, #118)
-    PROMPTS_DIR,
-    _gamification_block,
-    _grade_submission,
-    _load_prompt,
-    _release_submit_claim,
-)
-from services.quiz.wire import (  # noqa: F401  (re-export, #118)
-    _ABBREVIATIONS,
-    _CUT_BEFORE_NEWLINE,
-    _DIFFICULTY_RANK,
-    _INTERNAL_QUESTION_KEYS,
-    _KEYLESS_OPTION_KEYS,
-    _KEYLESS_QUESTION_KEYS,
-    _MAX_ANSWER_CHARS,
-    _MCQ_OPTIONS,
-    _MIN_OPTIONS,
-    _OPTION_LABELS,
-    _SENTENCE_BREAK,
-    _SHORT_ANSWER_MAX_WORDS,
-    _SYMBOLIC_LETTER_RUN,
-    _SYMBOLIC_NAMES,
-    _SYMBOLIC_WORD_MIN,
-    _WHOLE_STEM_ENDINGS,
-    _agent_question_to_wire,
-    _client_questions,
-    _is_sentence,
-    _is_symbolic_word,
-    _is_wire_question,
-    _resolved_difficulty,
-    _strip_answer_key,
-    _unfair_written_key,
-    _validate_wire_question,
-    _written_response_text,
-)
 
 router = APIRouter()
 

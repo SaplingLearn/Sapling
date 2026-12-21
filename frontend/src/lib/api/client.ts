@@ -35,6 +35,11 @@ function isSessionAuthenticated(path: string): boolean {
   return !path.startsWith('/api/auth/pending/');
 }
 
+/** Coded 401s that are a feature's own answer, not a lapsed session: the
+ * calendar's "no Google grant" (`services/calendar_credentials.py`) answers
+ * 401 for historical reasons, and must not send the student to sign in again. */
+const NOT_A_SESSION_401_CODES = new Set(['calendar_not_connected']);
+
 function notifySessionExpired(): void {
   for (const listener of [...sessionExpiredListeners]) {
     try {
@@ -70,7 +75,10 @@ export async function fetchJSON<T>(path: string, options?: RequestInit): Promise
       notifyReauthRequired({ code: stepUp, maxAgeSeconds: reauthWindowOf(body), method: options?.method ?? 'GET' });
       throw new ApiError(err, res.status, { ...errorFieldsFrom(body), code: stepUp, body });
     }
-    if (res.status === 401 && isSessionAuthenticated(path)) notifySessionExpired();
+    if (res.status === 401 && isSessionAuthenticated(path)
+        && !NOT_A_SESSION_401_CODES.has(errorFieldsFrom(body).code ?? '')) {
+      notifySessionExpired();
+    }
     throw apiErrorOf(res, err);
   }
   // A write drops the cached reads it made stale (lib/readCacheRules.ts).

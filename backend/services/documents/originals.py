@@ -1,0 +1,353 @@
+"""
+backend/services/documents/originals.py
+
+Uploaded originals (#1087): the file a student uploaded, kept encrypted in
+the object store (services/blob_store.py, Cloudflare R2) once per school, and
+the only reader and writer of ``document_blobs`` and ``document_blob_blocks``
+(migration 20261214235250_document_originals.sql).
+
+Public API (other modules code against exactly this; the sync twins are for
+code already off the event loop, the queued worker and sweepers):
+
+    sha256_hex(data) -> str
+    OBJECT_KEY = "originals/{school_scope}/{sha256}";  object_key(school_id, sha256)
+    school_scope(school_id) -> str                ("none" for a schoolless course)
+    school_scope_for_offering(offering_id) -> str | None      (+ aschool_scope_for_offering)
+    await store_original(*, user_id, school_id, data, mime_type) -> str | None
+    await read_original(*, school_id, sha256) -> bytes | None
+    await delete_original(*, school_id, sha256) -> bool
+    await is_blocked(sha256) -> bool
+    (store_original_sync, read_original_sync, delete_original_sync, is_blocked_sync)
+    find_original_sync(sha256, *, prefer_scope) -> StoredOriginal | None
+    blob_rows(sha256s) -> list[dict];  stored_hashes(sha256s) -> set[str]
+
+Rules
+-----
+* Flag: ``document_originals`` (per user, client-visible, default off). Off,
+  ``store_original`` returns None before hashing or touching anything, so
+  upload behaviour and stored data are exactly as before.
+* Scope: a document's school is ``documents.offering_id`` ->
+  ``course_offerings.course_id`` -> ``courses.school_id``. A course with no
+  school gets the one scope ``"none"`` (``NO_SCHOOL_SCOPE``): schoolless
+  courses already share one chunk pool, and their uploads share one blob
+  scope the same way. Dedupe is by exact bytes (sha256) inside a scope and
+  never crosses one.
+* A ``document_blobs`` row is written only AFTER its object was put, so a row
+  means the object exists. Two concurrent first uploads of the same bytes
+  both put (the same key; the second write wins, both open the same
+  plaintext) and one row is kept (insert, ignore duplicates).
+* ``created_at`` is when an upload last CLAIMED the blob, not only when it
+  was first written: a dedupe hit refreshes it (``_claim_existing``, one
+  conditional UPDATE). The object is stored before the uploading document's
+  row exists (OCR and the agents run in between), so the GC sweeper
+  (``blob_gc.py``) leaves alone a blob younger than its grace period, and
+  deletes a row only where ``created_at`` is still the value it read. A
+  dedupe hit therefore either renews the grace before the GC decides, or
+  finds the row gone and stores the object again.
+* Reading for a document: the bytes are the same in every scope that holds
+  the hash (that is what the hash says), so a document whose course moved to
+  another school, or out of any course, still opens its original from any
+  scope that holds it (``find_original_sync`` prefers its own scope).
+* Encryption: the object is ``encryption.encrypt_bytes(data,
+  bind=encryption.object_binding(storage_key), v2=True)``, ASCII-encoded.
+  Bound to the full storage key, so an object copied to another school's or
+  another hash's key does not open. Always v2: nothing older than this code
+  reads originals, so there is no rollback reader to wait for (unlike a
+  column, whose v2 switch ENCRYPTION_WRITE_V2 waits for every reader).
+* The blocklist is global (a takedown holds in every school). ``store_original``
+  never stores blocked bytes; the upload refuses them (services/documents/
+  intake.py raises OriginalBlocked, answered 451).
+* ``store_original`` NEVER raises: flag off, store not configured, blocked,
+  or any failure (flag store, database, R2, encryption) is None, logged.
+  ``read_original`` / ``delete_original`` / ``is_blocked`` raise on a
+  database or store failure so a caller (download route, sweeper, takedown)
+  can tell "absent" from "could not tell".
+* Service role: both tables are service-only, and the extracted-text reuse
+  reads a classmate's document row by hash (intake.py), so every call here
+  runs in ``service_scope()`` (one place: ``_svc``,
+  tests/test_service_scope_allowlist.py).
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Callable, Iterable, TypeVar
+
+from db.connection import table
+from db.scope import service_scope
+from services import blob_store
+from services.encryption import decrypt_bytes, encrypt_bytes, object_binding
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
+
+FLAG_KEY = "document_originals"
+NO_SCHOOL_SCOPE = "none"
+OBJECT_KEY = "originals/{school_scope}/{sha256}"
+
+_SHA256_HEX = frozenset("0123456789abcdef")
+
+
+def sha256_hex(data: bytes) -> str:
+    """Lower-case hex sha256 of the exact bytes."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def _check_sha(sha256: str) -> str:
+    if not isinstance(sha256, str) or len(sha256) != 64 or not set(sha256) <= _SHA256_HEX:
+        raise ValueError("not a lower-case hex sha256")
+    return sha256
+
+
+def school_scope(school_id: str | None) -> str:
+    """The blob scope of a school: its id, or ``"none"`` for no school."""
+    if school_id is None or school_id == "":
+        return NO_SCHOOL_SCOPE
+    if "/" in school_id:
+        raise ValueError("a school id with '/' cannot name a storage scope")
+    return school_id
+
+
+def object_key(school_id: str | None, sha256: str) -> str:
+    return OBJECT_KEY.format(school_scope=school_scope(school_id), sha256=_check_sha(sha256))
+
+
+def _svc(call: Callable[[], T]) -> T:
+    """Run one PostgREST call as the service role (see module docstring)."""
+    with service_scope():
+        return call()
+
+
+def flag_on_for(user_id: str | None) -> bool:
+    """`document_originals` for this user. Any failure reads as off."""
+    if not user_id:
+        return False
+    try:
+        from services.feature_flags import flag_on
+
+        return flag_on(FLAG_KEY, user_id)
+    except Exception:  # noqa: BLE001  (an unreadable flag store reads as off, logged)
+        logger.warning("document_originals flag unreadable; treating as off", exc_info=True)
+        return False
+
+
+# ── School scope ────────────────────────────────────────────────────────────
+
+
+def school_scope_for_offering(offering_id: str) -> str | None:
+    """The school of an offering's course; None when the course has no school.
+
+    Raises LookupError when the offering or its course is not in the catalog
+    (and whatever the database raises): "no school" and "could not tell" are
+    different answers, and only the first may share the schoolless scope."""
+    from services.academics import offering_course_id
+
+    course_id = offering_course_id(offering_id) if offering_id else None
+    if not course_id:
+        raise LookupError("offering not found")
+    rows = _svc(lambda: table("courses").select(
+        "id,school_id", filters={"id": f"eq.{course_id}"}, limit=1))
+    if not isinstance(rows, list) or not rows:
+        raise LookupError("course not found")
+    return rows[0].get("school_id") or None
+
+
+async def aschool_scope_for_offering(offering_id: str) -> str | None:
+    return await asyncio.to_thread(school_scope_for_offering, offering_id)
+
+
+# ── Blocklist ───────────────────────────────────────────────────────────────
+
+
+def is_blocked_sync(sha256: str) -> bool:
+    """Whether these bytes are blocklisted (a takedown). Raises on a database
+    failure."""
+    rows = _svc(lambda: table("document_blob_blocks").select(
+        "sha256", filters={"sha256": f"eq.{_check_sha(sha256)}"}, limit=1))
+    return bool(isinstance(rows, list) and rows)
+
+
+async def is_blocked(sha256: str) -> bool:
+    return await asyncio.to_thread(is_blocked_sync, sha256)
+
+
+# ── Store ───────────────────────────────────────────────────────────────────
+
+
+def _blob_row(scope: str, sha256: str) -> dict | None:
+    rows = _svc(lambda: table("document_blobs").select(
+        "school_scope,sha256,storage_key",
+        filters={"school_scope": f"eq.{scope}", "sha256": f"eq.{sha256}"}, limit=1))
+    return rows[0] if isinstance(rows, list) and rows else None
+
+
+def _claim_existing(scope: str, sha256: str) -> bool:
+    """Renew an existing blob's grace (``created_at`` = now) for an upload
+    about to link it. False when the scope holds no such row (never stored,
+    or the GC took it meanwhile): the caller stores the object again."""
+    now = datetime.now(timezone.utc).isoformat()
+    rows = _svc(lambda: table("document_blobs").update(
+        {"created_at": now},
+        filters={"school_scope": f"eq.{scope}", "sha256": f"eq.{sha256}"}))
+    return bool(isinstance(rows, list) and rows)
+
+
+def blob_exists(*, school_id: str | None, sha256: str) -> bool:
+    """Whether the school's store holds these bytes (its row is there)."""
+    return _blob_row(school_scope(school_id), _check_sha(sha256)) is not None
+
+
+def _seal(data: bytes, key: str) -> bytes:
+    return encrypt_bytes(data, bind=object_binding(key), v2=True).encode("ascii")
+
+
+def put_original(*, school_id: str | None, sha256: str, data: bytes, mime_type: str) -> str | None:
+    """Store bytes already known to be allowed (no flag, no blocklist check):
+    the object once per scope, then its row. Returns ``sha256`` once the
+    school holds the bytes, None when no store is configured. Raises on any
+    failure; :func:`store_original_sync` is the never-raising entry."""
+    if not blob_store.configured():
+        return None
+    scope = school_scope(school_id)
+    _check_sha(sha256)
+    if _claim_existing(scope, sha256):
+        return sha256  # the school already has these bytes: no second object
+    key = object_key(school_id, sha256)
+    if blob_store.put(key, _seal(data, key)) is None:
+        return None  # the store went away between the two checks
+    row: dict[str, Any] = {
+        "school_scope": scope, "sha256": sha256, "byte_size": len(data),
+        "mime_type": (mime_type or "application/octet-stream")[:255], "storage_key": key,
+    }
+    _svc(lambda: table("document_blobs").insert_ignore_duplicates(
+        row, on_conflict="school_scope,sha256"))
+    return sha256
+
+
+def store_original_sync(*, user_id: str, school_id: str | None, data: bytes,
+                        mime_type: str) -> str | None:
+    """Keep this upload's original. The sha256 once the school holds it;
+    None when the flag is off for the user, no store is configured, the bytes
+    are blocklisted, or anything fails. Never raises."""
+    try:
+        if not flag_on_for(user_id) or not blob_store.configured():
+            return None
+        digest = sha256_hex(data)
+        if is_blocked_sync(digest):
+            logger.info("document originals: refusing to store a blocklisted file")
+            return None
+        return put_original(school_id=school_id, sha256=digest, data=data, mime_type=mime_type)
+    except Exception:  # noqa: BLE001  (never fails the upload: logged, then the flag-off answer)
+        logger.warning("document originals: could not store an upload's original", exc_info=True)
+        return None
+
+
+async def store_original(*, user_id: str, school_id: str | None, data: bytes,
+                         mime_type: str) -> str | None:
+    """:func:`store_original_sync` off the event loop. Never raises."""
+    try:
+        return await asyncio.to_thread(
+            store_original_sync, user_id=user_id, school_id=school_id,
+            data=data, mime_type=mime_type)
+    except Exception:  # noqa: BLE001  (the thread hop itself: an executor shut down)
+        logger.warning("document originals: store_original did not run", exc_info=True)
+        return None
+
+
+# ── Read / delete ───────────────────────────────────────────────────────────
+
+
+def read_original_sync(*, school_id: str | None, sha256: str) -> bytes | None:
+    """The decrypted original, or None when the school holds no such blob
+    (no row, no object, or no store configured). Raises on a database or
+    store failure and on ciphertext that does not open under its key."""
+    if _blob_row(school_scope(school_id), _check_sha(sha256)) is None:
+        return None
+    key = object_key(school_id, sha256)
+    sealed = blob_store.get(key)
+    if sealed is None:
+        return None
+    return decrypt_bytes(sealed.decode("ascii"), bind=object_binding(key))
+
+
+async def read_original(*, school_id: str | None, sha256: str) -> bytes | None:
+    return await asyncio.to_thread(read_original_sync, school_id=school_id, sha256=sha256)
+
+
+def delete_original_sync(*, school_id: str | None, sha256: str) -> bool:
+    """Delete the object, then its row. True when the store was asked to
+    delete it (an object already gone counts), False when no store is
+    configured (the row is kept: the object may still be there). Raises on a
+    database or store failure, row untouched if the object delete failed.
+    Whether any document still links the hash is the caller's to check."""
+    scope = school_scope(school_id)
+    key = object_key(school_id, sha256)
+    if blob_store.delete([key]) is None:
+        return False
+    _svc(lambda: table("document_blobs").delete(
+        {"school_scope": f"eq.{scope}", "sha256": f"eq.{sha256}"}))
+    return True
+
+
+async def delete_original(*, school_id: str | None, sha256: str) -> bool:
+    return await asyncio.to_thread(delete_original_sync, school_id=school_id, sha256=sha256)
+
+
+# ── Lookups by hash (the download, the Library, the GC, the takedown) ──────
+
+#: Hashes per ``in.(...)`` filter: 64 hex characters each keeps a request
+#: line well under PostgREST's URL limits.
+HASH_BATCH = 50
+
+
+@dataclass(frozen=True)
+class StoredOriginal:
+    data: bytes
+    mime_type: str
+    school_scope: str
+
+
+def _batches(values: Iterable[str]) -> Iterable[list[str]]:
+    unique = list(dict.fromkeys(_check_sha(v) for v in values))
+    for i in range(0, len(unique), HASH_BATCH):
+        yield unique[i:i + HASH_BATCH]
+
+
+def blob_rows(sha256s: Iterable[str]) -> list[dict]:
+    """Every ``document_blobs`` row (any scope) for these hashes. Raises on a
+    database failure."""
+    out: list[dict] = []
+    for batch in _batches(sha256s):
+        rows = _svc(lambda b=batch: table("document_blobs").select(
+            "school_scope,sha256,mime_type,storage_key,created_at",
+            filters={"sha256": f"in.({','.join(b)})"}))
+        out.extend(r for r in rows or [] if isinstance(r, dict))
+    return out
+
+
+def stored_hashes(sha256s: Iterable[str]) -> set[str]:
+    """The hashes some scope still holds. Raises on a database failure."""
+    return {r["sha256"] for r in blob_rows(sha256s) if r.get("sha256")}
+
+
+def find_original_sync(sha256: str, *, prefer_scope: str | None) -> StoredOriginal | None:
+    """The decrypted original of these bytes from any scope that holds it,
+    ``prefer_scope`` first (see "Reading for a document" above). None when no
+    scope holds a readable object. Raises on a database or store failure and
+    on an object that does not open under its key."""
+    rows = sorted(blob_rows([sha256]),
+                  key=lambda r: (r.get("school_scope") != prefer_scope, r.get("school_scope") or ""))
+    for row in rows:
+        scope = row.get("school_scope") or NO_SCHOOL_SCOPE
+        key = object_key(scope, sha256)
+        sealed = blob_store.get(key)
+        if sealed is None:
+            continue
+        data = decrypt_bytes(sealed.decode("ascii"), bind=object_binding(key))
+        return StoredOriginal(data=data, mime_type=row.get("mime_type") or "application/octet-stream",
+                              school_scope=scope)
+    return None

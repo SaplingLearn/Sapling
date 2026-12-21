@@ -7,8 +7,8 @@
 
 /* Shared by the hub's parts (hubUi.tsx has the TS side). */
 
-/* The surface of the hub's pop-ups: deadlines, a tile's menu, Quick Reviews,
-   the Up Next block's "+N more" (hubUi's POPOVER, as a class). */
+/* The surface of the hub's pop-ups: a concept's menu, Quick Reviews, the Up
+   Next block's "+N more" (hubUi's POPOVER, as a class). */
 .popover {
   background: var(--bg-panel);
   border: 1px solid var(--border);
@@ -20,44 +20,25 @@
 /* The full-screen layer behind a pop-up that a click closes it on. Same layer
    as the pop-up: it comes first in the DOM, so the pop-up paints over it. */
 .clickAway { position: fixed; inset: 0; z-index: var(--z-popover); }
-/* What owns an open tile menu (the roadmap, its column, the tile) rises over
+/* What owns an open concept menu (the list, its group, the row) rises over
    its siblings, or the next one paints over the menu. One over a raised
-   sibling: the rail's daily-goal card sits at --z-raised. */
+   sibling (--z-raised). */
 .lifted { z-index: calc(var(--z-raised) + 1); }
 
 /* Hover states. */
 .hoverOption:hover { background: var(--bg-subtle) !important; }
-.hoverIcon:hover { background: var(--bg-soft) !important; color: var(--text) !important; }
-.hoverTab:hover { border-bottom-color: var(--sap-300) !important; }
-.hoverTabOn:hover { border-bottom-color: var(--brand-forest); }
 .hoverSeg { transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .hoverSeg:hover { transform: scale(1.15); }
 .hoverLegend:hover { background: var(--bg-subtle) !important; color: var(--text) !important; }
 .hoverMore:hover { background: var(--bg-subtle) !important; color: var(--text) !important; }
 .hoverRemove:hover { background: var(--err-soft) !important; }
 
-/* "+" after the last exam tab. Dashed, like the editor's own add-a-row
-   button, so the two read as the same action. The bottom margin is the tabs'
-   own bottom padding, which centres it on their two lines of text. */
-.addExam {
-  width: 28px; height: 28px; margin-bottom: var(--sp-4); flex-shrink: 0;
-  display: grid; place-items: center;
-  border: 1px dashed var(--border-strong); border-radius: var(--r-sm);
-  background: transparent; color: var(--text-muted); cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-.addExam:hover { background: var(--sap-50); border-color: var(--brand-forest); color: var(--brand-forest); }
-
-/* A tool button is the Dashboard's header action exactly (.btn .btn--sm at
-   40px, as DashboardActions sets it). */
-.tool { height: 40px; padding: 0 var(--sp-8); font-size: var(--fs-md); white-space: nowrap; }
-
 /* Thin scrollbar for the Quick Reviews list. */
 .catScroll { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 
 /* ── motion ──────────────────────────────────────────────────────────────────
    Clicking around the hub used to swap content with no in-between: a new
-   course, a new exam tab or a new concept selection simply replaced what was
+   course, a new exam or a new concept selection simply replaced what was
    there. These are plain CSS animations and transitions, so they cost no
    JS chunk and the app-wide prefers-reduced-motion reset in globals.css
    (the `*, *::before, *::after` rule) collapses every one of them. */
@@ -67,14 +48,14 @@
   to   { opacity: 1; transform: none; }
 }
 
-/* The main column (the exam tabs, the readiness + Up Next block, the roadmap),
-   re-keyed on the selected course: a course switch reads as the page turning
-   rather than as a flicker. A change of exam TAB is not an entrance: what is
-   on the page moves to its new state (useFlip.ts, on hubMotion.ts's clock). */
+/* The sidebar's rows, the hero and the concept list, re-keyed on the
+   selected course: a course switch reads as the page turning rather than as
+   a flicker. A change of EXAM is not an entrance: what is on the page moves
+   to its new state (useFlip.ts, on hubMotion.ts's clock). */
 .paneEnter { animation: studyPaneEnter var(--dur) var(--ease-emphasized) both; }
 
-/* Roadmap columns arrive left to right. The delay is set inline per column
-   (--i), capped there so a long roadmap doesn't trail. */
+/* Concept groups arrive one after another. The delay is set inline per group
+   (--i), capped there so a long list doesn't trail. */
 .colEnter {
   /* One beat per column: MOTION.stagger.tight (lib/designTokens.ts). */
   --col-stagger: 40ms;
@@ -82,11 +63,10 @@
   animation-delay: calc(var(--i, 0) * var(--col-stagger));
 }
 
-/* Concept tiles: selection, prerequisite highlighting and the legend filter
-   all change a tile's border and background (and a dimmed tile's ring and
-   text colour, RoadmapTile.tsx). Easing them is what
-   makes hovering a tile feel like it's pointing at its prerequisites rather
-   than redrawing the roadmap. */
+/* Concept rows: selection, prerequisite highlighting and the legend filter
+   all change a row's ring and background (and a dimmed row's ring and text
+   colour, ConceptRow.tsx). Easing them is what makes hovering a row feel like
+   it's pointing at its prerequisites rather than redrawing the list. */
 .tile {
   /* A filled row with no border, like the Dashboard's Today's-plan rows: the
      roadmap is a list of things to open, not a wall of little cards. */
@@ -133,130 +113,90 @@
 .ring { transition: stroke-dasharray var(--dur-slow) var(--ease-emphasized); }
 .bar { transition: width var(--dur-slow) var(--ease-emphasized), background-color var(--dur-slow) var(--ease); }
 
-/* Popovers: the course menu, the bell, the AI pace note, the "+N more"
-   prerequisites, a tile's action menu and the Quick Reviews list. The class
-   was defined here but never put on any of them, so they all just appeared. */
+/* Popovers: the course menu, the "+N more" prerequisites, a concept's action
+   menu and the Quick Reviews list. */
 @keyframes studyPop {
   from { opacity: 0; transform: translateY(-6px) scale(0.98); }
   to   { opacity: 1; transform: none; }
 }
 .pop { animation: studyPop var(--dur-fast) var(--ease) both; transform-origin: top; }
 
-/* ── responsive layout ───────────────────────────────────────────────────────
-   The hub used to size itself from ONE JS breakpoint (useIsMobile, 768px)
-   while its desktop grid needed roughly 1500px: a fixed 360px rail beside the
-   main column, and inside that a fixed 540px focus card beside the readiness
-   figure. Everything from ~1440px down drove the readiness column to zero and
-   the card painted over "Ready for <exam>".
-
-   Width now comes from the CONTAINER, not the viewport, because the side nav
-   collapses (64px) and expands (~200px): a viewport media query is wrong in
-   one of those two states, a container query is right in both.
-
-   The hub also no longer clips itself to the viewport. The roadmap and the
-   right rail used to be their own scrollports, so reading further down the
-   roadmap meant finding and scrolling that inner pane while the page itself
-   stayed put. Both now grow with their content and the SHELL scrolls (it is
-   already the app's scrollport: ShellFrame sets flex:1 / overflow-y:auto), so
-   one scroll gesture moves the whole page. */
-
-.shell {
-  container-type: inline-size;
-  container-name: studyhub;
-}
-
-.hub {
-  position: relative;
-  /* The app's own type scale (globals.css --fs-*), the one the Dashboard
-     reads at: 13px body, 11-12px meta. The hub used to re-declare the scale
-     one step up, which made the same row read larger here than there. */
-  display: grid;
-  /* The Dashboard's frame: its page padding (18 / 32 / 24) and a right column
-     as wide as its Today column (up to 360px), so the two pages keep the same
-     edges when you move between them. The gap is wider than the Dashboard's
-     16px because nothing here is boxed: open columns need the air a card's
-     border would otherwise give them.
-     CLAMPED, not fixed, so the rail gives ground as the container narrows (a
-     fixed one charged the whole loss to the main column when the side nav
-     expanded). */
-  grid-template-columns: minmax(0, 1fr) clamp(280px, 24cqi, 340px);
-  /* Row 2 is empty (the loop's reviews sit in the rail). The rail spans rows 3-5; when it is taller than the main column,
-     its extra height goes to the roadmap row (1fr), not into the gaps under
-     the exam tabs and the readiness band. */
-  grid-template-rows: auto auto auto auto 1fr;
-  align-content: start;
-  column-gap: var(--sp-20);
-  padding: var(--sp-9) var(--sp-16) var(--sp-12);
-  box-sizing: border-box;
-}
-
-.areaHeader  { grid-column: 1 / 3; grid-row: 1; }
-.areaTabs    { grid-column: 1; grid-row: 3; }
-.areaReady   { grid-column: 1; grid-row: 4; }
-.areaRoadmap { grid-column: 1; grid-row: 5; }
-.areaRail {
-  grid-column: 2;
-  grid-row: 3 / 6;
-  /* Side bleed for the Quick Reviews pop-up shadow; absorbed by the column
-     gap (40px) on the left and the page padding (32px) on the right, so the
-     content sits where it looks like it does and the rail ends on the page's
-     right edge. The narrow layout drops it — there is no gap to bleed into,
-     and it pushed the rail past the viewport edge. */
-  padding: var(--sp-3) var(--sp-16) 0 var(--sp-20);
-  margin: 0 calc(-1 * var(--sp-16)) 0 calc(-1 * var(--sp-20));
-}
-
-/* The readiness figure beside the Up Next block. */
-.readyGrid {
-  display: grid;
-  /* Fixed shares of the row, so the band always runs the full width of the
-     column (its right edge is the exam row's) and the Up Next block does not
-     move when the figure's content changes. The figure used to be sized to
-     its content and the block capped at 480px: on a wide window that left a
-     blank strip to the right, and the block's left edge shifted whenever a
-     prerequisite warning appeared or went away. */
-  grid-template-columns: minmax(240px, 5fr) minmax(300px, 7fr);
-  align-items: start;
-  gap: var(--sp-16);
+/* ── the band (the green hero) ────────────────────────────────────────────────
+   Every size on the band (ReadinessHero.tsx, HeroKey.tsx, FocusCard.tsx and
+   the skeleton's outline) is a number of --band-px, so the whole band scales
+   as one with the main column it sits in, not the viewport: the reference
+   design is drawn for a 1440px window (a ~1052px column), where --band-px is
+   1px. A 1280 laptop is a little smaller (~0.92), a wider window grows it to
+   a 1.15 cap (owner, 2026-12-10: the 1.3x-1.6x band took over a quarter of the
+   screen), and a phone gets the 0.9 floor. Registered (the @property under this layer), so the cqi resolves
+   against the MAIN column here and descendants inherit a plain length: the
+   Up Next block is a container of its own and would otherwise re-resolve it
+   against itself. The role sizes below are the only place a size is set. */
+.band {
+  --band-px: clamp(0.9px, 0.0521cqi + 0.452px, 1.15px);
+  --band-pad-y: calc(18 * var(--band-px));
+  --band-pad-x: calc(24 * var(--band-px));
+  /* Either side of the hairline between the two halves. */
+  --band-gutter: calc(24 * var(--band-px));
+  --band-gap: calc(14 * var(--band-px));
+  --band-gap-sm: calc(8 * var(--band-px));
+  /* Type: the figure; the label and the Up Next name; the lines under them
+     and the buttons; the legend; the kicker, the ring's figure, the chips. */
+  --band-pct-fs: calc(60 * var(--band-px));
+  --band-title-fs: calc(24 * var(--band-px));
+  --band-sub-fs: calc(15 * var(--band-px));
+  --band-legend-fs: calc(14 * var(--band-px));
+  --band-small-fs: calc(13 * var(--band-px));
+  --band-chip-fs: calc(12 * var(--band-px));
+  /* Marks: a concept's square and its gap, a legend mark, a chip, the ring. */
+  --band-square: calc(13 * var(--band-px));
+  --band-square-gap: calc(4 * var(--band-px));
+  --band-squares-gap: calc(3 * var(--band-px));
+  --band-legend-mark: calc(12 * var(--band-px));
+  --band-chip-h: calc(22 * var(--band-px));
+  --band-ring: calc(46 * var(--band-px));
+  /* The Up Next buttons. */
+  --band-btn-h: calc(32 * var(--band-px));
+  --band-btn-pad: calc(12 * var(--band-px));
+  --band-btn-fs: calc(14 * var(--band-px));
+  --band-icon: calc(15 * var(--band-px));
 }
 
 /* ── the Up Next block ───────────────────────────────────────────────────────
-   Sized from its OWN width (it is anywhere from 300px to ~700px wide depending
-   on the window and the side nav), not the page's. Wide: one row, the concept
-   on the left and its actions on the right. Narrow: one column. */
+   The band's right half (FocusCard.tsx), laid out from its OWN width, not the
+   page's. Wide: one row, the concept on the left and its actions on the
+   right. Narrow: one column. */
 .focus {
   container-type: inline-size; container-name: focus;
   /* The least room the concept (its ring, name and prerequisite line) is
-     given beside the actions: the 72px ring, its gap, and the ~230px the
-     prerequisite line is measured for (hubModel CHIP_LINE). With less, the
-     actions wrap under the concept instead of squeezing its name. */
-  --focus-text-min: calc(var(--sp-32) * 5);
+     given beside the actions: the ring, its gap, and the ~230px the
+     prerequisite line is measured for (hubModel CHIP_LINE), on the band's
+     scale. With less, the actions wrap under the concept instead of
+     squeezing its name. */
+  --focus-text-min: calc(320 * var(--band-px));
+  /* How many lines the name may take (one once the block is wide enough). */
+  --focus-name-lines: 2;
 }
 .focusBody {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--sp-7);
+  gap: calc(12 * var(--band-px));
 }
 /* The block is the SAME height whichever concept is in it. Its one variable
-   part is the name, which runs to one or two lines: the concept row is always
-   as tall as a two-line name over its line of prerequisites (2 x 26.4 + 4 +
-   22), and a third line is clamped. The prerequisites never wrap and the
-   actions never wrap. A block that grew and shrank moved everything under it
-   each time you picked a different concept.
-
-   That 79px is also the ceiling on the mastery ring: it is the tallest thing
-   in the row, so a ring past ~72px would make the BLOCK taller rather than
-   just filling it. */
-.focusMain { display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
-.focusConcept { display: flex; align-items: center; gap: var(--sp-7); min-height: 79px; }
-/* The clamp box is the LINE box, and the display face's glyphs are taller than
-   the 1.2 line it is set on, so `overflow: hidden` was shaving the bottom off
-   every descender ("Algorithms" lost the tail of its g). Measured overflow was
-   ~1.3px, so 0.1em (2.2px) clears it with headroom; the negative margin gives
-   that room back to the layout, so the concept row is still the 79px it
-   reserves. Deliberately not more: every px of padding here is a px off the
-   4px gap to the prerequisite line below, which is the only place to take it
-   from without making the block taller. */
+   part is the name: the concept row is always as tall as --focus-name-lines
+   of it over its line of prerequisites, and a longer name is clamped (its
+   title carries the whole). The prerequisites never wrap and the actions
+   wrap only by the block's width. A block that grew and shrank moved
+   everything under it each time you picked a different concept. */
+.focusMain { display: flex; flex-direction: column; gap: var(--band-gap-sm); min-width: 0; }
+.focusConcept {
+  display: flex; align-items: center; gap: calc(12 * var(--band-px));
+  min-height: calc(var(--band-title-fs) * 1.2 * var(--focus-name-lines) + var(--band-square-gap) + var(--band-chip-h));
+}
+/* The clamp box is the LINE box, and the glyphs overshoot the 1.2 line they
+   are set on, so `overflow: hidden` shaved the bottom off descenders
+   ("Algorithms" lost the tail of its g). 0.1em clears it; the negative margin
+   gives that room back, so the concept row keeps the height it reserves. */
 .focusName {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
   overflow: hidden; text-wrap: balance;
@@ -265,10 +205,20 @@
   padding-bottom: 0.1em;
   margin-bottom: -0.1em;
 }
-.focusActions { display: flex; flex-wrap: nowrap; gap: var(--sp-4); min-width: 0; }
+/* Wide enough for a name on one line (~400px of block: a 1280 window has
+   ~430): the name takes one, as the reference has it, and the block is a line
+   shorter. Set by the block's width, never by the concept. */
+@container focus (min-width: 400px) {
+  .focusMain { --focus-name-lines: 1; }
+  .focusName { -webkit-line-clamp: 1; line-clamp: 1; }
+}
+.focusActions { display: flex; flex-wrap: nowrap; gap: var(--band-gap-sm); min-width: 0; }
 /* With no concept to show (a course with none yet, or all mastered) the block
-   keeps the height it has with one: padding + label line + gap + concept row. */
-.focusEmpty { box-sizing: border-box; min-height: calc(32px + 14.5px + 10px + 79px); }
+   keeps the height it has with one: label line + gap + a one-line concept row. */
+.focusEmpty {
+  box-sizing: border-box;
+  min-height: calc(var(--band-small-fs) * 1.35 + var(--band-gap-sm) + var(--band-title-fs) * 1.2 + var(--band-square-gap) + var(--band-chip-h));
+}
 /* Wide: the concept and its actions share a row while the concept keeps
    --focus-text-min; past that the actions wrap onto a row of their own. (A
    grid row of `1fr auto` gave the actions their whole width first, so at
@@ -276,30 +226,36 @@
    block's width, never by the concept, so picking a different concept still
    never changes the block's height. */
 @container focus (min-width: 480px) {
-  .focusBody { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-9); row-gap: var(--sp-7); }
+  .focusBody { display: flex; flex-wrap: wrap; align-items: center; column-gap: calc(18 * var(--band-px)); row-gap: calc(12 * var(--band-px)); }
   .focusMain { flex: 1 1 var(--focus-text-min); }
   .focusActions { flex: 0 0 auto; }
 }
-/* Stacked: three equal thirds cut every label ("Start q…", "Review …"), so
-   the lead action takes a full row and the others share the row under it,
-   each as wide as its label:
-   whole labels, and the height set by how many actions there are, never by
-   a label's length. A label still too long ends in "…" (FocusCard's span). */
+/* Stacked: the actions sit on a row of their own under the concept, each as
+   wide as its label, as the reference has them (~430px of block at a 1280px
+   window holds all three). They wrap only when the row cannot hold them; a
+   label still too long ends in "…" (FocusCard's span). */
 @container focus (max-width: 479.98px) {
   .focusActions { flex-wrap: wrap; }
-  .focusAct { flex: 1 1 auto; min-width: 0; justify-content: center; overflow: hidden; }
+  .focusAct { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+}
+/* Phone-narrow: three equal thirds cut every label ("Start q…", "Review …"),
+   so the lead action takes a full row and the others share the row under it:
+   whole labels, and the height set by how many actions there are, never by a
+   label's length. Only here, where the three cannot share one row. */
+@container focus (max-width: 359.98px) {
+  .focusAct { flex: 1 1 auto; justify-content: center; }
   .focusAct:first-child { flex-basis: 100%; }
 }
-/* The block is the side nav's olive (--sidenav-bg), so the two green surfaces
+/* The hero is the side nav's olive (--sidenav-bg), so the two green surfaces
    on the page are one colour. Its buttons: the lead one inverted (paper, with
    forest text: 7.22:1, 7.41:1 on its white hover), the rest white on a DARK
    wash (6.11:1, hover 7.05:1). A wash of white lightened the olive under the
    white label to 3.77:1 (globals.css --sidenav-wash, spec §13 A135). */
 .focusAct {
-  display: inline-flex; align-items: center; gap: var(--sp-4);
-  height: 34px; padding: 0 var(--sp-6); border-radius: var(--r-sm);
+  display: inline-flex; align-items: center; gap: var(--band-gap-sm);
+  height: var(--band-btn-h); padding: 0 var(--band-btn-pad); border-radius: var(--r-sm);
   background: var(--sidenav-wash); color: var(--sidenav-fg);
-  font-size: var(--fs-md); font-weight: 600; text-decoration: none; white-space: nowrap;
+  font-size: var(--band-btn-fs); font-weight: 600; text-decoration: none; white-space: nowrap;
   transition: background-color var(--dur-fast) var(--ease), transform var(--dur-instant) var(--ease);
   /* How far a press sinks the button. */
   --press-scale: 0.97;
@@ -310,51 +266,22 @@
 /* The olive block's own white (--sidenav-fg), as a fill. */
 .focusActPrimary:hover { background: var(--sidenav-fg); }
 
-/* Below this the 360px rail no longer leaves the roadmap a usable column
-   (200px tiles plus the readiness pair), so the rail goes under the main
-   column and everything gets the full width. */
-@container studyhub (max-width: 1060px) {
-  .hub {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto;
-    padding: var(--sp-9) var(--sp-12) var(--sp-12);
-  }
-  .areaHeader, .areaTabs, .areaReady, .areaRoadmap, .areaRail {
-    grid-column: 1;
-    grid-row: auto;
-  }
-  .areaRail { padding: var(--sp-3) var(--sp-1) 0 0; margin: 0; }
-  .readyGrid { gap: var(--sp-12); }
-  /* The header and the exam-tab row hold more than fits in one line here. */
-  .headRow, .areaTabs { flex-wrap: wrap; }
-}
-
-/* Past here the two floors (270 + 300 + 32) no longer fit, so the card does
-   finally go under the figure — there is no width left to hold it beside. */
-@container studyhub (max-width: 730px) {
-  .readyGrid { grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); }
-}
-
-@container studyhub (max-width: 700px) {
-  /* The Dashboard's mobile padding. */
-  .hub { padding: var(--sp-4) var(--sp-10) var(--sp-8); }
-  .readyGrid { gap: var(--sp-10); }
-}
-
 /* Leaving for a tool: the hub fades back while the route changes. */
 /* An exit: --dur-fast on --ease-in, as lib/motion's exits; useToolNav's LEAVE_MS is the same duration. */
 .leaving { opacity: 0; transform: translateY(calc(-1 * var(--sp-3))); transition: opacity var(--dur-fast) var(--ease-in), transform var(--dur-fast) var(--ease-in); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .leaving { transition: none; } }
 
-/* ── the page around the hub (StudyHub.tsx) ─────────────────────────────── */
+/* ── the page ────────────────────────────────────────────────────────────────
+   The frame (sidebar | main column, stacking on a narrow container) is
+   Tailwind on StudyHub.tsx, over container queries: the side nav collapses
+   and expands, so the hub sizes itself from its own width, never the
+   viewport's. The page grows with its content and the SHELL scrolls. */
+
 .page { background: var(--bg); }
 .hubType {
   color: var(--text); font-family: var(--font-sans); font-size: var(--fs-md);
   line-height: 1.45; -webkit-font-smoothing: antialiased;
 }
-.readySection { position: relative; align-content: start; padding: var(--sp-8) 0; border-bottom: 1px solid var(--border); }
-.rail { display: flex; flex-direction: column; }
-.dailyGoal { display: flex; flex-direction: column; gap: var(--sp-6); padding-bottom: var(--sp-12); }
 
 /* A student with no course this term. */
 .empty {
@@ -368,4 +295,30 @@
 .emptyTitle { margin: 0; font-size: calc(var(--fs-5xl) + var(--sp-5)); letter-spacing: -0.02em; }
 .emptyLead { font-size: var(--fs-base); color: var(--text-dim); }
 
+/* No visible scrollbar on the hub's two scrolling columns (owner,
+   2026-12-10): they still scroll by wheel, touch and keyboard. */
+.noScrollbar { scrollbar-width: none; }
+.noScrollbar::-webkit-scrollbar { display: none; }
+/* The concept list says there is more below by fading out at its foot, as
+   the sidebar's lists do, in place of the bar. */
+.scrollFade { mask-image: linear-gradient(to bottom, black calc(100% - var(--sp-16)), transparent); }
+/* Room under the last row as deep as the fade, so a list scrolled to its end
+   shows that row whole rather than fading it out as if it were cut off. */
+.scrollFade > :last-child { padding-bottom: var(--sp-16); }
+
+/* The concepts' column grows with the
+   window on the band's curve (.band's --band-px), so it keeps pace with the
+   band and the tools beside it instead of staying at its 1440 size (owner,
+   2026-12-10). One zoom, so every size inside (rows, rings, type, icons)
+   scales as one. A length over 1px makes the number; a browser that cannot
+   divide lengths keeps the column at its drawn size. */
+.scaled { --scaled-px: clamp(0.9px, 0.0521cqi + 0.452px, 1.15px); }
+@supports (zoom: calc(1px / 1px)) {
+  .scaled { zoom: calc(var(--scaled-px) / 1px); }
 }
+
+}
+
+/* The band's unit (.band), registered so it computes to a length where it is
+   set: see .band. Outside @layer: @property is global. */
+@property --band-px { syntax: "<length>"; inherits: true; initial-value: 1px; }

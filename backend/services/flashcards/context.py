@@ -69,7 +69,13 @@ def _get_session_summary(session_id: str) -> str:
             except EncryptionError:
                 return ""  # refused (moved/tampered): never the raw value
             except Exception:
-                return raw
+                # Opens neither as ciphertext nor as plaintext JSON: a value
+                # under another key or a corrupt row. Never the raw value (Trov ticket 183).
+                logger.warning(
+                    "_get_session_summary: summary_json of session %s does not open",
+                    session_id, exc_info=True,
+                )
+                return ""
         return json.dumps(raw)
     except Exception:
         return ""

@@ -31,18 +31,13 @@ from services.admin.errors import Unprocessable
 from services.auth_guard import require_admin
 from services.llm_pricing import COST_SCALE
 
-# The response models, range scan and day bucketing moved to
-# services/admin/analytics/ (#118); re-exported so imports and patches of the
-# old names on this module keep working.
-from services.admin.analytics.models import (  # noqa: F401  (re-export, #118)
-    _NULL_COST,
+# The response models, range scan and day bucketing live in
+# services/admin/analytics/ (#118).
+from services.admin.analytics.models import (
     Bucket,
-    CostDayPoint,
     CostPerActiveUser,
     CostRow,
     CostTotals,
-    CostWeek,
-    DayCount,
     DbScopeGroup,
     DbScopeReport,
     DbScopeWindow,
@@ -56,19 +51,8 @@ from services.admin.analytics.models import (  # noqa: F401  (re-export, #118)
     UsageSummary,
     UserUsage,
 )
-from services.admin.analytics.scan import (  # noqa: F401  (re-export, #118)
-    _NOT_SYSTEM,
-    _PAGE,
-    _SCAN_CAP,
-    _as_float,
-    _as_int,
-    _scan_range,
-)
-from services.admin.analytics.series import (  # noqa: F401  (re-export, #118)
-    _bucket_date,
-    _cost_series,
-    _count_series,
-)
+from services.admin.analytics.scan import _NOT_SYSTEM, _as_float, _as_int, _scan_range
+from services.admin.analytics.series import _cost_series, _count_series
 
 logger = logging.getLogger("sapling.admin_analytics")
 

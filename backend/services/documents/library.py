@@ -22,7 +22,11 @@ from services.check_item_service import (
     report_withdrawal_failure,
     retire_items_for_documents,
 )
-from services.document_indexing import requeue_document, schedule_document_index
+from services.chunk_visibility import withdraw_moved_document_chunks
+from services.document_indexing import (
+    NO_COURSE, REQUEUE_COLUMNS, partition_for_offering, requeue_document, schedule_document_index,
+)
+from services.documents.errors import MoveUnavailable
 from services.encryption import bind, decrypt_if_present, decrypt_json
 
 logger = logging.getLogger(__name__)
@@ -147,12 +151,29 @@ async def _hydrate(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return docs
 
 
+async def read_owned_document(document_id: str, user_id: str, columns: str = "id") -> dict | None:
+    """The document's ``columns`` when it is this user's and not in the
+    Trash, else None. The one ownership read behind the routes' 404
+    (`routes/documents.py::_require_owned_document`) and the original's
+    download (`original_access.py`)."""
+    docs = await table("documents").aselect(
+        columns,
+        filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}", "deleted_at": "is.null"},
+        limit=1,
+    )
+    return docs[0] if docs else None
+
+
 async def list_user_documents(user_id: str) -> list[dict]:
     """The user's live documents, newest first, decrypted, each with the
-    abstract ``course_id`` its offering belongs to."""
+    abstract ``course_id`` its offering belongs to and ``has_original``
+    (`original_access.attach_has_original`, #1087)."""
     docs = await _read_documents(
         {"user_id": f"eq.{user_id}", "deleted_at": "is.null"}, "created_at.desc")
     docs = await _hydrate(docs)
+    from services.documents.original_access import attach_has_original
+
+    await attach_has_original(user_id, docs)
     # W8.1c: stamp concept_notes with graph node ids when names match, so
     # Library can pass conceptIds into libraryNext. One graph_nodes read for
     # the whole list; not persisted on the documents row. Live rows only: the
@@ -269,11 +290,116 @@ async def _withdraw_check_items(document_id: str, user_id: str) -> None:
         await run_in_threadpool(report_withdrawal_failure, user_id, document_id)
 
 
+#: A document's drafting mark back to "never drafted" (A128 / A172).
+_UNDRAFTED = {"check_items_status": None, "check_items_at": None}
+
+
 async def update_document_row(document_id: str, user_id: str, updates: dict) -> dict:
-    """Write validated field updates to an owned document; the updated row."""
-    updated = await table("documents").aupdate(
-        updates, filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"})
+    """Write validated field updates to an owned document; the updated row.
+
+    A move to another course re-files it. Its drafting mark goes back to
+    "never drafted", so draft on enable drafts it for the new course (spec
+    §13 A172: a typed course's items come from its owner's material); items
+    drafted from it in the old course follow A23's withdrawal rules. Its
+    chunks live in the OLD course's partition (a course code, or a typed
+    course's ``custom:<id>``) with that course's visibility, so when the
+    partition or the course's private status differs — or the document was
+    never indexed for want of a course (`no_course`) — its chunks leave the
+    old partition first (`chunk_visibility.withdraw_moved_document_chunks`:
+    exactly what a deletion takes; a shared chunk a classmate also
+    contributed stays theirs) and the move is written together with the
+    index reset (``pending``, which also makes a `no_course` row claimable
+    again), then the index is scheduled.
+
+    The withdrawal comes BEFORE the move is written (after the row is put
+    back in the indexing queue): if it fails, the move is not written and
+    the PATCH answers 503 (`MoveUnavailable`), so a retry does it all again,
+    and the sweeper re-indexes whatever a partial withdrawal took. Only the
+    partition being left is withdrawn, once more after the move is written
+    (`_after_refile`). A failed scheduling is only logged: the row is
+    ``pending``, which the sweeper drains."""
+    before = None
+    if "offering_id" in updates:
+        rows = await table("documents").aselect(
+            "offering_id,index_error",
+            filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"}, limit=1,
+        )
+        before = rows[0] if rows else None
+    if before is None or before.get("offering_id") == updates["offering_id"]:
+        updated = await table("documents").aupdate(
+            updates, filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"})
+        return updated[0] if updated else {"id": document_id, **updates}
+
+    try:
+        old_partition, refile = await run_in_threadpool(_refile_plan, before, updates["offering_id"])
+        if refile:
+            # Recoverable first: back in the indexing queue BEFORE anything is
+            # withdrawn, so a failure from here on (a withdrawal part-way, the
+            # move write) leaves the sweeper to re-index the document where it
+            # then is, never an `indexed` row with its chunks gone.
+            await requeue_document(document_id, user_id)
+            if old_partition:
+                await run_in_threadpool(
+                    withdraw_moved_document_chunks, document_id, user_id, old_partition)
+    except Exception as exc:
+        logger.warning("moving document %s: the old course's chunks were not withdrawn",
+                       document_id, exc_info=True)
+        raise MoveUnavailable(
+            "Couldn't move this document right now. Please try again in a moment.") from exc
+    updated = await _write_move(
+        document_id, user_id, {**updates, **_UNDRAFTED, **(REQUEUE_COLUMNS if refile else {})})
+    if refile:
+        await _after_refile(document_id, user_id, old_partition)
     return updated[0] if updated else {"id": document_id, **updates}
+
+
+async def _after_refile(document_id: str, user_id: str, old_partition: str | None) -> None:
+    """After a move is written: withdraw the old partition once more (an
+    index attempt that read the old course and wrote between the first
+    withdrawal and the move — the indexer fences its own writes too,
+    `document_indexing._moved_since_load`), then schedule the new index.
+    Both best-effort: the row is ``pending``, which the sweeper drains."""
+    if old_partition:
+        try:
+            await run_in_threadpool(_late_withdraw, document_id, user_id, old_partition)
+        except Exception:
+            logger.exception("re-withdrawing moved document %s failed; the indexer's fence covers it",
+                             document_id)
+    try:
+        await run_in_threadpool(schedule_document_index, document_id, user_id)
+    except Exception:
+        logger.exception("scheduling the index of moved document %s failed; the sweeper retries",
+                         document_id)
+
+
+def _late_withdraw(document_id: str, user_id: str, old_partition: str) -> None:
+    """`_after_refile`'s second withdrawal of the partition left — unless the
+    document is back in it (a quick A→B→A move: the later move's index may
+    already have written there). Raises on a failed read or withdrawal."""
+    rows = table("documents").select(
+        "offering_id", filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"}, limit=1,
+    ) or []
+    current = rows[0].get("offering_id") if rows else None
+    if partition_for_offering(current)[0] == old_partition:
+        return
+    withdraw_moved_document_chunks(document_id, user_id, old_partition)
+
+
+def _refile_plan(before: dict, offering_id: str | None) -> tuple[str | None, bool]:
+    """(the partition the document is leaving, whether its chunks move)."""
+    old = partition_for_offering(before.get("offering_id"))
+    new = partition_for_offering(offering_id)
+    return old[0], old != new or before.get("index_error") == NO_COURSE
+
+
+@runs_as_service  # #115: the drafting mark and index_* are the backend's columns, not granted to `authenticated`
+async def _write_move(document_id: str, user_id: str, data: dict) -> list:
+    """The move and its bookkeeping in ONE write, as the service role. The
+    student-editable part (``offering_id``, ``folder_id``) was validated
+    against the student by the route (`library_api.resolve_filing`); the
+    ``user_id`` filter keeps this to their row."""
+    return await table("documents").aupdate(
+        data, filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"})
 
 
 @runs_as_service  # #115: documents.request_id is not in authenticated's column UPDATE grant

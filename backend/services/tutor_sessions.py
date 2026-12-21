@@ -80,7 +80,7 @@ PENDING_MAX_ENTRIES = 2000
 DISCARD_TOMBSTONE_TTL_SECONDS = 10 * 60
 
 #: The typed code a turn on an ended session answers with (409). It rides the
-#: error body as ``error.code`` (services/quiz_errors.py::error_content), which
+#: error body as ``error.code`` (services/quiz/errors.py::error_content), which
 #: the frontend's ``ApiError.code`` already reads.
 SESSION_ENDED_CODE = "SESSION_ENDED"
 SESSION_ENDED_MESSAGE = (

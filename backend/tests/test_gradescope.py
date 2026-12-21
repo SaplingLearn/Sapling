@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from main import app
-from services import gradescope_service as gs
+from services.gradescope import client as gs
 from services import request_limits
 from tests.split_patches import patch_gradescope
 

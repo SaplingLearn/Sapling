@@ -14,7 +14,14 @@ an encrypted column (invariant 9).
 
 Sources (A23): an item is drafted only from a document that is shared course
 material — `chunk_visibility.decide_visibility` decides, never re-derived
-here — and only from its SHARED chunks.
+here — and only from its SHARED chunks. The one exception (A172): a course a
+student typed themselves (services/custom_courses.py) is drafted from its
+owner's course material in THAT course — ownership positively confirmed, the
+share screen passed — and its PRIVATE chunks; at most
+CHECK_ITEM_MAX_CONCEPTS_PER_OWNED_DOC concepts per upload, on the owner's
+budget and attribution. Only deletion withdraws such a source (an opt-out of
+sharing leaves its items), and staff never see those items (the review
+queue, the key audit and the item statistics leave typed courses out).
 
 Quality (A113, A123): every stored row carries learning.item_lint's flags
 (`lint_flags`, plaintext codes — flagged items are stored, never dropped); a
@@ -98,6 +105,7 @@ from learning.checks import (
     KEY_AUDIT_AMBIGUOUS,
     KEY_AUDIT_WRONG,
     KEY_HOLD_FLAGS,
+    KEY_UNCORROBORATED,
     PROVENANCE_FLAGS,
     REPORTS_THRESHOLD,
     STAFF_HOLD_FLAGS,
@@ -164,6 +172,7 @@ from learning.params import (
     CHECK_ITEM_INITIAL_PER_CONCEPT,
     CHECK_ITEM_MAX_CHUNKS,
     CHECK_ITEM_MAX_CONCEPTS_PER_DOC,
+    CHECK_ITEM_MAX_CONCEPTS_PER_OWNED_DOC,
     CHECK_ITEM_MC_MIN_PER_CONCEPT,
     CHECK_ITEM_MC_TOPUP_CALLS,
     CHECK_ITEM_REDRAFT_FAILURE_TTL_DAYS,
@@ -179,7 +188,23 @@ from learning.params import (
     SURFACE_REPRESENTATIONS,
 )
 from services.academics import course_offering_ids
-from services.chunk_visibility import COURSE_MATERIAL, SHARED, _share_flags, decide_visibility
+from services.chunk_visibility import (
+    COURSE_MATERIAL,
+    MIN_SHARE_CONFIDENCE,
+    PRIVATE,
+    SHARED,
+    SOURCE_APP,
+    _share_flags,
+    decide_visibility,
+)
+from services.custom_courses import (
+    OwnershipUnavailable,
+    offering_courses,
+    offering_is_owned,
+    owned_course_ids,
+    owned_course_ids_of,
+    owner_confirmed_course,
+)
 from services.chunker import chunk_document
 from services.encryption import (
     ENCRYPTED_COLUMNS,
@@ -516,6 +541,10 @@ def _store_screened(
         source_docs=source_docs,
         unsourced=unsourced,
     )
+    if _corroboration_on():
+        # Trov #174, flag `check_item_corroborated_keys` (off = this line is
+        # skipped and the rows are written exactly as before).
+        _hold_uncorroborated([b for _, b in built if isinstance(b, dict)])
     hashes = [b["question_hash"] for _, b in built if isinstance(b, dict)]
     decided = review_statuses(course_id, hashes) if hashes else {}
     audited = audit_holds(course_id, hashes) if hashes else {}
@@ -545,6 +574,84 @@ def _store_screened(
         _resolve_drops(mc_drops, inserted),
         unverified,
     )
+
+
+#: Trov #174: the flag behind the stricter key rule (services/feature_flags.py).
+CORROBORATION_FLAG = "check_item_corroborated_keys"
+#: Independent course-material documents a verified key needs under it.
+CORROBORATING_SOURCES = 2
+
+
+def _corroboration_on() -> bool:
+    """The stricter key rule is on. Global (no student: drafting serves a
+    course). `flag_on` fails closed to off, which writes as before."""
+    from services.feature_flags import flag_on
+
+    return flag_on(CORROBORATION_FLAG, None)
+
+
+def _independent_course_sources(chunk_ids: Iterable[str]) -> dict[str, set[str]]:
+    """{chunk id: the uploaders of its live source documents that are course
+    material now}. Raises on a failed read (the caller holds)."""
+    ids = sorted({c for c in chunk_ids if c})
+    docs_of: dict[str, set[str]] = {}
+    for start in range(0, len(ids), _DOC_ID_BATCH):
+        batch = ids[start : start + _DOC_ID_BATCH]
+        for r in page_all(
+            table("course_chunk_sources"), "chunk_id,doc_id",
+            filters={"chunk_id": "in.(" + ",".join(pg_quote_value(c) for c in batch) + ")"},
+            order="chunk_id,doc_id",
+        ):
+            if r.get("doc_id"):
+                docs_of.setdefault(r["chunk_id"], set()).add(r["doc_id"])
+    docs = sorted({d for found in docs_of.values() for d in found})
+    uploader: dict[str, str] = {}
+    for start in range(0, len(docs), _DOC_ID_BATCH):
+        batch = docs[start : start + _DOC_ID_BATCH]
+        for row in table("documents").select(
+            SOURCE_DOCUMENT_COLUMNS,
+            filters={
+                "id": "in.(" + ",".join(pg_quote_value(d) for d in batch) + ")",
+                "deleted_at": "is.null",
+            },
+        ) or []:
+            if row.get("user_id") and _document_is_course_material_now(row):
+                uploader[row["id"]] = row["user_id"]
+    return {
+        cid: {uploader[d] for d in found if d in uploader} for cid, found in docs_of.items()
+    }
+
+
+def _hold_uncorroborated(rows: list[dict]) -> None:
+    """Trov #174 (F2): the blind solve shows a key agrees with its passages,
+    not that the passages are right. Under `check_item_corroborated_keys` a
+    VERIFIED row keeps its verification only when the passages it cites come
+    from at least CORROBORATING_SOURCES course-material documents uploaded by
+    different students; otherwise it is stored HELD (`key_uncorroborated`,
+    canonical_verified false) for staff to approve or retire in the review
+    queue. A read that fails holds every verified row (fail closed). Rows
+    edited in place; held rows are unchanged."""
+    verified = [r for r in rows if r.get("canonical_verified")]
+    if not verified:
+        return
+    try:
+        sources = _independent_course_sources(
+            c for r in verified for c in (r.get("source_chunk_ids") or [])
+        )
+    except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+        logger.warning("check items: corroboration read failed (%s); holding verified drafts",
+                       type(exc).__name__)
+        sources = {}
+    held = 0
+    for row in verified:
+        uploaders = {u for c in row.get("source_chunk_ids") or [] for u in sources.get(c, ())}
+        if len(uploaders) >= CORROBORATING_SOURCES:
+            continue
+        row["canonical_verified"] = False
+        row["lint_flags"] = merge_flags(row.get("lint_flags"), [KEY_UNCORROBORATED])
+        held += 1
+    if held:
+        logger.info("check items: %d verified draft(s) held as key_uncorroborated", held)
 
 
 def _built_rows(
@@ -1134,11 +1241,30 @@ def coverage(course_id: str) -> tuple[int, int]:
 # single decrypt boundary).
 
 
+def staff_visible_course(course_id: str | None) -> bool:
+    """A172: whether staff may see a course's items. A course a student typed
+    is theirs alone — its items are drafted from their private material — so
+    the review queue, the key audit and the item statistics leave it out,
+    and never decrypt or return its items. Raises on a failed read."""
+    return bool(course_id) and not owned_course_ids([course_id])
+
+
+def _staff_rows(rows: Iterable[dict]) -> list[dict]:
+    """The rows of courses staff may see (`staff_visible_course`), in order.
+    Raises on a failed read."""
+    rows = list(rows)
+    owned = owned_course_ids(r.get("course_id") for r in rows)
+    return [r for r in rows if r.get("course_id") not in owned]
+
+
 def flagged_item_rows() -> list[dict]:
     """Every item the linter flagged or the A119 alignment check changed
-    (lint_flags overlaps QUEUE_FLAGS), by its plaintext columns, paged."""
+    (lint_flags overlaps QUEUE_FLAGS), by its plaintext columns, paged.
+    Never a typed course's (A172, `staff_visible_course`)."""
     flags = "ov.{" + ",".join(pg_quote_value(f) for f in QUEUE_FLAGS) + "}"
-    return list(page_all(table(_TABLE), _QUEUE_COLUMNS, filters={"lint_flags": flags}, order="id"))
+    return _staff_rows(
+        page_all(table(_TABLE), _QUEUE_COLUMNS, filters={"lint_flags": flags}, order="id")
+    )
 
 
 def item_rows_for(keys: Iterable[tuple[str, str]]) -> list[dict]:
@@ -1156,7 +1282,7 @@ def item_rows_for(keys: Iterable[tuple[str, str]]) -> list[dict]:
             order="id",
         )
         out.extend(r for r in rows or [] if (r.get("course_id"), r.get("question_hash")) in wanted)
-    return out
+    return _staff_rows(out)  # A172: never a typed course's
 
 
 def items_to_lint(course_id: str | None = None, *, relint: bool = False) -> Iterator[CheckItem]:
@@ -1506,7 +1632,9 @@ def _source_rows(document_ids: Iterable[str]) -> list[dict]:
     return rows
 
 
-def key_check_passages(rows: Iterable[dict], names: dict[str, str]) -> dict[str, list[dict]]:
+def key_check_passages(
+    rows: Iterable[dict], names: dict[str, str], *, course_id: str | None = None,
+) -> dict[str, list[dict]]:
     """{concept_key: passages} for the stored rows' concepts: every source
     document the concept's rows cite (`source_document_ids`, else
     `document_id`), read through `source_chunks` — shared course material
@@ -1514,13 +1642,20 @@ def key_check_passages(rows: Iterable[dict], names: dict[str, str]) -> dict[str,
     (`names`, else the key) exactly as a drafting call ranks them (at most
     CHECK_ITEM_MAX_CHUNKS). A concept whose sources yield nothing maps to []:
     the caller leaves its items unchecked rather than solve them blind of
-    their course material. Raises on a failed read."""
+    their course material. ``course_id``: the course the rows are of (A172:
+    a typed course's items are checked against its owner's private
+    passages); None takes the rows' one course, and rows of several courses
+    read shared passages only. Raises on a failed read."""
+    rows = list(rows)
+    if course_id is None:
+        courses = {r.get("course_id") for r in rows}
+        course_id = courses.pop() if len(courses) == 1 else None
     docs_by_key: dict[str, set[str]] = {}
     for row in rows:
         cited = list(row.get("source_document_ids") or []) or [row.get("document_id")]
         docs_by_key.setdefault(row.get("concept_key") or "", set()).update(d for d in cited if d)
     chunks_by_doc = {
-        doc["id"]: source_chunks(doc)
+        doc["id"]: source_chunks(doc, course_id)
         for doc in _source_rows(d for docs in docs_by_key.values() for d in docs)
     }
     out: dict[str, list[dict]] = {}
@@ -1657,8 +1792,11 @@ def audit_population(course_id: str) -> list[dict]:
     """The course's stored items an audit samples, by plaintext columns:
     every row that states a final answer (A34; a legacy row without one is
     never served). final_answer is read only to see that it is set — never
-    decrypted, never filtered on (invariant 9) — and not returned. Paged."""
+    decrypted, never filtered on (invariant 9) — and not returned. Paged.
+    A typed course has none (A172, `staff_visible_course`)."""
     out: list[dict] = []
+    if not staff_visible_course(course_id):
+        return out
     for row in page_all(
         table(_TABLE),
         _QUEUE_COLUMNS + ",final_answer",
@@ -1674,14 +1812,20 @@ def audit_population(course_id: str) -> list[dict]:
 def course_item_rows(course_id: str) -> list[dict]:
     """Every stored item of the course by its plaintext columns
     (_QUEUE_COLUMNS), held ones included — what the spec §13 A131 item
-    statistics are shown against. Nothing is decrypted. Paged."""
+    statistics are shown against. Nothing is decrypted. Paged. A typed
+    course has none (A172, `staff_visible_course`)."""
+    if not staff_visible_course(course_id):
+        return []
     return list(
         page_all(table(_TABLE), _QUEUE_COLUMNS, filters={"course_id": f"eq.{course_id}"}, order="id")
     )
 
 
 def course_audit_rows(course_id: str) -> list[dict]:
-    """Every recorded audit verdict of the course (check_item_audits), paged."""
+    """Every recorded audit verdict of the course (check_item_audits), paged.
+    A typed course has none (A172)."""
+    if not staff_visible_course(course_id):
+        return []
     return list(
         page_all(
             table(_AUDITS),
@@ -1779,32 +1923,145 @@ def chunks_for_document(document_id: str) -> list[dict]:
 #: decide, and a block stored at upload would not survive a later loosening of
 #: the screen's rules (services/share_screen.py: a stored reason always wins).
 SOURCE_DOCUMENT_COLUMNS = (
-    "id,user_id,shareability,shareability_confidence,share_block_reason,extracted_text,index_status"
+    "id,user_id,shareability,shareability_confidence,share_block_reason,extracted_text,index_status,"
+    "offering_id,source"
 )
 
 
-def document_is_item_source(row: dict) -> bool:
-    """Shared course material only: the stored shareability is course_material
-    AND chunk_visibility.decide_visibility (confidence floor + the share screen
-    + the uploader's stored consent, #629/#630/#890) says SHARED. The screen is
-    the indexer's (document_indexing._run): the reason stored at upload, else a
-    fresh screen of the extracted text — so an item is never drafted from a
-    document the class pool would not take."""
+#: What `_source_kind` answers for a document that may be drafted from.
+SOURCE_SHARED = "shared"  # A23: shared course material, its SHARED chunks
+SOURCE_OWNED = "owned"  # A172: the owner's material in their own typed course, its private chunks
+
+
+def _source_kind(row: dict, course_id: str | None = None) -> str | None:
+    """Whether, and how, a document may be drafted from for ``course_id``.
+
+    A23: shared course material — the stored shareability is course_material
+    AND chunk_visibility.decide_visibility (confidence floor + the share
+    screen + the uploader's stored consent, #629/#630/#890) says SHARED. The
+    screen is the indexer's (document_indexing._run): the reason stored at
+    upload, else a fresh screen of the extracted text — so an item is never
+    drafted from a document the class pool would not take.
+
+    A172 (the A23 owned-course exception): course_material that passes the
+    share screen, in a course the student typed themselves, drafted for THAT
+    course — ownership POSITIVELY confirmed (the document's offering's course
+    is ``course_id`` and its owner is the document's uploader;
+    `custom_courses.owner_confirmed_course`, which answers "not owned" when it
+    cannot read). Its chunks are private by rule, and the items are only ever
+    served in that course, which nobody else can join. completed_work and
+    personal_notes never qualify, on either path, and neither does a document
+    the MCP connector wrote (`source = 'mcp'`, grounding audit F6)."""
+    if row.get("source") not in (None, SOURCE_APP):
+        # F6: a document the MCP connector wrote is the student's, never
+        # course material, on either path (`grounding.provenance`).
+        return None
     if row.get("shareability") != COURSE_MATERIAL:
+        return None
+    screen = screen_from_stored(
+        row.get("share_block_reason"),
+        decrypt_if_present(row.get("extracted_text"), bind=bind("documents", "extracted_text", row)),
+    )
+    # strict: an unreadable owner raises OwnershipUnavailable — neither the
+    # private path nor the shared fallback; the run leaves it retryable.
+    if course_id and owner_confirmed_course(
+        row.get("offering_id"), row.get("user_id"), strict=True,
+    ) == course_id:
+        return None if screen.blocked else SOURCE_OWNED
+    shared = decide_visibility(
+        row["user_id"],
+        shareability=row.get("shareability"),
+        confidence=row.get("shareability_confidence"),
+        screen=screen,
+        # The indexer's own rule: a course a student typed is private.
+        private_course=offering_is_owned(row.get("offering_id")),
+        # F6: an MCP-written document is never an item source
+        # (SOURCE_DOCUMENT_COLUMNS names `source`).
+        source=row.get("source"),
+    )
+    return SOURCE_SHARED if shared == SHARED else None
+
+
+def document_is_item_source(row: dict, course_id: str | None = None) -> bool:
+    """Whether items for ``course_id`` may be drafted from this document
+    (`_source_kind`): shared course material (A23), or, drafted for the
+    student's own typed course, their course material in it (A172)."""
+    return _source_kind(row, course_id) is not None
+
+
+def _document_is_course_material_now(row: dict) -> bool:
+    """Trov #174: a source document is course material under the CURRENT
+    rule: the stored label, its confidence at or above the share floor, and
+    the share screen's verdict now (the reason stored at upload, else a fresh
+    screen of its text, which applies a rule added since, like the
+    student-authorship one). Consent is not asked: whether a classmate who
+    also uploaded the text consents says nothing about who wrote it. A
+    document the MCP connector wrote (`source = 'mcp'`) is never course
+    material (grounding audit F6, the same rule as `document_is_item_source`)."""
+    if row.get("source") not in (None, SOURCE_APP):
+        return False
+    if row.get("shareability") != COURSE_MATERIAL:
+        return False
+    confidence = row.get("shareability_confidence")
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+        return False
+    if confidence < MIN_SHARE_CONFIDENCE:
         return False
     screen = screen_from_stored(
         row.get("share_block_reason"),
         decrypt_if_present(row.get("extracted_text"), bind=bind("documents", "extracted_text", row)),
     )
-    return (
-        decide_visibility(
-            row["user_id"],
-            shareability=row.get("shareability"),
-            confidence=row.get("shareability_confidence"),
-            screen=screen,
+    return not screen.blocked
+
+
+def _course_material_now(rows: list[dict], doc_id: str | None) -> list[dict]:
+    """Trov #174: the chunks (shared, or A172's private ones) every LIVE source
+    document of which is still course material. A chunk id is content-addressed, so a shared row
+    can carry the text of several documents (the #758 ledger), and one shared
+    before the authorship rule may be a classmate's notes. The drafting
+    document itself already passed `document_is_item_source`; every other
+    source is re-checked here and a chunk with one that fails is skipped. A
+    failed read skips them all (fail closed: no draft from unknown sources)."""
+    ids = [r["id"] for r in rows if r.get("id")]
+    if not ids:
+        return rows
+    try:
+        sources: dict[str, set[str]] = {}
+        for start in range(0, len(ids), _DOC_ID_BATCH):
+            batch = ids[start : start + _DOC_ID_BATCH]
+            for r in page_all(
+                table("course_chunk_sources"), "chunk_id,doc_id",
+                filters={"chunk_id": "in.(" + ",".join(pg_quote_value(c) for c in batch) + ")"},
+                order="chunk_id,doc_id",
+            ):
+                if r.get("doc_id") and r["doc_id"] != doc_id:
+                    sources.setdefault(r["chunk_id"], set()).add(r["doc_id"])
+        others = sorted({d for docs in sources.values() for d in docs})
+        live: set[str] = set()
+        passing: set[str] = set()
+        for start in range(0, len(others), _DOC_ID_BATCH):
+            batch = others[start : start + _DOC_ID_BATCH]
+            for row in table("documents").select(
+                SOURCE_DOCUMENT_COLUMNS,
+                filters={
+                    "id": "in.(" + ",".join(pg_quote_value(d) for d in batch) + ")",
+                    "deleted_at": "is.null",
+                },
+            ) or []:
+                live.add(row["id"])
+                if _document_is_course_material_now(row):
+                    passing.add(row["id"])
+    except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+        logger.warning("check items: source re-check failed for document %s (%s); skipped",
+                       doc_id, type(exc).__name__)
+        return []
+    kept = [r for r in rows if not ((sources.get(str(r.get("id") or ""), set()) & live) - passing)]
+    if len(kept) < len(rows):
+        logger.info(
+            "check items: %d shared chunk(s) of document %s also come from a document that is "
+            "no longer course material; skipped (Trov #174)", len(rows) - len(kept), doc_id,
         )
-        == SHARED
-    )
+    return kept
 
 
 #: Spec §13 A128: the one `documents.index_status` whose extracted-text
@@ -1815,33 +2072,44 @@ def document_is_item_source(row: dict) -> bool:
 _SKIPPED_INDEX = "skipped"
 
 
-def source_chunks(doc_row: dict) -> list[dict]:
-    """The passages an item may be drafted from. Not a source → []. Indexed →
-    its SHARED chunks only (none shared → [], never the fallback). Not indexed
-    → its decrypted extracted_text, split by the indexer's block chunker into
-    id-less passages (chunk_index 0, 1, …), so ranking bounds what each agent
-    call carries exactly as for an indexed document — never the whole text in
-    every batch. Every passage carries its `doc_id`. A128: a fallback passage
-    of a document whose indexing FAILED (its `index_status` is anything but
-    `skipped`) carries `unsourced: True`, and an item drafted from it that
-    cites no chunk is stored with the `unsourced` code."""
+def source_chunks(doc_row: dict, course_id: str | None = None) -> list[dict]:
+    """The passages an item for ``course_id`` may be drafted from. Not a
+    source (`_source_kind`) → []. Indexed → its SHARED chunks only (none
+    shared → [], never the fallback); A172, the owner's document in their own
+    typed course → its PRIVATE chunks (the only kind such a course indexes).
+    Not indexed → its decrypted extracted_text, split by the indexer's block
+    chunker into id-less passages (chunk_index 0, 1, …), so ranking bounds
+    what each agent call carries exactly as for an indexed document — never
+    the whole text in every batch. Every passage carries its `doc_id`. A128:
+    a fallback passage of a document whose indexing FAILED (its
+    `index_status` is anything but `skipped`) carries `unsourced: True`, and
+    an item drafted from it that cites no chunk is stored with the
+    `unsourced` code."""
+    return source_material(doc_row, course_id)[1]
+
+
+def source_material(doc_row: dict, course_id: str | None = None) -> tuple[str | None, list[dict]]:
+    """(`_source_kind`, `source_chunks`) in one pass: the drafting run caps a
+    typed course's concepts by the kind (A172) without re-reading it."""
     doc_id = doc_row.get("id")
-    if not document_is_item_source(doc_row):
-        logger.info("check items: document %s is not shared course material; skipped", doc_id)
-        return []
+    kind = _source_kind(doc_row, course_id)
+    if kind is None:
+        logger.info("check items: document %s is not a source for this course; skipped", doc_id)
+        return None, []
+    wanted = PRIVATE if kind == SOURCE_OWNED else SHARED
     rows = chunks_for_document(doc_id)
     if rows:
-        shared = [
-            dict(r, doc_id=r.get("doc_id") or doc_id) for r in rows if r.get("visibility") == SHARED
+        usable = [
+            dict(r, doc_id=r.get("doc_id") or doc_id) for r in rows if r.get("visibility") == wanted
         ]
-        if not shared:
-            logger.info("check items: document %s has no shared chunks; skipped", doc_id)
-        return shared
+        if not usable:
+            logger.info("check items: document %s has no %s chunks; skipped", doc_id, wanted)
+        return kind, _course_material_now(usable, doc_id)
     text = decrypt_if_present(doc_row.get("extracted_text"),
                               bind=bind("documents", "extracted_text", doc_row))
     if not text or not str(text).strip():
         logger.warning("check items: document %s has no chunks and no extracted text", doc_id)
-        return []
+        return kind, []
     unsourced = doc_row.get("index_status") != _SKIPPED_INDEX
     if unsourced:
         logger.warning(
@@ -1850,7 +2118,7 @@ def source_chunks(doc_row: dict) -> list[dict]:
             doc_id,
             doc_row.get("index_status"),
         )
-    return [
+    return kind, [
         {
             "id": None,
             "chunk_index": i,
@@ -1966,10 +2234,15 @@ def retire_course_item(course_id: str, question_hash: str) -> RetireOutcome:
     return RetireOutcome(items=items, students=len(pending), voided=sum(pending.values()))
 
 
-def _withdrawn_sources(document_ids: Iterable[str]) -> list[str]:
-    """The ids among `document_ids` withdrawn since they were read as sources:
-    deleted, or their uploader's stored `share_class_context` is now false —
-    A23's two withdrawal triggers. Raises on ANY failed read.
+def _withdrawn_sources(
+    document_ids: Iterable[str], course_id: str | None = None, *, own_out: dict | None = None,
+) -> list[str]:
+    """The ids among `document_ids` withdrawn, FOR ``course_id``, since they
+    were read as sources: deleted, or their uploader's stored
+    `share_class_context` is now false — A23's two withdrawal triggers. A172:
+    an opt-out does not withdraw a document from its uploader's own typed
+    course when that course IS ``course_id`` (it was never shared there); for
+    any other course it does. Raises on ANY failed read.
 
     Consent is read through chunk_visibility's raising batch read
     (`_share_flags`: no row = opted in, only an explicit false opts out), not
@@ -1981,28 +2254,107 @@ def _withdrawn_sources(document_ids: Iterable[str]) -> list[str]:
     `shareability` and its confidence are written once (the upload's persist,
     or the NULL-only shareability backfill), so a document `decide_visibility`
     passed stays past that gate. One `in.(…)` documents read per
-    _DOC_ID_BATCH ids, then one user_settings read per 50 uploaders."""
+    _DOC_ID_BATCH ids, then one user_settings read per 50 uploaders.
+    ``own_out`` receives {id: own typed course} of the opted-out documents
+    in one, for the retirement that follows (`_retire_opted_out`)."""
     ids = sorted({d for d in document_ids if d})
-    live: dict[str, str] = {}
+    live = _live_documents(ids)
+    consent = _share_flags(u for u, _ in live.values() if u)
+    opted_out = {d: live[d] for d in ids if d in live and not consent.get(live[d][0] or "", True)}
+    # Read only when someone opted out.
+    own = _own_courses(opted_out)
+    if own_out is not None:
+        own_out.update(own)
+    return [d for d in ids if d not in live or (d in opted_out and own.get(d) != course_id)]
+
+
+def _live_documents(ids: list[str]) -> dict[str, tuple[str | None, str | None]]:
+    """{id: (uploader, offering)} of the live (not deleted) documents among
+    ``ids``. Raises on a failed read."""
+    live: dict[str, tuple[str | None, str | None]] = {}
     for start in range(0, len(ids), _DOC_ID_BATCH):
         batch = ids[start : start + _DOC_ID_BATCH]
         rows = table("documents").select(
-            "id,user_id",
+            "id,user_id,offering_id",
             filters={
                 "id": "in.(" + ",".join(pg_quote_value(d) for d in batch) + ")",
                 "deleted_at": "is.null",
             },
         )
         for row in rows or []:
-            live[row["id"]] = row.get("user_id")
-    consent = _share_flags(u for u in live.values() if u)
-    return [d for d in ids if d not in live or not consent.get(live[d], True)]
+            live[row["id"]] = (row.get("user_id"), row.get("offering_id"))
+    return live
+
+
+def _own_courses(docs: dict[str, tuple[str | None, str | None]]) -> dict[str, str]:
+    """Of ``docs`` ({id: (uploader, offering)}), {id: course} for those filed
+    in a course their uploader typed themselves (A172). Raises on a failed
+    read."""
+    if not docs:
+        return {}
+    courses = offering_courses(o for _, o in docs.values() if o)
+    return {
+        d: courses[offering][0] for d, (uploader, offering) in docs.items()
+        if uploader and offering in courses and courses[offering][1] == uploader
+    }
+
+
+def _retire_outside_course(document_id: str, course_id: str) -> int:
+    """DELETE the items citing ``document_id`` in every course but
+    ``course_id``; how many went."""
+    rows = table(_TABLE).delete(
+        filters={
+            "source_document_ids": "ov.{" + pg_quote_value(document_id) + "}",
+            "course_id": f"neq.{course_id}",
+            "select": "id",
+        }
+    )
+    return len(rows or [])
+
+
+def _retire_outside_courses(document_ids: list[str], keep: set[str]) -> int:
+    """DELETE the items citing any of ``document_ids`` except those in a
+    course of ``keep``; how many went."""
+    if not keep:
+        return retire_items_for_documents(document_ids)
+    kept = "not.in.(" + ",".join(pg_quote_value(c) for c in sorted(keep)) + ")"
+    retired = 0
+    for start in range(0, len(document_ids), _DOC_ID_BATCH):
+        batch = document_ids[start : start + _DOC_ID_BATCH]
+        rows = table(_TABLE).delete(
+            filters={
+                "source_document_ids": "ov.{" + ",".join(pg_quote_value(d) for d in batch) + "}",
+                "course_id": kept,
+                "select": "id",
+            }
+        )
+        retired += len(rows or [])
+    logger.info("check items retired outside the student's own courses: %d", retired)
+    return retired
+
+
+def _retire_opted_out(document_ids: Iterable[str], own: dict[str, str]) -> int:
+    """A23's opt-out retirement with A172's exception: a document in its
+    uploader's own typed course (``own``: {id: that course}) keeps its items
+    THERE and loses them in every other course (drafted before it was moved
+    in, while it was shared); every other document loses them all."""
+    ids = [d for d in dict.fromkeys(document_ids) if d]
+    retired = retire_items_for_documents([d for d in ids if d not in own])
+    for d in ids:
+        if d in own:
+            retired += _retire_outside_course(d, own[d])
+    return retired
 
 
 @runs_as_service  # spec §13 A148: check_items is a service-only course asset; retired from the documents and profile routes
 def retire_items_for_uploader(user_id: str) -> int:
     """Retire every item drafted from any document `user_id` uploaded (soft-
-    deleted ones included) — the share_class_context opt-out (A23).
+    deleted ones included) — the share_class_context opt-out (A23) — except
+    the items in the courses the student typed themselves (A172: never shared;
+    only deletion withdraws them). Items in any other course go, whichever
+    course the document is in now. If the student's typed courses cannot be
+    read, nothing is retired and the failure is reported (below): "none" would
+    take their private items too.
 
     Raises nothing. It runs as a post-response BackgroundTask, where an
     exception would vanish after the 200: the student would see the opt-out
@@ -2011,14 +2363,19 @@ def retire_items_for_uploader(user_id: str) -> int:
     the way chunk_visibility.resync_user_chunk_visibility reports its own; the
     call is idempotent, so an operator can re-run it. Returns 0 then."""
     try:
-        ids = [
+        docs = [
             r["id"]
             for r in page_all(
                 table("documents"), "id", filters={"user_id": f"eq.{user_id}"}, order="id"
             )
             if r.get("id")
         ]
-        return retire_items_for_documents(ids)
+        # The student's own typed courses, whatever course a document is in
+        # now (a document drafted shared items before it was moved into one
+        # keeps none of those). Unread: raises, reported below, retired
+        # nothing — never "no typed courses", which would retire their
+        # private items too.
+        return _retire_outside_courses(docs, owned_course_ids_of(user_id))
     except Exception:
         logger.error(
             "check items: opt-out withdrawal FAILED for user %s — items drafted from "
@@ -2083,7 +2440,7 @@ def _recheck_sources(
     answer (fail closed), but only a real withdrawal leaves the run's later
     batches: a blip is not a withdrawal."""
     try:
-        return _withdrawn_sources(source_docs)
+        return _withdrawn_sources(source_docs, course_id)
     except Exception:  # noqa: BLE001 - a failed source re-check drops the drafts; it never fails the upload
         logger.warning(
             "check items: source re-check failed (course=%s); drafts dropped",
@@ -2688,10 +3045,12 @@ def _write_checked(
     retired = False
     if any(w.ids for w in stored.values()):
         try:
-            withdrawn = _withdrawn_sources(sources.source_docs)
+            own: dict[str, str] = {}
+            withdrawn = _withdrawn_sources(sources.source_docs, course_id, own_out=own)
             if withdrawn:
                 gone.update(withdrawn)
-                retire_items_for_documents(withdrawn)
+                # A172: an opted-out document keeps its own typed course's items
+                _retire_opted_out(withdrawn, own)
                 retired = True
         except Exception:
             logger.error(
@@ -3808,11 +4167,35 @@ def generate_for_document(
             concept_names=concept_names,
             flex=flex,
         )
+    except OwnershipUnavailable:
+        # A172: whether the document is in its uploader's own typed course
+        # could not be read. Never `done` (no later open would draft it), and
+        # no shared fallback: back to "never drafted", so the next course
+        # open claims it again.
+        logger.warning("check items: ownership unread for document %s; left undrafted", document_id)
+        forget_drafting(document_id)
+        return _NOTHING
     except BaseException:
-        mark_drafting(document_id, DRAFTING_FAILED)
+        mark_drafting(document_id, DRAFTING_FAILED, course_id=course_id)
         raise
-    mark_drafting(document_id, drafting_status_for(outcome))
+    mark_drafting(document_id, drafting_status_for(outcome), course_id=course_id)
     return outcome
+
+
+def _first_concepts(names: list[str], limit: int) -> list[str]:
+    """The names of the first ``limit`` distinct concept keys, in order."""
+    keys: list[str] = []
+    out: list[str] = []
+    for name in names:
+        key = concept_key(name)
+        if not key:
+            continue
+        if key not in keys:
+            if len(keys) >= limit:
+                continue
+            keys.append(key)
+        out.append(name)
+    return out
 
 
 def _generate_for_document(
@@ -3833,10 +4216,16 @@ def _generate_for_document(
     if not rows:
         logger.warning("check items: document %s not found; nothing drafted", document_id)
         return _NOTHING
-    chunks = source_chunks(rows[0])
+    kind, chunks = source_material(rows[0], course_id)
     if not chunks:
         return _NOTHING
     concept_names = list(concept_names)
+    cap = CHECK_ITEM_MAX_CONCEPTS_PER_DOC
+    if kind == SOURCE_OWNED:
+        # A172: a course the student typed drafts fewer concepts per upload
+        # (the student's own budget pays); the combinations' apexes too.
+        cap = CHECK_ITEM_MAX_CONCEPTS_PER_OWNED_DOC
+        concept_names = _first_concepts(concept_names, cap)
     outcome = generate_for_concepts(
         user_id=user_id,
         course_id=course_id,
@@ -3844,7 +4233,7 @@ def _generate_for_document(
         chunks=chunks,
         flex=flex,
         document_id=document_id,
-        max_concepts=CHECK_ITEM_MAX_CONCEPTS_PER_DOC,
+        max_concepts=cap,
         varied=True,
     )
     # A141: then the document's multi-concept items, its concepts' own drafted
@@ -3893,15 +4282,24 @@ def _stamp(at: datetime) -> str:
     return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def mark_drafting(document_id: str, status: str) -> None:
+def mark_drafting(document_id: str, status: str, *, course_id: str | None = None) -> None:
     """Record `status` (one of DRAFTING_STATUSES) on the document's row, now.
-    Never raises on a failed write (bookkeeping, see above)."""
+    ``course_id``: the course the run drafted for — the write lands only
+    while the document is still filed under one of its offerings, so a run
+    that finishes after the document moved (which reset its mark for the new
+    course) leaves that reset alone. Never raises on a failed write
+    (bookkeeping, see above)."""
     if status not in DRAFTING_STATUSES:
         raise ValueError(f"not a drafting status: {status!r}")
+    only_if: dict = {}
+    if course_id:
+        offerings = course_offering_ids(course_id)  # never raises; None: unknown
+        if offerings:
+            only_if["offering_id"] = "in.(" + ",".join(pg_quote_value(o) for o in offerings) + ")"
     _write_drafting(
         document_id,
         {"check_items_status": status, "check_items_at": _stamp(_utcnow())},
-        {},
+        only_if,
         repr(status),
     )
 
@@ -4048,7 +4446,12 @@ def claim_undrafted_documents(
         d
         for r in table(_TABLE).select(
             "source_document_ids",
-            filters={"source_document_ids": "ov.{" + ",".join(pg_quote_value(d) for d in ids) + "}"},
+            # This course's items only: a document moved here from another
+            # course still has that course's items, which say nothing here.
+            filters={
+                "course_id": f"eq.{course_id}",
+                "source_document_ids": "ov.{" + ",".join(pg_quote_value(d) for d in ids) + "}",
+            },
         )
         or []
         for d in (r.get("source_document_ids") or [])

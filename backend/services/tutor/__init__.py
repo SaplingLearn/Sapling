@@ -3,8 +3,7 @@ backend/services/tutor/ — the AI tutor domain (#118).
 
 What used to be ``routes/learn.py`` (2,010 lines). The route is now the HTTP
 surface only; each handler's body lives here under the handler's own name,
-and every helper and constant moved under its old name (re-exported by
-``routes/learn.py``, so ``from routes.learn import _foo`` keeps working).
+and every helper and constant moved under its old name.
 
 - ``run``: the #646 continuation's constants and the #640 router hook.
 - ``course``: topic/session -> course and offering, course info, the BU

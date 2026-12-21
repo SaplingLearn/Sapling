@@ -34,6 +34,13 @@ export const LEARNING_COPY = {
   startOnMaterial: "Start a session on this",
   /** Approves the plan and starts teaching it. */
   startPlan: "Start this plan",
+  /** The Study hub's Clov tool (setup/clov.ts) and its "learn this concept"
+   *  links: Clov is the Tutor, so each opens the Tutor's own pages. */
+  askClov: "Ask Clov",
+  learnWithClov: "Learn with Clov",
+  /** Ask Clov's Start: New plan for the exam, or the course's chats. */
+  startNewPlan: "Start plan",
+  startChat: "Start chat",
   /** The place FSRS reviews live (Study's review queue and flashcards). */
   review: "Review",
   /** A link to Review that carries its count: "3 reviews due", else "Review". */

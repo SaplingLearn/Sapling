@@ -69,6 +69,16 @@ describe('articleText', () => {
     expect(text).toContain('The deal on offer');
     expect(text).toContain('grounded in your course');
   });
+
+  it('reads an image as its caption, never its alt text', () => {
+    const text = articleText([
+      { t: 'p', text: 'Before.' },
+      { t: 'img', src: '/a.webp', alt: 'Alt words for a screen reader.', caption: 'February 2026.' },
+      { t: 'img', src: '/b.webp', alt: 'No caption on this one.' },
+      { t: 'p', text: 'After.' },
+    ]);
+    expect(text).toBe('Before. February 2026. After.');
+  });
 });
 
 describe('the card surfaces agree with the article list', () => {

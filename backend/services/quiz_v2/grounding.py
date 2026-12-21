@@ -85,6 +85,10 @@ class Chunk:
     #: rerank silently promote every concept to `material`.
     on_topic: str = PARTIAL
     sub_skill: str | None = None
+    #: Where the passage came from (`services.grounding.provenance`): course
+    #: material, the reader's own notes or work, or a classmate's upload that
+    #: is not course material. None = unknown, which never counts (Trov #175).
+    source_kind: str | None = None
 
     @property
     def is_high(self) -> bool:
@@ -105,6 +109,11 @@ class Source:
     #: former is a statement about our infrastructure, the latter about the
     #: student's material, and E8 exists to tell them apart.
     retrieval_failed: bool = False
+    #: Trov #175: what this concept's keys are written from, as a whole
+    #: (`services.grounding.provenance.KEY_SOURCES`), set by the session
+    #: service once the source is decided. Only `course_material` counts
+    #: toward mastery. None = not decided, which never counts.
+    key_source: str | None = None
 
     @property
     def chunk_ids(self) -> tuple[str, ...]:
@@ -137,6 +146,9 @@ class Source:
             "doc_title": first.doc_title,
             "locator": first.locator,
             "chunk_ids": list(self.chunk_ids),
+            # F7: whose material it is, so the chip never calls a classmate's
+            # passage or the course's slides "Your material".
+            "source_kind": first.source_kind,
         }
         return {k: v for k, v in cited.items() if v is not None}
 
@@ -211,6 +223,7 @@ def apply_rerank(chunks: list[Chunk], verdicts: list[dict]) -> list[Chunk]:
                 similarity=chunk.similarity,
                 on_topic=on_topic if on_topic in ON_TOPIC else PARTIAL,
                 sub_skill=str(sub_skill) if sub_skill in SUB_SKILLS else None,
+                source_kind=chunk.source_kind,
             )
         )
     return out

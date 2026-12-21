@@ -328,6 +328,7 @@ export function Library() {
 
         {upload.dialog && (
           <UploadWhereModal
+            userId={userId}
             rows={upload.queue.rows}
             courses={courses}
             folders={data.folders}

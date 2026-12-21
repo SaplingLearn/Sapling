@@ -39,7 +39,7 @@ def list_roles():
     return {"roles": rows or []}
 
 
-def create_role(body: CreateRoleBody, actor: str | None):
+def create_role(body: CreateRoleBody, actor: str):
     result = table("roles").insert({
         "name": body.name,
         "slug": body.slug,
@@ -59,7 +59,7 @@ def create_role(body: CreateRoleBody, actor: str | None):
     return {"role": role}
 
 
-def update_role(role_id: str, body: dict, actor: str | None):
+def update_role(role_id: str, body: dict, actor: str):
     allowed = {"name", "color", "icon", "description", "is_staff_assigned", "is_earnable", "display_priority"}
     updates = {k: v for k, v in body.items() if k in allowed}
     if not updates:
@@ -71,7 +71,7 @@ def update_role(role_id: str, body: dict, actor: str | None):
     return {"updated": True}
 
 
-def assign_role(body: AssignRoleBody, actor: str | None):
+def assign_role(body: AssignRoleBody, actor: str):
     granted_by = actor
     table("user_roles").upsert(
         {
@@ -90,7 +90,7 @@ def assign_role(body: AssignRoleBody, actor: str | None):
     return {"assigned": True}
 
 
-def revoke_role(body: RevokeRoleBody, actor: str | None):
+def revoke_role(body: RevokeRoleBody, actor: str):
     slug = _role_slug(body.role_id)
     if slug == "admin":
         if body.user_id == actor:
@@ -117,7 +117,7 @@ def list_role_cosmetics(role_id: str):
     return {"links": rows or []}
 
 
-def link_role_cosmetic(body: LinkRoleCosmeticBody, actor: str | None):
+def link_role_cosmetic(body: LinkRoleCosmeticBody, actor: str):
     table("role_cosmetics").upsert(
         {"role_id": body.role_id, "cosmetic_id": body.cosmetic_id},
         on_conflict="role_id,cosmetic_id",
@@ -130,7 +130,7 @@ def link_role_cosmetic(body: LinkRoleCosmeticBody, actor: str | None):
     return {"linked": True}
 
 
-def unlink_role_cosmetic(body: LinkRoleCosmeticBody, actor: str | None):
+def unlink_role_cosmetic(body: LinkRoleCosmeticBody, actor: str):
     table("role_cosmetics").delete(filters={
         "role_id": f"eq.{body.role_id}",
         "cosmetic_id": f"eq.{body.cosmetic_id}",

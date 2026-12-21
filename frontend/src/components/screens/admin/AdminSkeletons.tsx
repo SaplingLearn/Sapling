@@ -7,7 +7,8 @@ import k from "./AdminSkeletons.module.css";
 
 /**
  * The admin console while it loads (Admin.tsx): the page before the profile
- * says whether this account is staff, and each tab before its data arrives.
+ * says whether this account is staff (the home's cards), and each section
+ * before its data arrives.
  * Every skeleton is the loaded tab's own frame (its card, toolbar, table
  * head and pager) with blocks where the data goes, so nothing moves when it
  * lands. Hook-free: the route's loading.tsx renders the page one on the
@@ -151,29 +152,30 @@ function PagerSkeleton() {
 
 // ── the console page ─────────────────────────────────────────────────────────
 
-/** The tab strip's labels, by width (Admin.tsx `tabs`). */
-const TAB_WIDTHS = [k.w32, k.w56, k.w32, k.w32, k.w32, k.w32, k.w88, k.w64, k.w56, k.w32, k.w56];
+/** How many card blocks the home's skeleton draws (two rows on a wide screen). */
+const HOME_CARDS = 8;
 
-/** /admin before it knows who is asking, and its route loading state. */
+/** /admin before it knows who is asking, and its route loading state: the
+ *  home's frame, a top bar over a grid of cards (admin/AdminHome.tsx). */
 export function AdminConsoleSkeleton() {
   return (
     <div className={a.root} data-testid="admin-skeleton">
       <TopBar
-        breadcrumb="Admin"
         title="Admin Console"
         subtitle="School-wide moderation and catalog management"
         actions={<span className="chip chip--err">Staff only</span>}
       />
-      <div className={a.tabs} aria-hidden>
-        {TAB_WIDTHS.map((width, i) => (
-          <div key={i} className={cx(a.tab, i === 0 && a.tabActive)}>
-            <B className={cx(k.tabText, width)} />
-          </div>
-        ))}
-      </div>
-      <div className={a.body}>
-        <UsersTabSkeleton />
-      </div>
+      <Busy label="Loading the admin console" testid="admin-home-skeleton" className="flex flex-col gap-3 px-8 py-6">
+        <B className={cx(k.text, k.w56)} />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+          {Array.from({ length: HOME_CARDS }, (_, i) => (
+            <div key={i} className="card flex flex-col gap-1.5 p-4">
+              <B className={cx(k.textLg, pick(i, [k.w88, k.w64, k.w120]))} />
+              <B className={cx(k.textSm, k.wMost)} />
+            </div>
+          ))}
+        </div>
+      </Busy>
     </div>
   );
 }

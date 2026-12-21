@@ -1,7 +1,7 @@
 {
   "category": "syllabus",
-  "confidence": 0.95,
+  "confidence": 0.93,
   "is_syllabus": true,
-  "rationale": "Document is a course handbook with policies, office hours, and a week-by-week term schedule, which matches the syllabus definition. It is produced by the course, so it is shareable course material.",
+  "rationale": "Document is a course handbook with policies, office hours, and a week-by-week term schedule, indicating a syllabus written by the course. No first-person student notes or completed answers are present.",
   "shareability": "course_material"
 }

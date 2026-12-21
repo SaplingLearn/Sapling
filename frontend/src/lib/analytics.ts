@@ -59,8 +59,7 @@
  *   without decompressing anything).
  * - **No client IP, no geolocation.** The `/ingest` proxy never forwards the
  *   browser's IP and every event carries `$geoip_disable`; the PostHog
- *   project setting "Discard client IP data" must stay ON
- *   (docs/frontend-audit/07-integrations.md).
+ *   project setting "Discard client IP data" must stay ON.
  * - **No one else's id in a URL.** `before_send` also masks path segments
  *   that name another account (`/profile/<userId>` → `/profile/:userId`), so
  *   viewing a classmate's profile never sends their account id — they may

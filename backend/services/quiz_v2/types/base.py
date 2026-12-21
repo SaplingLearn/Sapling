@@ -216,6 +216,17 @@ class Source(StrictModel):
     relevance: float | None = Field(default=None, ge=0.0, le=1.0)
     #: Practice from your files: "Twin of Midterm 1, Q4" (spec §6.8).
     twin_of: str | None = None
+    #: F7: whose material the cited passage is, so the chip never calls a
+    #: classmate's passage or the course's slides "Your material". Written by
+    #: `quiz_v2/grounding.py::Source.citation`; the five labels are
+    #: `services/grounding/provenance.py::SOURCE_KINDS` (pinned by
+    #: tests/test_quiz_v2_source_kind.py). Without this field the strict model
+    #: refused every material citation, and each grounded item was dropped
+    #: as `shape_invalid` (prod, 2026-12-13).
+    source_kind: str | None = Field(
+        default=None,
+        pattern=r"^(course_material|catalog|your_notes|your_work|class_upload)$",
+    )
 
 
 class Media(StrictModel):

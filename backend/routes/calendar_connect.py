@@ -8,15 +8,17 @@ ratchet, #118); calendar.py includes this router, so it keeps the
 """
 
 import hmac as _hmac
+import html
+import re
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi import Request as FastAPIRequest
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from config import (
+    GOOGLE_CALENDAR_REDIRECT_URI,
     GOOGLE_CLIENT_ID,
-    GOOGLE_REDIRECT_URI,
     GOOGLE_SCOPES,
     FRONTEND_URL,
     SECURE_COOKIES,
@@ -57,7 +59,7 @@ router = APIRouter()
 # (onboarding's Connect step, the Calendar page). It asks for GOOGLE_SCOPES and
 # lands the tokens in `oauth_tokens` only when the grant covers all of them. It
 # was dropped in the SQLite→Supabase migration (#61) even though
-# config.GOOGLE_SCOPES / GOOGLE_REDIRECT_URI and the frontend "Connect Google"
+# config.GOOGLE_SCOPES and the frontend "Connect Google"
 # button still target it.
 #
 # `oauth_tokens` therefore holds a row only for a grant that reaches the
@@ -86,12 +88,25 @@ def _has_stored_refresh_token(user_id: str) -> bool:
     return bool(rows and rows[0].get("refresh_token"))
 
 
+_GOOGLE_SUB_RE = re.compile(r"[0-9]{1,64}")
+
+
+def _login_hint(user_id: str) -> str | None:
+    """The Google account to preselect on the consent screen. A Sapling user id
+    is ``user_<google sub>`` (services/auth/signin.py) and Google takes a sub as
+    ``login_hint``, so the student skips the account picker and lands on the
+    account they signed in with. Any other id shape gets no hint (Google then
+    shows its picker, as before); never a DB read."""
+    sub = user_id[len("user_"):] if user_id.startswith("user_") else ""
+    return sub if _GOOGLE_SUB_RE.fullmatch(sub) else None
+
+
 def _calendar_client_config() -> dict:
     """Sign-in client config, re-pointed at the calendar redirect URI. The
     consent flow and the token exchange must use the SAME redirect_uri or Google
     rejects the code, so both routes go through this."""
     cfg = _google_client_config()
-    cfg["web"]["redirect_uris"] = [GOOGLE_REDIRECT_URI]
+    cfg["web"]["redirect_uris"] = [GOOGLE_CALENDAR_REDIRECT_URI]
     return cfg
 
 
@@ -121,14 +136,19 @@ def calendar_auth_url(
     nonce = secrets.token_urlsafe(32)
 
     flow = Flow.from_client_config(_calendar_client_config(), scopes=GOOGLE_SCOPES)
-    flow.redirect_uri = GOOGLE_REDIRECT_URI
+    flow.redirect_uri = GOOGLE_CALENDAR_REDIRECT_URI
+    extra = {}
+    hint = _login_hint(user_id)
+    if hint:
+        extra["login_hint"] = hint  # skip the account picker: the signed-in account
     auth_url, _ = flow.authorization_url(
         prompt="consent",             # force a refresh_token even on re-consent
         access_type="offline",        # so long-lived sync survives token expiry
-        include_granted_scopes="true",
+        include_granted_scopes="true",  # add calendar to the sign-in grant
         state=_encode_state({"action": "calendar", "n": nonce}),
         code_challenge=code_challenge,
         code_challenge_method="S256",
+        **extra,
     )
 
     cookie = {"n": nonce, "cv": code_verifier, "uid": user_id}
@@ -150,6 +170,46 @@ def calendar_auth_url(
     return resp
 
 
+#: Headers on every callback answer. The callback is an OAuth endpoint, not a
+#: page: keep it out of search results and caches, and never send its ?code=
+#: on as a Referer.
+_CALLBACK_HEADERS = {
+    "X-Robots-Tag": "noindex, nofollow",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+
+_NO_CONNECT_PAGE = (
+    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+    "<meta name=\"robots\" content=\"noindex, nofollow\">"
+    "<title>Sapling</title></head><body>"
+    "<p>This address finishes connecting Google Calendar to Sapling. It only works "
+    "right after you choose Connect Google Calendar in Sapling.</p>"
+    "<p><a href=\"{home}\">Go to Sapling</a></p>"
+    "</body></html>"
+)
+
+
+def _quiet(resp):
+    resp.headers.update(_CALLBACK_HEADERS)
+    return resp
+
+
+def _no_connect_in_progress() -> HTMLResponse:
+    """The callback hit with no connect in progress in this browser.
+
+    Google Safe Browsing flagged this URL as deceptive (2026-12-12): its
+    crawler arrives with no state cookie, and the old answer redirected it to
+    /calendar, which for a signed-out visitor is the Google sign-in screen. An
+    OAuth callback that lands a stranger on a Google sign-in is the shape of a
+    credential-phishing page. So a callback with no cookie now gets a plain
+    page with no form and no automatic redirect; a real connect always carries
+    the cookie set by /auth-url, so nothing changes for a student."""
+    home = FRONTEND_URL.strip().rstrip("/") or "/"
+    return _quiet(HTMLResponse(_NO_CONNECT_PAGE.format(home=html.escape(home, quote=True)),
+                               status_code=400))
+
+
 # #115: Google's redirect carries no session; the user comes from the signed
 # state cookie -> service role under db_user_scope.
 @router.get("/callback", dependencies=[Depends(service_route)])
@@ -166,16 +226,21 @@ def calendar_callback(
     ``CALENDAR_NEXT_PATHS``; default /calendar), with ``connected=true`` or
     ``calendar_error=<code>``: a failed connect keeps onboarding's hand-off
     (``next=/settings/connections`` for Gradescope), and /calendar may be hidden
-    (``hide_calendar``)."""
+    (``hide_calendar``). With no state cookie at all there is no connect to
+    finish, and the answer is a plain 400 page (``_no_connect_in_progress``)."""
     cookie_payload = _decode_oauth_cookie(
         request.cookies.get(CALENDAR_OAUTH_STATE_COOKIE), key_label=CALENDAR_OAUTH_STATE_KEY_LABEL,
     )
-    landing = (
-        _clean_calendar_next(cookie_payload.get("next")) if cookie_payload else None
-    ) or _CALENDAR_DEFAULT_NEXT
+    if not cookie_payload:
+        # No connect in progress in this browser: a crawler, a shared or
+        # bookmarked link, or a cookie past its 10 minutes. Answer here with a
+        # plain page instead of redirecting into the app's sign-in (see
+        # _no_connect_in_progress).
+        return _no_connect_in_progress()
+    landing = _clean_calendar_next(cookie_payload.get("next")) or _CALENDAR_DEFAULT_NEXT
 
     def _finish(query: str) -> RedirectResponse:
-        resp = RedirectResponse(f"{FRONTEND_URL}{landing}?{query}")
+        resp = _quiet(RedirectResponse(f"{FRONTEND_URL}{landing}?{query}"))
         resp.set_cookie(
             key=CALENDAR_OAUTH_STATE_COOKIE,
             value="",
@@ -199,11 +264,10 @@ def calendar_callback(
     # the user_id is read from that cookie (not a request param) so tokens can
     # only ever bind to the session that initiated the connect.
     state_nonce = (_decode_state(state) or {}).get("n") if state else None
-    cookie_nonce = cookie_payload.get("n") if cookie_payload else None
-    user_id = cookie_payload.get("uid") if cookie_payload else None
+    cookie_nonce = cookie_payload.get("n")
+    user_id = cookie_payload.get("uid")
     if (
-        not cookie_payload
-        or not cookie_nonce
+        not cookie_nonce
         or not state_nonce
         or not user_id
         or not _hmac.compare_digest(str(state_nonce), str(cookie_nonce))
@@ -221,7 +285,7 @@ def calendar_callback(
     # "Scope has changed" on either, which failed every connect as
     # oauth_exchange_failed. The granted set is checked below instead.
     flow = Flow.from_client_config(_calendar_client_config(), scopes=None)
-    flow.redirect_uri = GOOGLE_REDIRECT_URI
+    flow.redirect_uri = GOOGLE_CALENDAR_REDIRECT_URI
     try:
         flow.fetch_token(code=code, code_verifier=cookie_payload.get("cv"))
     except Exception:  # noqa: BLE001 — any token-exchange failure (oauthlib raises many types) is reported as oauth_exchange_failed

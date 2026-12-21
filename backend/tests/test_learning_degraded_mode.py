@@ -293,7 +293,9 @@ def test_indexing_shares_the_breaker_and_stops_at_the_refused_batch(breaker):
 
 def test_a_breaker_that_opens_mid_document_skips_the_remaining_batches(breaker, monkeypatch):
     texts = [f"chunk {i}" for i in range(120)]  # three embed batches of <= 50
-    breaker.client.models.embed_content.side_effect = _api_key_invalid()
+    breaker.client.models.embed_content.side_effect = _server_error()
+    for _ in range(rag_service.EMBED_BREAKER_FAILURES - 1):
+        breaker.breaker.failed(_server_error())  # one failure short of open
     asked = []
     real_before_call = breaker.breaker.before_call
     monkeypatch.setattr(
@@ -304,7 +306,26 @@ def test_a_breaker_that_opens_mid_document_skips_the_remaining_batches(breaker, 
     )
     assert breaker.client.models.embed_content.call_count == 1, "batch 1 went out and failed"
     assert len(asked) == 2, "batch 2 refused, batch 3 never even asked"
-    assert got.embedding_unavailable is True and got.embed_error == "ClientError"
+    assert got.embedding_unavailable is True and got.embed_error == "ServerError"
+    assert got.embedding_outage is False, "the service's failures, not the account's"
+
+
+def test_an_outage_class_failure_stops_the_document_at_that_batch(breaker, monkeypatch):
+    """Trov #162: an auth or billing failure is raised as the breaker's outage
+    at once, so the next batch is not even asked; the real class is kept."""
+    texts = [f"chunk {i}" for i in range(120)]
+    breaker.client.models.embed_content.side_effect = _api_key_invalid()
+    asked = []
+    real_before_call = breaker.breaker.before_call
+    monkeypatch.setattr(
+        breaker.breaker, "before_call", lambda: asked.append(1) or real_before_call()
+    )
+    got = rag_service.index_document_chunks_detailed(
+        "CS1", "doc-1", "u1", texts, visibility="private", category="lecture_notes"
+    )
+    assert breaker.client.models.embed_content.call_count == 1 and len(asked) == 1
+    assert got.embedding_unavailable is True and got.embedding_outage is True
+    assert got.embed_error == "ClientError"
 
 
 # ── indexing and the sweeper back off ───────────────────────────────────────
@@ -422,6 +443,252 @@ def test_the_sweeper_drives_the_queue_once_the_breaker_closes(sweeper, monkeypat
         index_sweeper, "index_document", lambda d, **kw: IndexOutcome("indexed", 3)
     )
     assert index_sweeper.sweep_once() == 5
+
+
+# ── Trov #162: a billing outage (402) defers, it never spends attempts ──────
+
+
+def _payment_required() -> genai_errors.ClientError:
+    """The live failure of 2026-12-08/10, as google-genai raises it."""
+    return genai_errors.ClientError(
+        402, {"error": {"code": 402, "message": "Your prepayment credits are depleted."}}
+    )
+
+
+def _not_found() -> genai_errors.ClientError:
+    """An ordinary 4xx: neither the account nor this request's input."""
+    return genai_errors.ClientError(
+        404, {"error": {"code": 404, "message": "model not found", "status": "NOT_FOUND"}}
+    )
+
+
+def test_a_402_opens_the_breaker_at_once_with_reason_billing(breaker, caplog):
+    breaker.client.models.embed_content.side_effect = _payment_required()
+    with caplog.at_level(logging.WARNING, logger="services.rag_service"):
+        got = rag_service.retrieve_chunks_detailed("q", course_id="CS1")
+    # the query side degrades exactly as for an open breaker
+    assert got == rag_service.Retrieval(chunks=[], failed=True)
+    assert breaker.breaker.state() == "open" and rag_service.embedding_blocked()
+    assert [et for et, _ in breaker.events] == ["rag.embedding_breaker_open"], (
+        "no rag.retrieval_failed: the breaker reported the outage once"
+    )
+    (opened,) = _opens(breaker.events)
+    assert opened == {
+        "reason": "billing",
+        "trial": False,
+        "error_type": "ClientError",
+        "status_code": 402,
+        "failures": 1,
+        "cooldown_s": int(rag_service.EMBED_BREAKER_COOLDOWN_S),
+    }
+    warned = [r.getMessage() for r in caplog.records if "breaker OPEN" in r.getMessage()]
+    assert len(warned) == 1 and "billing" in warned[0]
+    assert "prepayment" not in warned[0], "the class and status, never the message"
+
+    # while open: no call goes out
+    assert rag_service.retrieve_chunks_detailed("q", course_id="CS1").failed
+    assert breaker.client.models.embed_content.call_count == 1
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        _payment_required(),
+        genai_errors.ClientError(402, {"message": "", "status": "Payment Required"}),
+        genai_errors.ClientError(
+            403,
+            {"error": {"code": 403, "status": "PERMISSION_DENIED", "details": [
+                {"@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                 "reason": "BILLING_DISABLED"}]}},
+        ),
+        # what Google answered for depleted credits before it moved them to 402
+        genai_errors.ClientError(
+            429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED",
+                            "message": "Your prepayment credits are depleted."}},
+        ),
+        RuntimeError("wrapped: 402 Your prepayment credits are depleted."),
+    ],
+)
+def test_every_billing_failure_opens_at_once_as_billing(breaker, exc):
+    assert rag_service.outage_reason(exc) == "billing"
+    breaker.breaker.failed(exc)
+    assert breaker.breaker.state() == "open"
+    assert _opens(breaker.events)[0]["reason"] == "billing"
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        _not_found(),
+        genai_errors.ClientError(
+            429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "quota"}}
+        ),
+    ],
+)
+def test_a_non_outage_4xx_counts_toward_the_threshold_as_before(breaker, exc):
+    """Not the account: one does not open it, the caller gets the real error,
+    and EMBED_BREAKER_FAILURES of them open it as `failures`."""
+    assert rag_service.outage_reason(exc) is None
+    breaker.client.models.embed_content.side_effect = exc
+    with pytest.raises(genai_errors.ClientError):
+        rag_service._embed_query("q")
+    assert breaker.breaker.state() == "closed"
+    for _ in range(rag_service.EMBED_BREAKER_FAILURES - 1):
+        with pytest.raises(genai_errors.ClientError):
+            rag_service._embed_query("q")
+    assert breaker.breaker.state() == "open"
+    assert [p["reason"] for p in _opens(breaker.events)] == ["failures"]
+
+
+def test_an_outage_is_raised_as_unavailable_with_the_real_error_as_its_cause(breaker):
+    breaker.client.models.embed_content.side_effect = _payment_required()
+    with pytest.raises(rag_service.EmbeddingUnavailable) as raised:
+        rag_service._embed_query("q")
+    assert raised.value.reason == "billing" and raised.value.outage is True
+    assert isinstance(raised.value.__cause__, genai_errors.ClientError)
+    # and a refused call while open says why it is open
+    with pytest.raises(rag_service.EmbeddingUnavailable) as refused:
+        rag_service._embed_query("q")
+    assert refused.value.reason == "billing" and refused.value.outage is True
+    assert refused.value.__cause__ is None
+
+
+@pytest.fixture
+def billing(breaker, db, events, visibility):
+    """The real rag_service indexer behind the breaker fixture, over the
+    indexing suite's in-memory documents table."""
+    return SimpleNamespace(breaker=breaker, db=db, events=events)
+
+
+def _index_events(events) -> list[str]:
+    return [et for et, _ in events]
+
+
+def test_a_402_during_indexing_defers_and_spends_no_attempt(billing, monkeypatch):
+    """The live bug: each sweep spent one document's attempt on a 402."""
+    from services import document_indexing as di
+
+    row = _indexing._doc(billing.db)
+    before = dict(row)
+    billing.breaker.client.models.embed_content.side_effect = _payment_required()
+
+    out = di.index_document("doc-1")
+
+    assert out.error == di.EMBEDDINGS_UNAVAILABLE and out.status != di.EXHAUSTED
+    assert billing.breaker.client.models.embed_content.call_count == 1, "no retry into a refusal"
+    for col in ("index_status", "index_attempts", "index_error", "index_leased_at"):
+        assert row[col] == before[col], col
+    assert row["index_status"] == "pending" and row["index_attempts"] == 0
+    assert _index_events(billing.events) == [], "no rag.index_failed for an outage"
+    assert billing.breaker.breaker.state() == "open"
+    assert [p["reason"] for p in _opens(billing.breaker.events)] == ["billing"]
+
+
+def test_a_402_on_the_last_claimed_attempt_never_exhausts_the_document(billing):
+    """A sweeper claim that spent the LAST of the budget is refunded: the row
+    stays retryable instead of becoming `exhausted`."""
+    from services import document_indexing as di
+
+    row = _indexing._doc(
+        billing.db, index_status="indexing", index_attempts=di.INDEX_MAX_ATTEMPTS,
+        index_leased_at="2026-12-10T00:00:00Z",
+    )
+    billing.breaker.client.models.embed_content.side_effect = _payment_required()
+
+    out = di.index_document("doc-1", claimed=True)
+
+    assert out.error == di.EMBEDDINGS_UNAVAILABLE
+    assert row["index_status"] == "pending"
+    assert row["index_attempts"] == di.INDEX_MAX_ATTEMPTS - 1, "the claim's attempt refunded"
+    assert row["index_leased_at"] is None and row["index_error"] is None
+    assert _index_events(billing.events) == []
+
+
+@pytest.mark.parametrize("opened_by", [_server_error, _payment_required])
+def test_a_half_open_trial_that_fails_402_defers_the_document(billing, opened_by):
+    """The trial path: past the cooldown the sweeper claims a document, its
+    first embed call is the trial, and that trial fails 402. Before #162 it
+    raised the real ClientError and the attempt was spent."""
+    from services import document_indexing as di
+
+    for _ in range(rag_service.EMBED_BREAKER_FAILURES):
+        billing.breaker.breaker.failed(opened_by())
+    billing.breaker.clock.now += rag_service.EMBED_BREAKER_COOLDOWN_S
+    assert billing.breaker.breaker.state() == "half_open" and not rag_service.embedding_blocked()
+
+    row = _indexing._doc(
+        billing.db, index_status="indexing", index_attempts=2,
+        index_leased_at="2026-12-10T00:00:00Z",
+    )
+    billing.breaker.client.models.embed_content.side_effect = _payment_required()
+
+    out = di.index_document("doc-1", claimed=True)
+
+    assert billing.breaker.client.models.embed_content.call_count == 1, "one trial, no retries"
+    assert out.error == di.EMBEDDINGS_UNAVAILABLE
+    assert row["index_status"] == "pending" and row["index_attempts"] == 1
+    assert _index_events(billing.events) == []
+    assert billing.breaker.breaker.state() == "open"
+    trial = _opens(billing.breaker.events)[-1]
+    assert trial["trial"] is True and trial["reason"] == "billing"
+
+
+def test_a_half_open_trial_that_fails_otherwise_is_spent_as_before(billing):
+    """A non-outage failure of the trial may be the document's own doing: the
+    attempt is spent (A128), it is just not retried into a refusal."""
+    from services import document_indexing as di
+
+    for _ in range(rag_service.EMBED_BREAKER_FAILURES):
+        billing.breaker.breaker.failed(_server_error())
+    billing.breaker.clock.now += rag_service.EMBED_BREAKER_COOLDOWN_S
+    row = _indexing._doc(
+        billing.db, index_status="indexing", index_attempts=1,
+        index_leased_at="2026-12-10T00:00:00Z",
+    )
+    billing.breaker.client.models.embed_content.side_effect = _server_error()
+
+    out = di.index_document("doc-1", claimed=True)
+
+    assert out.status == "failed" and out.error == "ServerError"
+    assert row["index_status"] == "failed" and row["index_attempts"] == 1
+    assert _index_events(billing.events) == ["rag.index_failed"]
+    assert _opens(billing.breaker.events)[-1]["reason"] == "failures"
+
+
+def test_a_non_outage_4xx_during_indexing_spends_the_attempt_as_before(billing):
+    from services import document_indexing as di
+
+    row = _indexing._doc(billing.db)
+    billing.breaker.client.models.embed_content.side_effect = _not_found()
+
+    out = di.index_document("doc-1")
+
+    assert out.status == "failed" and out.error == "ClientError"
+    assert row["index_status"] == "failed" and row["index_attempts"] == 1
+    assert _index_events(billing.events) == ["rag.index_failed"]
+    assert all(p["reason"] == "failures" for p in _opens(billing.breaker.events))
+
+
+def test_a_402_after_some_batches_landed_defers_and_keeps_what_landed(billing, monkeypatch):
+    """Chunks that landed before the outage are live (content-addressed ids),
+    so they are recorded for a later delete; the row is still put back."""
+    from services import document_indexing as di
+
+    row = _indexing._doc(billing.db)
+    many = [f"chunk {i}" for i in range(120)]
+    monkeypatch.setattr(di, "chunk_for_category", lambda text, category: many)
+    billing.breaker.client.models.embed_content.side_effect = [
+        _vectors(50), _payment_required(),
+    ]
+    with patch("services.rag_service.table"), \
+            patch("services.rag_service.record_contributors"), \
+            patch("services.rag_service._reconcile_if_consent_changed"):
+        out = di.index_document("doc-1")
+
+    assert out.error == di.EMBEDDINGS_UNAVAILABLE and out.chunk_count == 50
+    assert row["index_status"] == "pending" and row["index_attempts"] == 0
+    assert len(billing.db.sources) == 1 and len(billing.db.sources[0][0]) == 50
+    assert _index_events(billing.events) == []
 
 
 # ── the loop: a failed retrieval is not an empty one ────────────────────────

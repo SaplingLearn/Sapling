@@ -10,7 +10,7 @@ import React from "react";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Switch } from "../../ui/Switch";
 import { SET_NAME_MAX } from "@/lib/flashcardSetsApi";
-import { PER_CONCEPT, overSetLimit, plural, setLimitNote, type Draft, type PerConcept, type SaveState } from "./flashcardsModel";
+import { PER_CONCEPT, overSetLimit, plural, selectionLine, type Draft, type PerConcept, type SaveState } from "./flashcardsModel";
 import h from "./home.module.css";
 import { startStatus, type StartProgress } from "./useStart";
 import { cn } from "@/lib/cn";
@@ -37,19 +37,6 @@ export interface TrayProps {
   onClear: () => void;
 }
 
-/** The line under the count: why this selection cannot be saved as a set, else
- *  what Start will do about concepts with no cards. */
-function selectionLine(summary: TrayProps["summary"], onlyDue: boolean, over: number): string {
-  if (!summary.concepts) return "Tick concepts or a whole column.";
-  if (over) return setLimitNote(over);
-  const bare = summary.missing.length;
-  if (!bare) return "";
-  const verb = bare === 1 ? "has" : "have";
-  return onlyDue
-    ? `${bare} ${verb} no cards yet.`
-    : `${bare} ${verb} no cards yet and will be generated.`;
-}
-
 export function Tray(props: TrayProps) {
   const { draft, summary, showDue, save, saving, running } = props;
   const onlyDue = showDue && draft.onlyDue;
@@ -67,7 +54,7 @@ export function Tray(props: TrayProps) {
           Clear
         </button>
       </div>
-      <div className={`h-serif ${h.trayCount}`} data-testid="flashcards-selection">
+      <div className={`h-sans ${h.trayCount}`} data-testid="flashcards-selection">
         {summary.concepts ? `${plural(summary.concepts, "concept")} · ${plural(summary.cards, "card")}` : "Nothing ticked yet"}
       </div>
       {/* The selection in the columns' colours. Always there (an empty track

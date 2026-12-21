@@ -107,8 +107,11 @@ describe("supabaseOrigins", () => {
 describe("next.config.ts headers()", () => {
   it("sends the security header set on every route", async () => {
     const rules = await nextConfig.headers!();
-    expect(rules).toHaveLength(1);
+    // The only other rule is the per-host noindex (searchIndexing.test.ts).
+    expect(rules).toHaveLength(2);
     expect(rules[0].source).toBe("/(.*)");
+    expect(rules[0]).not.toHaveProperty("has");
+    expect(rules[0]).not.toHaveProperty("missing");
     expect(rules[0].headers).toEqual(securityHeaders(process.env));
   });
 });

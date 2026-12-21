@@ -195,7 +195,14 @@ AUTHENTICATED_COLUMNS_EXCEPT: dict[tuple[str, str], frozenset[str]] = {
     ("sessions", "UPDATE"): _LOOP_SESSION_COLUMNS,
     ("messages", "INSERT"): frozenset({"activity_json"}),
     ("messages", "UPDATE"): frozenset({"activity_json"}),
-    ("documents", "INSERT"): frozenset({"check_items_status", "check_items_at"}),
+    # + the MCP provenance (20261212223706_mcp_connect.sql): who made the row
+    # is the server's to say; its trigger also resets them on a student insert.
+    ("documents", "INSERT"): frozenset({
+        "check_items_status", "check_items_at",
+        "source", "mcp_connection_id", "review_state",
+        # + the uploaded original's link (20261214235250_document_originals.sql, #1087)
+        "blob_sha256",
+    }),
 }
 
 # Public functions authenticated may execute. Since 20261203211919 that is

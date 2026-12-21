@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 
 from agents.quiz import Quiz, QuizQuestion
 from main import app
-from routes.quiz import CourseMaterial
+from services.quiz.grounding import CourseMaterial
 from services.encryption import bind, decrypt_json_column, encrypt_json
 from services.quiz.identity import question_hash
 from services.quiz.reserve import missed_question_hashes, recover_questions
@@ -170,7 +170,7 @@ def _stored_questions(row):
     return decrypt_json_column(row["questions_json"], bind=bind("quiz_attempts", "questions_json", row))
 
 
-# ── services/quiz_reserve.py ────────────────────────────────────────────────
+# ── services/quiz/reserve.py ────────────────────────────────────────────────
 
 
 def _lookup(rows, questions):

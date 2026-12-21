@@ -230,11 +230,17 @@ def test_retrieval_still_works_for_a_student_and_still_takes_the_reader_from_the
     assert _match(world, A) == {"pnar-cc-priv", "pnar-cc-shared", "pnar-cc-catalog"}
     _as(world, _api(C))
     assert _match(world, C) == {"pnar-cc-catalog"}
-    # The result columns are text and a score: never the vector or the uploader.
+    # The result columns are text, a score and the row's provenance
+    # (20261212234119: visibility, the reader's own ownership, a document label
+    # with no document id): never the vector, the uploader or a document id.
     row = world.execute(
         f"SELECT * FROM match_course_chunks(array_fill(0.1::real, ARRAY[{_dim(world)}])::vector, "
         "1, 'pnar-course', NULL)").fetchone()
-    assert set(row) == {"id", "course_id", "chunk_text", "category", "similarity"}
+    assert set(row) == {
+        "id", "course_id", "chunk_text", "category", "similarity",
+        "visibility", "is_own", "is_course_material", "source_shareability",
+    }
+    assert not set(row) & {"embedding", "uploader_id", "doc_id"}
 
 
 @pytest.mark.parametrize("claims", [

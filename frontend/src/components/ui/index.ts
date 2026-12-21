@@ -14,6 +14,7 @@ export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { HandoffLink, CtaLink, isPlainClick, type HandoffLinkProps } from "./HandoffLink";
 export { StatusSlot, type StatusNotice, type StatusSlotProps } from "./StatusSlot";
 export { Switch } from "./Switch";
+export { StatusDot, type StatusTone } from "./StatusDot";
 export { Tooltip } from "./Tooltip";
 export { PanelModal, type PanelModalProps } from "./PanelModal";
 export { Menu, MenuTrigger, MenuContent, MenuItem, MenuCheckboxItem, MenuRadioGroup, MenuRadioItem, MenuGroup, MenuSeparator, CheckBox } from "./Menu";

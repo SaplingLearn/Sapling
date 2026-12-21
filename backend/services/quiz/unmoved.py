@@ -20,7 +20,12 @@ from learning.params import RUNG_NO_CREDIT_MIN
 #: The reasons, each true of at least one question when it is listed.
 #: `exam_twin` (W7.8): the attempt's session mode never writes mastery — the
 #: score stands, the graph does not move, and no farm claim is taken.
-Reason = Literal["not_verified", "already_counted", "helped", "write_failed", "exam_twin"]
+#: `practice_only` (Trov #175): a question whose key was not written from course
+#: material alone (the student's own notes or work, or nothing from the course)
+#: is practice: scored, never evidence.
+Reason = Literal[
+    "not_verified", "practice_only", "already_counted", "helped", "write_failed", "exam_twin",
+]
 
 
 def _can_move(ev: dict) -> bool:
@@ -32,7 +37,7 @@ def _can_move(ev: dict) -> bool:
 
 def mastery_unmoved(
     *, graded: int, checked: int, counted: int, written: list[dict], stored: bool,
-    exam_twin: bool = False,
+    exam_twin: bool = False, practice: int = 0,
 ) -> list[Reason] | None:
     """The reasons NO question of this submit could move the mastery, or None
     when one could (or there was no question at all).
@@ -42,7 +47,9 @@ def mastery_unmoved(
     graph writer. `stored` is False when the evidence did not reach the graph:
     the farm guard's claim failed (it fails closed) or the write raised
     (#760) — then the one reason is `write_failed`. `exam_twin` (W7.8): the
-    session mode itself writes nothing — that reason alone."""
+    session mode itself writes nothing — that reason alone. `practice` of the
+    questions `_lint_gate` dropped were dropped for their key source alone
+    (Trov #175): those read `practice_only`, the rest `not_verified`."""
     if exam_twin:
         return ["exam_twin"]
     if not stored:
@@ -51,7 +58,11 @@ def mastery_unmoved(
         return None
     reasons: list[Reason] = []
     if checked < graded:
-        reasons.append("not_verified")
+        practice = max(0, min(practice, graded - checked))
+        if graded - checked > practice:
+            reasons.append("not_verified")
+        if practice:
+            reasons.append("practice_only")
     if counted < checked:
         reasons.append("already_counted")
     if written:

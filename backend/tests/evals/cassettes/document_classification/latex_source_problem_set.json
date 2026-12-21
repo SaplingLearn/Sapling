@@ -1,7 +1,7 @@
 {
   "category": "assignment",
-  "confidence": 0.93,
+  "confidence": 0.95,
   "is_syllabus": false,
-  "rationale": "A LaTeX problem set with numbered group theory problems and no worked solutions or grades, so it is a blank assignment handout. Blank handouts are course material, not completed work.",
+  "rationale": "Blank LaTeX problem set with numbered problems and no answers or grades, indicating a homework handout written by the course. Shareable as a blank assignment handout.",
   "shareability": "course_material"
 }

@@ -135,6 +135,13 @@ const HANDLER_VARIABLES = [
   "PLATFORM_DAILY_BUDGET_USD",
   "PLATFORM_ALERT_FRACTION",
   "PLATFORM_CHECK_INTERVAL_S",
+  // services/blob_store.py (#1087): document.process keeps the upload's
+  // original in R2 when `document_originals` is on. Until the API service
+  // sets them, they belong in NOT_ON_API at plan time (runbook step 3).
+  "ORIGINALS_R2_ACCOUNT_ID",
+  "ORIGINALS_R2_ACCESS_KEY_ID",
+  "ORIGINALS_R2_SECRET_ACCESS_KEY",
+  "ORIGINALS_R2_BUCKET",
 ];
 
 /** Every server-side flag's env kill switch (services/feature_flags.py
@@ -150,10 +157,6 @@ const FLAG_KILL_SWITCHES = [
   "llm_fallback",
   "jobs_queue",
   "db_user_scope",
-  // Kept only while realtime_rls stays registered for old frontend bundles
-  // (backend/services/feature_flags.py); never set it to off. Deleted with
-  // the flag in the follow-up.
-  "realtime_rls",
   "llm_budget",
   "llm_outage_drill",
   "async_db_client",
@@ -188,9 +191,22 @@ const FLAG_KILL_SWITCHES = [
   // services/rag_service.py: own-term-first ordering of retrieved chunks. No
   // job reads it today; shared so the switch reads the same everywhere.
   "rag_term_preference",
-  // services/tutor/context_policy.py: skip the tutor's catalog, RAG and
-  // graph context on an acknowledgement turn (#639). No job reads it today;
-  // shared so the switch reads the same everywhere.
+  // services/rag_service.py: the embedding cache (#1087). The worker's
+  // document.index job embeds chunks, so it reads it.
+  "embedding_cache",
+  // services/mcp/: the Sapling MCP (Claude connector), OAuth and /mcp. No job
+  // reads it; shared so the switch reads the same everywhere.
+  "mcp_connect",
+  // services/check_item_service.py: the stricter check-item key rule (Trov
+  // #174). The worker's check_items.document job drafts items, so it reads it.
+  "check_item_corroborated_keys",
+  // services/documents/originals.py (#1087): keeping uploaded originals. The
+  // worker's document.process keeps them too, so it reads it.
+  "document_originals",
+  // services/documents/blob_gc.py (#1087): the daily GC of uploaded originals
+  // (a step of the account purge pass). No job reads it; shared so the switch
+  // reads the same on every service.
+  "document_blob_gc",
 ].map((key) => `SAPLING_FLAG_${key.toUpperCase()}`);
 
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,

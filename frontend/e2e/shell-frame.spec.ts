@@ -97,7 +97,11 @@ function shellRoutes(): string[] {
   const walk = (dir: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) walk(path.join(dir, entry.name));
-      else if (entry.name === "page.tsx") routes.push(`/${path.relative(root, dir).split(path.sep).join("/")}`);
+      else if (entry.name === "page.tsx") {
+        // a route group, `(hub)`, names a folder, never a URL segment
+        const segments = path.relative(root, dir).split(path.sep).filter((s) => s && !/^\(.+\)$/.test(s));
+        routes.push(`/${segments.join("/")}`);
+      }
     }
   };
   walk(root);
@@ -109,6 +113,7 @@ const PARAMS: Record<string, string> = {
   "[courseId]": "rich-course-cs101",
   "[userId]": USER_ACTIVE,
   "[guideId]": "rich-guide-cs-f25-mid",
+  "[attemptId]": "00000000-0000-4000-8000-000000000000", // no such quiz session: its own "not found", framed
 };
 
 test("every signed-in screen is in the frame", async ({ page, browser }) => {

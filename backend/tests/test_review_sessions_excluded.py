@@ -84,7 +84,7 @@ def test_resume_never_reopens_a_review_session(monkeypatch):
 
 
 def test_quiz_tutor_signal_excludes_review_sessions(monkeypatch):
-    from services import quiz_signals
+    from services.quiz import signals as quiz_signals
 
     spy = _Spy()
     monkeypatch.setattr(quiz_signals, "table", spy)
@@ -93,14 +93,12 @@ def test_quiz_tutor_signal_excludes_review_sessions(monkeypatch):
 
 
 def test_profile_session_count_excludes_review_sessions(monkeypatch):
-    from routes import profile
-
     spy = _Spy()
-    # #118: the stats read moved into services/profile/users.py (re-exported)
+    # #118: the stats read moved into services/profile/users.py
     from services.profile import users
 
     monkeypatch.setattr(users, "table", spy)
-    profile._get_user_stats(USER)
+    users._get_user_stats(USER)
     assert spy.filters and all(f.get("mode") == "neq.review" for f in spy.filters)
 
 

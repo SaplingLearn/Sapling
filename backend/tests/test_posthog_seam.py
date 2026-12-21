@@ -891,7 +891,7 @@ class TestSettingsContract:
 
     def test_get_selects_and_returns_the_column(self):
         from main import app
-        from routes.profile import _SETTINGS_COLS
+        from services.profile.users import _SETTINGS_COLS
 
         assert "analytics_opt_out" in _SETTINGS_COLS.split(",")
         table_side_effect, _ = self._tables({"user_id": USER_ID, "analytics_opt_out": True})
@@ -2245,10 +2245,6 @@ class TestOneSubmitPath:
 
 
 class TestNoRawClientApi:
-    def test_dead_public_api_is_gone(self):
-        for name in ("is_enabled", "get_posthog_client", "queue_dropped_count"):
-            assert not hasattr(posthog_client, name), name
-
     def test_initialize_returns_a_bool_not_the_client(self):
         assert posthog_client.initialize_posthog() is False  # pytest: gate is off
 

@@ -45,7 +45,7 @@ def _back_on_waitlist(email: str, user_id: str) -> None:
         logger.warning("could not put a removed user back on the waitlist", exc_info=True)
 
 
-def unapprove_user(user_id: str, actor: str | None):
+def unapprove_user(user_id: str, actor: str):
     """Remove a user's access. They leave Admin → Users and reappear in
     Admin → Allowlist as a signup; their account and data are kept."""
     if user_id == actor:

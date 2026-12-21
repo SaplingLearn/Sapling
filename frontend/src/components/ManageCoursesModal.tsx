@@ -6,8 +6,12 @@ import { useToast } from "./ToastProvider";
 import Dialog from "./Dialog";
 import { SearchField } from "@/components/ui/SearchField";
 import { useConfirm } from "@/lib/useConfirm";
+import { CustomCourseForm } from "./CustomCourseForm";
+import { OwnCourseEditor, type ConfirmedCourse } from "./OwnCourseEditor";
+import { useCrisisSupport } from "./safety/CrisisSupportCard";
 import {
   addCourse,
+  addCustomCourse,
   deleteCourse,
   updateCourseColor,
   onboardingCoursesSearch,
@@ -18,6 +22,7 @@ import {
 import { addTermLabel, loadSemesters, resolveTerms, semesterTabLabels } from "@/lib/semesters";
 import { useActiveSemester, distinctTerms, courseInTerm } from "@/lib/useActiveSemester";
 import { useLatestRequest } from "@/lib/useLatestRequest";
+import { refreshOwnSchool, showCatalog, useOwnSchoolName } from "@/lib/useOwnSchoolName";
 import { humanizeError } from "@/lib/errorMessage";
 import { cn } from "@/lib/cn";
 
@@ -27,6 +32,9 @@ import { cn } from "@/lib/cn";
  *  --bg-subtle; #a77c29 is the least darkening of its hue that clears
  *  --bg-soft, 3.04:1). A colour stored before the picker was limited still
  *  shows as stored; it just matches no swatch. */
+/** The crisis-support card over this dialog (z 200). */
+const CRISIS_Z = 300;
+
 const COURSE_COLORS = [
   { hex: "#4e873c", name: "Green" }, { hex: "#3e6f8a", name: "Blue" },
   { hex: "#b4562c", name: "Rust" }, { hex: "#7b4b99", name: "Purple" },
@@ -72,6 +80,9 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
   // Where an added course lands: the tab being viewed, or the enroll term
   // when that tab is "All semesters" or a term that has ended.
   const addTerm = addTermLabel(activeTerm, resolved);
+  // A student who typed their own school and holds no catalog course has no
+  // catalog here: only their own courses. Unknown = the catalog, as before.
+  const catalog = showCatalog(useOwnSchoolName(userId, open), courses);
   const [query, setQuery] = React.useState("");
   const [results, setResults] = React.useState<OnboardingCourse[]>([]);
   const [loading, setLoading] = React.useState(false);
@@ -82,7 +93,7 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
   // clear the newer search's spinner). The cleanup cancels it.
   const searchReq = useLatestRequest();
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || !catalog) return;
     const run = searchReq.begin();
     const t = setTimeout(() => {
       setLoading(true);
@@ -95,7 +106,7 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
       clearTimeout(t);
       searchReq.cancel();
     };
-  }, [query, open, searchReq]);
+  }, [query, open, catalog, searchReq]);
 
   const enrolledIds = React.useMemo(() => new Set(courses.map(c => c.course_id)), [courses]);
   const enrolledTermById = React.useMemo(() => {
@@ -124,6 +135,8 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
       } else {
         toast.success(`Added ${course.course_code || course.course_name}`);
       }
+      // A catalog course can give the student a listed school.
+      refreshOwnSchool(userId);
       await onChanged();
     } catch (err) {
       toast.error(humanizeError(err, "Couldn't add that course. Try again."));
@@ -132,7 +145,34 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
     }
   };
 
+  // "Add your own course": made private to the student, enrolled like a catalog add.
+  // docs/safety/crisis-support.md: a typed course the crisis screen flagged is
+  // not added; its card shows over this dialog (rendered beside it).
+  const crisis = useCrisisSupport({ zIndex: CRISIS_Z });
+  const { intercept } = crisis;
+  const handleAddCustom = async (code: string, name: string, credits: number | null): Promise<boolean> => {
+    if (addingId) return false;
+    setAddingId("custom");
+    try {
+      const color = COURSE_COLORS[courses.length % COURSE_COLORS.length].hex;
+      const res = await addCustomCourse(userId, { course_code: code, course_name: name, color, term: addTerm, credits });
+      // Flagged: nothing was saved and the fields keep what was typed.
+      if (intercept(res) || res.course_id === null) return false;
+      const label = code || name;
+      if (res.already_existed) toast.info(res.term ? `${label} is already in ${res.term}` : `${label} is already in your courses`);
+      else toast.success(`Added ${label}`);
+      await onChanged();
+      return true;
+    } catch (err) {
+      toast.error(humanizeError(err, "Couldn't add that course. Try again."));
+      return false;
+    } finally {
+      setAddingId(null);
+    }
+  };
+
   return (
+    <>
     <Dialog open={open} onClose={onClose} labelledBy="manage-courses-title" width="620px" padding="0" zIndex={200} showCloseButton={false}>
       <div className="max-h-[80vh] overflow-hidden flex flex-col">
         <div className="flex justify-between items-center py-4 px-5 border-b border-b-border">
@@ -193,10 +233,13 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
                   // — never every term's, which wiped past gradebooks (#766).
                   dropTerm={activeTerm || c.term}
                   onChanged={onChanged}
+                  onCrisis={intercept}
                 />
               ))}
           </div>
 
+          {catalog && (
+            <>
           <div className="label-micro mb-2">Add a course</div>
           {addTerm && (
             <div className="text-xs text-text-muted mb-2" data-testid="manage-courses-add-term">
@@ -227,8 +270,8 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
                   className="flex items-center justify-between py-2 px-3 border-b border-b-border text-md"
                 >
                   <div className="min-w-0">
-                    <div className="font-medium">{c.course_code}</div>
-                    <div className="text-xs text-text-muted">{c.course_name}</div>
+                    <div className="font-medium">{c.course_code || c.course_name}</div>
+                    {c.course_code && <div className="text-xs text-text-muted">{c.course_name}</div>}
                   </div>
                   <button
                     className="btn btn--sm"
@@ -247,32 +290,54 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
             })}
           </div>
 
-          <div className="border-t border-t-border mt-5 pt-4">
-            <button
-              className="btn btn--sm"
-              disabled
-            >
-              <Icon name="sparkle" size={12} /> Personal learning
-            </button>
-            <div className="text-xs text-text-muted mt-1.5">
-              Coming soon
+            </>
+          )}
+
+          <div className={catalog ? "border-t border-t-border mt-5 pt-4" : undefined}>
+            <div className="label-micro mb-1" id="manage-courses-custom-title">Add your own course</div>
+            {!catalog && addTerm && (
+              <div className="text-xs text-text-muted mb-1">Adding to {addTerm}</div>
+            )}
+            <p className="text-xs text-text-muted mt-0 mb-2" data-testid="manage-courses-custom-note">
+              {catalog ? "Not in the search? Add it yourself. " : ""}
+              It&apos;s private to you: classmates can&apos;t see or join it.
+            </p>
+            <div role="group" aria-labelledby="manage-courses-custom-title">
+              <CustomCourseForm
+                testidPrefix="manage-courses-custom"
+                onAdd={handleAddCustom}
+                withCredits
+                disabled={addingId !== null}
+                addLabel="Add course"
+              />
             </div>
           </div>
         </div>
       </div>
     </Dialog>
+    {crisis.dialog}
+    </>
   );
 }
 
 function EnrolledRow({
-  userId, course, dropTerm, onChanged,
+  userId, course: fromList, dropTerm, onChanged, onCrisis,
 }: {
   userId: string;
   course: EnrolledCourse;
   dropTerm?: string;
   onChanged: () => Promise<void> | void;
+  onCrisis?: (response: unknown) => boolean;
 }) {
   const toast = useToast();
+  // What an edit saved, shown until the list itself brings new values: a
+  // refresh that failed must not leave the old ones as the next edit's start.
+  const [confirmed, setConfirmed] = React.useState<ConfirmedCourse | null>(null);
+  React.useEffect(
+    () => setConfirmed(null),
+    [fromList.course_code, fromList.course_name, fromList.credits, fromList.description],
+  );
+  const course = confirmed ? { ...fromList, ...confirmed } : fromList;
   const [color, setColor] = React.useState(course.color);
   React.useEffect(() => setColor(course.color), [course.color]);
   const current = color?.toLowerCase();
@@ -295,6 +360,8 @@ function EnrolledRow({
     try {
       await deleteCourse(userId, course.course_id, dropTerm || undefined);
       toast.success(`Removed ${course.course_code || course.course_name}`);
+      // Dropping a catalog course can take the student's listed school away.
+      if (!course.custom) refreshOwnSchool(userId);
       await onChanged();
     } catch (err) {
       toast.error(humanizeError(err, "Couldn't save that change. Try again."));
@@ -303,9 +370,20 @@ function EnrolledRow({
 
   const del = useConfirm(doDelete);
 
+  // A course of the student's own can be edited in place.
+  const [editing, setEditing] = React.useState(false);
+  const editRef = React.useRef<HTMLButtonElement>(null);
+  const editorId = React.useId();
+  const closeEditor = () => {
+    setEditing(false);
+    // The form that had focus is gone: back to the Edit that opened it.
+    requestAnimationFrame(() => editRef.current?.focus());
+  };
+
   return (
+    <div className="border border-border rounded-sm bg-bg-subtle">
     <div
-      className="flex items-center gap-2.5 py-2 px-2.5 border border-border rounded-sm bg-bg-subtle"
+      className="flex items-center gap-2.5 py-2 px-2.5"
     >
       <span
         aria-hidden
@@ -314,7 +392,9 @@ function EnrolledRow({
       <div className="flex-1 min-w-0">
         <div className="text-md font-medium">{course.course_code || course.course_name}</div>
         <div className="text-xs text-text-muted">
-          {course.course_code ? course.course_name : ""} · {course.node_count} concepts
+          {course.course_code ? `${course.course_name} · ` : ""}{course.node_count} concepts
+          {course.credits != null && ` · ${course.credits} credit${course.credits === 1 ? "" : "s"}`}
+          {course.custom && " · Private to you"}
         </div>
       </div>
       <div role="group" aria-label={`Color for ${course.course_name}`} className="flex shrink-0 gap-1">
@@ -331,6 +411,20 @@ function EnrolledRow({
           />
         ))}
       </div>
+      {course.custom && (
+        <button
+          ref={editRef}
+          type="button"
+          className="btn btn--ghost btn--sm"
+          data-testid={`manage-courses-edit-${course.course_id}`}
+          aria-expanded={editing}
+          aria-controls={editorId}
+          aria-label={`Edit ${course.course_code || course.course_name}`}
+          onClick={() => setEditing(e => !e)}
+        >
+          <Icon name="pencil" size={12} /> Edit
+        </button>
+      )}
       <button
         onClick={del.trigger}
         className={`btn btn--sm ${del.armed ? "btn--danger" : "btn--ghost"}`}
@@ -339,6 +433,12 @@ function EnrolledRow({
       >
         {del.armed ? "Click again" : <Icon name="x" size={12} />}
       </button>
+    </div>
+    <div id={editorId}>
+      {editing && (
+        <OwnCourseEditor userId={userId} course={course} onDone={closeEditor} onChanged={onChanged} onSaved={setConfirmed} onCrisis={onCrisis} />
+      )}
+    </div>
     </div>
   );
 }

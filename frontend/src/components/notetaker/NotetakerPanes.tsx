@@ -37,6 +37,10 @@ export type Note = {
   tags: string[];
   linkedConcepts: Concept[];
   lastSummary: string | null;
+  /** Who wrote it (flag `mcp_connect`): absent reads as the app. */
+  source?: "app" | "mcp";
+  /** A note Claude saved asks for review until it is kept. */
+  reviewState?: "pending" | "kept" | null;
 };
 
 export const MASTERY_COLOR: Record<Mastery, string> = {
@@ -71,6 +75,9 @@ export function NotesList({
   onCourseFilterChange,
   onSelect,
   onCreate,
+  header,
+  banner,
+  rowChip,
 }: {
   notes: Note[];
   totalCount: number;
@@ -83,6 +90,12 @@ export function NotesList({
   onCourseFilterChange: (v: string | null) => void;
   onSelect: (id: string) => void;
   onCreate: () => void;
+  /** Under the list's label: a filter of the page's own (From Claude). */
+  header?: React.ReactNode;
+  /** Above the rows: a notice about them (Claude added N notes). */
+  banner?: React.ReactNode;
+  /** After a row's title: a short label (From Claude). */
+  rowChip?: (note: Note) => React.ReactNode;
 }) {
   return (
     <aside
@@ -98,6 +111,7 @@ export function NotesList({
             {courseFilter ? ` / ${totalCount}` : ""}
           </span>
         </div>
+        {header && <div className="mb-2.5">{header}</div>}
         <SearchField
           value={query}
           onChange={onQueryChange}
@@ -130,6 +144,7 @@ export function NotesList({
       </div>
 
       <div className="flex-1 overflow-y-auto p-1.5">
+        {banner && <div className="mb-1.5">{banner}</div>}
         {notes.length === 0 ? (
           <div
             className="py-5 px-3 text-sm text-text-muted text-center"
@@ -144,13 +159,16 @@ export function NotesList({
               <button
                 key={n.id}
                 type="button"
+                data-testid={`notes-row-${n.id}`}
+                aria-current={isActive || undefined}
                 onClick={() => onSelect(n.id)}
                 className={cn("block w-full text-left py-2.5 px-3 mb-0.5 rounded-sm border-0 cursor-pointer [transition:background_var(--dur-fast)_var(--ease)]", isActive ? "bg-bg-soft" : "bg-transparent", isActive ? "text-text" : "text-text-dim", isActive ? "font-semibold" : "font-normal")}
               >
-                <div
-                  className="text-md overflow-hidden text-ellipsis whitespace-nowrap mb-1"
-                >
-                  {n.title || "Untitled note"}
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="flex-1 min-w-0 text-md overflow-hidden text-ellipsis whitespace-nowrap">
+                    {n.title || "Untitled note"}
+                  </span>
+                  {rowChip?.(n)}
                 </div>
                 <div
                   className="flex items-center gap-1.5 text-xs text-text-muted font-normal"
@@ -215,6 +233,7 @@ export function NoteEditor({
   onRetrySave,
   fullscreen,
   onToggleFullscreen,
+  banner,
 }: {
   note: Note;
   onChange: (patch: Partial<Note>) => void;
@@ -222,6 +241,8 @@ export function NoteEditor({
   onRetrySave: () => void;
   fullscreen: boolean;
   onToggleFullscreen: () => void;
+  /** Under the title: a bar about this note (Claude saved it: Keep or Remove). */
+  banner?: React.ReactNode;
 }) {
 
   return (
@@ -247,6 +268,8 @@ export function NoteEditor({
           <Icon name={fullscreen ? "x" : "max"} size={12} />
         </button>
       </div>
+
+      {banner && <div className={fullscreen ? "pt-4 px-14" : "pt-4 px-7"}>{banner}</div>}
 
       <div
         className={cn("flex-1 min-h-0 overflow-y-auto [transition:padding_var(--dur-slow)_var(--ease)]", fullscreen ? "py-6 px-14" : "py-5 px-7")}

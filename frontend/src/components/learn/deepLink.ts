@@ -9,7 +9,8 @@ import { readResumeParam } from "./resumeParam";
  *  or Send to tutor's linked concepts, comma-joined. `milestone` (with
  *  `course`): the calendar's Prepare opens that exam's milestone page.
  *  `view=course` (with `course`): the course's page, the way back from a page
- *  the course page opened (lib/returnTarget.ts `tutorCourseHref`). */
+ *  the course page opened (lib/returnTarget.ts `tutorCourseHref`);
+ *  `view=new-plan`: New plan for the course (`tutorNewPlanHref`). */
 export type DeepLink = { resume: string | null; topic: string; course: string; mode: string; suggest: string; note: string; concept: string; milestone: string; view: string };
 export const readDeepLink = (p: { get(name: string): string | null }): DeepLink => ({
   resume: readResumeParam(p),
@@ -35,14 +36,26 @@ export function useMilestoneLink(d: DeepLink, courses: readonly { course_id: str
   }, [d, courses, show]);
 }
 
-/** `?course=…&view=course`: once the student's courses are in and the course
- *  is theirs, open its course page, once (the way back from a page the course
- *  page opened). */
-export function useCourseLink(d: DeepLink, courses: readonly { course_id: string }[] | null, show: (courseId: string) => void) {
+/** Once the student's courses are in and `?course=` is theirs, run `show` for
+ *  `?view=<view>`, once. */
+function useViewLink(d: DeepLink, courses: readonly { course_id: string }[] | null, view: string, show: (courseId: string) => void) {
   const done = useRef(false);
   useEffect(() => {
-    if (done.current || d.view !== "course" || !d.course || !courses?.some((c) => c.course_id === d.course)) return;
+    if (done.current || d.view !== view || !d.course || !courses?.some((c) => c.course_id === d.course)) return;
     done.current = true;
     show(d.course);
-  }, [d, courses, show]);
+  }, [d, courses, view, show]);
+}
+
+/** `?course=…&view=course`: open the course's page, once (the way back from a
+ *  page the course page opened). */
+export function useCourseLink(d: DeepLink, courses: readonly { course_id: string }[] | null, show: (courseId: string) => void) {
+  useViewLink(d, courses, "course", show);
+}
+
+/** `?course=…&view=new-plan`: open New plan for the course with nothing picked
+ *  (its own default target), once: the Study hub's Ask Clov with no exam
+ *  selected (lib/returnTarget.ts `tutorNewPlanHref`). */
+export function useNewPlanLink(d: DeepLink, courses: readonly { course_id: string }[] | null, show: (courseId: string) => void) {
+  useViewLink(d, courses, "new-plan", show);
 }

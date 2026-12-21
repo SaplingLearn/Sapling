@@ -167,7 +167,8 @@ SHOWCASE_DOC_CONCEPTS = [
 # #630: this module has its OWN classifier handler, and it was missed when the
 # e2e one gained the field — so every showcase upload stored NULL, logged
 # "[RAG] classifier returned no shareability" at WARNING, and indexed private.
-# Lecture notes are the course's material.
+# The showcase's lecture notes stand for the instructor's, which are the
+# course's material (a student's own notes would be personal_notes, Trov #173).
 SHOWCASE_DOC_SHAREABILITY = "course_material"
 
 register_function_handler(

@@ -111,6 +111,17 @@ describe("where a question came from (§6.2 step 4)", () => {
   it("falls back rather than rendering a bare comma", () => {
     expect(sourceLabel("material")).toBe("Your material");
   });
+
+  it("never calls the course's or a classmate's material the student's own", () => {
+    // Trov #172 (F7): the chip said "Your material" for every untitled
+    // passage, a classmate's upload and the course's slides included.
+    expect(sourceLabel("material", null, null, "course_material")).toBe("Course material");
+    expect(sourceLabel("material", null, null, "class_upload")).toBe("Class material");
+    expect(sourceLabel("material", null, null, "your_notes")).toBe("Your notes");
+    expect(sourceLabel("material", null, null, "your_work")).toBe("Your work");
+    // A title still wins: it names the document itself.
+    expect(sourceLabel("material", "Lecture 7", null, "course_material")).toBe("Lecture 7");
+  });
 });
 
 describe("anchors a journey can hold on to (docs/frontend-testids.md)", () => {

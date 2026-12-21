@@ -3,7 +3,7 @@ Tests for the Google Calendar OAuth *connect* flow (#61).
 
 The calendar OAuth routes — ``GET /api/calendar/auth-url`` and
 ``GET /api/calendar/callback`` — were dropped during the SQLite→Supabase
-migration, but ``config.GOOGLE_SCOPES`` / ``config.GOOGLE_REDIRECT_URI`` and the
+migration, but ``config.GOOGLE_SCOPES`` and the
 frontend "Connect Google" button (``Calendar.tsx`` → ``calendarAuthUrl``) still
 point at them. With the routes gone, clicking "Connect Google" 404'd, so a user
 could never (re)grant calendar access and ``/sync`` · ``/export`` · ``/import``
@@ -250,12 +250,46 @@ class TestCalendarCallback:
         assert r.headers["location"].endswith("/calendar?calendar_error=access_denied")
         assert "evil" not in r.headers["location"]
 
-    def test_a_failure_with_no_cookie_lands_on_calendar(self, monkeypatch):
+    def test_no_cookie_gets_a_plain_page_not_a_redirect(self, monkeypatch):
+        """Safe Browsing flagged the callback (2026-12-12): with no connect in
+        progress it redirected a signed-out visitor to the app's Google
+        sign-in. Now it answers with a plain page: no redirect, no form."""
         _mock_flow(monkeypatch)
         client = TestClient(_app)
         state = auth_module._encode_state({"action": "calendar", "n": "whatever"})
+        for url in (
+            "/api/calendar/callback",
+            f"/api/calendar/callback?code=xyz&state={state}",
+            "/api/calendar/callback?error=access_denied",
+        ):
+            r = client.get(url, follow_redirects=False)
+            assert r.status_code == 400
+            assert "location" not in r.headers
+            assert r.headers["content-type"].startswith("text/html")
+            assert "<form" not in r.text.lower()
+            assert r.headers["x-robots-tag"] == "noindex, nofollow"
+            assert r.headers["referrer-policy"] == "no-referrer"
+            assert r.headers["cache-control"] == "no-store"
+
+    def test_a_forged_cookie_is_no_cookie(self, monkeypatch):
+        """A cookie that fails its signature decodes to nothing: the same plain page."""
+        _mock_flow(monkeypatch)
+        client = TestClient(_app)
+        client.cookies.set(cal.CALENDAR_OAUTH_STATE_COOKIE, "not-a-signed-cookie")
+        r = client.get("/api/calendar/callback?code=xyz&state=abc", follow_redirects=False)
+        assert r.status_code == 400
+        assert "location" not in r.headers
+
+    def test_every_redirect_carries_the_quiet_headers(self, monkeypatch):
+        _mock_flow(monkeypatch)
+        self._upserts(monkeypatch)
+        client = TestClient(_app)
+        state = self._initiate(client)
         r = client.get(f"/api/calendar/callback?code=xyz&state={state}", follow_redirects=False)
-        assert r.headers["location"].endswith("/calendar?calendar_error=invalid_state")
+        assert r.headers["location"].endswith("/calendar?connected=true")
+        assert r.headers["x-robots-tag"] == "noindex, nofollow"
+        assert r.headers["referrer-policy"] == "no-referrer"
+        assert r.headers["cache-control"] == "no-store"
 
     def test_a_replayed_state_is_refused_and_writes_nothing(self, monkeypatch):
         """Each state nonce is honoured once, as at sign-in (#756): within the
@@ -371,8 +405,8 @@ class TestCalendarCallback:
             f"/api/calendar/callback?code=xyz&state={state}",
             follow_redirects=False,
         )
-        assert r.status_code in (302, 307)
-        assert "connected=true" not in r.headers["location"]
+        assert r.status_code == 400
+        assert "location" not in r.headers
         fake_table.return_value.upsert.assert_not_called()
 
     def test_google_error_param_rejected_no_token_write(self, monkeypatch):
@@ -458,3 +492,36 @@ class TestRefreshExpiresAt:
         assert updates, "expected an oauth_tokens update on refresh"
         (args, _kwargs) = updates[-1]
         assert args[0]["expires_at"] is None
+
+
+class TestCalendarRedirectAndHint:
+    """The callback is derived from FRONTEND_URL (no separate env var to drift),
+    and the consent screen preselects the signed-in Google account."""
+
+    def test_the_redirect_uri_is_the_frontend_hosts_callback(self):
+        import config
+        assert config.GOOGLE_CALENDAR_REDIRECT_URI == (
+            config.FRONTEND_URL.strip().rstrip("/") + "/api/calendar/callback")
+
+    def test_auth_url_and_exchange_use_that_redirect_uri(self, monkeypatch):
+        monkeypatch.setattr(cal, "GOOGLE_CALENDAR_REDIRECT_URI",
+                            "https://saplinglearn.com/api/calendar/callback")
+        flow, _ = _mock_flow(monkeypatch)
+        TestClient(_app).get("/api/calendar/auth-url?user_id=user_a", follow_redirects=False)
+        assert flow.redirect_uri == "https://saplinglearn.com/api/calendar/callback"
+        cfg = cal.Flow.from_client_config.call_args.args[0]
+        assert cfg["web"]["redirect_uris"] == ["https://saplinglearn.com/api/calendar/callback"]
+
+    def test_a_google_sub_id_is_sent_as_login_hint(self, monkeypatch):
+        flow, _ = _mock_flow(monkeypatch)
+        TestClient(_app).get("/api/calendar/auth-url?user_id=user_102549748344770720078",
+                             follow_redirects=False)
+        kwargs = flow.authorization_url.call_args.kwargs
+        assert kwargs["login_hint"] == "102549748344770720078"
+        assert kwargs["include_granted_scopes"] == "true"
+
+    @pytest.mark.parametrize("uid", ["user_a", "legacy-id", "user_", "user_12ab"])
+    def test_any_other_id_shape_sends_no_hint(self, monkeypatch, uid):
+        flow, _ = _mock_flow(monkeypatch)
+        TestClient(_app).get(f"/api/calendar/auth-url?user_id={uid}", follow_redirects=False)
+        assert "login_hint" not in flow.authorization_url.call_args.kwargs

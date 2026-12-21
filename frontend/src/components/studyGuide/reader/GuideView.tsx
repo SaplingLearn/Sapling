@@ -16,6 +16,7 @@ import { Takeaways } from "./Takeaways";
 import { useGeneration } from "./useGeneration";
 import type { GuideUpdate } from "./useGuide";
 import { useTutorHandoff } from "./useTutorHandoff";
+import { useToolSettle } from "@/lib/toolArrival";
 
 export interface GuideViewProps {
   userId: string;
@@ -88,6 +89,11 @@ export function GuideView({ userId, guide, mode, today, update, onToggleRead, on
   // A generation that ended with nothing written leaves no guide to draw:
   // the error and its Retry are the page.
   const nothingWritten = failure !== null && guide.content.sections.length === 0;
+  // `tool-enter` when it is the page's first paint; handed off from the Study
+  // hub, the reader page is already arriving with its outline, so the guide
+  // takes over from that outline with nothing, or the light fade once the
+  // arrival has played (lib/toolArrival.ts).
+  const settle = useToolSettle("tool-enter");
 
   return (
     <ReaderProvider value={reader}>
@@ -101,7 +107,7 @@ export function GuideView({ userId, guide, mode, today, update, onToggleRead, on
         />
       )}
       {!nothingWritten && (
-        <div className={`${s.shell} tool-enter`}>
+        <div className={`${s.shell} ${settle}`}>
           {generating && <GenerationBanner label={generation.label} step={generation.step} />}
           <div className={s.layout}>
             <Article

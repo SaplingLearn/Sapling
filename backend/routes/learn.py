@@ -21,54 +21,6 @@ from models import StartSessionBody, ChatBody, RenameSessionBody
 from routes._docs import same_doc
 from services.quiz_ask import quoted_question_texts
 
-# ── Re-exports: every name that moved out of this file (#118) ────────────────
-from services.tutor.course import (  # noqa: F401  (re-export, #118)
-    _get_catalog_chunk,
-    _get_course_id_for_topic,
-    _get_course_info,
-)
-from services.tutor.messages import (  # noqa: F401  (re-export, #118)
-    _TURN_MESSAGE_NS,
-    _load_message_history,
-    _message_row,
-    _persisted_turn,
-    _replay_events,
-    _turn_message_id,
-    save_message,
-    save_message_sync,
-)
-from services.tutor.pending import (  # noqa: F401  (re-export, #118)
-    _consume_pending,
-    _consume_pending_off_loop,
-)
-from services.tutor.pending import (  # noqa: F401  (re-export, #118)
-    _require_turn_session,
-)
-from services.tutor.run import (  # noqa: F401  (re-export, #118)
-    _CONTINUATION_INSTRUCTIONS,
-    _CONTINUATION_NUDGE,
-    _CONTINUATION_RUN_KEYS,
-    _observe_persisted_turn,
-)
-from services.tutor.sessions import (  # noqa: F401  (re-export, #118)
-    _SESSION_COUNT_CONCURRENCY,
-    SESSION_LIST_MAX,
-    _session_summary,
-    _stored_session_summary,
-)
-from services.tutor.turns import (  # noqa: F401  (re-export, #118)
-    _MODEL_TROUBLE_DETAIL,
-    _USAGE_LIMIT_DETAIL,
-    _agent_turn_or_http_error,
-)
-# Names this file imported from the session store under its own aliases.
-from services.tutor_sessions import (  # noqa: F401  (re-export, #118)
-    PENDING_SESSIONS,
-    SESSION_NOT_FOUND as _SESSION_NOT_FOUND,
-    elapsed_minutes as _elapsed_minutes,
-    row_may_exist as _session_row_may_exist,
-)
-
 router = APIRouter()
 
 

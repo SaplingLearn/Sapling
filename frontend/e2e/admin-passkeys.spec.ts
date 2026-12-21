@@ -1,7 +1,8 @@
 /**
  * Journey: admin passkeys (backend services/admin_passkeys/, flag
  * `admin_passkeys`). With the flag on, the seeded admin (rich-user-admin, a
- * fresh test-login session = a recent Google sign-in) opens /admin:
+ * fresh test-login session = a recent Google sign-in) opens Admin → Users
+ * (/admin?section=users; the console's home makes no admin call):
  *
  *   1. No passkey yet: the users load answers 401 `passkey_setup_required`,
  *      the banner offers "Set up passkey"; Chrome's virtual authenticator
@@ -57,7 +58,7 @@ test("an admin sets up a passkey, then verifies with it", async ({ browser }) =>
     await addVirtualAuthenticator(page);
 
     // 1. Set up: the users load is refused until the admin has a passkey.
-    await page.goto(`${FRONTEND_URL}/admin`);
+    await page.goto(`${FRONTEND_URL}/admin?section=users`);
     const banner = page.getByTestId("admin-reauth-banner");
     await expect(banner).toHaveAttribute("data-code", "passkey_setup_required");
     await expect(banner).toContainText("Set up a passkey for admin");
@@ -91,7 +92,8 @@ test("an admin sets up a passkey, then verifies with it", async ({ browser }) =>
     expect(used.last_used_at).not.toBeNull();
 
     // 3. Admin → Passkeys lists it, and shows passkeys are required.
-    await page.getByTestId("admin-tab-passkeys").click();
+    await page.getByTestId("admin-back").click();
+    await page.getByTestId("admin-card-passkeys").click();
     await expect(page.getByTestId("admin-passkeys-mine").locator("li")).toHaveCount(1);
     await expect(page.getByTestId("admin-passkeys-status")).toContainText("required");
   } finally {

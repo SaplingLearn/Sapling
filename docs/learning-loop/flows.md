@@ -78,6 +78,11 @@ sequenceDiagram
    `backend/services/chunk_visibility.py`). An indexed document gives its
    shared `course_chunks`; an unindexed one gives its extracted text, and
    items drafted from it are marked `unsourced` (A128). No source, no items.
+   The one exception (A172): in a course the student typed themselves, their
+   own course material (share screen passed, ownership confirmed by a read)
+   is a source for THAT course, from its private chunks, at most
+   `CHECK_ITEM_MAX_CONCEPTS_PER_OWNED_DOC` (5) concepts per upload; only
+   deleting the document withdraws its items, and staff never see them.
 3. **Concepts and passages.** The upload's extracted concepts, de-duplicated
    by concept key, at most `CHECK_ITEM_MAX_CONCEPTS_PER_DOC` (10). A concept
    that already has `CHECK_ITEM_INITIAL_PER_CONCEPT` (9) stored items is

@@ -4,7 +4,7 @@ backend/services/quiz/practice.py — moved from routes/quiz.py (#118).
 G5 (#537): re-serve the questions a student missed on a finished attempt.
 
 Function bodies are verbatim from the route; names (leading
-underscores included) are unchanged, and routes/quiz.py re-exports them.
+underscores included) are unchanged.
 """
 import logging
 from typing import NamedTuple
