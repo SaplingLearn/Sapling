@@ -156,7 +156,6 @@ const FLAG_KILL_SWITCHES = [
   "db_user_scope",
   "llm_budget",
   "llm_outage_drill",
-  "stateless_locks",
   "stateless_tutor_sessions",
   // the "What's clicking?" feedback pulse (frontend only; shared so the switch reads the same everywhere)
   "feedback_pulse",

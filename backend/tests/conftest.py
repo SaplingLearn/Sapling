@@ -211,6 +211,31 @@ def _clear_rate_limit_state(request, monkeypatch):
     request_limits.reset_db_state()
 
 
+@pytest.fixture
+def pg_lease_db():
+    """Opt a test into pg_lease's Postgres store (`_pg_lease_in_process`
+    otherwise answers every claim "unavailable"). The test fakes the rpc."""
+    from services import pg_lease
+
+    return pg_lease
+
+
+@pytest.fixture(autouse=True)
+def _pg_lease_in_process(request, monkeypatch):
+    """Trov 199: services/pg_lease.py always claims a Postgres lease. The
+    hermetic suite has no database, so every claim here answers "store
+    unavailable" without the rpc: the caller's in-process lock is the whole
+    guard, no extra request reaches a test's wire and no outage is marked. A
+    test of the lease store asks for `pg_lease_db`."""
+    from services import pg_lease
+
+    if not (_db_opt_in(request) or "pg_lease_db" in request.fixturenames):
+        monkeypatch.setattr(pg_lease, "_claim_db", lambda *_a, **_k: None)
+    pg_lease.reset_db_state()
+    yield
+    pg_lease.reset_db_state()
+
+
 @pytest.fixture(autouse=True)
 def _clear_lru_caches():
     """#98: reset the per-process lru_caches around every test so one test's

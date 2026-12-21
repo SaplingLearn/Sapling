@@ -412,13 +412,13 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/request_limits.py", "_refund_db", "service_scope"):
         "#117 rate limiter: deletes the call's own rate_limit_hits row",
     ("services/pg_lease.py", "_claim_db", "service_scope"):
-        "#117 stateless_locks: app_leases + claim_lease() are service-only",
+        "#117 pg_lease: app_leases + claim_lease() are service-only",
     ("services/pg_lease.py", "_renew_db", "service_scope"):
-        "#117 stateless_locks: renew_lease() extends the caller's own lease",
+        "#117 pg_lease: renew_lease() extends the caller's own lease",
     ("services/auth/handoff.py", "_consume_jti", "service_scope"):
         "sec2 M2: auth_handoff_consumptions + consume_auth_handoff() are service-only",
     ("services/pg_lease.py", "_release_db", "service_scope"):
-        "#117 stateless_locks: release_lease() drops the caller's own lease",
+        "#117 pg_lease: release_lease() drops the caller's own lease",
     ("services/tutor_sessions.py", "_store_row", "runs_as_service"):
         "#117 stateless_tutor_sessions: tutor_pending_sessions is service-only (bucket E)",
     ("services/tutor_sessions.py", "_astore_row", "runs_as_service"):

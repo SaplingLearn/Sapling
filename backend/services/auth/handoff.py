@@ -22,8 +22,8 @@ AS THE ATTACKER (login CSRF / session fixation). Two properties close that:
   exchange consumes it in ``public.auth_handoff_consumptions`` (a primary key on
   the jti's SHA-256, through ``consume_auth_handoff()``), so a second exchange
   of the same handoff, on any replica, is refused. The OAuth state nonce's
-  ``pg_lease.consume_once`` is the same idea, but it is behind the default-off
-  ``stateless_locks`` flag and fails OPEN (it guards double submits); this is
+  ``pg_lease.consume_once`` is the same idea, but it fails OPEN (it guards
+  double submits); this is
   an authentication decision, so it always uses the database and fails CLOSED.
 
 The exchange itself is ``POST /api/auth/handoff/exchange`` (server to server:

@@ -209,15 +209,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "the service role. shadow compares a sample of reads; enforce "
             "applies RLS and fails closed.", False,
             kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
-    # #117 wave 3: the per-process locks (admin account operations,
-    # consumed OAuth nonces) also take a Postgres lease
-    # (`claim_lease()`, services/pg_lease.py), so they hold across replicas.
-    # Resolved GLOBALLY. Off = today's in-process locks only; on keeps them as
-    # the first layer, and a failing DB falls back to them. Server-only.
-    FlagDef("stateless_locks", ("off", "on"),
-            "Back the per-process locks with Postgres leases so they hold "
-            "across replicas. Global: per-user rules and rollouts do not apply.", False,
-            kind="release", owner="andres", remove_by=UNDATED_REMOVE_BY),
     # #117: lazy tutor sessions (pending between start-session and the first
     # turn) and their end/delete tombstones in the service-only
     # `tutor_pending_sessions` table instead of process memory, so a session
