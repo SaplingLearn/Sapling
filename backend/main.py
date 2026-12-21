@@ -103,7 +103,6 @@ from services.storage_service import (
     ICON_CONTENT_TYPES,
     ensure_bucket_exists,
 )
-from services.durable import init_dbos, shutdown_dbos
 from services.check_item_service import shutdown_draft_pool
 from services.index_sweeper import start_sweeper, stop_sweeper
 from services.spend_alerts import start_spend_alerts, stop_spend_alerts
@@ -176,7 +175,7 @@ install_accounting_logfire_bridge()
 # still tears down what already started, and shutdown unwinds in REVERSE start
 # order. Sinks (PostHog, the events worker) start first so they stop LAST —
 # after every producer that can still log_event (the seed watcher, the
-# sweeper, DBOS workflows, upload post-roll work, tutor-router decisions) has
+# sweeper, upload post-roll work) has
 # stopped or drained. Add a new resource by starting it AND registering its
 # teardown on the next line, at the position that keeps that order.
 @asynccontextmanager
@@ -253,18 +252,9 @@ async def _start(stack: AsyncExitStack) -> None:
     # producer below has drained.
     from db import async_connection
     stack.push_async_callback(async_connection.aclose_clients)
-    # ADR 0011 / #154: construct + launch DBOS when DBOS_ENABLED=true; no-op
-    # passthrough otherwise. Fails loudly (raises) if the operator opted in
-    # and launch fails — see services/durable.py::init_dbos. Destroyed BEFORE
-    # the events worker stops: its workflows log events. Registered BEFORE
-    # init: a launch that raises part-way still gets destroyed (a no-op when
-    # nothing launched).
-    stack.callback(shutdown_dbos)
-    init_dbos()
     # #759: let in-flight upload post-roll tasks (indexing, course context)
-    # finish — bounded by drain_post_roll's own timeout. They log events and
-    # may touch DBOS-decorated code, so they drain before DBOS is destroyed
-    # (registered after it: the stack unwinds in reverse).
+    # finish — bounded by drain_post_roll's own timeout. They log events, so
+    # they drain before the events worker stops.
     from routes.documents import drain_post_roll
     stack.push_async_callback(drain_post_roll)
     # #482: drain the document indexing queue. Without this, a document whose

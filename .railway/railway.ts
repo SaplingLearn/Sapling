@@ -99,9 +99,6 @@ const HANDLER_VARIABLES = [
   // services/document_indexing.py (document.index)
   "INDEX_MAX_ATTEMPTS",
   "INDEX_LEASE_SECONDS",
-  // services/durable.py (imported on the upload pipeline's path)
-  "DBOS_ENABLED",
-  "DBOS_DATABASE_URL",
   // services/events_service.py: handlers record events + LLM usage
   "EVENTS_LOGGING_ENABLED",
   "EVENTS_QUEUE_MAX",

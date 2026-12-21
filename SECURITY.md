@@ -314,7 +314,6 @@ The guard against a new call site reading ciphertext is not a grep of `routes/`:
 | `SUPABASE_ANON_KEY`               | backend  | The project's anon/publishable key, sent as `apikey` on user-scoped requests. Public by design. |
 | `SUPABASE_DB_URL`                 | backend (ops) | Postgres URI (password inside) for the migration runner and `make backup-db`; unused by the app runtime. |
 | `STAGING_SUPABASE_DB_URL`         | ops / CI | Staging's Postgres URI, read by the promotion runner (also a GitHub Actions secret). |
-| `DBOS_DATABASE_URL`               | backend  | Postgres URI for the optional DBOS durable-workflow shim (`services/durable.py`); only when DBOS is enabled. |
 | `ENCRYPTION_KEY`                  | backend  | 64-hex-char (32-byte) AES-256-GCM key for column encryption. Required. |
 | `SESSION_SECRET`                  | both     | HMAC-SHA256 secret (≥32 bytes) for session tokens, OAuth state, `/pending` tokens and email recipient hashes / unsubscribe tokens. Backend and frontend values must be equal. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | backend | Google OAuth client (sign-in and Calendar). |

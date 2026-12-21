@@ -17,8 +17,7 @@ import uuid
 #
 # This is the lightweight version of ADR 0010's two-phase upload — it
 # moves OCR off the synchronous request path WITHOUT requiring a queue
-# or a separate worker tier. Crash recovery still depends on DBOS
-# (services/durable.py) being enabled.
+# or a separate worker tier.
 #
 # Default off until validated under production load. Flip via env var:
 #   OCR_ASYNC_ENABLED=true
@@ -45,7 +44,6 @@ from services import abuse_limits
 from services.request_limits import aenforce_abuse_limit, enforce_abuse_limit, read_within_limit
 from services.upload_validation import DOCX, PDF, PPTX, XLSX, extension_of, matching_type, too_large_detail
 from models import ScanConceptsBody, UpdateDocumentBody
-from services.durable import workflow_id
 from services import document_jobs
 from services.llm_budget import LLMBudgetExceeded
 from services.documents.errors import ConceptScanFailed, MoveUnavailable
@@ -258,17 +256,12 @@ async def _process_and_save(
     The document is saved inside the pipeline, before its graph merge
     (`merge_gate` + `DocumentSave`). Raises what the pipeline or the save
     raised when nothing was saved; once the row exists it returns, whatever
-    the merge did.
-
-    The DBOS workflow id is scoped to user_id + request_id, not request_id
-    alone: X-Request-ID is client-supplied, so an unscoped id would let one
-    user's replay attach to another user's in-flight/completed workflow
-    (state poisoning). No-op (nullcontext) when DBOS is off."""
+    the merge did."""
     try:
-        with workflow_id(f"doc:{save.user_id}:{save.request_id}"), merge_gate(save.before_merge):
+        with merge_gate(save.before_merge):
             result = await process_document(text, deps)
-        # A pipeline that ran without the gate (DBOS active: its workflow id
-        # is what makes two attempts one merge) is saved here, after it.
+        # Saved by the gate already; this covers a pipeline that never
+        # reached it.
         await save.ensure_saved(result)
     except Exception:
         if save.doc_id is None or save.result is None:

@@ -6,8 +6,8 @@ change is one SQL function reached through `db.connection.rpc`, so the claim
 (FOR UPDATE SKIP LOCKED, lease re-offer, dead-lettering) lives in SQL and is
 tested against real SQL in tests/integration/test_jobs_queue_db.py. This
 module only shapes arguments, computes the retry backoff and keeps the
-registry. No DBOS (ADR 0011 keeps it off, and the plan forbids running both),
-no Redis.
+registry. No DBOS (ADR 0011; the shim was deleted, Trov ticket 199), no
+Redis.
 
 Delivery is AT LEAST ONCE. A job whose worker dies, or that outlives its lease,
 is offered again, so a handler must be safe to run twice. Payloads are plain
