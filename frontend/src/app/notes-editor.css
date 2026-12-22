@@ -206,9 +206,16 @@ textarea::placeholder { color: #8A8372; }
 [data-notes] .blk[data-blk="table"][data-edit="1"] { box-shadow: 0 0 0 3px rgba(89,117,54,0.18); }
 [data-notes] .blk[data-blk="table"] table[contenteditable="false"] { cursor: default; }
 [data-notes] .tbl-del { color: #A8443F !important; } [data-notes] .tbl-done { background: #445D22 !important; color: #FFFFFF !important; }
-[data-notes] ul.check { list-style: none; padding-left: 0; } [data-notes] ul.check li { display: flex; align-items: flex-start; gap: 10px; padding-left: 0; }
+[data-notes] ul.check { list-style: none; padding-left: 0; } [data-notes] ul.check li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; padding-left: 0; }
 [data-notes] ul.check li > .box { flex-shrink: 0; width: 20px; height: 20px; margin-top: 4px; box-sizing: border-box; border: 1.5px solid #8A8372; border-radius: 5px; display: grid; place-items: center; cursor: pointer; color: transparent; font-size: 13px; font-family: var(--font-sans); font-weight: 800; user-select: none; }
 [data-notes] ul.check li[data-done="1"] > .box { background: #4E8A3A; border-color: #4E8A3A; color: #FFFFFF; } [data-notes] ul.check li[data-done="1"] > span:last-child { color: #8A8372; text-decoration: line-through; }
+/* A nested `ul.check` (Tab's doing, checklistKeys.ts) sits inside its host
+   `<li>`, which is itself a flex row (box, text) — without this, the nested
+   list would render as a third item in that row instead of an indented line
+   beneath it. `flex-basis: 100%` is the standard flex-wrap trick for forcing
+   a run onto its own line regardless of how much width the items before it
+   used (owner, 2026-12-22). */
+[data-notes] ul.check li > ul.check { flex: 1 0 100%; margin: 4px 0 0 30px; }
 [data-notes] .tg-head { display: flex; align-items: center; gap: 8px; } [data-notes] .tg-arrow { width: 26px; height: 26px; flex-shrink: 0; border: 0; border-radius: 7px; background: transparent; color: #445D22; cursor: pointer; font-size: 12px; transition: transform 150ms; user-select: none; }
 [data-notes] .tg-arrow:hover { background: #EEF3E6; } [data-notes] .blk[data-open="1"] .tg-arrow { transform: rotate(90deg); } [data-notes] .tg-title { flex: 1; font-weight: 700; font-size: 16px; outline: none; }
 [data-notes] .tg-body { display: none; margin: var(--sp-4) 0 0 34px; } [data-notes] .blk[data-open="1"] .tg-body { display: block; }

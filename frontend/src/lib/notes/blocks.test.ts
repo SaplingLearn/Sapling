@@ -28,7 +28,6 @@ describe("every block survives being stored as HTML", () => {
     ["math", BLOCKS.math("x^2")],
     ["matrix", BLOCKS.matrix(2)],
     ["table", BLOCKS.table()],
-    ["checklist", BLOCKS.check()],
     ["toggle", BLOCKS.toggle()],
     ["practice question", BLOCKS.qa()],
     ["flashcard", BLOCKS.card()],
@@ -66,18 +65,22 @@ describe("every block survives being stored as HTML", () => {
     }
   });
 
-  it("the checklist has no header or icon, just the box and the remove handle", () => {
-    // It used to wear a framed header with an icon tile and a "Checklist"
-    // label (owner, 2026-12-20); the owner reversed that call two days later
-    // (2026-12-22, notes-block-spec.md) once research showed no note app
-    // draws a category label on any block at rest. The handle and the items
-    // stay — only the card and its header went.
+  it("a checklist round-trips byte for byte, like every other block", () => {
+    roundTrip(BLOCKS.check());
+  });
+
+  it("the checklist is bare document content: no card, no header, no remove handle", () => {
+    // It used to be a widget — a framed `.blk` card with a header strip, then
+    // (2026-12-20) just the card with the header stripped — before the owner
+    // asked for it to stop being a widget at all (2026-12-22,
+    // notes-block-spec.md §3: "interweaved into actual text"). A `ul.check`
+    // sitting directly in the document, exactly like a bullet or numbered
+    // list, is what's left.
     const el = roundTrip(BLOCKS.check());
-    const blk = el.querySelector('.blk[data-blk="check"]');
-    expect(blk).toBeTruthy();
-    expect(blk!.querySelector(".blk-h")).toBeNull();
-    expect(blk!.querySelector("ul.check li")).toBeTruthy();
-    expect(blk!.querySelector('[data-act="del"]')).toBeTruthy();
+    expect(el.querySelector(".blk")).toBeNull();
+    expect(el.querySelector(".blk-handle")).toBeNull();
+    expect(el.querySelector('[data-act="del"]')).toBeNull();
+    expect(el.querySelector("ul.check")?.parentElement).toBe(el);
   });
 });
 
@@ -156,12 +159,14 @@ describe("the table", () => {
 });
 
 describe("the checklist, toggle, question and flashcard", () => {
-  it("a checklist item starts unticked and carries its box", () => {
-    const el = roundTrip(BLOCKS.check(["Why does a row swap flip the sign?"]));
-    const li = el.querySelector("li")!;
+  it("opens with exactly one empty, unticked item, ready to type", () => {
+    const el = roundTrip(BLOCKS.check());
+    const items = el.querySelectorAll("ul.check li");
+    expect(items).toHaveLength(1);
+    const li = items[0];
     expect(li.getAttribute("data-done")).toBe("0");
     expect(li.querySelector('[data-act="check"]')).toBeTruthy();
-    expect(li.textContent).toContain("Why does a row swap flip the sign?");
+    expect(li.textContent?.trim()).toBe("✓");
   });
 
   it("a toggle opens expanded, as the design draws it", () => {
@@ -238,8 +243,12 @@ describe("the graph block", () => {
 });
 
 describe("the Insert menu", () => {
-  it("lists the design's nine blocks, each with an icon and a description", () => {
-    expect(BLOCK_MENU).toHaveLength(10);
+  it("lists the design's blocks, each with an icon and a description", () => {
+    // Nine, not ten: the checklist left this menu (owner, 2026-12-22,
+    // "remove checklist as a thing from inserting") for the toolbar's own
+    // checklist button, alongside bullets and numbers.
+    expect(BLOCK_MENU).toHaveLength(9);
+    expect(BLOCK_MENU.some(i => i.label === "Checklist")).toBe(false);
     for (const item of BLOCK_MENU) {
       expect(item.label).toBeTruthy();
       expect(item.desc).toBeTruthy();

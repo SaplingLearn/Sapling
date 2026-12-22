@@ -9,6 +9,7 @@
  * the escaping helper being shared.
  */
 
+import { checkBoxHTML } from "./checklistKeys";
 import { codeBarHtml, normaliseLang } from "./codeHighlight";
 
 /** Escape text that is going into markup. */
@@ -123,13 +124,17 @@ export const BLOCKS = {
       + `</div></div>${TAIL}`;
   },
 
-  check: (items?: string[]) =>
-    '<div class="blk" data-blk="check">' + REMOVE_HANDLE
-    + '<div class="blk-body"><ul class="check">'
-    + (items ?? ["First thing to review", "Second thing to review"])
-      .map(i => '<li data-done="0"><span class="box" contenteditable="false" '
-        + `data-act="check">✓</span><span>${i}</span></li>`).join("")
-    + `</ul></div></div>${TAIL}`,
+  /**
+   * A checklist is ordinary document content now, not a widget (owner,
+   * 2026-12-22: "that can just be interweaved into actual text"; see
+   * notes-block-spec.md §3): a bare `<ul class="check">` sitting directly
+   * in the document flow, like Sapling's own bullet/numbered lists, with
+   * no `.blk` card, no header and no remove handle. It opens with ONE
+   * empty item so the caret lands ready to type — `checklistKeys.ts` owns
+   * what Enter, Backspace, Tab and the `[]`+space shortcut do to it.
+   */
+  check: () =>
+    `<ul class="check"><li data-done="0">${checkBoxHTML()}<span><br></span></li></ul>${TAIL}`,
 
   toggle: (title?: string, body?: string) =>
     '<div class="blk" data-blk="toggle" data-open="1">' + REMOVE_HANDLE
@@ -170,7 +175,15 @@ export const BLOCKS = {
   divider: () => `<hr>${TAIL}`,
 };
 
-/** What the Insert menu lists, in the design's order. */
+/**
+ * What the Insert menu lists, in the design's order.
+ *
+ * A checklist is not one of them (owner, 2026-12-22: "remove checklist as a
+ * thing from inserting"): it belongs with bullets and numbers in the text
+ * tools, not the widget menu, so it is made only by the toolbar's checklist
+ * button (`toolbarModel.ts`'s `mainTools`, resolved in `useNoteEditor.ts`),
+ * which inserts the same bare `BLOCKS.check()` this menu used to.
+ */
 export interface BlockMenuItem {
   label: string;
   desc: string;
@@ -200,10 +213,6 @@ export const BLOCK_MENU: BlockMenuItem[] = [
   {
     label: "Table", desc: "Rows and columns you can extend",
     icon: "table", tone: "info", html: () => BLOCKS.table(),
-  },
-  {
-    label: "Checklist", desc: "Tick items off as you review",
-    icon: "check", tone: "accent", html: () => BLOCKS.check(),
   },
   {
     label: "Toggle Section", desc: "Hide worked examples until needed",

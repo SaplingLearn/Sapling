@@ -389,7 +389,9 @@ describe("the copy is the design's, verbatim", () => {
     // contenteditable and an ARIA menu (which takes focus on open) is out.
     const palette = await screen.findByRole("group", { name: "Insert" });
     for (const label of [
-      "Math Equation", "Matrix Calculator", "Table", "Checklist",
+      // Checklist is not here: it moved to the toolbar's own button, beside
+      // bullets and numbers (owner, 2026-12-22).
+      "Math Equation", "Matrix Calculator", "Table",
       "Toggle Section", "Practice Question", "Flashcard", "Code Block", "Divider",
     ]) {
       expect(within(palette).getByRole("button", { name: new RegExp(label) })).toBeTruthy();

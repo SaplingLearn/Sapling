@@ -14,6 +14,7 @@
 import React from "react";
 
 import { BLOCKS, matrixOutput } from "./blocks";
+import { handleChecklistInput, handleChecklistKeyDown } from "./checklistKeys";
 import { highlightCode, normaliseLang } from "./codeHighlight";
 import { useLatest } from "./useLatest";
 
@@ -22,6 +23,8 @@ export interface NoteBlocks {
   onClick: (e: React.MouseEvent) => void;
   /** Delegated input handler, for the inputs blocks contain. */
   onInput: (e: React.FormEvent) => void;
+  /** Delegated keydown handler: Enter/Backspace/Tab inside a checklist. */
+  onKeyDown: (e: React.KeyboardEvent) => void;
 }
 
 export interface NoteBlocksInput {
@@ -160,8 +163,27 @@ export function useNoteBlocks({ onChange, refresh }: NoteBlocksInput): NoteBlock
     changeRef.current();
   }, [changeRef, refreshRef]);
 
+  /**
+   * Enter/Backspace/Tab inside a checklist: `checklistKeys.ts` decides what
+   * changed (exit, nest, un-nest), this only applies the usual
+   * preventDefault-then-react-to-it shape every other delegated handler
+   * here uses.
+   */
+  const onKeyDown = React.useCallback((e: React.KeyboardEvent) => {
+    if (!handleChecklistKeyDown(e.key, e.shiftKey)) return;
+    e.preventDefault();
+    refreshRef.current();
+    changeRef.current();
+  }, [changeRef, refreshRef]);
+
   const onInput = React.useCallback((e: React.FormEvent) => {
     const el = e.target as HTMLElement;
+
+    // A native Enter inside `ul.check` already split the `<li>`; a `[]`/
+    // `[ ]`+space just typed may have started a new one. Neither needs
+    // `preventDefault` (nothing here fights the browser), so it runs
+    // before the rest of this handler rather than instead of it.
+    handleChecklistInput();
 
     // The code block's language dropdown. A `<select>` fires `input` as well
     // as `change`, so it arrives here with the rest of a block's fields.
@@ -213,5 +235,5 @@ export function useNoteBlocks({ onChange, refresh }: NoteBlocksInput): NoteBlock
     changeRef.current();
   }, [changeRef]);
 
-  return { onClick, onInput };
+  return { onClick, onInput, onKeyDown };
 }

@@ -11,6 +11,7 @@
 import React from "react";
 
 import { BLOCKS } from "./blocks";
+import { caretAtStart } from "./checklistKeys";
 import { useLatest } from "./useLatest";
 import { NO_FORMATS, readFormats, type Formats } from "@/components/notes/toolbarModel";
 
@@ -181,6 +182,16 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
     afterRef.current();
     const first = nodes.find(n => n.nodeType === 1) as HTMLElement | undefined;
     if (first) first.scrollIntoView({ block: "center", behavior: "smooth" });
+    // A checklist is the one block a student types into immediately, with
+    // no click of their own: every other insert (a table, a matrix, a
+    // toggle) leaves the caret where it was because there's a specific spot
+    // to click first, but a checklist's whole point is that typing can just
+    // continue (owner, 2026-12-22: "each time you press enter, it should
+    // make a new check mark").
+    if (first?.tagName === "UL" && first.classList.contains("check")) {
+      const span = first.querySelector("li span:last-child") as HTMLElement | null;
+      if (span) { ed.focus(); caretAtStart(span); }
+    }
     changeRef.current();
   }, [readOnly, editorRef, changeRef, afterRef]);
 

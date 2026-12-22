@@ -544,6 +544,10 @@ export function Notes({ documentId }: { documentId: string }) {
                           math.close();
                           return;
                         }
+                        // Enter/Backspace exiting an empty checklist item, and
+                        // Tab/Shift+Tab nesting one, are new behaviour the
+                        // browser doesn't do on its own (checklistKeys.ts).
+                        blocks.onKeyDown(e);
                         // Tab inside a code block indents rather than leaving it.
                         const node = window.getSelection()?.anchorNode;
                         const el = node?.parentElement;
