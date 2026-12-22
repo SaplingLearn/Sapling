@@ -18,7 +18,8 @@ import React from "react";
 import { BLOCK_ICONS, BLOCK_MENU, GRAPH_KINDS } from "@/lib/notes/blocks";
 import {
   METRICS, NARROW_W, currentStyle, isSeparator, leadingTools, mainTools,
-  styleLabel, TEXT_STYLES, type Formats, type Tool, type ToolOrSeparator,
+  opticalRightInset, styleLabel, TEXT_STYLES, type Formats, type Tool,
+  type ToolOrSeparator,
 } from "./toolbarModel";
 import { MENU_IN, MENU_OUT } from "../library/primitives";
 import { cn } from "@/lib/cn";
@@ -150,7 +151,17 @@ export function NotesToolbar(props: NotesToolbarProps) {
         role="toolbar"
         aria-label="Formatting"
         data-testid="notes-toolbar"
-        className="flex items-center gap-0.5 [transition:padding_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)] bg-bg-panel border border-[rgba(42,39,31,0.10)] rounded-[14px] [box-shadow:0_4px_16px_rgba(25,37,11,0.07)] max-w-full flex-wrap justify-center" style={{ padding: m.outerPad }}
+        className="flex items-center gap-0.5 [transition:padding_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)] bg-bg-panel border border-[rgba(42,39,31,0.10)] rounded-[14px] [box-shadow:0_4px_16px_rgba(25,37,11,0.07)] max-w-full flex-wrap justify-center"
+        // The outer padding is symmetric (`outerPad`'s horizontal value is
+        // `padX` on both sides), which is correct for the box but reads as
+        // unbalanced: undo's first ink sits a `padX` step plus an icon-gutter
+        // inset in from the left, while Insert's filled pill paints flush to
+        // the right at just `padX`. `paddingRight` here adds that same
+        // gutter back on the right so the two ends land at the same visual
+        // distance (see `opticalRightInset`); it is a container inset rather
+        // than a margin on Insert itself so it still holds when the bar
+        // wraps and Insert is not the last thing on its row.
+        style={{ padding: m.outerPad, paddingRight: `calc(${m.padX} + ${opticalRightInset(m)}px)` }}
       >
         {renderTools(lead, m)}
         <Separator margin={m.separator} />

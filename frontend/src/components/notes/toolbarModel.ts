@@ -314,6 +314,25 @@ export function mainTools(input: ToolsInput): ToolOrSeparator[] {
   return tools;
 }
 
+/**
+ * The extra right inset that keeps the bar's two ends reading as balanced.
+ *
+ * The leading control (undo) is a transparent icon button: its first ink
+ * sits one `padX` grid step in from the bar's edge, PLUS half of the empty
+ * button box its 18x18 icon (fixed in the JSX) doesn't fill, i.e.
+ * `(button - 18) / 2`. The trailing control (Insert) is a FILLED pill: its
+ * own background paints flush to its own box edge, so with no correction it
+ * sits roughly half as far from the bar's right edge as undo does from the
+ * left, even though `outerPad` is perfectly symmetric.
+ *
+ * This is optical alignment against that icon gutter, not a measurement bug.
+ * Don't "fix" it back to a plain symmetric `outerPad` later (owner
+ * screenshot of the bar's two ends, 2026-12-22).
+ */
+export function opticalRightInset(m: ToolbarMetrics): number {
+  return (parseFloat(m.button) - 18) / 2;
+}
+
 /** Which alignment is currently on. */
 export function currentAlignment(f: Formats) {
   return ALIGNMENTS.find(a => f[a.cmd as "justifyLeft" | "justifyCenter" | "justifyRight"])
