@@ -91,6 +91,9 @@ export const WRITE_RULES: readonly WriteRule[] = [
   // ── Documents. ──
   rule(`${W} ${DOCUMENTS}folders(?:/.+)?`, [DOCUMENTS], "a folder"),
   rule(`POST ${DOCUMENTS}upload(?:/sync)?`, DOCUMENT_READS, "an upload (concepts, a syllabus's dates)"),
+  // A blank document is created empty, so it has no concepts and no dates:
+  // only the Library's own lists have changed.
+  rule(`POST ${DOCUMENTS}blank`, [DOCUMENTS], "a blank document is created"),
   rule(`${W} ${DOCUMENTS}(?:doc|course)/.+`, DOCUMENT_READS, "a document edited, deleted, restored or scanned"),
   rule(`POST ${GRAPH}${ID}/concept-description`, [GRAPH], "a concept's description"),
 
