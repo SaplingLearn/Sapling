@@ -1,6 +1,5 @@
 """The loop tutor's structured turn (spec §3.3/§3.4; PKG-07 unblock S1). Pure:
-stdlib, pydantic types, learning.params and the two pure text modules
-learning.turn_math and learning.tex_plain only (invariant 2) — no LLM, no
+stdlib, pydantic types and learning.params only (invariant 2) — no LLM, no
 I/O. Rungs are plain ints (Rung is an IntEnum): importing learning.ladder here
 would make this module a PKG-06 importer, which the inertness scan
 (tests/test_learning_zpd_policy.py) allows only on the loop route.
@@ -26,33 +25,17 @@ every recorded loop eval stays valid.
 
 `sentences` is the ONE sentence splitter for the loop: the tutor evals
 (tests/evals/loop_tutor.py `_sentences`) should count with it too.
-
-Spec §13 A174 (rendered math): the tutor writes LaTeX on every turn (`$…$`,
-`$$…$$`), so a closed math span is ATOMIC here (learning/turn_math.py): its
-punctuation ends no sentence, a display block on its own lines is no sentence
-of its own, and `render_partial` never shows text past a delimiter that is
-still open. `repair_turn` rewrites `\\(…\\)` / `\\[…\\]` to dollar delimiters
-and puts back the LaTeX backslashes the JSON parse ate.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, Mapping, TypedDict, get_args
+from typing import Annotated, Literal, Mapping, TypedDict, get_args
 
 from pydantic import Field
 
 from learning import params
-from learning.tex_plain import has_tex, plain
-from learning.turn_math import (
-    MATH_FILLER,
-    definition_commands,
-    dollar_delimiters,
-    mask_math,
-    math_spans,
-    repair_escapes,
-)
 
 # Mirrors agents/loop_tutor.py LOOP_PHASES (learning/ may not import agents/).
 TURN_PHASES = ("teach", "hint", "feedback")
@@ -136,11 +119,10 @@ def verdict_lead(out: Mapping[str, str], template: TurnTemplate) -> str:
 
 
 # The DEFAULT wire type (spec §13 A121: the `loop_tutor_v2` flag off).
-# 7fa9cd0e's fields, field descriptions AND docstring (pydantic-ai sends the
-# docstring as the schema's description) but for the body's math clause
-# (spec §13 A174: LaTeX on every turn). Every recorded loop eval cassette is
-# pinned to this schema's hash: change it only with a recorded eval behind the
-# change.
+# Byte-identical to 7fa9cd0e — fields, field descriptions AND docstring, since
+# pydantic-ai sends the docstring as the schema's description — because every
+# recorded loop eval cassette was recorded against it. Change it only with a
+# recorded eval behind the change.
 class LoopTurnOut(TypedDict, total=False):
     """One structured tutor turn. A TypedDict (not a BaseModel) so pydantic's
     partial validation can parse the streamed output; `total=False` because a
@@ -161,7 +143,7 @@ class LoopTurnOut(TypedDict, total=False):
         Field(
             description=(
                 "The explanation, within the turn's sentence limit. No question mark; "
-                "math in LaTeX inside $...$."
+                "plain-text math (x^2, (a+b)/c), no LaTeX unless the answer is released."
             ),
             max_length=params.TURN_BODY_MAX_CHARS,
         ),
@@ -212,7 +194,7 @@ class LoopTurnOutV2(TypedDict, total=False):
         Field(
             description=(
                 "The explanation, within the turn's sentence limit. No question mark; "
-                "math in LaTeX inside $...$."
+                "plain-text math (x^2, (a+b)/c), no LaTeX unless the answer is released."
             ),
             max_length=params.TURN_BODY_MAX_CHARS,
         ),
@@ -238,10 +220,6 @@ class LoopTurnOutV2(TypedDict, total=False):
 # these abbreviations is not a boundary (so "e.g. meters" does not split; an
 # abbreviation that really ends a sentence merges it with the next — the
 # lenient direction). Deliberately simple: no initials, no "No.".
-#
-# Spec §13 A174: boundaries are read off the text with its closed math spans
-# masked (turn_math.mask_math), so "$0.5$", "$n!$" and "$f(x) = 2.$" end
-# nothing and a blank line inside a display block splits nothing.
 _BOUNDARY = re.compile(r"[.!?]+[\"'”’)\]]*(?=\s|$)|\n[ \t]*\n")
 _ABBREVIATIONS = frozenset(
     {
@@ -262,15 +240,14 @@ _ABBREVIATIONS = frozenset(
 )
 
 
-def _boundaries(masked: str) -> list[tuple[int, int]]:
-    """(end of sentence, start of the gap) for each sentence boundary of a
-    text whose math spans are masked."""
+def _boundaries(text: str) -> list[tuple[int, int]]:
+    """(end of sentence, start of the gap) for each sentence boundary."""
     out: list[tuple[int, int]] = []
-    for m in _BOUNDARY.finditer(masked):
+    for m in _BOUNDARY.finditer(text):
         if m.group(0).startswith("\n"):
             out.append((m.start(), m.end()))
             continue
-        head = masked[: m.end()].split()
+        head = text[: m.end()].split()
         token = head[-1].lstrip("([\"'“‘").lower() if head else ""
         if m.group(0) == "." and token in _ABBREVIATIONS:
             continue
@@ -278,55 +255,26 @@ def _boundaries(masked: str) -> list[tuple[int, int]]:
     return out
 
 
-def _only_math(masked_part: str) -> bool:
-    """A part that is nothing but math: a display block on its own lines."""
-    stripped = masked_part.strip()
-    return bool(stripped) and not stripped.strip(MATH_FILLER).strip()
-
-
 def sentences(text: str) -> list[str]:
     """Split `text` into stripped, non-empty sentences. "?" and "!" end a
     sentence, "." does unless it is inside a number or closes a listed
-    abbreviation, and a blank line ends one too. A math span is atomic (spec
-    §13 A174): nothing inside `$…$` / `$$…$$` ends a sentence, and a part that
-    is only math — a display block between blank lines — belongs to the
-    sentence before it (the one after it, when it comes first) instead of
-    counting as one."""
-    masked = mask_math(text)
-    cuts: list[tuple[int, int]] = []
+    abbreviation, and a blank line ends one too."""
+    parts: list[str] = []
     start = 0
-    for end, gap in _boundaries(masked):
-        cuts.append((start, end))
+    for end, gap in _boundaries(text):
+        parts.append(text[start:end])
         start = gap
-    cuts.append((start, len(text)))
-    parts: list[tuple[int, int]] = []
-    lead: int | None = None  # where a leading only-math part began
-    for a, b in cuts:
-        if not text[a:b].strip():
-            continue
-        if _only_math(masked[a:b]):
-            if parts:
-                parts[-1] = (parts[-1][0], b)
-            elif lead is None:
-                lead = a
-            continue
-        parts.append((a if lead is None else lead, b))
-        lead = None
-    if lead is not None:
-        parts.append((lead, len(text)))  # the text is math and nothing else
-    return [text[a:b].strip() for a, b in parts]
+    parts.append(text[start:])
+    return [p.strip() for p in parts if p.strip()]
 
 
 def _completed_prefix(text: str) -> str:
     """The prefix of `text` up to its last boundary that more text cannot
     move: one followed by whitespace (a terminator at the very end may still
-    grow into "3.14" or "e.g."), and never one past a math delimiter that is
-    still open (spec §13 A174: the reader would see raw `$\\frac{1}{`)."""
-    spans = math_spans(text)
-    limit = len(text) if spans.open_at is None else spans.open_at
+    grow into "3.14" or "e.g.")."""
     done = 0
-    for end, _gap in _boundaries(mask_math(text, spans)):
-        if end < len(text) and end <= limit:
+    for end, _gap in _boundaries(text):
+        if end < len(text):
             done = end
     return text[:done].rstrip()
 
@@ -338,10 +286,7 @@ def _completed_prefix(text: str) -> str:
 class TurnLimits:
     ceiling: int  # the MODEL ceiling rung (clamp_model_ceiling applied)
     body_max_sentences: int
-    # The item's answer is released (feedback only): the turn may discuss it,
-    # so the below-H4 invented-math rule is off. (Until spec §13 A174 this was
-    # `latex_ok`: LaTeX was allowed only then. It is allowed on every turn now.)
-    answer_released: bool
+    latex_ok: bool
     # Spec §13 A121: False when the turn poses a check — its question is never
     # served, so validation neither requires nor judges it
     question: bool = True
@@ -396,29 +341,11 @@ def turn_limits(
     return TurnLimits(
         ceiling=rung,
         body_max_sentences=min(body, remainder),
-        answer_released=answer_released,
+        latex_ok=answer_released,
         question=question,
         answer_check=answer_check,
         v2=v2,
     )
-
-
-# ── JSON-eaten LaTeX backslashes (spec §13 A174) ─────────────────────────────
-
-
-def repair_turn(out: Mapping[str, object]) -> dict[str, Any]:
-    """A parsed turn (final or streamed partial) made canonical in its text
-    fields: `\\(…\\)` / `\\[…\\]` rewritten to `$…$` / `$$…$$`
-    (turn_math.dollar_delimiters), then the LaTeX backslashes the JSON parse
-    ate put back (turn_math.repair_escapes: `\\frac` written once arrives as
-    FORM FEED + "rac"). The delimiters go first, so a span the model opened
-    with `\\(` is a span for the escape repair too. Every other key —
-    `answer_verdict` — passes as it is. The caller is the ONE seam every reader
-    of the turn sits behind: agents/loop_tutor.py's output function."""
-    return {
-        k: repair_escapes(dollar_delimiters(v)) if k in TURN_FIELDS and isinstance(v, str) else v
-        for k, v in out.items()
-    }
 
 
 # ── render / validate ────────────────────────────────────────────────────────
@@ -456,6 +383,9 @@ _CONTROL_TAG = re.compile(
     r"|STUDENT MESSAGE|GRAPH CONTEXT|PREQUESTION|SELF-EXPLANATION)"
     r"|<<(?:end_)?student_text"
 )
+# A backslash macro (\frac, \cdot), a \( or \[ math delimiter, or $…$ inline math.
+_LATEX = re.compile(r"\\[A-Za-z]+|\\[(\[]|\$[^$\n]+\$")
+
 
 # A math expression of the model's own (review round 3): a run of letters,
 # digits, "^" and "." that is a power with a digit ("x^3", "3x^2", "n^2") or a
@@ -491,76 +421,23 @@ def _math_atoms(text: str, *, in_context: bool = True) -> list[str]:
     return atoms
 
 
-# Spec §13 A174: the same expressions arrive as LaTeX — "x^{3}", "3x^{2}",
-# "2 \cdot x". `_as_shown` reads a text as it renders (tex_plain.plain), with a
-# LaTeX product of a number and a variable folded to the coefficient a plain
-# text writes ("2 \cdot x" is "2x"; a plain "2*x" is left as it always was).
-# Not after an exponent: "e^2 \cdot x" is not "e^2x".
-_TEX_PRODUCT = re.compile(r"(?<=[0-9])(?<!\^[0-9])\s*\\(?:cdot|times)(?![A-Za-z])\s*(?=[A-Za-z])")
-# What one spelling of an expression adds that another leaves out: grouping
-# ("e^(2x)" for "e^{2x}"), an explicit product, a delimiter, and the gap a
-# plain text leaves after a fraction ("1/2 x^2" for "\frac{1}{2}x^{2}").
-_GROUPING = re.compile(r"[(){}*$]")
-_NUMBER_GAP = re.compile(r"(?<=[0-9])[ \t]+(?=[A-Za-z])")
-# Where an exponent ends and a factor (or the next word) begins. Marked before
-# the grouping goes, or "e^2*x" and "e^(2x)" would both read "e^2x".
-_AFTER_EXPONENT = re.compile(
-    r"(\^(?:\([^()]*\)|\{[^{}]*\}|-?[A-Za-z0-9.]+))(?:[ \t]*\*[ \t]*|[ \t]+)(?=[A-Za-z0-9(])"
-)
-
-
-def _squash(shown: str) -> str:
-    """`shown` with what only spells an expression removed, each exponent's
-    end kept."""
-    return _NUMBER_GAP.sub("", _GROUPING.sub("", _AFTER_EXPONENT.sub(r"\1·", shown)))
-
-
-def _as_shown(text: str) -> str:
-    return plain(_TEX_PRODUCT.sub("", text or ""))
-
-
-def _stands_in(atom: str, squashed: str) -> bool:
-    """Whether `atom` stands in `squashed` as a whole expression (not inside a
-    longer number, name or power)."""
-    found = re.search(
-        r"(?<![A-Za-z0-9^.])" + re.escape(atom) + r"(?![A-Za-z0-9^]|\.[0-9])", squashed
-    )
-    return found is not None
-
-
 def invented_math(
     out: Mapping[str, str], source: str, fields: tuple[str, ...] = TURN_FIELDS
 ) -> list[str]:
     """The math expressions in the turn's served `fields` that `source`
     (everything the model was given: the prompt, the history, tool results)
     never wrote — an example or exercise of the model's own. Structural
-    provenance, no word list.
-
-    Spec §13 A174: an expression is the same expression in either spelling.
-    The turn is read as it renders (`_as_shown`: "$3x^{2}$" is "3x^2"); the
-    source is read both as written and as it renders, so an expression copied
-    from a plain item into LaTeX — or from a LaTeX turn into plain text — is
-    given, and a new one is invented whichever way it is spelled. A LaTeX
-    turn's expression is also given when the source holds it under a
-    different grouping ("e^(2x)" for "$e^{2x}$", "1/2 x^2" for
-    "$\\frac{1}{2}x^{2}$"). A turn and a source with no LaTeX are read exactly
-    as before. The names returned are the plain spellings."""
+    provenance, no word list."""
+    given = set(_math_atoms(source, in_context=False))
     text = " ".join((out.get(k) or "") for k in fields)
-    shown = _as_shown(source)
-    given = set(_math_atoms(source or "", in_context=False))
-    given.update(_math_atoms(shown, in_context=False))
-    own = [a for a in _math_atoms(_as_shown(text)) if a not in given]
-    if own and has_tex(text):
-        squashed = _squash(shown)
-        own = [a for a in own if not _stands_in(a, squashed)]
-    return own
+    return [a for a in _math_atoms(text) if a not in given]
 
 
 def validate_turn(
     out: Mapping[str, str], limits: TurnLimits, *, source: str | None = None
 ) -> list[str]:
     """Named problems with a FINAL turn ([] = valid). Codes, "code:detail":
-    missing:<field>, control_tag:<field>, tex_command:<field>,
+    missing:<field>, control_tag:<field>, latex:<field>,
     question_outside_question:<field>, key_idea_sentences:<n>>max,
     body_sentences:<n>>max, question_shape:<why>, answer_verdict:<why>, and —
     when `source` (what the model was given) is passed and the model ceiling
@@ -570,14 +447,7 @@ def validate_turn(
     Spec §13 A121: on a turn that poses a check (`limits.question` False) the
     question is never served, so it is neither required nor judged; on an
     answer-check turn `answer_verdict` must be one of ANSWER_VERDICTS (it is
-    ignored on every other turn — code never serves it there).
-
-    Spec §13 A174: LaTeX is no problem on any turn (the `latex:<field>` code
-    is gone); sentences are counted with math spans atomic (`sentences`). A
-    macro definition or low-level command is one (`tex_command:<field>`,
-    turn_math.DEFINITION_COMMANDS): a turn never needs `\\def` or `\\href`, a
-    definition hides an answer from the leak detector, and a `\\gdef` can
-    outlive its message in the frontend."""
+    ignored on every other turn — code never serves it there)."""
     problems: list[str] = []
     served = TURN_FIELDS if limits.question else ("key_idea", "body")
     text = {k: (out.get(k) or "").strip() for k in TURN_FIELDS}
@@ -589,8 +459,8 @@ def validate_turn(
     for k in served:
         if _CONTROL_TAG.search(text[k]):
             problems.append(f"control_tag:{k}")
-        if definition_commands(text[k]):
-            problems.append(f"tex_command:{k}")
+        if not limits.latex_ok and _LATEX.search(text[k]):
+            problems.append(f"latex:{k}")
     for k in ("key_idea", "body"):
         if "?" in text[k]:
             problems.append(f"question_outside_question:{k}")
@@ -611,7 +481,7 @@ def validate_turn(
     if (
         source is not None
         and limits.ceiling < params.TURN_OWN_EXAMPLE_MIN_RUNG
-        and not limits.answer_released
+        and not limits.latex_ok
     ):
         own = invented_math(out, source, served)
         if own:
@@ -633,15 +503,7 @@ def render_partial(partial: Mapping[str, str], template: TurnTemplate = DEFAULT_
     Spec §13 A121: an answer-check turn renders `answer_verdict` first, and its
     line only once a later field has started (the value is then whole); a turn
     that poses a check never renders its question, though a started question
-    still completes the body before it.
-
-    Spec §13 A174: the last started field never contributes text past a math
-    delimiter that is still open, nor a sentence cut inside a closed span
-    (`_completed_prefix`), so the prefix property holds for LaTeX turns too.
-    A field that holds a macro definition or low-level command
-    (turn_math.definition_commands) stops the render at the last completed
-    sentence before it, finished field or not: the browser never typesets a
-    `\\gdef` the final validation is about to reject."""
+    still completes the body before it."""
     order = ((ANSWER_VERDICT_FIELD,) if template.answer_check else ()) + TURN_FIELDS
     parts: list[str] = []
     lead = ""
@@ -664,13 +526,6 @@ def render_partial(partial: Mapping[str, str], template: TurnTemplate = DEFAULT_
             parts.append(template.question_text)
             break
         raw = (partial[key] or "").lstrip()
-        held = definition_commands(raw)
-        if held:
-            # spec §13 A174: nothing is shown from a definition or low-level
-            # command on (`validate_turn` retries the final turn that holds
-            # it): the field counts as unfinished at the command, and no later
-            # field is reached
-            raw, later_started = raw[: held[0][0]], False
         done = raw.rstrip() if later_started else _completed_prefix(raw)
         if done:
             label = key == "key_idea" and template.label and not lead
