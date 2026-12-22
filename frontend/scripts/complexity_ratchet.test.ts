@@ -118,7 +118,7 @@ describe("the frontend tree against complexity-baseline.json", () => {
       const setting = async (rel: string) =>
         (await eslint.calculateConfigForFile(path.join(ROOT, rel))).rules?.complexity as [number, number];
       for (const rel of ratchet.baselinedFiles(baseline)) expect((await setting(rel))[0], rel).toBe(0);
-      expect((await setting("src/lib/landing/engine/hero.ts"))[0]).toBe(0);
+      expect((await setting("src/lib/landing/engine/tree/engine.ts"))[0]).toBe(0);
       expect(await setting("scripts/complexity_ratchet.mjs")).toEqual([2, 25]);
       expect(await setting("src/app/page.tsx")).toEqual([2, 25]);
     },

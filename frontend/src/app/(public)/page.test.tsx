@@ -31,18 +31,13 @@ vi.mock('@/lib/localSeed', () => ({ postSignInRoute: (o: boolean) => postSignInR
 const ref = () => ({ current: null });
 vi.mock('@/components/landing/useLanding', () => ({
   useLanding: () => ({
-    rootRef: ref(), ambientCanvasRef: ref(), navRef: ref(), actCanvasRef: ref(), cinemaRef: ref(),
-    ingestSceneRef: ref(), ingestStageRef: ref(), carouselRef: ref(), trackARef: ref(), trackBRef: ref(),
+    rootRef: ref(),
     state: {
-      heroMounted: true, heroText2: '', loadPct: 100, introGone: true, graph: null, tutorMode: 'socratic',
-      galIdx: null, exploring: false, expNode: null, openFaq: null, email: '', subscribed: false,
+      heroMounted: true, heroText2: '', loadPct: 100, introGone: true, email: '', subscribed: false,
       subscribing: false, subscribeError: null,
     },
-    set: { setExpNode: vi.fn(), setTutorMode: vi.fn(), setOpenFaq: vi.fn(), setEmail: vi.fn() },
-    actions: {
-      scrollTop: vi.fn(), exitExplore: vi.fn(), openGal: vi.fn(), closeGal: vi.fn(),
-      registerPanel: vi.fn(), subscribe: vi.fn(),
-    },
+    set: { setEmail: vi.fn() },
+    actions: { scrollTop: vi.fn(), subscribe: vi.fn() },
   }),
 }));
 const Stub = vi.hoisted(() => () => null);
