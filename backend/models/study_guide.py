@@ -397,7 +397,7 @@ class GuideContent(BaseModel):
     sections: list[Section] = Field(default_factory=list)
     sources: list[Source] = Field(default_factory=list)
     #: What the guide is for, as the student named it ("Midterm 2"); "Whole
-    #: course" for a course-scope guide.
+    #: course" for a course-scope guide, or the topic one is on.
     scope_label: str = Field(default="", max_length=200)
     #: The highest section number (`s<n>`) the guide has ever used, so a new
     #: section never takes the id of one an Update dropped. Stored with the
@@ -416,6 +416,11 @@ class GuideContent(BaseModel):
     #: never sent. None on a guide made before it was kept, and when the
     #: materials named no concept: its outline is then the agent's own.
     plan: list[PlanSection] | None = Field(default=None, exclude=True)
+    #: The one topic a course-scope guide is on, when the student asked the
+    #: Tutor for a guide on a topic (`create`): ``scope_label`` shows it, and
+    #: the outline stays inside it. Stored the same way, never sent. "" for
+    #: every other guide.
+    topic: str = Field(default="", max_length=200, exclude=True)
 
 
 # ── Wire shapes ───────────────────────────────────────────────────────────────

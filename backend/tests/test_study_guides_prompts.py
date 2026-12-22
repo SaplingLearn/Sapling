@@ -111,6 +111,9 @@ def test_scope_goal_and_section_count_follow_the_choices():
     assert "GOAL: practice" in course and "DEPTH: cram" in course
     assert "SECTIONS: 1\n" in course
     assert "SCOPE: PS 4 (an assignment)" in assignment
+    topic = prompts.outline_message(_brief(scope_kind="course", scope_label="Recursion", topic="Recursion"), low=3, high=5)
+    assert "SCOPE: one topic of the course, Recursion. Every section teaches part of this topic" in topic
+    assert "whole course" not in topic
 
 
 def test_concepts_carry_their_mastery_only_with_history():

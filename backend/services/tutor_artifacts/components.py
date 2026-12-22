@@ -36,7 +36,9 @@ class MakeRequest:
     """What a maker is given: the student, the course and session of the
     conversation, the topic (the course concept's name when it names one), the
     course concept it resolved, and the student's message that asked for it
-    (what exactly they want: "convert -37", read by the lesson writer)."""
+    (what exactly they want: "convert -37", read by the lesson writer).
+    `asked` is the topic they named, before it was matched to a concept: ""
+    when they named none (`topic` is then the conversation's concept)."""
 
     user_id: str
     course_id: str
@@ -44,6 +46,7 @@ class MakeRequest:
     topic: str
     concept: tuple[str, str] | None = None  # (graph node id, concept name)
     request: str = ""
+    asked: str = ""
 
 
 @dataclass(frozen=True)
@@ -55,8 +58,8 @@ class Component:
     limit: AbuseLimit | None = None
     #: The maker needs one of the course's concepts (it is made ON it).
     needs_concept: bool = False
-    #: The maker needs a topic (a study guide is for the course, or an exam
-    #: the topic names, so it needs none).
+    #: The maker needs a topic (a study guide with none is for the whole
+    #: course, so it needs none).
     needs_topic: bool = True
 
     @property
@@ -73,7 +76,7 @@ def _lesson(kind: str) -> Callable[[MakeRequest], dict]:
         from services.tutor_artifacts.generation import make_artifact
 
         return make_artifact(req.user_id, course_id=req.course_id, kind=kind, topic=req.topic,
-                             session_id=req.session_id, request=req.request)
+                             session_id=req.session_id, request=req.request, asked=req.asked)
 
     return make
 
@@ -138,7 +141,7 @@ REGISTRY: dict[str, Component] = {c.kind: c for c in (
     ),
     Component(
         "guide",
-        "a full study guide for a course or an exam (\"make me a study guide\")",
+        "a full study guide for a course, an exam or one topic (\"make me a study guide\")",
         # the Study guide section's own limits are charged by its maker
         REFS["guide"], _guide, needs_topic=False,
     ),

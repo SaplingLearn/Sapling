@@ -1,6 +1,9 @@
 """Make one lesson artifact (learning-loop spec §13 A154): a worked example, a
 step-through, a diagram or a cheat sheet, written by the `tutor_artifact`
-agent from the course's own passages and stored in `tutor_artifacts`.
+agent and stored in `tutor_artifacts`. It is written from the course's own
+passages when they cover the topic, and from general knowledge when they do
+not (`_passages`, `grounding.covers`; issue #1032): the content's `source`
+says which, and the chat tells the student.
 
 The order is the flashcard generator's (services/flashcards/generation.py):
 the integrity guard on what the student typed first (text quoting an open
@@ -93,15 +96,27 @@ def _charge_open_checks(user_id: str, course_id: str, kind: str) -> dict | None:
     return {"rung": rung, "checks": len(found)} if found else None
 
 
-def _passages(user_id: str, course_id: str, topic: str) -> list[str]:
-    """The course passages for the topic, best first, through the grounding
-    base (`tutor_artifact` profile: the course's index, the class pool plus
-    the student's own rows, the student named as the reader). A failed
-    retrieval degrades to none: the writer still knows the subject."""
+def _passages(user_id: str, course_id: str, topic: str) -> tuple[list[str], bool]:
+    """(the course passages for the topic, best first; whether the course was
+    read and does not cover it). Through the grounding base (`tutor_artifact`
+    profile: the course's index, the class pool plus the student's own rows,
+    the student named as the reader).
+
+    Passages that do not cover the topic (`grounding.covers`) are not
+    returned: a writer given them writes about them. A failed retrieval
+    degrades to none, too: the writer still knows the subject."""
     found = grounding.gather(user_id, course_id, grounding.profiles.tutor_artifact(topic))
     if found.diagnostics.passages_failed or found.diagnostics.resolution_failed:
         logger.warning("tutor_artifact: passage retrieval failed; writing without passages")
-    return [p.text for p in found.passages]
+        return [], False
+    if found.diagnostics.passages_skipped:
+        return [], False
+    if grounding.covers(topic, [(p.text, p.similarity) for p in found.passages]):
+        return [p.text for p in found.passages], False
+    logger.info("tutor_artifact: the course does not cover the topic; writing without passages "
+                "(retrieved=%d, best=%.3f)", len(found.passages),
+                max((p.similarity or 0.0 for p in found.passages), default=0.0))
+    return [], True
 
 
 def _prompt(kind: str, topic: str, passages: list[str], mistakes: list[dict], request: str = "") -> str:
@@ -136,23 +151,31 @@ def _served_text(title: str, body: dict) -> str:
 
 
 def make_artifact(user_id: str, *, course_id: str, kind: str, topic: str,
-                  session_id: str | None = None, request: str = "") -> dict:
+                  session_id: str | None = None, request: str = "", asked: str = "") -> dict:
     """`topic` is what the artifact is stored under (the course concept's name,
     in a chat); `request`, when given, is the student's message that asked for
-    it, which the writer reads for what exactly they want ("convert -37")."""
+    it, which the writer reads for what exactly they want ("convert -37").
+    `asked` is the topic before it was matched to a concept ("Quantum
+    Computing", matched to "Computing"): the course is searched for it, and
+    when the course does not cover it the artifact is made and stored on it.
+
+    The answer's `also` is "general" when no course passage was used."""
     topic = (topic or "").strip()[:TOPIC_MAX]
+    asked = (asked or "").strip()[:TOPIC_MAX] or topic
     request = (request or "").strip()[:REQUEST_MAX]
     if kind not in KINDS:
         raise TutorArtifactError(422, "Unknown artifact")
     if not topic:
         raise TutorArtifactError(422, "Say what the artifact is about")
-    guard = open_guard(user_id, [topic, request] if request else [topic])
+    guard = open_guard(user_id, list(dict.fromkeys(t for t in (topic, asked, request) if t)))
     if not enrolled_offering_for_course(user_id, course_id):
         raise TutorArtifactError(404, COURSE_NOT_ENROLLED_DETAIL)
     store.assert_room(user_id, course_id)
     if session_id and not session_owned_by(session_id, user_id, allow_pending=False):
         session_id = None  # a session that is not theirs (or not saved yet) is dropped, never trusted
-    passages = _passages(user_id, course_id, topic)
+    passages, uncovered = _passages(user_id, course_id, asked)
+    if uncovered:
+        topic = asked
     mistakes = mistake_log(user_id, course_id, guard)[:SHEET_MISTAKES] if kind == "sheet" else []
     try:
         result = run_agent_sync(tutor_artifact_agent.run(_prompt(kind, topic, passages, mistakes, request),
@@ -168,8 +191,10 @@ def make_artifact(user_id: str, *, course_id: str, kind: str, topic: str,
         body["traps_source"] = "general"  # "from your own answers" only when there were answers
     if not guard.screen(_served_text(title, body)):
         raise TutorArtifactError(409, integrity_guard.WITHHELD_DETAIL)
+    # the app's word, never the writer's: whether course passages were used
+    body["source"] = "course" if passages else "general"
     helped = _charge_open_checks(user_id, course_id, kind)
     made = store.create(user_id, course_id=course_id, session_id=session_id, kind=kind,
                         title=title, topic=topic, content=body)
     # `check_help` {rung, checks}: this make counted as help on an open check (A156)
-    return {**made, "check_help": helped}
+    return {**made, "check_help": helped, "also": None if passages else "general"}

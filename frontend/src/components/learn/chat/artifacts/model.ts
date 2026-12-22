@@ -71,13 +71,14 @@ export type Artifact =
   | { kind: "practice"; id: string; title: string; conceptIds: string[]; attempts: AttemptSummary[]; sessionId?: string | null; storedId?: string }
   | { kind: "mistakes"; id: string; title: string; items: Mistake[] }
   /** The lesson kinds: `storedId` is their `tutor_artifacts` row and `topic`
-   *  what it was made on (the block's short title); both absent in fixtures. */
-  | { kind: "example"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; problem: string; steps: ExampleStep[]; result?: string | null }
-  | { kind: "trace"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; code: string; steps: TraceStep[]; tags?: LineTags }
+   *  what it was made on (the block's short title); both absent in fixtures.
+   *  `general`: written from general knowledge, not the course's material (backend `source`). */
+  | { kind: "example"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; general?: boolean; problem: string; steps: ExampleStep[]; result?: string | null }
+  | { kind: "trace"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; general?: boolean; code: string; steps: TraceStep[]; tags?: LineTags }
   /** `tableTitle`: the comparison's own title, when the writer gave one. */
-  | { kind: "diagram"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; columns: string[]; rows: ComparisonRow[]; tracks: DiagramTrack[]; tableTitle?: string | null }
+  | { kind: "diagram"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; general?: boolean; columns: string[]; rows: ComparisonRow[]; tracks: DiagramTrack[]; tableTitle?: string | null }
   /** `trapsSource` "mistakes": the traps are the student's own wrong answers (backend `traps_source`). */
-  | { kind: "sheet"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; takeaways: string[]; columns: string[]; rows: ComparisonRow[]; traps: { title: string; fix: string }[]; template?: { title: string; code: string; tags?: LineTags } | null; trapsSource?: string | null };
+  | { kind: "sheet"; id: string; title: string; storedId?: string; topic?: string; sessionId?: string | null; general?: boolean; takeaways: string[]; columns: string[]; rows: ComparisonRow[]; traps: { title: string; fix: string }[]; template?: { title: string; code: string; tags?: LineTags } | null; trapsSource?: string | null };
 
 /** A diagram's track is drawn as a list (nodes and next pointers) when its
  *  name says so, otherwise as an array: the viewer and the miniature alike. */

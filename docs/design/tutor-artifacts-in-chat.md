@@ -70,14 +70,36 @@ to the seven stored kinds.
 
 A study guide (2026-12-06, phase 2) is made by the Study guide section's own
 maker, never a second generator: `make_guide` asks Study for the class's
-options (`aget_options`), takes the exam or assignment the topic names (else
-the whole course) with the materials the New study guide modal pre-selects
-for it, and creates the guide (`acreate_guide`, with its checks and its hourly
-create limit). The guide is a normal `study_guides` row, listed on the Study
+options (`aget_options`), decides what the guide is for (below) and creates it
+(`acreate_guide`, with its checks and its hourly create limit). The guide is a normal `study_guides` row, listed on the Study
 page; it is written by Study's own generation run (its limit and claim) the
 first time the reader opens it, here the embedded `GuideReader` in the panel.
 The reference row holds only the guide's id. A class with no readable
 material is a failed artifact (`no_materials`).
+
+What a guide is for (`guides._achoose`, issue #1032): no topic named is the
+whole course, and an exam's or assignment's title is that one, both with the
+materials the New study guide modal pre-selects. The course's own name, or an
+exam it does not list, is the whole course and the note tells the tutor to say
+so. Any other topic is a guide on that topic: from the student's own documents
+that cover it (`grounding.covers` over each one's summary, key concepts and
+closest passages, never the syllabus), stored with `GuideContent.topic`, with
+no plan (a plan has a section for every concept of its materials), so the
+outline agent sections it inside the topic. When no document covers it, no
+guide is made (`off_topic`) and the note offers a cheat sheet or a worked
+example instead. A read that failed is `error`, never "nothing covers it".
+
+### Written from the course, or not
+
+A lesson (`sheet`, `example`, `trace`, `diagram`) is written from the course's
+passages only when they cover the topic (`generation._passages`,
+`grounding.covers`: one passage at 0.70 similarity or more, or one naming more
+than half of the topic's words). Otherwise the writer gets no passages, and
+the artifact is written from general knowledge. The course is searched for the
+topic as the student named it (`MakeRequest.asked`), not for the concept it
+was matched to. The content's `source` (`"course"` | `"general"`, set by the
+maker, missing on older rows) says which; the note tells the tutor to say so,
+and the pane shows it under the title.
 
 Practice is not generated in the turn either: a quiz is a multi-question
 model run with its own gates (A145) and limits, and the pane already runs one
@@ -189,7 +211,7 @@ asked for one).
 
 `reason`: `limited` (a budget), `full` (the course's shelf of 60), `refused`
 (the message quotes an open check), `withheld` (the artifact stated an open
-check's key), `unavailable` (hidden by a flag), `elsewhere` (a study guide),
+check's key), `unavailable` (hidden by a flag), `off_topic` (a study guide on a topic none of the course's files covers), `elsewhere` (a study guide),
 `no_concept` (practice on no course concept, or no topic at all),
 `not_enrolled`, `budget` (the day's AI allowance), `error`. `detail` is a
 plain sentence the UI may show.

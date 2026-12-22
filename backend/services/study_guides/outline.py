@@ -67,7 +67,11 @@ def plan_range(
         return len(planned), len(planned)
     keepable = _keepable(guide, updating)
     room_for = len(keepable) + len(new_labels) if keepable else 0
-    return section_range(guide.depth, room_for=room_for)
+    fewest, most = section_range(guide.depth, room_for=room_for)
+    if guide.content.topic and keepable:
+        # A new lecture may have nothing on the guide's topic: it never forces a section.
+        fewest = min(fewest, len(keepable))
+    return fewest, most
 
 
 # ── The outline as sections ───────────────────────────────────────────────────
@@ -263,6 +267,7 @@ async def anew_content(
         sections=sections,
         sources=guide_sources(brief, current.sources if updating else []),
         scope_label=current.scope_label,
+        topic=current.topic,
         last_section_number=max(used, _highest_number(sections)),
         materials_read_at=materials_read_at,
         plan=planned or None,

@@ -85,6 +85,9 @@ def test_only_an_update_makes_room_for_the_sections_it_could_keep():
     # Nothing to keep: the new lectures alone do not widen the range.
     empty = _guide(_section("s1", "failed"), depth="cram")
     assert outline.plan_range(empty, updating=True, new_labels=["S3", "S4"]) == (1, 3)
+    # a guide on one topic may leave a new lecture out: it need not be on the topic
+    guide.content.topic = "Recursion"
+    assert outline.plan_range(guide, updating=True, new_labels=["S3", "S4", "S5", "S6"])[0] == len(outline.written(guide.content))
 
 
 # ── The outline as sections ───────────────────────────────────────────────────
