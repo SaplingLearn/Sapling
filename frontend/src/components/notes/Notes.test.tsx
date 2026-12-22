@@ -10,6 +10,8 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+import { BLOCKS } from "@/lib/notes/blocks";
+
 const push = vi.hoisted(() => vi.fn());
 vi.mock("@/context/UserContext", () => ({
   useUser: () => ({ userId: "u1", userReady: true }),
@@ -225,6 +227,23 @@ describe("Notes: a finalized document", () => {
     // stays editable however the editor above it is set.
     await waitFor(() => expect(table().getAttribute("contenteditable")).toBe("false"));
     expect(editor.querySelector(".blk")?.getAttribute("data-edit")).toBe("0");
+  });
+});
+
+describe("Notes: a table", () => {
+  it("is removed by its own remove button", async () => {
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+
+    editor.innerHTML = BLOCKS.table();
+    expect(editor.querySelector('[data-blk="table"]')).toBeTruthy();
+
+    // The "x" every block wears. It used to leave edit mode instead, and the
+    // only "Delete table" button lives in the bar edit mode shows — so a
+    // table that was not being edited could not be removed at all.
+    fireEvent.click(editor.querySelector(".blk-x") as HTMLElement);
+
+    await waitFor(() => expect(editor.querySelector('[data-blk="table"]')).toBeNull());
   });
 });
 

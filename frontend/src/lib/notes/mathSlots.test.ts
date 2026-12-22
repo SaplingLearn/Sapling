@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  exitRight, fractionAt, insertTpl, makeFraction, matchClose, nextBox, slotCtx,
-  slotList, slotTex, toTex,
+  backspaceAt, exitRight, fractionAt, insertTpl, makeFraction, matchClose,
+  matchOpen, nextBox, slotCtx, slotList, slotTex, toTex,
 } from "./mathSlots";
 
 describe("matchClose", () => {
@@ -198,3 +198,90 @@ describe("typing structures, the way Bluebook's editor does", () => {
     expect(exitRight("abc", 1)).toBeNull();
   });
 });
+
+/** A literal backslash, so no test has to escape LaTeX twice. */
+const BS = String.fromCharCode(92);
+
+describe("matchOpen", () => {
+  it("finds the brace a close belongs to, nested groups included", () => {
+    expect(matchOpen("{a}", 2)).toBe(0);
+    expect(matchOpen("{a{b}c}d", 6)).toBe(0);
+    expect(matchOpen("{a{b}c}d", 4)).toBe(2);
+  });
+
+  it("answers -1 when nothing opened it", () => {
+    expect(matchOpen("a}b", 1)).toBe(-1);
+  });
+});
+
+describe("backspaceAt", () => {
+  const SQRT = BS + "sqrt{}";
+  const ROOT = BS + "sqrt[]{}";
+
+  it("takes an empty square root away whole", () => {
+    // The caret sits in its empty box, which is where picking it leaves it.
+    const out = backspaceAt(SQRT, SQRT.length - 1);
+    expect(out).toEqual({ raw: "", caret: 0 });
+  });
+
+  it("takes an nth root away whole, index and all", () => {
+    // Deleting one character at a time here is what produced unreadable
+    // source, and a wall of red code in the line.
+    const out = backspaceAt(ROOT, ROOT.indexOf("[") + 1);
+    expect(out).toEqual({ raw: "", caret: 0 });
+  });
+
+  it("keeps what a structure held when the structure goes", () => {
+    const raw = BS + "frac{ab}{c}";
+    const out = backspaceAt(raw, raw.indexOf("{") + 1);
+    expect(out).toEqual({ raw: "abc", caret: 0 });
+  });
+
+  it("steps inside a structure from just after it, rather than breaking it", () => {
+    const raw = "x" + BS + "sqrt{9}";
+    const out = backspaceAt(raw, raw.length);
+    // Nothing deleted yet: the caret is now at the end of the root's box.
+    expect(out).toEqual({ raw, caret: raw.length - 1 });
+  });
+
+  it("takes a symbol away whole", () => {
+    const raw = "2" + BS + "pi ";
+    expect(backspaceAt(raw, raw.length)).toEqual({ raw: "2", caret: 1 });
+  });
+
+  it("is one character anywhere else", () => {
+    expect(backspaceAt("abc", 3)).toEqual({ raw: "ab", caret: 2 });
+  });
+
+  it("has nothing to do at the start", () => {
+    expect(backspaceAt("abc", 0)).toBeNull();
+  });
+
+  it("never leaves source KaTeX cannot read", () => {
+    // Backspace held down over a half-built equation: every step parses.
+    let raw = BS + "frac{3}{4}+" + BS + "sqrt{x}";
+    let caret = raw.length;
+    for (let i = 0; i < 40 && caret > 0; i += 1) {
+      const out = backspaceAt(raw, caret);
+      if (!out) break;
+      ({ raw, caret } = out);
+      expect(balanced(raw)).toBe(true);
+    }
+    // What is left is the plain characters the structures held, with the
+    // caret in front of them: no brace, no half-written command.
+    expect(raw).toMatch(/^[0-9a-zA-Z+]*$/);
+    expect(caret).toBe(0);
+  });
+});
+
+/** Every brace closes, and no control sequence is left half-written. */
+function balanced(tex: string): boolean {
+  let depth = 0;
+  for (let i = 0; i < tex.length; i += 1) {
+    if (tex[i] === BS) { i += 1; continue; }
+    if (tex[i] === "{") depth += 1;
+    if (tex[i] === "}") depth -= 1;
+    if (depth < 0) return false;
+  }
+  return depth === 0 && !/\\[a-zA-Z]*$/.test(tex);
+}

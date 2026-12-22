@@ -33,13 +33,13 @@ export interface NoteBlocksInput {
 /** One block action. Returning false means nothing changed. */
 type Action = (btn: HTMLElement, blk: HTMLElement | null) => boolean | void;
 
-const remove: Action = (btn, blk) => {
+const remove: Action = (_btn, blk) => {
   if (!blk) return false;
-  // The table's own "×" leaves edit mode; "Delete table" in its bar removes it.
-  if (blk.dataset.blk === "table" && btn.classList.contains("blk-x")) {
-    blk.dataset.edit = "0";
-    return true;
-  }
+  // Every block's "×" removes it, the table's included. It used to leave
+  // edit mode instead, which left the table with no way out at all: the only
+  // "Delete table" button lives in the bar that edit mode shows, so a table
+  // read back from a save could not be deleted (owner, 2026-12-22). "Done"
+  // is what leaves edit mode.
   // The empty paragraph the block was inserted with goes too, so removing a
   // block does not leave a gap behind.
   const next = blk.nextSibling as HTMLElement | null;

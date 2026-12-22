@@ -225,6 +225,100 @@ export function exitRight(raw: string, caret: number): number | null {
   return caret + 1;
 }
 
+/**
+ * The index of the brace or bracket that opens the one at `close`, or -1.
+ * The mirror of `matchClose`, for walking a structure leftwards.
+ */
+export function matchOpen(tex: string, close: number): number {
+  const c = tex[close];
+  const o = c === "}" ? "{" : "[";
+  let depth = 0;
+  for (let j = close; j >= 0; j -= 1) {
+    const escaped = j > 0 && tex[j - 1] === "\\";
+    if (escaped) { j -= 1; continue; }
+    if (tex[j] === c) depth += 1;
+    else if (tex[j] === o) { depth -= 1; if (depth === 0) return j; }
+  }
+  return -1;
+}
+
+/** A whole structure in the source: the command, every argument group it
+ *  owns, and what those groups hold. */
+export interface MathSpan {
+  start: number;
+  end: number;
+  /** The contents of its groups, run together — what survives deleting it. */
+  inner: string;
+}
+
+/**
+ * The structure that owns the group opening at `open`.
+ *
+ * It walks left over any earlier argument groups (`\frac{a}{b}` reached from
+ * the denominator finds the numerator too), then over the command name or the
+ * `^` / `_` in front of them, and right over every argument that follows. A
+ * group with no command in front of it is its own structure.
+ */
+export function constructAt(raw: string, open: number): MathSpan | null {
+  if (raw[open] !== "{" && raw[open] !== "[") return null;
+  let first = open;
+  for (;;) {
+    const prev = raw[first - 1];
+    if (prev !== "}" && prev !== "]") break;
+    const o = matchOpen(raw, first - 1);
+    if (o < 0) break;
+    first = o;
+  }
+
+  const head = raw.slice(0, first);
+  const cmd = head.match(/\\[a-zA-Z]+\s*$/) ?? head.match(/[\^_]$/);
+  const start = first - (cmd ? cmd[0].length : 0);
+
+  let end = first;
+  const parts: string[] = [];
+  while (raw[end] === "{" || raw[end] === "[") {
+    const close = matchClose(raw, end);
+    if (close < 0) break;
+    parts.push(raw.slice(end + 1, close));
+    end = close + 1;
+  }
+  if (end === first) return null;
+  return { start, end, inner: parts.filter(p => p.trim()).join("") };
+}
+
+/**
+ * What Backspace does, so the source is never left half a structure.
+ *
+ * Deleting one character at a time out of `\sqrt{}` leaves `\sqrt{` — source
+ * KaTeX cannot read, which is what put a wall of red code in the line where
+ * the maths had been (owner, 2026-12-22). So Backspace works on the
+ * structure, the way MathQuill does inside Bluebook:
+ *
+ *  - just after a structure, it steps INSIDE it, at the end of its last group;
+ *  - at the left edge inside one, the structure goes and its contents stay;
+ *  - a control sequence goes whole, because `\pi` is one symbol, not three
+ *    characters;
+ *  - anything else is one character, as it is in the sentence around it.
+ */
+export function backspaceAt(raw: string, caret: number): { raw: string; caret: number } | null {
+  if (caret <= 0) return null;
+  const prev = raw[caret - 1];
+
+  if (prev === "}" || prev === "]") return { raw, caret: caret - 1 };
+
+  if (prev === "{" || prev === "[") {
+    const span = constructAt(raw, caret - 1);
+    if (!span) return { raw: raw.slice(0, caret - 1) + raw.slice(caret), caret: caret - 1 };
+    return { raw: raw.slice(0, span.start) + span.inner + raw.slice(span.end), caret: span.start };
+  }
+
+  const cmd = raw.slice(0, caret).match(/\\[a-zA-Z]+ ?$/);
+  if (cmd) {
+    return { raw: raw.slice(0, caret - cmd[0].length) + raw.slice(caret), caret: caret - cmd[0].length };
+  }
+  return { raw: raw.slice(0, caret - 1) + raw.slice(caret), caret: caret - 1 };
+}
+
 /** The symbol palette: a label, and the LaTeX it inserts. */
 export const SYMBOLS: [string, string][] = [
   ["a⁄b", "\\frac{}{}"], ["x²", "^{}"], ["xₙ", "_{}"], ["√", "\\sqrt{}"],

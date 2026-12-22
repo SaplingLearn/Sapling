@@ -24,7 +24,7 @@
  */
 import React from "react";
 
-import { exitRight, makeFraction, slotTex, toTex } from "./mathSlots";
+import { backspaceAt, exitRight, makeFraction, slotTex, toTex } from "./mathSlots";
 import { useLatest } from "./useLatest";
 
 type Katex = {
@@ -53,23 +53,45 @@ export function loadKatex(): Promise<Katex> {
   return katexPromise;
 }
 
+/** The placeholder an equation with nothing in it draws. */
+const EMPTY = "\\htmlData{pos=-1}{\\htmlClass{mslot}{\\phantom{0}}}";
+
+/**
+ * Draw the first candidate KaTeX can actually parse, and say whether any did.
+ *
+ * `throwOnError` is off everywhere else, which means KaTeX answers source it
+ * cannot read by printing that source, in red — so one broken keystroke put
+ * a wall of `\htmlData{pos=6}{...}` in the line where the maths had been
+ * (owner, 2026-12-22). Here it is ON, and a candidate that will not parse is
+ * simply not drawn: the fallbacks take over, and if none of them parse the
+ * element keeps the last picture it had.
+ */
+function renderFirst(
+  katex: Katex, el: HTMLElement, candidates: string[], block: boolean,
+): boolean {
+  for (const tex of candidates) {
+    try {
+      // `renderToString` builds the whole thing before anything is written,
+      // so a throw cannot leave the element half-rendered.
+      el.innerHTML = katex.renderToString(tex, {
+        ...KATEX_OPTS, throwOnError: true, displayMode: block,
+      });
+      return true;
+    } catch { /* try the next one */ }
+  }
+  return false;
+}
+
 /** Render one `.math` / `.imath` element from its `data-tex`. */
 export function renderMath(katex: Katex, el: HTMLElement): void {
   const raw = el.getAttribute("data-tex") || "";
   const block = el.classList.contains("math");
   // `slotTex` draws an empty `{}` as a faint box, so a half-written fraction
   // still reads as a fraction.
-  const tex = slotTex(raw);
-
-  try {
-    katex.render(
-      tex || "\\htmlData{pos=-1}{\\htmlClass{mslot}{\\phantom{0}}}",
-      el,
-      { ...KATEX_OPTS, displayMode: block },
-    );
-  } catch {
-    // A tex string KaTeX cannot parse at all still has to show as something.
-    el.textContent = tex;
+  if (!renderFirst(katex, el, [slotTex(raw) || EMPTY, raw], block)) {
+    // Nothing KaTeX can read. The student's own LaTeX is the honest thing to
+    // show — never the scaffolding `slotTex` wrapped around it.
+    el.textContent = raw;
   }
   el.classList.toggle("m-empty", !raw);
 }
@@ -121,6 +143,26 @@ const POP_W = 336;
 const POP_H = 180;
 const POP_MARGIN = 12;
 
+/**
+ * What a structural key does to the source, or null when it is an ordinary
+ * keystroke the hidden input can handle itself.
+ *
+ * `/` stacks a fraction out of the term just typed; `^` and `_` open a
+ * superscript or subscript with the caret inside; Backspace works on whole
+ * structures, so a square root never comes apart into source.
+ */
+function structuralEdit(
+  pressed: string, value: string, at: number, to: number,
+): { raw: string; caret: number } | null {
+  if (pressed === "/") return makeFraction(value, at);
+  if (pressed === "^" || pressed === "_") {
+    return { raw: `${value.slice(0, at)}${pressed}{}${value.slice(to)}`, caret: at + 2 };
+  }
+  // A selection is a plain delete: the student has said what to remove.
+  if (pressed === "Backspace" && at === to) return backspaceAt(value, at);
+  return null;
+}
+
 export function useNoteMath({ rootRef, onChange, readOnly }: NoteMathInput): NoteMath {
   const [katex, setKatex] = React.useState<Katex | null>(null);
   const [active, setActive] = React.useState<HTMLElement | null>(null);
@@ -151,19 +193,15 @@ export function useNoteMath({ rootRef, onChange, readOnly }: NoteMathInput): Not
     // render — the equation still shows, just without the caret for the
     // keystroke or two while a command is half-typed.
     const safe = !/\\[a-zA-Z]*$/.test(raw.slice(0, at));
-    let tex = safe
+    const withCaret = safe
       ? slotTex(raw.slice(0, at)) + CARET + slotTex(raw.slice(at), at)
       : slotTex(raw);
-    if (!raw) tex = `${CARET}\\htmlClass{mslot}{\\phantom{0}}`;
+    const tex = raw ? withCaret : `${CARET}\\htmlClass{mslot}{\\phantom{0}}`;
 
-    try {
-      katex.render(tex, el, {
-        ...KATEX_OPTS, displayMode: el.classList.contains("math"),
-      });
-    } catch {
-      // Keep a good render rather than dumping source into the line.
-      renderMath(katex, el);
-    }
+    // The caret first, then the equation without it, then the bare source: a
+    // picture of the maths beats a picture of the caret, and both beat source
+    // in the line.
+    renderFirst(katex, el, [tex, slotTex(raw), raw], el.classList.contains("math"));
     el.classList.toggle("m-empty", !raw);
   }, [katex]);
 
@@ -275,22 +313,12 @@ export function useNoteMath({ rootRef, onChange, readOnly }: NoteMathInput): Not
 
         const at = key.selectionStart ?? key.value.length;
 
-        // The structures build themselves as you type, the way they do in
+        // The structures build and come apart as you type, the way they do in
         // the Desmos editor inside Bluebook — the one students already know.
-        // `/` stacks a fraction out of the term just typed; `^` and `_` open
-        // a superscript or subscript; the caret lands inside either.
-        if (ev.key === "/") {
+        const edit = structuralEdit(ev.key, key.value, at, key.selectionEnd ?? at);
+        if (edit) {
           ev.preventDefault();
-          const out = makeFraction(key.value, at);
-          put(out.raw, out.caret);
-          return;
-        }
-        if (ev.key === "^" || ev.key === "_") {
-          ev.preventDefault();
-          put(
-            `${key.value.slice(0, at)}${ev.key}{}${key.value.slice(key.selectionEnd ?? at)}`,
-            at + 2,
-          );
+          put(edit.raw, edit.caret);
           return;
         }
         // And Right steps OUT of one, rather than over a brace the student
