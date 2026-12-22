@@ -16,6 +16,13 @@ export const ATTACHED_FILES_MAX = 5;
  *  Lower than the file cap: each image costs the turn about `w * h / 750`
  *  tokens (chat/Screenshots.tsx). */
 export const ATTACHED_SCREENSHOTS_MAX = 4;
+/** The largest screenshot the upload accepts (`MAX_UPLOAD_BYTES`). A file
+ *  past it is refused here, but only after lib/screenshotShrink.ts has tried
+ *  to bring it inside — a phone photo is routinely bigger than this. */
+export const SCREENSHOT_MAX_BYTES = 5_242_880;
+/** The long edge every stored screenshot is scaled to (`MAX_EDGE`). Past it
+ *  the server resizes anyway, so the shrink does it before the wire. */
+export const SCREENSHOT_MAX_EDGE = 1568;
 /** One study-room message (`ROOM_MESSAGE_MAX`). */
 export const ROOM_MESSAGE_MAX = 4000;
 /** A note's title and body (`NOTE_TITLE_MAX` / `NOTE_BODY_MAX`). */

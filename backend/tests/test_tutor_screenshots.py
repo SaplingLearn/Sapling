@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import logging
 import io
 import random
 from datetime import datetime, timezone
@@ -580,6 +581,8 @@ class _Forgettable:
 
     def __init__(self, rows: dict):
         self.rows, self.deleted_objects, self.filters = copy.deepcopy(rows), [], []
+        #: one entry per PATCH: (the ids in its filter, its keyword options)
+        self.writes = []
 
     def __call__(self, name):
         assert name == "tutor_screenshots"
@@ -601,8 +604,9 @@ class _Forgettable:
             rows = [r for r in rows if r.get("created_at", "") < cut[len("lt."):]]
         return [{c: r.get(c) for c in cols} for r in rows]
 
-    def update(self, values, filters=None, **_kw):
+    def update(self, values, filters=None, **kw):
         ids = (filters or {})["id"][len("in.("):-1].replace('"', "").split(",")
+        self.writes.append((ids, kw))
         for i in ids:
             if i in self.rows and values.get("deleted_at"):
                 self.rows[i]["deleted"] = True
@@ -765,3 +769,113 @@ def test_the_sweeper_never_runs_under_pytest():
     from services import tutor_screenshot_sweeper as sweeper
 
     assert sweeper.sweeper_enabled() is False
+
+
+def test_a_big_sweep_is_written_in_bounded_chunks(monkeypatch):
+    """A whole `SWEEP_BATCH` of uuids in one `in.(…)` is a ~20 KB PATCH URL,
+    past the 8 KB header buffer every proxy in front of PostgREST defaults to.
+    `account_wipe._BATCH` bounds its own writes at 100 for the same reason."""
+    old = datetime(2020, 1, 1, tzinfo=timezone.utc).isoformat()
+    many = {
+        f"s{n}": {"id": f"s{n}", "user_id": "u1", "storage_path": f"u1/{n}.webp",
+                  "created_at": old}
+        for n in range(250)
+    }
+    fake = _Forgettable(many)
+    monkeypatch.setattr(tutor_screenshots, "table", fake)
+    monkeypatch.setattr(
+        tutor_screenshots.storage_service, "delete_objects",
+        lambda _bucket, paths: fake.deleted_objects.extend(paths),
+    )
+    assert tutor_screenshots.sweep_unused() == 250
+    assert fake.live == []
+    assert len(fake.deleted_objects) == 250
+    sizes = [len(ids) for ids, _kw in fake.writes]
+    assert sizes == [100, 100, 50]
+    assert max(sizes) <= tutor_screenshots._FORGET_BATCH
+    # Nobody reads the updated rows back, and every one of them carries an
+    # encrypted `note` that would come over the wire with it.
+    assert all(kw.get("prefer_return_minimal") for _ids, kw in fake.writes)
+
+
+def test_a_chunk_that_fails_leaves_the_chunks_before_it_done(forgettable, monkeypatch):
+    """The sweep is restartable, not atomic: the next pass picks up whatever
+    is still live rather than redoing work that already landed."""
+    calls = []
+
+    def fail_second(_bucket, paths):
+        calls.append(paths)
+        if len(calls) == 2:
+            raise RuntimeError("storage is down")
+        forgettable.deleted_objects.extend(paths)
+
+    monkeypatch.setattr(tutor_screenshots, "_FORGET_BATCH", 1)
+    monkeypatch.setattr(tutor_screenshots.storage_service, "delete_objects", fail_second)
+    with pytest.raises(RuntimeError):
+        tutor_screenshots.sweep_unused()
+    assert len(forgettable.deleted_objects) == 1  # the first chunk stands
+    assert len(forgettable.live) == 3  # the other three are still claimable
+
+
+# ── a deleted session takes its pictures with it ─────────────────────────
+
+
+def test_a_deleted_session_forgets_the_screenshots_it_carried(forgettable):
+    """`sent` is stamped `used_at`, so the orphan sweep will never take it and
+    the session was the only place the student could see it. Deleting the
+    session is therefore the last chance to delete the picture."""
+    assert tutor_screenshots.forget_many("u1", ["sent", "fresh"]) == 2
+    assert sorted(forgettable.deleted_objects) == ["u1/fresh.webp", "u1/sent.webp"]
+    assert forgettable.live == ["orphan", "theirs"]
+
+
+def test_forgetting_many_skips_what_is_not_the_students_own(forgettable):
+    """Unlike the composer's Remove this never raises: the caller is deleting
+    a session, not asking about one screenshot, and a stale id in an old
+    message must not stop the session going."""
+    assert tutor_screenshots.forget_many("u1", ["theirs", "made-up", "sent"]) == 1
+    assert forgettable.deleted_objects == ["u1/sent.webp"]
+    assert "theirs" in forgettable.live
+
+
+def test_forgetting_none_touches_nothing(forgettable):
+    assert tutor_screenshots.forget_many("u1", []) == 0
+    assert tutor_screenshots.forget_many("u1", ["made-up"]) == 0
+    assert forgettable.deleted_objects == []
+    assert forgettable.writes == []
+
+
+def test_a_full_batch_says_the_sweep_may_be_falling_behind(monkeypatch, caplog):
+    """One pass an hour caps the sweep at SWEEP_BATCH * 24 a day. A pass that
+    fills its batch is the only signal that uploads are arriving faster, and
+    an info line reading like a quiet pass is no signal at all."""
+    from services import tutor_screenshot_sweeper as sweeper
+
+    @contextlib.contextmanager
+    def held(_key, _secs):
+        yield True
+
+    monkeypatch.setattr(sweeper, "flag_on", lambda _k, _u: True)
+    monkeypatch.setattr(sweeper.pg_lease, "lease", held)
+    monkeypatch.setattr(
+        sweeper.tutor_screenshots, "sweep_unused",
+        lambda: tutor_screenshots.SWEEP_BATCH,
+    )
+    with caplog.at_level(logging.WARNING, logger=sweeper.logger.name):
+        assert sweeper.run_pass() == tutor_screenshots.SWEEP_BATCH
+    assert "filled its batch" in caplog.text
+
+
+def test_a_partial_batch_is_just_an_info_line(monkeypatch, caplog):
+    from services import tutor_screenshot_sweeper as sweeper
+
+    @contextlib.contextmanager
+    def held(_key, _secs):
+        yield True
+
+    monkeypatch.setattr(sweeper, "flag_on", lambda _k, _u: True)
+    monkeypatch.setattr(sweeper.pg_lease, "lease", held)
+    monkeypatch.setattr(sweeper.tutor_screenshots, "sweep_unused", lambda: 3)
+    with caplog.at_level(logging.WARNING, logger=sweeper.logger.name):
+        assert sweeper.run_pass() == 3
+    assert caplog.text == ""

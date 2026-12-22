@@ -18,15 +18,17 @@
 // only ever served to the student it belongs to.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
-import { ATTACHED_SCREENSHOTS_MAX } from "@/lib/inputLimits";
+import { ATTACHED_SCREENSHOTS_MAX, SCREENSHOT_MAX_BYTES } from "@/lib/inputLimits";
+import { shrinkScreenshot } from "@/lib/screenshotShrink";
 import { deleteScreenshot, uploadScreenshot } from "@/lib/api/loop";
 import { ImageLightbox, LIGHTBOX_TRIGGER, useLightbox } from "../ui/ImageLightbox";
 import { Icon } from "../Icon";
 
 /** The media types the server stores, and the only ones the picker offers. */
 export const SCREENSHOT_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
-/** The server's own ceiling (`tutor_screenshots.MAX_UPLOAD_BYTES`): refused here first. */
-export const SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024;
+/** The server's own ceiling (`tutor_screenshots.MAX_UPLOAD_BYTES`), re-exported
+ *  where the composer already read it from. */
+export { SCREENSHOT_MAX_BYTES };
 
 /** A screenshot in the composer: uploading, then the server's row, or failed. */
 export type PendingShot = {
@@ -65,15 +67,28 @@ export function useScreenshots(userId: string) {
     const room = ATTACHED_SCREENSHOTS_MAX - latest.current.length;
     files.slice(0, Math.max(0, room)).forEach((file) => {
       const key = `shot-${nextKey++}`;
+      // The thumbnail and the lightbox show the file the student actually
+      // picked, never the shrunk one: this is their picture, uncropped.
       const preview = URL.createObjectURL(file);
       setShots((cur) => [...cur, { key, preview }]);
-      if (file.size > SCREENSHOT_MAX_BYTES) {
-        setShots((cur) => cur.map((s) => (s.key === key ? { ...s, error: "Too large (max 5 MB)" } : s)));
-        return;
-      }
-      uploadScreenshot(userId, file)
-        .then((r) => setShots((cur) => cur.map((s) => (s.key === key ? { ...s, id: r.id } : s))))
-        .catch(() => setShots((cur) => cur.map((s) => (s.key === key ? { ...s, error: "Couldn't attach" } : s))));
+      const fail = (error: string) =>
+        setShots((cur) => cur.map((s) => (s.key === key ? { ...s, error } : s)));
+      // Shrink BEFORE the size check. A phone camera writes an 8-12 MB JPEG,
+      // and the server was going to scale it to 1568 px anyway, so refusing
+      // it on size first was a dead end: there is no resize anywhere in the
+      // product to send the student to. A file already inside the bounds
+      // comes back untouched, so a pasted screenshot is byte-for-byte what
+      // it was (lib/screenshotShrink.ts).
+      shrinkScreenshot(file)
+        .then((ready) => {
+          if (ready.size > SCREENSHOT_MAX_BYTES) {
+            fail("Too large (max 5 MB)");
+            return;
+          }
+          return uploadScreenshot(userId, ready).then((r) =>
+            setShots((cur) => cur.map((s) => (s.key === key ? { ...s, id: r.id } : s))));
+        })
+        .catch(() => fail("Couldn't attach"));
     });
   }, [userId]);
 

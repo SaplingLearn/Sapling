@@ -45,11 +45,15 @@ The functions, in the order a turn meets them:
   for the history (`services/tutor/messages.py::_history_from_rows`).
 - `message_screenshots`: the screenshots a stored user message carried, for a
   session's transcript read (`messages.image_ids`, ids only, plaintext).
-- `delete` / `sweep_unused`: the two ways a screenshot is forgotten. The
-  upload is eager, so an upload is not evidence a message was sent: the
-  composer's Remove calls the first, and the hourly sweep
-  (`services/tutor_screenshot_sweeper.py`) calls the second on uploads no turn
-  ever carried. Both delete the bytes and leave the row reading as gone.
+- `delete` / `forget_many` / `sweep_unused`: the three ways a screenshot is
+  forgotten, all of them `_forget`. The upload is eager, so an upload is not
+  evidence a message was sent: the composer's Remove calls the first, a
+  deleted session calls the second on everything its messages carried
+  (`services/tutor/sessions.py` — nothing else would ever reach those: they
+  are stamped `used_at`, so the sweep does not see them, and the session was
+  the only place the student could), and the hourly sweep
+  (`services/tutor_screenshot_sweeper.py`) calls the third on uploads no turn
+  ever carried. All three delete the bytes and leave the row reading as gone.
 
 Everything a student uploads is untrusted content twice over — the image, and
 the record a model wrote from it — so both reach the tutor inside
@@ -564,6 +568,14 @@ UNUSED_GRACE_HOURS = 24
 #: ceiling on one pass's work, not on what is eventually swept.
 SWEEP_BATCH = 500
 
+#: Ids per `in.(…)` write, the same bound and for the same reason as
+#: `account_wipe._BATCH`: a uuid quotes to 38 characters, so 100 of them keep
+#: the PATCH URL around 4 KB. A whole `SWEEP_BATCH` in one filter would be a
+#: ~20 KB URL, past the 8 KB header buffer every proxy in front of PostgREST
+#: defaults to — a 414 on every pass, forever, since the next pass reads the
+#: same rows back.
+_FORGET_BATCH = 100
+
 
 def _forget(shots: Sequence[tuple[str, str]]) -> int:
     """Delete the bucket objects of `(id, storage_path)` and mark their rows
@@ -574,22 +586,32 @@ def _forget(shots: Sequence[tuple[str, str]]) -> int:
     object deleted before its row is a row that reads as gone, which is what
     it is about to be. A storage failure therefore leaves the row live and the
     next pass retries it.
+
+    In `_FORGET_BATCH` chunks, each chunk's objects then its rows, so a sweep
+    pass never builds one oversized write and a chunk that fails leaves the
+    chunks before it done.
     """
     if not shots:
         return 0
-    ids = [i for i, _p in shots]
-    paths = [p for _i, p in shots if p]
-    if paths:
-        storage_service.delete_objects(storage_service.TUTOR_SCREENSHOT_BUCKET, paths)
-    with service_scope():
-        table("tutor_screenshots").update(
-            {"deleted_at": datetime.now(timezone.utc).isoformat()},
-            filters={
-                "id": f"in.({','.join(pg_quote_value(i) for i in ids)})",
-                "deleted_at": "is.null",
-            },
-        )
-    return len(ids)
+    now = datetime.now(timezone.utc).isoformat()
+    for start in range(0, len(shots), _FORGET_BATCH):
+        chunk = shots[start : start + _FORGET_BATCH]
+        batch = [i for i, _p in chunk]
+        paths = [p for _i, p in chunk if p]
+        if paths:
+            storage_service.delete_objects(storage_service.TUTOR_SCREENSHOT_BUCKET, paths)
+        with service_scope():
+            table("tutor_screenshots").update(
+                {"deleted_at": now},
+                filters={
+                    "id": f"in.({','.join(pg_quote_value(i) for i in batch)})",
+                    "deleted_at": "is.null",
+                },
+                # Nobody reads the updated rows, and dragging them back would
+                # pull every encrypted `note` over the wire with them.
+                prefer_return_minimal=True,
+            )
+    return len(shots)
 
 
 def delete(user_id: str, image_id: str) -> None:
@@ -604,6 +626,34 @@ def delete(user_id: str, image_id: str) -> None:
     """
     shot = one_screenshot(user_id, image_id)
     _forget([(shot.id, shot.storage_path)])
+
+
+def forget_many(user_id: str, image_ids: Iterable[str]) -> int:
+    """Forget every one of `image_ids` that is one of this student's own live
+    screenshots, and return how many. Ids that are not (a classmate's, an
+    already-forgotten one, a made-up one) are skipped, not refused.
+
+    This is the deleted session's path (`services/tutor/sessions.py`). A
+    screenshot is composer-scoped and has no library of its own, so the
+    session that carried it is the only place a student can ever see it again:
+    once those messages are gone, nothing names the picture and nothing would
+    ever sweep it either (`used_at` is stamped, so it is not an orphan). The
+    session delete already erases the student's typed text for this reason
+    (`_erase_session_text`, PR #866 C8), and a photograph of their own work is
+    the more sensitive half of what they put in.
+
+    Not a 404 on a foreign id, because the caller is deleting a session and is
+    not asking about any particular screenshot: `_own_screenshots` is what
+    keeps this from reaching another account's row.
+    """
+    ids = _ids(image_ids)
+    if not ids:
+        return 0
+    rows = [
+        (r["id"], r.get("storage_path") or "")
+        for r in _own_screenshots(user_id, ids, "id,storage_path") if r.get("id")
+    ]
+    return _forget(rows)
 
 
 def unused_screenshots(limit: int = SWEEP_BATCH) -> list[tuple[str, str]]:

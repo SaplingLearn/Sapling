@@ -243,7 +243,67 @@ time (a `pg_lease` lease). It is never started under pytest or outside real
 model mode, and a pass never raises.
 
 What it can reach is bounded on purpose. A screenshot a student actually sent
-is part of a transcript and is deleted by the account wipe, never by this.
+is part of a transcript, and the sweep never touches it.
+
+**A deleted session, with it.** Which leaves the third path, and the one
+the other two cannot cover. A screenshot is composer-scoped: there is no
+library of them, so the session that carried it is the only place a
+student can ever see it again. Delete that session and nothing names the
+picture any more — and the sweep will not take it either, because
+`used_at` is stamped and it only reads uploads no turn carried. Without a
+third path a deleted conversation left every photograph the student took
+of their own work in the bucket for good.
+
+So `delete_session` calls `forget_many` on everything its messages carried,
+before the messages go (they are what names the ids). It is the same
+reason the delete already erases the student's typed text
+(`_erase_session_text`), and the stronger case: a photograph of a graded
+exam is the more sensitive half of what they put in. Unlike Remove it
+never raises and never 404s — the caller is deleting a session, not asking
+about one screenshot, so a stale id in an old message is skipped rather
+than refused. The account wipe still takes anything these three miss.
+
+All three go through `_forget`, in `_FORGET_BATCH` chunks. That bound is
+`account_wipe._BATCH`'s, for its reason: a uuid quotes to 38 characters, so
+a whole `SWEEP_BATCH` in one `in.(…)` would be a ~20 KB PATCH URL, past the
+8 KB header buffer every proxy in front of PostgREST defaults to. That
+would be a 414 on every pass forever, since the next pass reads the same
+rows back.
+
+## Getting the picture there
+
+The upload accepts 5 MB, which is the API's own per-image ceiling and the
+right bound for what gets stored. It is the wrong bound for what a
+*camera* produces: a 50 MP phone writes an 8-12 MB JPEG, and the product
+has no resize anywhere to send a student to. "Too large (max 5 MB)" was
+therefore a dead end on the single commonest way a student photographs
+their own work.
+
+`frontend/src/lib/screenshotShrink.ts` runs before the size check and
+scales the picture to `MAX_EDGE` in a canvas. It costs no fidelity,
+because the server was going to scale that photo to exactly the same
+1568 px anyway (`normalise`) — it only moves the resize to the side that
+has the dead end on it. It also makes the ordinary upload cheap: a 4 MB
+photo leaves as ~150 KB, so the wire, the worker's decode and the LANCZOS
+resize of a 12 MP bitmap all go away.
+
+Two rules keep it honest:
+
+* **A file already inside the bounds is returned untouched.** A pasted
+  1440x900 screenshot arrives byte-for-byte, so the server's lossless
+  path still stores small print pixel-exact. Only a picture that was
+  going to be resized regardless is re-encoded here.
+* **Both encodings are tried and the smaller kept**, which is `_encode`'s
+  own rule and matters for its reason: flat screen content is smaller
+  lossless (PNG here), a photograph far smaller lossy.
+
+Nothing here is a check. The server still sniffs the bytes, bounds them
+and re-encodes; a browser with no `createImageBitmap`, an image the
+canvas refuses, a `toBlob` that answers null and a result that came out
+bigger all upload the student's own file and let the server answer for it
+as it did before. The two caps live in `frontend/src/lib/inputLimits.ts`
+and are pinned to the server's by
+`backend/tests/test_input_limits_frontend_twin.py`.
 
 ## Budgets
 

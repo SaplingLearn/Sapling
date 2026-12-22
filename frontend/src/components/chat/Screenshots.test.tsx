@@ -14,6 +14,12 @@ import { imageFilesOf } from "./Screenshots";
 
 const uploadScreenshot = vi.hoisted(() => vi.fn());
 const deleteScreenshot = vi.hoisted(() => vi.fn());
+// The real one needs createImageBitmap and a canvas, neither of which jsdom
+// has; it is pinned on its own in lib/screenshotShrink.test.ts. Here it
+// stands for "what the composer uploads", which is its only job from
+// this side.
+const shrinkScreenshot = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/screenshotShrink", () => ({ shrinkScreenshot }));
 vi.mock("@/lib/api/loop", () => ({ uploadScreenshot, deleteScreenshot }));
 vi.mock("./MarkdownChat", () => ({ MarkdownChat: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 
@@ -22,6 +28,8 @@ afterEach(cleanup);
 beforeEach(() => {
   uploadScreenshot.mockReset();
   deleteScreenshot.mockReset();
+  shrinkScreenshot.mockReset();
+  shrinkScreenshot.mockImplementation(async (f: File) => f);
   deleteScreenshot.mockResolvedValue(undefined);
   let n = 0;
   uploadScreenshot.mockImplementation(async () => ({ id: `shot${++n}`, width: 800, height: 600 }));
@@ -31,6 +39,13 @@ beforeEach(() => {
 });
 
 const png = (name = "Screenshot.png") => new File([new Uint8Array([0x89, 0x50])], name, { type: "image/png" });
+
+/** A File that claims `size` bytes without allocating them. */
+const sized = (size: number, name = "big.png", type = "image/png") => {
+  const f = new File([new Uint8Array(1)], name, { type });
+  Object.defineProperty(f, "size", { value: size });
+  return f;
+};
 
 function panel(over: Partial<React.ComponentProps<typeof ChatPanel>> = {}) {
   const onSend = vi.fn();
@@ -115,6 +130,10 @@ describe("sending", () => {
     uploadScreenshot.mockImplementationOnce(() => new Promise((res) => { finish = res; }));
     const { onSend, field } = panel();
     paste(field, [png()]);
+    // The upload is one tick behind the paste now: the composer shrinks
+    // the picture first (lib/screenshotShrink.ts), so `finish` is not the
+    // upload's resolver until the upload has actually been made.
+    await vi.waitFor(() => expect(uploadScreenshot).toHaveBeenCalled());
     fireEvent.change(field, { target: { value: "look" } });
     fireEvent.click(screen.getByTestId("tutor-send"));
     expect(onSend).not.toHaveBeenCalled();
@@ -134,13 +153,27 @@ describe("sending", () => {
     expect(onSend).toHaveBeenCalledWith("anyway", [], []);
   });
 
-  it("refuses an oversize file before it is uploaded", async () => {
+  it("refuses an oversize file the shrink could not bring inside", async () => {
     const { field } = panel();
-    const huge = new File([new Uint8Array(1)], "big.png", { type: "image/png" });
-    Object.defineProperty(huge, "size", { value: 6 * 1024 * 1024 });
-    paste(field, [huge]);
+    paste(field, [sized(6 * 1024 * 1024)]);
     await screen.findByText("Too large (max 5 MB)");
     expect(uploadScreenshot).not.toHaveBeenCalled();
+  });
+
+  it("uploads a phone photo it CAN shrink instead of refusing it", async () => {
+    // The case the limit was a dead end for: a 50 MP camera writes 8-12 MB
+    // and the product has no resize to send the student to. The server was
+    // going to scale it to 1568 px anyway.
+    const shrunk = sized(140_000, "small.webp", "image/webp");
+    shrinkScreenshot.mockResolvedValueOnce(shrunk);
+    const { field } = panel();
+    const photo = sized(9 * 1024 * 1024, "IMG_0001.jpg", "image/jpeg");
+    paste(field, [photo]);
+    await screen.findByTestId("tutor-screenshot-shot1");
+    expect(screen.queryByText("Too large (max 5 MB)")).toBeNull();
+    // What travels is the shrunk file; the student was given the photo.
+    expect(shrinkScreenshot).toHaveBeenCalledWith(photo);
+    expect(uploadScreenshot).toHaveBeenCalledWith("u1", shrunk);
   });
 });
 

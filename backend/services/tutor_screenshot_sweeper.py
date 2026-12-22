@@ -84,7 +84,18 @@ def run_pass(stop: threading.Event | None = None) -> int:
     except Exception:  # noqa: BLE001 — a storage or database failure is retried next pass
         logger.warning("[screenshot-sweep] pass stopped; retried on the next one", exc_info=True)
         return 0
-    if forgotten:
+    if forgotten >= tutor_screenshots.SWEEP_BATCH:
+        # A pass that fills its batch forgot everything it was allowed to,
+        # not everything there was: at one pass an hour the sweep's ceiling
+        # is `SWEEP_BATCH` * 24 a day, and past that the backlog grows with
+        # nothing saying so. The info line below cannot be told apart from a
+        # quiet pass, so say it louder here.
+        logger.warning(
+            "[screenshot-sweep] pass filled its batch (%d); unsent uploads may be "
+            "arriving faster than %d/hour can forget them",
+            forgotten, tutor_screenshots.SWEEP_BATCH,
+        )
+    elif forgotten:
         logger.info("[screenshot-sweep] forgot %d upload(s) no turn carried", forgotten)
     return forgotten
 

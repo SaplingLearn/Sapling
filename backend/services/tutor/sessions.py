@@ -29,7 +29,7 @@ from services.tutor.messages import message_activity
 from services.tutor.summary_line import summary_line
 from services.tutor_artifacts import akinds_by_session
 from services.tutor_attachments import message_attachments
-from services.tutor_screenshots import message_screenshots
+from services.tutor_screenshots import forget_many, message_screenshots
 from services.tutor_sessions import (
     SESSION_NOT_FOUND as _SESSION_NOT_FOUND,
     aget_pending,
@@ -454,6 +454,27 @@ def _erase_session_text(user_id: str, session_id: str) -> None:
     rpc(_SESSION_TEXT_ERASE, {"p_user_id": user_id, "p_session_id": session_id})
 
 
+def _forget_session_screenshots(user_id: str, session_id: str) -> None:
+    """The pictures this session's messages carried, deleted with it.
+
+    Same reason as `_erase_session_text` above, and the stronger case: a
+    screenshot is composer-scoped, so once these messages go nothing names it
+    and the orphan sweep never will either (it only takes uploads no turn
+    carried). Without this a deleted conversation leaves every photograph the
+    student took of their own work in the bucket for good.
+
+    Before the messages go — they are what names the ids — and never raises:
+    a storage hiccup must not leave a session the student asked to delete.
+    """
+    try:
+        rows = table("messages").select(
+            "image_ids", filters={"session_id": f"eq.{session_id}"},
+        ) or []
+        forget_many(user_id, [i for r in rows for i in (r.get("image_ids") or [])])
+    except Exception:  # noqa: BLE001 — see the docstring
+        logger.warning("delete_session: could not forget a session's screenshots", exc_info=True)
+
+
 def delete_session(session_id: str, request: Request, user_id: str | None = None):
     if user_id:
         require_self(user_id, request)
@@ -493,6 +514,7 @@ def delete_session(session_id: str, request: Request, user_id: str | None = None
     # The loop's teach-prompt text goes FIRST (C8): a failure answers 500 with
     # the row still there, so the retry still owns the session and erases it.
     _erase_session_text(user_id, session_id)
+    _forget_session_screenshots(user_id, session_id)
     table("messages").delete({"session_id": f"eq.{session_id}"})
     table("sessions").delete({"id": f"eq.{session_id}"})
     return {"deleted": True}
