@@ -23,7 +23,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 from fastapi.testclient import TestClient
 
 from agents import LOOP_LIMITS
@@ -42,7 +42,8 @@ from learning.loop_state_store import LoadedLoopState, SaveOutcome
 from learning.policy import LoopState
 from learning.turn_shape import render_turn
 from main import app
-from services import ai_budget
+from routes import learn_loop
+from services import ai_budget, auth_guard
 from services.agent_events import SaplingEvent
 from tests.agent_run_fakes import FakeRunResult
 from tests.split_patches import patch_tutor, setattr_tutor
@@ -463,39 +464,80 @@ def seams():
 
 # ── Gate + rate limit ─────────────────────────────────────────────────────
 
+#: A valid value for each field a loop request can name.
+_FIELDS = {
+    "user_id": "u1", "session_id": "s1", "course_id": "c1", "node_id": "node-1",
+    "question_hash": "qh-1", "item_id": "item-1", "prompt_id": "p1", "message": "hi",
+    "answer": "n == 0", "rating": "too_hard", "surface": "loop", "reason": "unclear",
+    "kind": "check", "attempt_ids": ["a1"], "concept_ids": ["node-1"],
+}  # fmt: skip
+
+
+def _request(route) -> tuple[str, str, dict]:
+    """(method, url, request kwargs) of a minimal valid request to `route`, read
+    off its declaration: every required field, plus the student and what a body's
+    own validator wants. A field `_FIELDS` has no value for is a KeyError here."""
+    named = ("user_id", "question_hash", "answer")
+    query = [p for p in route.dependant.query_params if p.field_info.is_required() or p.name in named]
+    kwargs: dict = {"params": {p.name: _FIELDS[p.name] for p in query}}
+    for p in route.dependant.body_params:
+        model = p.field_info.annotation
+        if hasattr(model, "model_fields"):
+            fields = model.model_fields.items()
+            kwargs["json"] = {n: _FIELDS[n] for n, f in fields if f.is_required() or n in named}
+        elif model is UploadFile:
+            kwargs["files"] = {p.name: ("x.png", b"x", "image/png")}
+        else:
+            kwargs.setdefault("data", {})[p.name] = _FIELDS[p.name]
+    return min(route.methods), "/api/learn/loop" + re.sub(r"\{\w+\}", "x1", route.path), kwargs
+
+
+#: Every endpoint the router declares, so a new one is covered with no edit here.
 _EVERY_ENDPOINT = [
-    ("GET", "/api/learn/loop/status?user_id=u1&session_id=s1", None),
-    ("POST", "/api/learn/loop/chat", {"session_id": "s1", "user_id": "u1", "message": "hi"}),
-    ("POST", "/api/learn/loop/chat/stream", {"session_id": "s1", "user_id": "u1", "message": "hi"}),
-    ("POST", "/api/learn/loop/start-session", {"user_id": "u1", "topic": "Recursion"}),
-    ("POST", "/api/learn/loop/start-session/stream", {"user_id": "u1", "topic": "Recursion"}),
-    (
-        "POST",
-        "/api/learn/loop/action",
-        {"session_id": "s1", "user_id": "u1", "action_type": "hint"},
-    ),
-    (
-        "POST",
-        "/api/learn/loop/step/attempt",
-        {"session_id": "s1", "user_id": "u1", "question_hash": "qh-1", "attempt_text": "n == 0"},
-    ),
-    (
-        "POST",
-        "/api/learn/loop/hint",
-        {"session_id": "s1", "user_id": "u1", "question_hash": "qh-1"},
-    ),
-    ("POST", "/api/learn/loop/check/next", {"session_id": "s1", "user_id": "u1"}),
-    (
-        "POST",
-        "/api/learn/loop/check/answer",
-        {"session_id": "s1", "user_id": "u1", "question_hash": "qh-1", "answer": "n == 0"},
-    ),
-    (
-        "POST",
-        "/api/learn/loop/check/answer/stream",
-        {"session_id": "s1", "user_id": "u1", "question_hash": "qh-1", "answer": "n == 0"},
-    ),
+    pytest.param(*_request(r), id=f"{min(r.methods)} {r.path}") for r in learn_loop.router.routes
 ]
+#: Those that name a loop session. /review/answer names the day's REVIEW session,
+#: which it re-derives from the student (tests/test_learning_review.py).
+_SESSION_ENDPOINTS = [
+    e for e in _EVERY_ENDPOINT
+    if "session_id" in {**e.values[2]["params"], **e.values[2].get("json", {})}
+    and not e.values[1].endswith("/review/answer")
+]  # fmt: skip
+#: Not a 404 on another student's session: these two read it as a fresh loop, so
+#: neither says it exists (`services/loop/sessions.py::_session_doc`).
+_FRESH_LOOP = ("/api/learn/loop/status", "/api/learn/loop/checkable")
+
+
+@pytest.mark.parametrize("session_user, code", [(None, 401), ("someone-else", 403)])
+@pytest.mark.parametrize("method, url, kwargs", _EVERY_ENDPOINT)
+def test_every_endpoint_checks_the_student_before_any_read(
+    seams, monkeypatch, method, url, kwargs, session_user, code
+):
+    """conftest stubs the session guard; here the real one runs, with no session
+    and then with another student's."""
+    setattr_loop(monkeypatch, "require_self", auth_guard._real_require_self)
+    if session_user is None:
+        monkeypatch.setattr(auth_guard, "_decode_session", auth_guard._real_decode_session)
+        monkeypatch.setattr(auth_guard, "get_session_user_id", auth_guard._real_get_session_user_id)
+    else:
+        monkeypatch.setattr(auth_guard, "get_session_user_id", lambda *a, **k: session_user)
+    with patch_loop("table") as table:
+        r = client.request(method, url, **kwargs)
+    assert r.status_code == code, r.text
+    for read_or_write in (table, seams.scope, seams.load, seams.save):
+        read_or_write.assert_not_called()
+
+
+@pytest.mark.parametrize("method, url, kwargs", _SESSION_ENDPOINTS)
+def test_every_session_endpoint_refuses_another_students_session(seams, method, url, kwargs):
+    """HANDOFF-06: the store keys on the session id alone — the route checks
+    that the session is the requesting student's before it reads or writes."""
+    seams.scope.side_effect = HTTPException(status_code=404, detail="Session not found")
+    r = client.request(method, url, **kwargs)
+    assert r.status_code == (200 if url in _FRESH_LOOP else 404), r.text
+    for read_or_write in (seams.load, seams.save, seams.ai_budget.check):
+        read_or_write.assert_not_called()
+    assert seams.zpd.mock_calls == []
 
 
 def _loop_prefix() -> str | None:
@@ -548,18 +590,6 @@ def test_rate_limited_model_route_answers_429(gate_on, seams):
         "/api/learn/loop/chat", json={"session_id": "s1", "user_id": "u1", "message": "hi"}
     )
     assert r.status_code == 429
-    seams.ai_budget.check.assert_not_called()
-
-
-def test_a_session_of_another_user_is_refused(gate_on, seams):
-    """HANDOFF-06: the store keys on the session id alone — the route checks
-    that the session is the requesting student's before it reads or writes."""
-    seams.scope.side_effect = HTTPException(status_code=403, detail="Session user mismatch")
-    r = client.post(
-        "/api/learn/loop/chat", json={"session_id": "s1", "user_id": "u1", "message": "hi"}
-    )
-    assert r.status_code == 403
-    seams.save.assert_not_called()
     seams.ai_budget.check.assert_not_called()
 
 
