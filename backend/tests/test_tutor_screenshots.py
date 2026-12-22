@@ -440,13 +440,16 @@ def test_the_function_mode_seam_answers_for_the_record_slot():
     so reading it ambiently passes or fails on test ORDER. Registration is
     what importing a handler module does, and that is the thing to assert.
     """
-    import sys
+    import importlib
 
-    from agents import _providers
+    from agents import _providers, function_handlers_e2e
 
     assert "screenshot_note" in _providers._DEFAULTS
-    sys.modules.pop("agents.function_handlers_e2e", None)
-    from agents import function_handlers_e2e as e2e
+    # `reload`, not a sys.modules pop and re-import: `from agents import x`
+    # reads the attribute already on the package, so popping the module
+    # alone hands back the SAME object without re-executing it — and
+    # re-executing is the whole point, since that is what registers.
+    e2e = importlib.reload(function_handlers_e2e)
 
     assert _providers._FUNCTION_HANDLERS.get("screenshot_note") is not None
     assert e2e.E2E_SCREENSHOT_NOTE.startswith("[e2e-function-model]")
