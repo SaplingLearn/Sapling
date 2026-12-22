@@ -144,6 +144,11 @@ EXPECTED_STRUCTURED_AGENTS = {
 EXPECTED_TEXT_AGENTS = {
     "note_chat_agent",
     "ocr_vision_agent",
+    # The screenshot's text record (services/tutor_screenshots.py): a bounded
+    # transcription of one image, which IS the output — there is no object
+    # around it to validate, and the sentinel for "nothing legible" is a
+    # string the caller compares.
+    "screenshot_note_agent",
     # The section writer answers in text because its items (models/study_guide.py)
     # are far past the budget below; services/study_guides/markup.py parses it.
     "study_guide_block_agent",

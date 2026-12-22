@@ -90,6 +90,11 @@ UPLOAD_PATHS = frozenset({
     "/api/extract/image",
     "/api/extract/pdf",
     "/api/issue-reports/screenshot",
+    # The composer's screenshots (services/tutor_screenshots.py). Its own
+    # ceiling is 5 MB and is the one a student meets, with wording they can
+    # act on; this allowlist only keeps the middleware from refusing the
+    # multipart body first, with wording they cannot.
+    "/api/learn/loop/screenshot",
 })
 
 #: Above the flashcard importer's ~6.7 MB base64 payload.
