@@ -245,9 +245,16 @@ class TestBlankDocument:
         """An empty document has no text, so it is born terminal: a `pending`
         row with nothing to index would be claimed until it exhausted its
         attempt budget."""
-        with _validated(), patch_documents("table", return_value=fake_table()) as t:
+        with _validated(), patch_documents("table", return_value=fake_table()) as t, \
+                patch_documents("require_course_enrollment", return_value="off-1"), \
+                patch_documents("doc_notes") as notes:
+            notes.save_notes = AsyncMock()
+            notes.blank_notes = lambda: "<h2>Your Notes</h2><p><br></p>"
             t.return_value.insert.side_effect = lambda row: [dict(row)]
-            r = client.post("/api/documents/blank", json={"user_id": "u1"})
+            r = client.post(
+                "/api/documents/blank",
+                json={"user_id": "u1", "course_id": "c1"},
+            )
 
         assert r.status_code == 200
         row = t.return_value.insert.call_args[0][0]
@@ -256,11 +263,32 @@ class TestBlankDocument:
         assert row["category"] == "other"
         # The HTTP boundary speaks the abstract course id, not the offering.
         assert "offering_id" not in r.json()
+        # It opens its notes itself: nothing can be drafted from a document
+        # with no file, and the generator's "re-upload" line is wrong here.
+        notes.save_notes.assert_awaited_once()
+        assert notes.save_notes.await_args.kwargs["content"] == "<h2>Your Notes</h2><p><br></p>"
+
+    def test_refuses_a_document_with_no_course(self):
+        """`documents.offering_id` is NOT NULL (0025), so a course-less blank
+        document is a bad request, not a 500. It used to reach PostgREST as a
+        null and come back 23502, which the boundary rendered as an opaque
+        "Internal server error." — what the Library's "New Document" did from
+        "All Documents"."""
+        with _validated(), patch_documents("table", return_value=fake_table()) as t:
+            t.return_value.insert.side_effect = lambda row: [dict(row)]
+            r = client.post("/api/documents/blank", json={"user_id": "u1"})
+
+        assert r.status_code == 400
+        assert "course" in r.json()["detail"].lower()
+        t.return_value.insert.assert_not_called()
 
     def test_inherits_the_open_course_and_folder(self):
         with _validated(), patch_documents("table", return_value=fake_table()) as t, \
                 patch_documents("require_course_enrollment", return_value="off-2"), \
+                patch_documents("doc_notes") as notes2, \
                 patch_documents("get_folder", new=AsyncMock(return_value={"id": "f1"})):
+            notes2.save_notes = AsyncMock()
+            notes2.blank_notes = lambda: ""
             t.return_value.insert.side_effect = lambda row: [dict(row)]
             r = client.post(
                 "/api/documents/blank",

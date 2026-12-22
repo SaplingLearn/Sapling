@@ -184,6 +184,18 @@ def too_thin_notes(doc: dict) -> str:
     )
 
 
+def blank_notes() -> str:
+    """The body a "New Document" opens with.
+
+    NOT `too_thin_notes`: that one tells the student the file could not be
+    read and to re-upload it, which is the wrong thing to say about a page
+    they just made and that never had a file. A blank document is not a
+    failed extraction — it is an empty page, and the only honest thing to put
+    on it is a heading and somewhere to start typing.
+    """
+    return "<h2>Your Notes</h2><p><br></p>"
+
+
 def fallback_notes(doc: dict) -> str:
     """Notes written without the model, for a document the generator could not
     read (no extracted text, no summary) — or when the model call failed.

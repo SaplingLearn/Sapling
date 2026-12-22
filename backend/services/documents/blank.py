@@ -13,9 +13,11 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
+from fastapi import HTTPException
+
 from db.connection import table
 from services.document_indexing import SKIPPED
-from services.documents import library_api
+from services.documents import doc_notes, library_api
 
 #: Longest name accepted, matching what `documents.file_name` holds.
 MAX_NAME = 255
@@ -62,6 +64,17 @@ async def create_blank_document(
 
     inserted = await table("documents").ainsert(row)
     created = dict(inserted[0] if inserted else row)
+
+    # Open the notes now rather than letting the first GET draft them. There
+    # is nothing to draft FROM — no file, no extracted text — so the
+    # generator would fall through to `too_thin_notes`, whose "Re-upload the
+    # full file" is advice about a file this document has never had.
+    await doc_notes.save_notes(
+        created["id"], user_id,
+        title=created["file_name"],
+        content=doc_notes.blank_notes(),
+    )
+
     # The HTTP boundary keeps the abstract course id (#435), not the offering.
     created["course_id"] = course_id
     created.pop("offering_id", None)
@@ -77,6 +90,17 @@ async def create_for_request(user_id: str, body: dict) -> dict:
     """
     course_id = body.get("course_id") or None
     folder_id = body.get("folder_id") or None
+    # A document keys on an OFFERING, and `documents.offering_id` has been NOT
+    # NULL since 0025 — so there is no such thing as a document outside a
+    # course. The upload path says the same by making `course_id` a required
+    # form field and having the Library's upload dialog ask for one. Without
+    # this check the missing course reached PostgREST as a null and came back
+    # a 23502, which the boundary turned into an opaque 500.
+    if not course_id:
+        raise HTTPException(
+            status_code=400,
+            detail="course_id is required: a document belongs to a course.",
+        )
     return await create_blank_document(
         user_id,
         file_name=body.get("file_name"),
