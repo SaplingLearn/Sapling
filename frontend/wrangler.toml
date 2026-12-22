@@ -39,6 +39,23 @@ DEPLOY_ENV = "production"
 NEXT_PUBLIC_API_URL = "https://api.saplinglearn.com"
 BACKEND_URL = "https://api.saplinglearn.com"
 
+# The page cache behind `revalidate` (open-next.config.ts, #1022). The bucket
+# must exist BEFORE a deploy with this block: uploading a worker bound to a
+# missing bucket fails.
+#
+# Seeding: `opennextjs-cloudflare deploy` / `upload` also copy the pages
+# prerendered at build time into the bucket, and `wrangler deploy` hands over to
+# the former by itself. A bare `wrangler versions upload` does not seed; the
+# cache then starts empty and each page is stored on its first request.
+[[r2_buckets]]
+binding = "NEXT_INC_CACHE_R2_BUCKET"
+bucket_name = "sapling-frontend-cache"
+
+# This worker, called by itself to re-render an expired page. Must equal `name`.
+[[services]]
+binding = "WORKER_SELF_REFERENCE"
+service = "frontend"
+
 [observability]
 enabled = true
 
@@ -54,6 +71,16 @@ DEPLOY_ENV = "staging"
 NEXT_PUBLIC_API_URL = "https://api.staging.saplinglearn.com"
 BACKEND_URL = "https://api.staging.saplinglearn.com"
 
+# Bindings are not inherited from the top level. Same two as production, with
+# staging's own bucket and worker name.
+[[env.staging.r2_buckets]]
+binding = "NEXT_INC_CACHE_R2_BUCKET"
+bucket_name = "sapling-frontend-cache-staging"
+
+[[env.staging.services]]
+binding = "WORKER_SELF_REFERENCE"
+service = "frontend-staging"
+
 [env.staging.observability]
 enabled = true
 
@@ -67,6 +94,8 @@ enabled = true
 # origin (routes/auth.py `_clean_return_to`); the session route sets its
 # host-only cookie there, as everywhere. SESSION_SECRET is a Preview secret (dashboard /
 # `wrangler secret`), never here, and must equal the staging backend's.
+# Previews get no page cache: without the bucket binding every read is a miss
+# and each request renders, as before #1022.
 [env.staging.previews.vars]
 DEPLOY_ENV = "staging"
 NEXT_PUBLIC_API_URL = "https://api.staging.saplinglearn.com"

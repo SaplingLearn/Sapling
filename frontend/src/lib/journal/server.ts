@@ -12,17 +12,14 @@
  * `next build` passes with no backend reachable.
  *
  * Freshness. Each fetch asks for `revalidate: 300` and the `journal` tag, and
- * the journal routes export `revalidate = 300` to match. In production that
- * is not what keeps them fresh: open-next.config.ts configures no incremental
- * cache, so OpenNext on Cloudflare runs its "dummy" cache (every read misses,
- * nothing is stored; @opennextjs/aws overrides/incrementalCache/dummy.js).
- * Every request therefore renders the page again and reads the API, and an
- * article published or withdrawn shows on the next request. The 300 s
- * setting is what `next start` (docker, local) applies, and what will apply
- * here if an R2/KV incremental cache is ever added; `revalidateTag('journal')`
- * can then flush it from an admin action. Configuring that cache was not
- * needed for freshness and would add bindings (R2 bucket, D1/DO tag cache,
- * queue) this deploy does not have.
+ * the journal routes export `revalidate = 300` to match. On Cloudflare the
+ * pages and these reads are stored in R2 (open-next.config.ts), so an article
+ * published, edited or withdrawn shows within about 300 s: the first request
+ * after that still gets the old page and starts the re-render. An empty list
+ * rendered during an API outage is stored for the same 300 s.
+ * `revalidateTag('journal')` would flush it at once, but does nothing until a
+ * tag cache is configured there too. A Worker preview has no bucket and
+ * renders every request.
  */
 import { cache } from 'react';
 import { resolveFrontendEnv } from '@/lib/deployGuard';
