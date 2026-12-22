@@ -27,7 +27,7 @@ import { useClovChat, type ClovMessage } from "@/lib/notes/useClovChat";
 import { useNoteBlocks } from "@/lib/notes/useNoteBlocks";
 import { useNoteEditor } from "@/lib/notes/useNoteEditor";
 import { useNoteGraphs } from "@/lib/notes/useNoteGraphs";
-import { useNoteMath } from "@/lib/notes/useNoteMath";
+import { posAt, useNoteMath } from "@/lib/notes/useNoteMath";
 
 import { ClovButton, ClovPanel, CLOV_WIDTH } from "./ClovPanel";
 import { MathPalette } from "./MathPalette";
@@ -513,9 +513,11 @@ export function Notes({ documentId }: { documentId: string }) {
                         if (eq && !notes.final) {
                           e.preventDefault();
                           e.stopPropagation();
-                          // The whole equation opens in the field; there is
-                          // no longer a clicked box to resolve to.
-                          math.open(eq);
+                          // A box inside the equation carries where it came
+                          // from in the source, so clicking one puts the
+                          // caret in it and leaves the symbols alone. A click
+                          // on the equation itself offers them.
+                          math.open(eq, posAt(eq, e.clientX, e.clientY));
                           return;
                         }
                         blocks.onClick(e);

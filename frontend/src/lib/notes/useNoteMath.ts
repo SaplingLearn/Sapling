@@ -24,7 +24,7 @@
  */
 import React from "react";
 
-import { backspaceAt, exitRight, makeFraction, slotTex, toTex } from "./mathSlots";
+import { backspaceAt, exitRight, makeFraction, slotCtx, slotTex, toTex } from "./mathSlots";
 import { useLatest } from "./useLatest";
 
 type Katex = {
@@ -108,9 +108,35 @@ export function renderAllMath(katex: Katex, root: HTMLElement): void {
   });
 }
 
+/**
+ * The source offset of the box at a point in an equation, or undefined when
+ * the point is on the equation but in no box.
+ *
+ * By geometry, not by ancestry. KaTeX lays a fraction out as absolutely
+ * positioned `.vlist` rows that cover the whole stack, so the element under
+ * the pointer is usually that row and not the box drawn there — the dotted
+ * slot was never the click target, however directly it was clicked (owner,
+ * 2026-12-22). The smallest box containing the point wins, which is the
+ * innermost one.
+ */
+export function posAt(eq: HTMLElement, x: number, y: number): number | undefined {
+  let best: { pos: number; area: number } | null = null;
+  eq.querySelectorAll<HTMLElement>("[data-pos]").forEach(box => {
+    const r = box.getBoundingClientRect();
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return;
+    const pos = Number(box.dataset.pos);
+    if (!Number.isFinite(pos) || pos < 0) return;
+    const area = r.width * r.height;
+    if (!best || area < best.area) best = { pos, area };
+  });
+  return best ? (best as { pos: number }).pos : undefined;
+}
+
 export interface NoteMath {
-  /** Open an equation for editing. */
-  open: (el: HTMLElement) => void;
+  /** Open an equation for editing. `pos` is the source offset of a box
+   *  inside it that was clicked — the caret goes there, and the symbols are
+   *  not offered. */
+  open: (el: HTMLElement, pos?: number) => void;
   /** Finish editing, re-render, and drop an inline equation left empty. */
   close: () => void;
   /** The equation being edited, if any. */
@@ -265,18 +291,25 @@ export function useNoteMath({ rootRef, onChange, readOnly }: NoteMathInput): Not
     commit();
   }, [commit]);
 
-  const open = React.useCallback((el: HTMLElement) => {
+  const open = React.useCallback((el: HTMLElement, pos?: number) => {
     if (readOnly) return;
     const root = rootRef.current;
     if (!root) return;
-    if (activeRef.current && activeRef.current !== el) close();
+    const reopening = activeRef.current === el;
+    if (activeRef.current && !reopening) close();
 
     activeRef.current = el;
     setActive(el);
     const raw = rawOf(el);
     setTexState(raw);
     el.classList.add("m-on");
-    setPaletteOpen(true);
+    // A box inside the equation is somewhere to TYPE: clicking one aims the
+    // caret and nothing else. The symbols are offered for a click on the
+    // equation itself — a student reaching into a slot to put a number in it
+    // does not want a panel over their page (owner, 2026-12-22). One that is
+    // already open stays open: this hides it, never shows it.
+    if (pos == null) setPaletteOpen(true);
+    else if (!reopening) setPaletteOpen(false);
 
     if (!keyRef.current) {
       const key = document.createElement("input");
@@ -337,7 +370,12 @@ export function useNoteMath({ rootRef, onChange, readOnly }: NoteMathInput): Not
     const key = keyRef.current;
     key.value = raw;
     key.focus();
-    key.setSelectionRange(raw.length, raw.length);
+    // `pos` is where the clicked box's contents start in the source. An
+    // empty box opens with the caret in it; one that already holds something
+    // opens at the end of it, so typing extends rather than replaces.
+    const ctx = pos == null ? null : slotCtx(raw, pos);
+    const caret = ctx ? ctx.ctx.start + ctx.caret : raw.length;
+    key.setSelectionRange(caret, caret);
     paint();
 
     // Measured on the NEXT FRAME: `open()` can run in the same tick the span
