@@ -48,7 +48,9 @@ export default defineConfig({
   // root (#388), and the pre-merge slot run is the gate.
   retries: 0,
 
-  reporter: "list",
+  // The live view's reporter rides along when a cycle runs with one
+  // (E2E_LIVE_DIR, scripts/e2e-live/); a CLI --reporter replaces both.
+  reporter: process.env.E2E_LIVE_DIR ? [["list"], ["./e2e/support/live-reporter.ts"]] : "list",
 
   globalSetup: "./e2e/global-setup.ts",
 

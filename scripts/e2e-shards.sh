@@ -40,6 +40,18 @@
 #     logs, manifest, test-results, its `run.log`), where a lone cycle uses
 #     .e2e/ itself.
 #   • the shards' blob reports are merged into frontend/playwright-report.
+#   • ONE live view for the whole run (scripts/e2e-live/, via
+#     scripts/lib/e2e-live.sh): once the run is confirmed it prints
+#     "▶ Live view: http://127.0.0.1:319x/" (and opens it when stdout is a
+#     terminal) — a card per shard with its phase, current test and a frame
+#     of its browser, failures with where they happened and their
+#     screenshot, the lines that matter from every run.log, and backend
+#     errors tagged with the test running at the time. Each shard's cycle
+#     writes its reporter events and frames to shard-<i>/live/ (E2E_LIVE_DIR)
+#     and starts no server of its own; the plan goes to plan.tsv and the
+#     run's exit code to `exit`, both in .e2e/shards/. E2E_LIVE=0 turns it
+#     off, E2E_LIVE_OPEN=0/1 never/always opens the browser,
+#     E2E_LIVE_FRAMES=0 drops the frames; it can never fail or hold up a run.
 #
 # Exit code: 0 when every shard's suite and oracles passed; 1 when any failed;
 # 2 when it did not start (bad arguments, not confirmed, not enough memory);
@@ -56,6 +68,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT" || exit 1
 source "$REPO_ROOT/scripts/lib/e2e-slot.sh"
 source "$REPO_ROOT/scripts/lib/local-common.sh"
+source "$REPO_ROOT/scripts/lib/e2e-live.sh"
 E2E_DIR="$REPO_ROOT/.e2e"
 RUN_DIR="$E2E_DIR/shards"
 RUN_DIR_SHOWN=".e2e/shards"
@@ -74,7 +87,7 @@ WANT=""
 case "${1:-}" in
   --recover) MODE=recover; shift ;;
   --record-timings) MODE=record; shift ;;
-  -h|--help|"") sed -n '2,53p' "$SELF"; exit 0 ;;
+  -h|--help|"") sed -n '2,64p' "$SELF"; exit 0 ;;
   *) WANT="$1"; shift ;;
 esac
 YES=0
@@ -305,6 +318,8 @@ for i in "${!SLOTS[@]}"; do
   [ "$plan_seconds" -gt "$slowest" ] && slowest="$plan_seconds"
   slot="${SLOTS[$i]}"
   echo "    shard $((i + 1))/$TOTAL  slot $slot (frontend :$((3100 + slot)), backend :$((5100 + slot)))  $plan_files files, $plan_tests tests, about $(span "$plan_seconds")"
+  # The live view's copy of the plan: shard, of, slot, files, tests, seconds.
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$((i + 1))" "$TOTAL" "$slot" "$plan_files" "$plan_tests" "$plan_seconds" >>"$RUN_DIR/plan.tsv"
 done
 need_gb=$((TOTAL * GB_PER_SLOT))
 avail_gb=""
@@ -366,17 +381,35 @@ close_lock_fds() { # [keep]
 ) >"$RUN_DIR/frontend-build.log" 2>&1 </dev/null &
 BUILD_PID=$!
 
+# ── the live view ───────────────────────────────────────────────────────────
+# One server for the whole run, watching this process (see the header); it
+# gets none of the lock fds. Each shard's cycle only writes its live/ files.
+LIVE=0
+if e2e_live_on; then
+  LIVE=1
+  ( close_lock_fds; e2e_live_start shards "$RUN_DIR" "$$" "$REPO_ROOT" )
+fi
+# The run's exit code, for the live view, then the exit itself.
+finish() { # code
+  [ "$LIVE" = "1" ] && echo "$1" >"$RUN_DIR/exit"
+  exit "$1"
+}
+
 # ── one cycle per shard ─────────────────────────────────────────────────────
 # What each cycle runs once its stack is up: its own files of the suite (the
 # plan's tests.txt; the caller's filters still apply on top), then the oracles
 # against its own slot. The times and the two exit codes are left in
 # the shard's directory for the summary.
+# The live view's reporter rides along (inert without E2E_LIVE_DIR); a path
+# in --reporter's list is resolved from frontend/.
 SHARD_COMMAND='
+echo "▶ Running the tests…"
 date +%s >"$E2E_STATE_DIR/tests.start"
 cd frontend || exit 1
-npx playwright test --test-list "$E2E_STATE_DIR/tests.txt" --reporter=list,blob --output="$E2E_STATE_DIR/test-results" "$@"
+npx playwright test --test-list "$E2E_STATE_DIR/tests.txt" --reporter=list,blob,./e2e/support/live-reporter.ts --output="$E2E_STATE_DIR/test-results" "$@"
 pw=$?
 date +%s >"$E2E_STATE_DIR/tests.end"
+echo "▶ Running the oracles…"
 cd ../backend || exit 1
 "${E2E_SEED_PYTHON:-venv/bin/python}" -m e2e_oracles --log "$E2E_STATE_DIR/backend.log"
 or=$?
@@ -400,6 +433,12 @@ for i in "${!SLOTS[@]}"; do
     unset E2E_SLOT
     export E2E_SHARD="$shard/$TOTAL" E2E_STATE_DIR="$dir" E2E_SHARDS_DIR="$RUN_DIR" E2E_SLOT_LOCK_INHERITED=1
     export PLAYWRIGHT_BLOB_OUTPUT_DIR="$dir/blob-report" PLAYWRIGHT_BLOB_OUTPUT_NAME="report-shard-$shard.zip"
+    if [ "$LIVE" = "1" ]; then
+      mkdir -p "$dir/live"
+      export E2E_LIVE_DIR="$dir/live"
+    else
+      unset E2E_LIVE_DIR
+    fi
     exec "${DETACH[@]}" "$REPO_ROOT/scripts/e2e-cycle.sh" --slot "$slot" -- \
       bash -c "$SHARD_COMMAND" e2e-shard "${PLAYWRIGHT_ARGS[@]}"
   ) >"$dir/run.log" 2>&1 </dev/null &
@@ -490,5 +529,5 @@ fi
   && echo "  ! a shard ran far longer than planned — refresh the split's timings: scripts/e2e-shards.sh --record-timings"
 echo "  Wall clock: $(span $((ENDED - STARTED))) (frontend build ${BUILD_S}s, alongside the slots' boot)"
 
-[ "$INTERRUPTED" = "1" ] && exit 130
-exit "$exit_code"
+[ "$INTERRUPTED" = "1" ] && finish 130
+finish "$exit_code"

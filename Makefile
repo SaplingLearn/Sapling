@@ -27,6 +27,8 @@
 # own cycle, with one merged report (scripts/e2e-shards.sh). It says what the
 # run takes (about 2 GB of memory a slot) and asks first; YES=1 skips the
 # question. Without SHARDS, one cycle as ever.
+# Either way it prints a live view's URL (http://127.0.0.1:319x, opened when at
+# a terminal; E2E_LIVE=0 turns it off): scripts/e2e-live/.
 e2e:
 	$(if $(SHARDS),scripts/e2e-shards.sh $(SHARDS) $(if $(YES),--yes),scripts/e2e-cycle.sh)
 

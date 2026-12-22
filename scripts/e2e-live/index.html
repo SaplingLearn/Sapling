@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E2E live</title>
+<link rel="icon" href="data:,">
+<!--
+  The E2E live view's page (served by scripts/e2e-live/server.mjs). Vanilla
+  JS, no network beyond its own server: one Server-Sent Events stream
+  (/events) carries a snapshot and then batches of changes; frames are <img>
+  reloads with a cache-busting query when the server says a new one landed.
+-->
+<style>
+  /* Every text colour is WCAG AA (4.5:1) on each background it meets, in both themes. */
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f6f4; --panel: #ffffff; --line: #e2e1dc; --text: #1f2328; --muted: #575e67;
+    --ok: #16733a; --ok-bg: #e3f4e8; --err: #b0221a; --err-bg: #fdeceb; --warn: #855600; --warn-bg: #fff4d6;
+    --phase: #2d58a6; --phase-bg: #e8eef9; --code-bg: #f3f2ef; --chip: #ecebe7; --frame-bg: #eceae5;
+    --shadow: 0 1px 2px rgba(0,0,0,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131518; --panel: #1b1e22; --line: #2e3238; --text: #e6e7e9; --muted: #a3a9b1;
+      --ok: #66d386; --ok-bg: #15301f; --err: #ff948b; --err-bg: #3b1d1b; --warn: #f2c14e; --warn-bg: #352b12;
+      --phase: #97b6ff; --phase-bg: #1d2840; --code-bg: #15171a; --chip: #262a30; --frame-bg: #111316;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  code, pre, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* ── header ── */
+  header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 16px 0; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; max-width: 1600px; margin: 0 auto; }
+  .ident { display: flex; align-items: baseline; gap: 10px; }
+  h1 { font-size: 16px; margin: 0; font-weight: 650; white-space: nowrap; }
+  .conn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .conn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .conn.live .dot { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-bg); }
+  .conn.down { color: var(--warn); } .conn.down .dot { background: var(--warn); }
+  .pill { display: inline-block; padding: 1px 10px; border-radius: 999px; font-weight: 600; font-size: 12.5px; line-height: 20px; background: var(--chip); color: var(--muted); white-space: nowrap; }
+  .pill.running { background: var(--phase-bg); color: var(--phase); }
+  .pill.pass { background: var(--ok-bg); color: var(--ok); }
+  .pill.fail { background: var(--err-bg); color: var(--err); }
+  .stats { overflow: hidden; color: var(--muted); }
+  .stats > div { display: flex; flex-wrap: wrap; align-items: baseline; row-gap: 2px; margin-left: -18px; }
+  .stats > div > span { white-space: nowrap; }
+  .stats > div > span::before { content: "·"; display: inline-block; width: 18px; text-align: center; color: var(--muted); }
+  .stats b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stats .bad b, .stats .bad { color: var(--err); }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; display: flex; }
+  .bar span { display: block; height: 100%; transition: width .4s ease; }
+  .bar .p { background: var(--ok); } .bar .f { background: var(--err); } .bar .s { background: var(--muted); opacity: .6; }
+  header .bar { max-width: 1600px; margin: 8px auto 10px; }
+
+  main { padding: 16px 16px 40px; max-width: 1600px; margin: 0 auto; display: grid; gap: 16px; }
+  .final { padding: 12px 16px; border-radius: 8px; font-weight: 600; }
+  .final.pass { background: var(--ok-bg); color: var(--ok); }
+  .final.fail { background: var(--err-bg); color: var(--err); }
+
+  /* ── shard cards ── */
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+  /* Six rows per card on the cards' own grid: a card whose counts wrap still has its frame level with its neighbours'. */
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 10px; box-shadow: var(--shadow); min-width: 0; align-content: start; }
+  .card.fail { border-color: var(--err); }
+  .card .head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .card .head b { font-size: 15px; white-space: nowrap; }
+  .card .head .slot { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .head .pill { margin-left: auto; }
+  .meta { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; margin-top: -4px; }
+  .meta .bad { color: var(--err); font-weight: 600; }
+  .meta .time { white-space: nowrap; }
+  .current { display: grid; align-content: start; gap: 2px; min-width: 0; }
+  .current .t { line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .current .w { color: var(--muted); display: flex; gap: 0.6ch; min-width: 0; white-space: nowrap; }
+  .current .w .loc { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .current .ph { color: var(--phase); overflow-wrap: anywhere; }
+  .current .idle { color: var(--muted); }
+  .frame { position: relative; aspect-ratio: 16 / 9; background: var(--frame-bg); border-radius: 6px; overflow: hidden; display: grid; place-items: center; border: 1px solid var(--line); }
+  .frame.has { cursor: zoom-in; padding: 6px; }
+  .frame img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 3px; box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgba(0,0,0,.12); background: #fff; }
+  .frame .none { color: var(--muted); font-size: 12.5px; display: grid; justify-items: center; gap: 6px; text-align: center; padding: 0 12px; }
+  .frame .none::before { content: ""; width: 26px; height: 18px; border: 1.5px solid currentColor; border-radius: 3px; opacity: .55; }
+  .frame .age { position: absolute; right: 10px; bottom: 10px; font-size: 11.5px; line-height: 18px; padding: 0 7px; border-radius: 999px; background: rgba(20,22,26,.78); color: #fff; }
+  details.raw summary { cursor: pointer; color: var(--muted); font-size: 12.5px; width: max-content; }
+  details.raw pre { max-height: 320px; overflow: auto; background: var(--code-bg); padding: 8px; border-radius: 6px; margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  /* ── panels ── */
+  section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); min-width: 0; }
+  section.panel > h2 { margin: 0; font-size: 12.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; min-height: 42px; }
+  section.panel > h2 .count { color: var(--text); font-variant-numeric: tabular-nums; }
+  section.panel > h2 .count.bad { color: var(--err); }
+  section.panel > h2 .note { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 13px; }
+  section.panel.quiet > h2 { border-bottom: 0; }
+  section.panel.quiet > .body { display: none; }
+  .failure { padding: 14px; border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; }
+  .failure:first-child { border-top: 0; }
+  .failure .title { font-weight: 600; overflow-wrap: anywhere; }
+  .failure .loc { color: var(--err); }
+  .sub { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+  .failure pre { background: var(--code-bg); padding: 8px 10px; border-radius: 6px; overflow: auto; max-height: 280px; margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .failure pre.msg { color: var(--err); }
+  .failure .shots { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  .failure .shots img { width: 240px; max-width: 32vw; border-radius: 6px; border: 1px solid var(--line); cursor: zoom-in; background: #fff; }
+  .failure .links { margin-top: 8px; display: grid; gap: 2px; }
+  a { color: var(--phase); }
+  .berr { border-top: 1px solid var(--line); padding: 10px 14px; }
+  .berr:first-child { border-top: 0; }
+  .berr pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--err); max-height: 220px; overflow: auto; }
+  .backend { max-height: 420px; overflow: auto; }
+  @media (max-width: 900px) { .failure { grid-template-columns: minmax(0, 1fr); } .failure .shots { align-items: flex-start; } .failure .shots img { max-width: 100%; } }
+
+  /* ── the feed, newest first ── */
+  .feedwrap { position: relative; }
+  .feed { max-height: 460px; overflow: auto; padding: 4px 0; overflow-anchor: none; }
+  .row { display: grid; grid-template-columns: max-content max-content 1.1em minmax(0, 1fr); column-gap: 8px; align-items: baseline; padding: 4px 14px; border-top: 1px solid transparent; }
+  .row + .row { border-top-color: var(--code-bg); }
+  .single .row { grid-template-columns: max-content 1.1em minmax(0, 1fr); }
+  .single .row .tag { display: none; }
+  .row .tm { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .row .tag { font-size: 11.5px; font-weight: 600; color: var(--muted); background: var(--chip); border-radius: 4px; padding: 0 5px; min-width: 2.4em; text-align: center; font-variant-numeric: tabular-nums; }
+  .row .ic { text-align: center; font-weight: 700; }
+  .row .tx { overflow-wrap: anywhere; min-width: 0; }
+  .row .where { color: var(--muted); margin-left: 4px; }
+  .row .where .loc { overflow-wrap: anywhere; }
+  .row .where .dur { white-space: nowrap; }
+  .row.k-ok .ic { color: var(--ok); }
+  .row.k-skip .ic, .row.k-skip .tx { color: var(--muted); }
+  .row.k-phase .ic, .row.k-phase .tx { color: var(--phase); }
+  .row.k-phase .tx { font-size: 13px; }
+  .row.k-info .tx { color: var(--muted); }
+  .row.k-warn .ic, .row.k-warn .tx { color: var(--warn); }
+  .row.k-error { background: var(--err-bg); }
+  .row.k-error .ic, .row.k-error .tx { color: var(--err); }
+  .row.k-error .where { color: var(--err); }
+  .row.k-error.test .tx .ttl { font-weight: 600; }
+  .row.end .tx { font-weight: 600; }
+  /* The whole record is in the Backend errors panel; the feed only points at it. */
+  .row.backend .tx { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .feed .nothing { color: var(--muted); padding: 10px 14px; }
+  .resume { position: absolute; left: 50%; transform: translateX(-50%); top: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+  button, select { font: inherit; font-size: 12.5px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+  h2 label { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 12.5px; }
+
+  dialog { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 96vh; }
+  dialog::backdrop { background: rgba(0,0,0,.75); }
+  dialog img { max-width: 96vw; max-height: 92vh; display: block; border-radius: 6px; background: #fff; }
+  dialog p { color: #fff; margin: 6px 0 0; font-size: 12.5px; }
+
+  @media (max-width: 600px) {
+    header { padding: 8px 16px 0; }
+    .top { gap: 4px 10px; }
+    .top .pill { margin-left: auto; }
+    .stats { flex-basis: 100%; font-size: 13px; }
+    .stats > div { margin-left: -14px; }
+    .stats > div > span::before { width: 14px; }
+    header .bar { margin: 6px auto 8px; }
+    main { padding: 12px 12px 32px; gap: 12px; }
+    .cards { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .row { column-gap: 6px; padding: 5px 12px; }
+    .row .tm { font-size: 11.5px; }
+    .row .where { display: block; margin-left: 0; font-size: 11.5px; }
+    section.panel > h2 { white-space: nowrap; }
+    section.panel > h2 .note.wide { display: none; }
+    .feed { max-height: 70vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div class="ident">
+      <h1>E2E live</h1>
+      <span id="conn" class="conn"><span class="dot"></span><span id="conn-text">connecting…</span></span>
+    </div>
+    <span id="state" class="pill">waiting</span>
+    <div class="stats"><div>
+      <span><b id="s-done">0</b> of <b id="s-total">?</b> tests</span>
+      <span><b id="s-pass">0</b> passed</span>
+      <span id="s-fail-w"><b id="s-fail">0</b> failed</span>
+      <span id="s-skip-w" hidden><b id="s-skip">0</b> skipped</span>
+      <span><b id="s-elapsed">–</b> elapsed</span>
+      <span id="s-eta">estimating…</span>
+      <span id="s-build" hidden></span>
+    </div></div>
+  </div>
+  <div class="bar" id="bar"><span class="p"></span><span class="f"></span><span class="s"></span></div>
+</header>
+<main>
+  <div id="final" class="final" hidden></div>
+  <div class="cards" id="cards"></div>
+  <section class="panel quiet" id="p-fail">
+    <h2>Failures <span class="count" id="f-count" hidden></span><span class="note" id="f-note">No failures so far</span></h2>
+    <div class="body" id="failures"></div>
+  </section>
+  <section class="panel quiet" id="p-back">
+    <h2>Backend errors <span class="count" id="b-count" hidden></span><span class="note" id="b-note">No backend errors so far</span></h2>
+    <div class="body backend" id="backend"></div>
+  </section>
+  <section class="panel">
+    <h2>What happened <span class="note wide">newest first</span>
+      <label>Show <select id="filter"><option value="">all shards</option></select></label>
+    </h2>
+    <div class="feedwrap">
+      <div class="feed" id="feed" aria-live="off"></div>
+      <button class="resume" id="resume" type="button" hidden>↑ newer lines</button>
+    </div>
+  </section>
+</main>
+<dialog id="zoom"><img alt=""><p></p></dialog>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const span = (s) => {
+  if (s == null || !isFinite(s)) return "–";
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return h ? `${h}h${String(m).padStart(2, "0")}m` : `${m}m${String(r).padStart(2, "0")}s`;
+};
+// A time still to go, rounded as far as an estimate deserves.
+const left = (s) => {
+  if (s < 60) return "under a minute left";
+  const m = Math.round(s / 60);
+  return m < 90 ? `about ${m} min left` : `about ${Math.floor(m / 60)} h ${m % 60} min left`;
+};
+const clock = (t) => new Date(t).toLocaleTimeString([], { hour12: false });
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+let S = null;            // the run, as the server last described it
+let skew = 0;            // server clock − this clock
+let online = false;
+const cards = new Map(); // unit id → its card's elements
+let filter = "";
+let follow = true;       // the feed is at its top (the newest line)
+let unseen = 0;
+
+// ── the stream ─────────────────────────────────────────────────────────────
+function connect() {
+  const es = new EventSource("/events");
+  es.addEventListener("snapshot", (e) => {
+    S = JSON.parse(e.data);
+    skew = S.now - Date.now();
+    online = true;
+    rebuild();
+  });
+  es.onmessage = (e) => {
+    if (!S) return;
+    for (const op of JSON.parse(e.data).ops) apply(op);
+    render();
+  };
+  es.onerror = () => { online = false; render(); };
+}
+
+function apply([kind, a, b]) {
+  switch (kind) {
+    case "addUnit": S.units[a.id] = a; S.order.push(a.id); S.raw[a.id] = []; addCard(a.id); addFilter(a); break;
+    case "unit": Object.assign(S.units[a], b); break;
+    case "run": Object.assign(S, a); break;
+    case "feed": S.feed.push(a); prependFeed(a); break;
+    case "failure": S.failures.push(a); addFailure(a); break;
+    case "backend": S.backend.push(a); addBackend(a); break;
+    case "raw": { const r = S.raw[a]; r.push(...b); if (r.length > 800) r.splice(0, r.length - 800); rawDirty.add(a); break; }
+  }
+}
+
+// ── building the page ──────────────────────────────────────────────────────
+function rebuild() {
+  $("cards").textContent = "";
+  cards.clear();
+  const sel = $("filter");
+  sel.length = 1;
+  for (const id of S.order) { addCard(id); addFilter(S.units[id]); rawDirty.add(id); }
+  // The options were rebuilt: show the shard still filtered on, or drop the
+  // filter when this run has no such shard.
+  if (filter && !S.units[filter]) filter = "";
+  sel.value = filter;
+  $("failures").textContent = "";
+  setPanel("p-fail", "f-count", "f-note", 0, "No failures so far");
+  for (const f of S.failures) addFailure(f);
+  $("backend").textContent = "";
+  setPanel("p-back", "b-count", "b-note", 0, "No backend errors so far");
+  for (const b of S.backend) addBackend(b);
+  redrawFeed();
+  render();
+}
+
+function addFilter(u) {
+  const o = el("option", "", u.label);
+  o.value = u.id;
+  $("filter").append(o);
+}
+
+function addCard(id) {
+  const c = {};
+  c.root = el("div", "card");
+  const head = el("div", "head");
+  c.label = el("b"); c.slot = el("span", "slot"); c.verdict = el("span", "pill");
+  head.append(c.label, c.slot, c.verdict);
+  c.bar = el("div", "bar mini");
+  c.bar.innerHTML = '<span class="p"></span><span class="f"></span><span class="s"></span>';
+  c.meta = el("div", "meta");
+  c.count = el("span"); c.time = el("span", "time");
+  c.meta.append(c.count, c.time);
+  c.current = el("div", "current");
+  c.frame = el("div", "frame");
+  c.none = el("div", "none", "Waiting for the browser…");
+  c.age = el("span", "age");
+  c.age.hidden = true;
+  c.frame.append(c.none, c.age);
+  c.frame.onclick = () => { const u = S.units[id]; if (u.frameAt) zoom(`/frame/${encodeURIComponent(id)}?t=${u.frameAt}`, `${u.label}: the browser at ${clock(u.frameAt)}`); };
+  c.img = null;
+  c.raw = el("details", "raw");
+  c.raw.append(el("summary", "", "raw log"));
+  c.pre = el("pre");
+  c.raw.append(c.pre);
+  c.raw.ontoggle = () => { if (c.raw.open) { rawDirty.add(id); render(); } };
+  c.root.append(head, c.bar, c.meta, c.current, c.frame, c.raw);
+  $("cards").append(c.root);
+  cards.set(id, c);
+}
+
+function setBar(bar, p, f, s, total) {
+  const t = Math.max(total || 0, p + f + s, 1);
+  const [a, b, d] = bar.children;
+  a.style.width = `${(100 * p) / t}%`; b.style.width = `${(100 * f) / t}%`; d.style.width = `${(100 * s) / t}%`;
+}
+
+const testsOver = (u) => Boolean(u.result || u.pwStatus || u.testsEnd);
+
+/** A unit's state in a word or two, for its pill: [class, text]. */
+function unitVerdict(u) {
+  if (u.result) {
+    const bad = u.result.pw !== 0 || u.result.or !== 0;
+    const why = bad ? [u.result.pw !== 0 ? "tests" : "", u.result.or !== 0 ? "oracles" : ""].filter(Boolean).join(" + ") + " failed" : "passed";
+    return [bad ? "fail" : "pass", why];
+  }
+  if (S.endedAt) {
+    if (S.mode === "single" && S.exit !== null) return [S.exit === 0 ? "pass" : "fail", S.exit === 0 ? "passed" : `failed · exit ${S.exit}`];
+    return [u.failed ? "fail" : "", "ended"];
+  }
+  if (u.failed) return ["fail", `${u.failed} failed`];
+  if (testsOver(u)) return ["running", "finishing"];
+  if (u.current || u.done) return ["running", "testing"];
+  return ["", "starting"];
+}
+
+// ── the ETA: observed pace, never the plan ─────────────────────────────────
+// The plan's per-shard seconds come from another machine's timings and run
+// about 2x short here; what a unit has done so far is the better guide.
+const PACE_AFTER = 3; // tests a unit finishes before its pace is trusted
+
+/** Seconds of tests a unit has left; 0 when its tests are over, null when unknown yet. */
+function unitLeft(u, now) {
+  if (testsOver(u) || S.endedAt) return 0;
+  const start = u.testsStart || u.firstTestAt;
+  if (!u.total || !start || u.done < PACE_AFTER) return null;
+  if (u.done >= u.total) return 0;
+  return Math.max(0, ((now - start) / 1000 / u.done) * (u.total - u.done));
+}
+
+function runLeft(now) {
+  if (!S.order.length) return null;
+  let worst = 0;
+  for (const id of S.order) {
+    const l = unitLeft(S.units[id], now);
+    if (l === null) return null;
+    worst = Math.max(worst, l);
+  }
+  return worst;
+}
+
+// ── rendering what changed ─────────────────────────────────────────────────
+const rawDirty = new Set();
+let queued = false;
+function render() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; draw(); });
+}
+
+function drawConn() {
+  const conn = $("conn");
+  let cls = "conn", text;
+  if (!S) text = online ? "connecting…" : "can't reach the live view";
+  else if (S.endedAt) text = online ? "run ended" : "run ended · view closed";
+  else if (online) { cls += " live"; text = "live"; }
+  else { cls += " down"; text = "reconnecting…"; }
+  if (!S && !online) cls += " down";
+  conn.className = cls;
+  $("conn-text").textContent = text;
+}
+
+function draw() {
+  drawConn();
+  if (!S) return;
+  const now = Date.now() + skew;
+  let p = 0, f = 0, s = 0, done = 0, total = 0, knownTotal = S.order.length > 0;
+  for (const id of S.order) {
+    const u = S.units[id];
+    p += u.passed; f += u.failed; s += u.skipped; done += u.done;
+    if (u.total == null) knownTotal = false; else total += u.total;
+    drawCard(id, u, now);
+  }
+  $("s-done").textContent = done; $("s-total").textContent = knownTotal ? total : "?";
+  $("s-pass").textContent = p; $("s-fail").textContent = f; $("s-skip").textContent = s;
+  $("s-fail-w").className = f ? "bad" : "";
+  $("s-skip-w").hidden = !s;
+  $("s-elapsed").textContent = span(((S.endedAt || now) - S.startedAt) / 1000);
+  if (S.endedAt) $("s-eta").hidden = true;
+  else { const l = runLeft(now); $("s-eta").textContent = l === null ? "estimating…" : left(l); }
+  const b = $("s-build");
+  b.hidden = !S.build || S.build.status === 0;
+  if (S.build) { b.textContent = S.build.status === null ? "building the frontend…" : "frontend build failed"; b.className = S.build.status ? "bad" : ""; }
+  setBar($("bar"), p, f, s, knownTotal ? total : done);
+  const st = $("state");
+  if (S.endedAt) {
+    const ok = S.exit === 0;
+    st.textContent = S.exit === null ? "ended" : ok ? "passed" : `failed · exit ${S.exit}`;
+    st.className = `pill ${S.exit === null ? (f ? "fail" : "") : ok ? "pass" : "fail"}`;
+    const fin = $("final");
+    fin.hidden = false;
+    fin.className = `final ${ok ? "pass" : "fail"}`;
+    const counts = `${p} passed, ${f} failed${s ? `, ${s} skipped` : ""}`;
+    fin.textContent = S.exit === null
+      ? `The run ended without an exit code (killed?) after ${span((S.endedAt - S.startedAt) / 1000)}: ${counts}.`
+      : `${ok ? "✓" : "✗"} The run ${ok ? "passed" : "failed"} (exit ${S.exit}) in ${span((S.endedAt - S.startedAt) / 1000)}: ${counts}.`;
+    document.title = `${ok ? "✓" : "✗"} E2E live`;
+  } else {
+    // The page may have reconnected to the next run: take down the last one's end.
+    $("final").hidden = true;
+    $("s-eta").hidden = false;
+    st.textContent = f ? `running · ${f} failed` : "running";
+    st.className = `pill ${f ? "fail" : "running"}`;
+    document.title = `${f ? "✗ " : ""}${done}/${knownTotal ? total : "?"} E2E live`;
+  }
+  for (const id of rawDirty) {
+    const c = cards.get(id);
+    if (c && c.raw.open) {
+      const atEnd = c.pre.scrollTop + c.pre.clientHeight >= c.pre.scrollHeight - 20;
+      c.pre.textContent = S.raw[id].join("\n");
+      if (atEnd) c.pre.scrollTop = c.pre.scrollHeight;
+    }
+  }
+  rawDirty.clear();
+}
+
+function setCount(c, u) {
+  const parts = [`${u.done} of ${u.total ?? "?"}`, `${u.passed} passed`];
+  c.count.textContent = "";
+  const add = (text, bad) => {
+    if (c.count.childNodes.length) c.count.append(" · ");
+    c.count.append(bad ? el("span", "bad", text) : text);
+  };
+  for (const t of parts) add(t, false);
+  add(`${u.failed} failed`, u.failed > 0);
+  if (u.skipped) add(`${u.skipped} skipped`, false);
+  if (u.backendErrors) add(plural(u.backendErrors, "backend error"), true);
+}
+
+function drawCard(id, u, now) {
+  const c = cards.get(id);
+  if (!c) return;
+  c.label.textContent = S.mode === "single" ? "E2E cycle" : u.label.replace(/^shard/, "Shard");
+  c.slot.textContent = u.slot ? `slot ${u.slot} · :${3100 + u.slot}` : "";
+  const [cls, text] = unitVerdict(u);
+  c.verdict.className = `pill ${cls}`;
+  c.verdict.textContent = text;
+  c.root.classList.toggle("fail", cls === "fail");
+  setBar(c.bar, u.passed, u.failed, u.skipped, u.total);
+  setCount(c, u);
+
+  const l = unitLeft(u, now);
+  const start = u.testsStart || u.firstTestAt;
+  let time = "";
+  if (testsOver(u) || S.endedAt) { if (u.testsStart && u.testsEnd) time = `tests took ${span((u.testsEnd - u.testsStart) / 1000)}`; }
+  else if (l !== null) time = left(l);
+  else if (start) time = "estimating…";
+  c.time.textContent = time;
+  c.time.title = u.planned ? `planned ${span(u.planned.seconds)} (from recorded timings)` : "";
+
+  c.current.textContent = "";
+  if (u.current) {
+    const t = el("div", "t", u.current.title);
+    t.title = u.current.title;
+    const w = el("div", "w mono");
+    w.append(el("span", "loc", `${u.current.file}:${u.current.line}`),
+      el("span", "", `· ${span((now - u.current.startedAt) / 1000)}${u.current.retry ? ` · retry ${u.current.retry}` : ""}`));
+    w.title = `${u.current.file}:${u.current.line}`;
+    c.current.append(t, w);
+  } else if (u.result || S.endedAt) {
+    c.current.append(el("div", "idle", u.result ? "Finished." : "The run is over."));
+  } else if (u.phase && u.phase !== "running tests" && u.phase !== "waiting") {
+    c.current.append(el("div", "ph", `${u.phase}…`));
+  } else {
+    c.current.append(el("div", "idle", u.done ? "Between tests…" : "Waiting for the first test…"));
+  }
+
+  if (u.frameAt && c.frameAt !== u.frameAt) {
+    c.frameAt = u.frameAt;
+    if (!c.img) {
+      c.img = el("img");
+      c.img.alt = `${u.label}: what its browser shows`;
+      c.none.hidden = true;
+      c.frame.classList.add("has");
+      c.frame.title = "Click to enlarge";
+      c.frame.insertBefore(c.img, c.age);
+    }
+    c.img.src = `/frame/${encodeURIComponent(id)}?t=${u.frameAt}`;
+  }
+  if (c.img) {
+    c.age.hidden = false;
+    c.age.textContent = u.result || S.endedAt ? `last frame · ${clock(u.frameAt)}` : `${span((now - u.frameAt) / 1000).replace(/^0m/, "")} ago`;
+  } else {
+    c.none.textContent = u.result || S.endedAt ? "No frame was captured" : u.current || u.done ? "No frame yet" : "Waiting for the browser…";
+  }
+}
+
+// ── the feed (newest first, so its top is always a whole line) ─────────────
+const feed = $("feed");
+const MARK = /^(▶|✓|✅|✗|✘|⚠|!|■|…)\s*/;
+const ICON = { "✅": "✓", "✗": "✘" };
+const LEVEL_ICON = { ok: "✓", error: "✘", warn: "!", phase: "▶", skip: "–", info: "·" };
+
+function feedLine(item) {
+  const d = el("div", "row");
+  d.append(el("span", "tm", clock(item.t)));
+  d.append(el("span", "tag", item.unit ? `#${item.unit}` : "run"));
+  const ic = el("span", "ic");
+  const tx = el("span", "tx");
+  let kind = item.level;
+  if (item.test) {
+    const t = item.test;
+    d.classList.add("test");
+    kind = t.status === "failed" ? "error" : t.status === "skipped" ? "skip" : "ok";
+    ic.textContent = t.status === "failed" ? "✘" : t.status === "skipped" ? "–" : "✓";
+    const where = el("span", "where mono");
+    where.append(el("span", "loc", `${t.file}:${t.line}`), " ",
+      el("span", "dur", `· ${(t.duration / 1000).toFixed(1)}s${t.retry ? ` · retry ${t.retry}` : ""}`));
+    tx.append(el("span", "ttl", t.title), " ", where);
+  } else {
+    const m = item.text.match(MARK);
+    const mark = m ? m[1] : "";
+    if (mark === "▶") kind = "phase";
+    if (mark === "■") d.classList.add("end");
+    ic.textContent = mark === "■" ? "■" : ICON[mark] ?? (mark && mark !== "…" ? mark : LEVEL_ICON[kind] ?? "·");
+    tx.textContent = m ? item.text.slice(m[0].length) : item.text;
+    if (/^backend:/.test(tx.textContent)) {
+      tx.textContent = tx.textContent.replace(/^backend:\s*/, "backend · ");
+      tx.title = tx.textContent;
+      d.classList.add("backend");
+    }
+  }
+  d.classList.add(`k-${kind}`);
+  d.append(ic, tx);
+  return d;
+}
+const shown = (item) => !filter || item.unit === filter || item.unit === null;
+
+function prependFeed(item) {
+  if (!shown(item)) return;
+  feed.querySelector(".nothing")?.remove();
+  const before = feed.scrollHeight;
+  feed.prepend(feedLine(item));
+  while (feed.childElementCount > 1500) feed.lastElementChild.remove();
+  if (follow) feed.scrollTop = 0;
+  else {
+    // Keep what is being read where it is, and say that newer lines wait above.
+    feed.scrollTop += feed.scrollHeight - before;
+    unseen += 1;
+    $("resume").hidden = false;
+    $("resume").textContent = `↑ ${plural(unseen, "newer line")}`;
+  }
+}
+function redrawFeed() {
+  feed.textContent = "";
+  feed.classList.toggle("single", S.mode === "single");
+  const items = S.feed.filter(shown).slice(-1500).reverse();
+  const frag = document.createDocumentFragment();
+  for (const item of items) frag.append(feedLine(item));
+  if (!items.length) frag.append(el("div", "nothing", "Nothing yet: the run's steps and each test's result land here."));
+  feed.append(frag);
+  follow = true; unseen = 0;
+  feed.scrollTop = 0;
+  $("resume").hidden = true;
+}
+feed.addEventListener("scroll", () => {
+  follow = feed.scrollTop < 20;
+  if (follow) { unseen = 0; $("resume").hidden = true; }
+});
+$("resume").onclick = () => { feed.scrollTop = 0; };
+$("filter").onchange = (e) => { filter = e.target.value; redrawFeed(); };
+
+// ── failures and backend errors ────────────────────────────────────────────
+function unitName(id) { return S.mode === "single" ? "" : `${S.units[id]?.label ?? `shard ${id}`} · `; }
+
+function setPanel(panel, count, note, n, emptyText) {
+  $(panel).classList.toggle("quiet", n === 0);
+  $(count).hidden = n === 0;
+  $(count).textContent = n;
+  $(count).classList.toggle("bad", n > 0);
+  $(note).textContent = n === 0 ? emptyText : "";
+  $(note).hidden = n > 0;
+}
+
+function addFailure(f) {
+  setPanel("p-fail", "f-count", "f-note", S.failures.length, "No failures so far");
+  const row = el("div", "failure");
+  const body = el("div");
+  body.append(el("div", "title", f.title));
+  const loc = el("div", "sub");
+  loc.append(document.createTextNode(`${unitName(f.unit)}${clock(f.t)} · `), el("span", "mono loc", `${f.file ?? "?"}:${f.line ?? "?"}`),
+    document.createTextNode(` · ${f.status}${f.duration ? ` after ${(f.duration / 1000).toFixed(1)}s` : ""}`));
+  body.append(loc);
+  for (const e of f.errors || []) {
+    if (e.file && (e.file !== f.file || e.line !== f.line)) body.append(el("div", "sub mono", `at ${e.file}:${e.line}${e.column ? `:${e.column}` : ""}`));
+    body.append(el("pre", "msg", e.message));
+    if (e.snippet) body.append(el("pre", "", e.snippet));
+  }
+  const links = el("div", "sub links");
+  if ((f.videos || []).length) {
+    const v = el("div");
+    for (const x of f.videos) { const a = el("a", "", `▶ ${x.name}`); a.href = x.url; a.target = "_blank"; v.append(a, " "); }
+    links.append(v);
+  }
+  if (f.trace) links.append(el("div", "mono", `trace: npx playwright show-trace ${f.trace}`));
+  if (links.childNodes.length) body.append(links);
+  const shots = el("div", "shots");
+  for (const sh of f.screenshots || []) {
+    const img = el("img");
+    img.src = sh.url; img.alt = `${sh.name}: ${f.title}`; img.loading = "lazy";
+    img.onclick = () => zoom(sh.url, `${f.title} · ${sh.name}`);
+    // A later Playwright run in the same output directory clears it.
+    img.onerror = () => img.replaceWith(el("div", "sub", `${sh.name}: no longer on disk`));
+    shots.append(img);
+  }
+  row.append(body);
+  if (shots.childNodes.length) row.append(shots);
+  $("failures").prepend(row);
+}
+
+function addBackend(b) {
+  setPanel("p-back", "b-count", "b-note", S.backend.length, "No backend errors so far");
+  const row = el("div", "berr");
+  row.append(el("div", "sub", `${unitName(b.unit)}${clock(b.t)}${b.test ? ` · during ${b.test}` : " · between tests"}`));
+  row.append(el("pre", "", b.lines.join("\n")));
+  $("backend").prepend(row);
+}
+
+// ── zoom ───────────────────────────────────────────────────────────────────
+function zoom(src, caption) {
+  const d = $("zoom");
+  d.querySelector("img").src = src;
+  d.querySelector("p").textContent = caption;
+  d.showModal();
+}
+$("zoom").onclick = () => $("zoom").close();
+
+setInterval(render, 1000); // the clocks tick; nothing is fetched
+connect();
+</script>
+</body>
+</html>
