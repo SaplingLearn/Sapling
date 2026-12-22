@@ -275,8 +275,8 @@ function placeCaret(node: Node, start: number, end = start) {
   act(() => { document.dispatchEvent(new Event("selectionchange")); });
 }
 
-describe("Notes: paragraph style needs a selection", () => {
-  it("leaves the document alone with a collapsed caret, and says so", async () => {
+describe("Notes: a paragraph style applies to a selection or an empty line", () => {
+  it("leaves the document alone with a collapsed caret in text, and says so", async () => {
     renderNotes();
     const editor = await screen.findByTestId("notes-editor");
     await waitFor(() => expect(editor.innerHTML).toContain("Overview"));
@@ -287,10 +287,10 @@ describe("Notes: paragraph style needs a selection", () => {
 
     const trigger = screen.getByTestId("notes-style-trigger");
     await waitFor(() => expect(trigger).toHaveAttribute("aria-disabled", "true"));
-    expect(trigger.title).toBe("Select text to change its style");
+    expect(trigger.title).toBe("Select text, or place the caret on an empty line, to change its style");
 
-    // Nothing highlighted: the menu does not even open, so there is no item
-    // to silently fail on.
+    // Nothing highlighted and the line already has text: the menu does not
+    // even open, so there is no item to silently fail on.
     fireEvent.mouseDown(trigger);
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(execSpy).not.toHaveBeenCalled();
@@ -332,6 +332,63 @@ describe("Notes: paragraph style needs a selection", () => {
 
     placeCaret(p, 4); // click elsewhere collapses it
     await waitFor(() => expect(trigger).toHaveAttribute("aria-disabled", "true"));
+  });
+
+  /**
+   * The owner's second requirement: picking a style with the caret resting
+   * on an EMPTY line should still work, so what gets typed next comes out
+   * in that style. An empty paragraph in a contenteditable is `<p><br></p>`,
+   * not `<p></p>` (the browser inserts the `<br>` so the line has somewhere
+   * to put a cursor), so the test builds exactly that rather than an
+   * element with no children at all.
+   */
+  it("applies a style with the caret on an empty line", async () => {
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    await waitFor(() => expect(editor.innerHTML).toContain("Overview"));
+    const execSpy = spyOnExecCommand();
+
+    const emptyP = document.createElement("p");
+    emptyP.appendChild(document.createElement("br"));
+    editor.appendChild(emptyP);
+    placeCaret(emptyP, 0); // the caret on the empty line, before its <br>
+
+    const trigger = screen.getByTestId("notes-style-trigger");
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-disabled", "false"));
+    expect(trigger.title).toBe("Text style");
+
+    fireEvent.mouseDown(trigger);
+    const h1 = await screen.findByRole("option", { name: "Heading 1" });
+    fireEvent.mouseDown(h1);
+
+    expect(execSpy).toHaveBeenCalledWith("formatBlock", false, "<h1>");
+  });
+
+  it("goes inert once the empty line gets text, and live again once it's cleared", async () => {
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    await waitFor(() => expect(editor.innerHTML).toContain("Overview"));
+
+    const emptyP = document.createElement("p");
+    const br = document.createElement("br");
+    emptyP.appendChild(br);
+    editor.appendChild(emptyP);
+    placeCaret(emptyP, 0);
+
+    const trigger = screen.getByTestId("notes-style-trigger");
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-disabled", "false"));
+
+    // Typing replaces the <br> with text, same as a real keystroke would in
+    // a browser; the caret stays collapsed, now inside text.
+    const text = document.createTextNode("H");
+    emptyP.replaceChild(text, br);
+    placeCaret(text, 1);
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-disabled", "true"));
+
+    // Clearing the line (back to just a <br>) brings it back.
+    emptyP.replaceChild(document.createElement("br"), text);
+    placeCaret(emptyP, 0);
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-disabled", "false"));
   });
 });
 

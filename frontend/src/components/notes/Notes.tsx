@@ -448,7 +448,7 @@ export function Notes({ documentId }: { documentId: string }) {
                 <div className="max-w-260 my-0 mx-auto flex justify-center">
                   <NotesToolbar
                     formats={editor.formats}
-                    hasSelection={editor.hasSelection}
+                    canApplyStyle={editor.canApplyStyle}
                     clovOpen={clovOpen}
                     barRef={barRef}
                   menu={menus.toolbar}

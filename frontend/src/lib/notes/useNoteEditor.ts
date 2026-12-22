@@ -16,19 +16,26 @@ import { NO_FORMATS, readFormats, type Formats } from "@/components/notes/toolba
 
 export interface NoteEditor {
   formats: Formats;
-  /** Whether the last selection inside the editor was a highlighted range
-   *  rather than a collapsed caret. Recomputed on every `selectionchange`,
-   *  same as `formats`, so the toolbar can follow it live. */
-  hasSelection: boolean;
+  /**
+   * Whether a style pick would apply right now: either the last selection
+   * inside the editor was a highlighted range, or the caret sits in a block
+   * that has no text yet (see `formatBlock`). Recomputed on every
+   * `selectionchange`, same as `formats`, so the toolbar can follow it live.
+   */
+  canApplyStyle: boolean;
   /** Run a command, restoring the selection the toolbar stole first. */
   exec: (cmd: string, value?: string) => void;
   /**
-   * Apply a block style, but only to a highlighted selection. Picking a
-   * style with the caret merely resting in a line used to rewrite that
-   * whole line, which the owner does not want: nothing is highlighted,
-   * nothing should change (owner, 2026-12-22). It reads `lastRange`, the
-   * same saved range `exec` restores from, because a toolbar click can
-   * collapse or move the live selection before this runs.
+   * Apply a block style to a highlighted selection, or to the caret's own
+   * block when that block is EMPTY, so what the student types next comes
+   * out in that style. Picking a style with the caret resting in a line
+   * that already has text used to rewrite that whole line, which the owner
+   * does not want: that case stays inert (owner, 2026-12-22, two
+   * requirements combined into one rule: highlighted text applies, an empty
+   * line applies so typing continues in the new style, text with a bare
+   * caret does not). It reads `lastRange`, the same saved range `exec`
+   * restores from, because a toolbar click can collapse or move the live
+   * selection before this runs.
    */
   formatBlock: (block: string) => void;
   /** Insert markup at the caret, replacing an empty paragraph if that is where we are. */
@@ -54,10 +61,29 @@ export interface NoteEditorInput {
   readOnly: boolean;
 }
 
+/**
+ * The top-level block (a direct child of the editor: `<p>`, `<h1>`, ...)
+ * that holds `node`, or null if `node` is not inside one.
+ */
+function blockFor(ed: HTMLElement, node: Node | null): HTMLElement | null {
+  let anchor: Node | null = node;
+  while (anchor && anchor.parentNode !== ed) anchor = anchor.parentNode;
+  return anchor as HTMLElement | null;
+}
+
+/**
+ * A block with no text content, including one that holds only a `<br>`:
+ * that is what an empty paragraph in a contenteditable actually looks like,
+ * and a `<br>` contributes nothing to `textContent`.
+ */
+function isEmptyBlock(block: HTMLElement | null): boolean {
+  return !!block && !block.textContent?.trim();
+}
+
 export function useNoteEditor(input: NoteEditorInput): NoteEditor {
   const { editorRef, onChange, afterInsert, readOnly } = input;
   const [formats, setFormats] = React.useState<Formats>(NO_FORMATS);
-  const [hasSelection, setHasSelection] = React.useState(false);
+  const [canApplyStyle, setCanApplyStyle] = React.useState(false);
   const lastRange = React.useRef<Range | null>(null);
   const changeRef = useLatest(onChange);
   const afterRef = useLatest(afterInsert);
@@ -67,8 +93,10 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
     const sel = window.getSelection();
     if (!ed || !sel || !sel.rangeCount) return;
     if (!ed.contains(sel.anchorNode)) return;
-    lastRange.current = sel.getRangeAt(0).cloneRange();
-    setHasSelection(!lastRange.current.collapsed);
+    const range = sel.getRangeAt(0).cloneRange();
+    lastRange.current = range;
+    const onEmptyBlock = range.collapsed && isEmptyBlock(blockFor(ed, range.startContainer));
+    setCanApplyStyle(!range.collapsed || onEmptyBlock);
     const next = readFormats();
     setFormats(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   }, [editorRef]);
@@ -108,10 +136,12 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
    */
   const formatBlock = React.useCallback((block: string) => {
     if (readOnly) return;
+    const ed = editorRef.current;
     const range = lastRange.current;
-    if (!range || range.collapsed) return;
-    exec("formatBlock", block);
-  }, [readOnly, exec]);
+    if (!ed || !range) return;
+    const onEmptyBlock = range.collapsed && isEmptyBlock(blockFor(ed, range.startContainer));
+    if (!range.collapsed || onEmptyBlock) exec("formatBlock", block);
+  }, [readOnly, editorRef, exec]);
 
   const selectedText = React.useCallback(() => {
     const sel = window.getSelection();
@@ -188,7 +218,7 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
   }, [readOnly, exec]);
 
   return {
-    formats, hasSelection, exec, formatBlock, insertHTML, insertCode, applyLink, removeLink,
+    formats, canApplyStyle, exec, formatBlock, insertHTML, insertCode, applyLink, removeLink,
     restore, selectedText, sync, lastRange,
   };
 }

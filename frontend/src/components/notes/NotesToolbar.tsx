@@ -28,10 +28,12 @@ export type ToolbarMenu = "style" | "insert" | null;
 
 export interface NotesToolbarProps {
   formats: Formats;
-  /** Whether the current selection is a highlighted range. The style
-   *  control only acts on one of these (see `setBlockStyle`), so this is
-   *  also what the control renders inert against. */
-  hasSelection: boolean;
+  /** Whether a style pick would apply right now: the current selection is
+   *  a highlighted range, or the caret sits in a block with no text yet
+   *  (see `setBlockStyle`/`formatBlock`). This is also what the control
+   *  renders inert against otherwise, i.e. a collapsed caret in a block
+   *  that already has text. */
+  canApplyStyle: boolean;
   /** Clov's panel is open, so the column — and the bar across it — is
    *  440px narrower. It changes the bar's metrics, never its contents. */
   clovOpen: boolean;
@@ -103,7 +105,7 @@ function useNarrowWindow(): boolean {
 
 export function NotesToolbar(props: NotesToolbarProps) {
   const {
-    formats, hasSelection, clovOpen, barRef, menu, onMenu, menuClosing,
+    formats, canApplyStyle, clovOpen, barRef, menu, onMenu, menuClosing,
     exec, insertHTML,
     insertCode, insertLink, insertEquation, insertBlock, insertGraph, setBlockStyle,
   } = props;
@@ -168,20 +170,23 @@ export function NotesToolbar(props: NotesToolbarProps) {
 
         <div className="relative">
           <button
-            className={cn("sapHoverWarmer", "flex items-center gap-2.5 pt-0 pr-2.5 pb-0 pl-3 [transition:min-width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms] border-0 rounded-[9px] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-medium", menu === "style" ? "[background:#F0ECE3]" : "[background:transparent]", hasSelection ? "text-ink-800 cursor-pointer" : "text-text-muted cursor-default")}
+            className={cn("sapHoverWarmer", "flex items-center gap-2.5 pt-0 pr-2.5 pb-0 pl-3 [transition:min-width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms] border-0 rounded-[9px] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-medium", menu === "style" ? "[background:#F0ECE3]" : "[background:transparent]", canApplyStyle ? "text-ink-800 cursor-pointer" : "text-text-muted cursor-default")}
             onMouseDown={e => {
               e.preventDefault();
-              // A style only ever applies to a highlighted selection (see
-              // `setBlockStyle`/`formatBlock`), so with nothing highlighted
-              // there is nothing the menu could do: it stays closed rather
-              // than opening on a list of choices that would all no-op.
-              if (!hasSelection) return;
+              // A style only ever applies to a highlighted selection or to
+              // an empty block (see `setBlockStyle`/`formatBlock`), so with
+              // neither there is nothing the menu could do: it stays closed
+              // rather than opening on a list of choices that would all
+              // no-op.
+              if (!canApplyStyle) return;
               onMenu(menu === "style" ? null : "style");
             }}
             aria-haspopup="listbox"
             aria-expanded={menu === "style"}
-            aria-disabled={!hasSelection}
-            title={hasSelection ? "Text style" : "Select text to change its style"}
+            aria-disabled={!canApplyStyle}
+            title={canApplyStyle
+              ? "Text style"
+              : "Select text, or place the caret on an empty line, to change its style"}
             data-testid="notes-style-trigger"
             style={{ minWidth: m.styleMinWidth, height: m.button }}
           >
