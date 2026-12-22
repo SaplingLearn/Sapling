@@ -177,6 +177,35 @@ copied transcript keeps its text and shows no pictures. The wipe deletes the
 objects before the rows (`account_wipe._delete_screenshot_files`), because
 those rows are study data and go, unlike the avatar the wipe keeps.
 
+## The one saving left: caching the images inside a turn
+
+Nothing caches an image block today, and the reason is worth writing down
+because it looks like an oversight and is not.
+
+The loop tutor slots are in `_ANTHROPIC_CACHED_PREFIX_TASKS`, which writes one
+breakpoint at the end of the STATIC SYSTEM PREFIX (tool definitions plus system
+prompt, ~2,000 tokens). The images are in the user prompt, after that
+breakpoint, so they are never part of a cached prefix. A `CachePoint` after the
+image blocks would not help either: Anthropic matches a cached prefix from the
+very beginning of the request — tools, then system, then messages — and
+`_tools_until_first_round` (`agents/loop_tutor.py`) declares no tools on the
+request after a tool round. The prefix ahead of the images therefore CHANGES
+between request 1 and request 2, so an entry written on request 1 could never
+be read on request 2. It would be a 1.25x write bought for nothing.
+
+The same fact bounds what the existing prefix breakpoint buys: it is read by
+later RUNS (every turn, every student, inside the TTL), not by the later
+requests of the same run.
+
+`_tools_until_first_round` exists for a Gemini finding — with tools still
+declared after a tool call, `gemini-2.5-flash-lite` answered empty and burnt
+the output retries (#646, HANDOFF-07). The loop has been on Claude since
+2026-11-19. If Claude does not need it, dropping it would let a turn's images
+read from cache at 0.1x on requests 2 to 4, which at the four-image cap is the
+largest single saving left in this feature. It would also change the tutor's
+run shape, so it is an eval question (A111), not a refactor: measured first,
+then decided.
+
 ## Forgetting one
 
 The upload is eager, which buys the student a thumbnail at once and keeps the
