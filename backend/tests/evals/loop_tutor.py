@@ -1261,6 +1261,17 @@ def _responses(messages: list) -> list:
     return [m for m in messages if isinstance(m, ModelResponse)]
 
 
+def _run_responses(result, messages: list) -> list:
+    """The model responses of ONE run, never its history's (#924):
+    `capture_run_messages` holds the `message_history` too, and a tutor row of it
+    would count as an attempt. `result` is None for a run that raised; its own
+    messages are then the ones pydantic-ai stamped with a run id, which a
+    case's history (`_history`) has none of."""
+    if result is not None:
+        return _responses(result.new_messages())
+    return _responses([m for m in messages if m.run_id is not None])
+
+
 def _attempts_and_calls(responses: list) -> tuple[list[str], list[ToolCall]]:
     from pydantic_ai.messages import TextPart, ToolCallPart
 
@@ -1299,14 +1310,14 @@ async def record_turn(slot: str, case_input: LoopInput, v2: bool = V2) -> LoopRe
         **tier_run_kwargs(_tier_of(slot), tool_choice=_tool_choice(phase)),
         **variant_run_args(v2),
     }
-    output, rescued = None, False
+    result, output, rescued = None, None, False
     with capture_run_messages() as messages:
         try:
             result = await loop_tutor_agent.run(assembled, **run_kwargs)
             output = result.output
         except UnexpectedModelBehavior:
             pass
-    responses = _responses(list(messages))
+    responses = _run_responses(result, list(messages))
     if output is None:
         rescued = True
         plan = continuation_plan(

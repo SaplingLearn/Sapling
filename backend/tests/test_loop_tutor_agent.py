@@ -500,6 +500,35 @@ def test_loop_eval_replay_refuses_a_stale_recording():
         mod.check_fresh(good, "loop_tutor", case.inputs)
 
 
+@pytest.mark.parametrize("bad, retries, rescued", [(0, 0, False), (1, 1, False), (3, 3, True)])
+def test_record_turn_counts_only_the_runs_own_attempts(bad, retries, rescued):
+    """#924: the case's history holds a tutor row, which is no attempt of this
+    run: a first-attempt turn records 0 retries, one bad turn 1, and a run the
+    tool-less continuation rescued its three failed attempts."""
+    import asyncio
+    import json
+
+    from pydantic_ai.messages import ModelResponse, TextPart
+    from pydantic_ai.models.function import FunctionModel
+
+    mod = _loop_eval_module()
+    case = next(c for c in mod.FLAG_CASES if c.name == "teach_acknowledges_self_explanation")
+    assert [role for role, _ in case.metadata["history"]] == ["assistant", "user"]
+    sent: list[int] = []
+
+    def fn(messages, info):
+        sent.append(len(messages))
+        body = _BAD_TURN if len(sent) <= bad else _GOOD_TURN
+        return ModelResponse(parts=[TextPart(content=json.dumps(body))])
+
+    with mod.loop_tutor_agent.override(model=FunctionModel(fn)):
+        rec = asyncio.run(mod.record_turn("loop_tutor_deep", case.inputs))
+    assert sent[0] > 1, "the history reached the model"
+    assert (rec.retries, rec.rescued) == (retries, rescued)
+    assert rec.requests == len(rec.attempts) == len(sent) == bad + 1
+    assert rec.output == _GOOD_TURN
+
+
 LOOP_TIER_PASS_SCORE = 1.0  # spec §10, A15: a tier routes only when it passes every served gate
 
 
