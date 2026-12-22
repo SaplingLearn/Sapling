@@ -8,7 +8,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 from pydantic_ai.messages import ModelRequest, ToolReturnPart
-from pydantic_ai.usage import RunUsage
+from pydantic_ai.usage import RunUsage, UsageLimits
 from agents import CONTINUATION_LIMITS
 from agents.usage import UnfinishedRun, record_agent_usage
 from services.tutor import _CONTINUATION_NUDGE, _CONTINUATION_RUN_KEYS
@@ -67,13 +67,30 @@ class ContinuationPlan:
     feature: str
 
 
-def continuation_plan(*, assembled, run_kwargs: dict, messages: list) -> ContinuationPlan:
+def _continuation_limits(image_tokens: int) -> UsageLimits:
+    """CONTINUATION_LIMITS with room for the images the rescue resends."""
+    if image_tokens <= 0:
+        return CONTINUATION_LIMITS
+    return UsageLimits(
+        request_limit=CONTINUATION_LIMITS.request_limit,
+        tool_calls_limit=CONTINUATION_LIMITS.tool_calls_limit,
+        total_tokens_limit=(
+            CONTINUATION_LIMITS.total_tokens_limit
+            + image_tokens * CONTINUATION_LIMITS.request_limit
+        ),
+    )
+
+
+def continuation_plan(
+    *, assembled, run_kwargs: dict, messages: list, image_tokens: int = 0,
+) -> ContinuationPlan:
     """The #646 continuation of a loop run that ended without a structured turn,
     as data (the route runs it; tests/evals/loop_tutor.py replays through it).
     It continues from the failed run's last tool results with the nudge under
     CONTINUATION_LIMITS, or — no tool ran — re-runs the turn itself under the
     turn's own limits. Same slot, same settings, minus `tool_choice` (no tools,
-    so a tool_config would have nothing to choose)."""
+    so a tool_config would have nothing to choose). `image_tokens` is what the
+    turn's screenshots cost per request, which both ceilings make room for."""
     carried = {
         k: run_kwargs[k]
         for k in (*_CONTINUATION_RUN_KEYS, *_VARIANT_RUN_KEYS)
@@ -88,7 +105,11 @@ def continuation_plan(*, assembled, run_kwargs: dict, messages: list) -> Continu
         carried["usage_limits"] = run_kwargs.get("usage_limits")
         return ContinuationPlan(prompt=assembled, run_kwargs=carried, feature="loop_tutor")
     carried["message_history"] = history
-    carried["usage_limits"] = CONTINUATION_LIMITS
+    # The failed run's messages carry this turn's image blocks, and the
+    # continuation resends them on each of its own requests, so its ceiling
+    # needs the same room the turn's did (`agents.loop_limits_for_images`).
+    # `image_tokens` of 0 — the usual turn — is CONTINUATION_LIMITS itself.
+    carried["usage_limits"] = _continuation_limits(image_tokens)
     return ContinuationPlan(
         prompt=_CONTINUATION_NUDGE, run_kwargs=carried, feature="loop_tutor_continuation"
     )
@@ -129,7 +150,8 @@ async def _loop_continuation_text(turn, messages: list) -> str | None:
         # `turn.prompt`, not `turn.assembled`: a continuation with no tool
         # results re-runs the turn, and re-running it without the screenshots
         # would answer a different question than the student asked.
-        assembled=turn.prompt, run_kwargs=turn.run_kwargs, messages=messages
+        assembled=turn.prompt, run_kwargs=turn.run_kwargs, messages=messages,
+        image_tokens=turn.image_tokens,
     )
     try:
         await asyncio.to_thread(_count_tutor_call, turn.user_id)  # #117

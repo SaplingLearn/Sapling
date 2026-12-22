@@ -297,6 +297,8 @@ class _LoopTurn:
         )
         #: The turn's image content blocks, set when the turn is planned.
         self.image_parts: list = []
+        #: What `image_parts` costs on every request of the run (0 with none).
+        self.image_tokens: int = 0
         self._derive(verdict)
 
     def _derive(self, verdict: str | None) -> None:
@@ -832,6 +834,7 @@ class _LoopTurn:
             nonce=nonce,
             focus_block=plan_focus_block(self.focus[0]) if self.focus else None,
             extra_blocks=extra_blocks,
+            image_tokens=self.image_tokens,
             out=assembly,
         )
         self.retrieval_failed = assembly.get("retrieval") == "failed"
@@ -851,9 +854,15 @@ class _LoopTurn:
     def _attach_screenshots(self, extra_blocks: list[str]) -> list[dict]:
         """This turn's image content blocks (`image_parts`, which `prompt`
         puts BEFORE its text) and the trusted framing that goes with them,
-        appended to `extra_blocks`. Returns the activity trail's items."""
+        appended to `extra_blocks`. Returns the activity trail's items.
+
+        `image_tokens` goes to `_prepare_loop_run`, which raises the run's
+        token ceiling by it: the blocks are resent on every request of the
+        turn, so without the room four of them would exhaust a budget sized
+        for text (`agents.loop_limits_for_images`)."""
         shots = screenshot_parts(self.shots)
         self.image_parts = shots.parts
+        self.image_tokens = shots.tokens
         if shots.block:
             # The framing is text; the images themselves are attached to the
             # prompt, not written into it.

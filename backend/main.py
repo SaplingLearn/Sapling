@@ -247,7 +247,7 @@ async def _start(stack: AsyncExitStack) -> None:
         TUTOR_SCREENSHOT_BUCKET,
         public=False,
         file_size_limit=tutor_screenshots.MAX_UPLOAD_BYTES,
-        # Everything is re-encoded to PNG on the way in, but the list is the
+        # Everything is re-encoded to WebP on the way in, but the list is the
         # four an image block may be, so a later format change needs no
         # migration of the bucket's settings.
         allowed_mime_types=sorted(tutor_screenshots.MEDIA_TYPES),

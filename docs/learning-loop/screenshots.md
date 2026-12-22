@@ -29,7 +29,23 @@ screenshot is always sendable as it is:
 | Media types | `image/png`, `image/jpeg`, `image/webp`, `image/gif` | the four an image block may be |
 | Size | 5 MB on the wire | the per-image ceiling |
 | Long edge | scaled down to 1568 px | past this the API resizes anyway, so more only costs tokens |
-| Cost | ≈ `width × height / 750` tokens | ~1.6k at 1568 square — four of them is ~6k of one turn, which is why `ATTACHED_SCREENSHOTS_MAX` is 4, lower than the 5 for files |
+| Cost | ≈ `width × height / 750` tokens | ~3.3k at 1568 square — four of them is ~13k, which is why `ATTACHED_SCREENSHOTS_MAX` is 4, lower than the 5 for files |
+
+Those tokens are spent on EVERY request of the turn, not once. The prompt
+goes to a tool-using agent run (`LOOP_LIMITS`: up to four requests, three tool
+calls), each round trip resends the whole message list, and the loop tutor's
+prompt cache breaks at the end of its static system prefix
+(`_ANTHROPIC_CACHED_PREFIX_TASKS`) — before the user prompt the images live
+in. `UsageLimits.total_tokens_limit` is checked against the run's CUMULATIVE
+usage before each request, so a ceiling sized for text alone would be spent by
+the pictures: four at the cap reach ~19k on the first request and ~38k by the
+second, and the third would be refused. `agents.loop_limits_for_images` gives
+the images their own room, `request_limit` times over because that is how often
+they are sent, leaving the text budget exactly what it was. The #646 rescue
+resends them too and gets the same treatment
+(`services/loop/continuation.py::_continuation_limits`). This is a backstop,
+not a spend control — what a turn may cost is still bounded by the request and
+tool limits and by the student's AI budget.
 
 The stored bytes are re-encoded from the decoded pixels rather than passed
 through. That costs one decode and buys three things: the long edge comes

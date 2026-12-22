@@ -436,3 +436,132 @@ def test_the_function_mode_seam_answers_for_the_record_slot():
     assert "screenshot_note" in _providers._DEFAULTS
     assert _providers._FUNCTION_HANDLERS.get("screenshot_note") is not None
     assert e2e.E2E_SCREENSHOT_NOTE.startswith("[e2e-function-model]")
+
+
+# ── what the images cost the run's token ceiling ────────────────────────────
+#
+# An image block is not sent once. `_LoopTurn.prompt` goes to a TOOL-USING
+# agent run, and every tool round trip resends the whole message list, images
+# included, at the full input rate — `loop_tutor*` is cached by its static
+# system prefix only (`_ANTHROPIC_CACHED_PREFIX_TASKS`), which breaks BEFORE
+# the user prompt the images live in. `UsageLimits.total_tokens_limit` is
+# checked against the run's CUMULATIVE usage before each request, so a ceiling
+# sized for text alone is spent by the pictures instead of by the tutor.
+
+
+def test_an_image_costs_width_times_height_over_750():
+    """The API's own rule, rounded UP: this number is headroom, and a ceiling
+    one token short is the failure it exists to prevent."""
+    assert tutor_screenshots.image_tokens(1568, 1568) == 3279  # 3278.4
+    assert tutor_screenshots.image_tokens(1568, 900) == 1882  # 1881.6
+    assert tutor_screenshots.image_tokens(800, 621) == 663  # 662.4
+    assert tutor_screenshots.image_tokens(0, 0) == 0
+
+
+def test_a_turn_reports_what_its_images_cost_per_request(shots, monkeypatch):
+    _bucket(monkeypatch, lambda path: b"BYTES")
+    attached = tutor_screenshots.attached_screenshots("u1", ["s1", "s2"])
+    turn = tutor_screenshots.screenshot_parts(attached)
+    # 800x600 + 400x400, the two rows' stored dimensions
+    assert turn.tokens == tutor_screenshots.image_tokens(800, 600) + tutor_screenshots.image_tokens(400, 400)
+
+
+def test_a_screenshot_read_as_its_record_costs_no_image_tokens(shots, monkeypatch):
+    """It is text by then, measured with the rest of the turn's text."""
+    _bucket(monkeypatch, lambda path: None)
+    attached = tutor_screenshots.attached_screenshots("u1", ["s1"])
+    assert tutor_screenshots.screenshot_parts(attached).tokens == 0
+
+
+def test_a_turn_with_no_screenshots_runs_under_loop_limits_itself():
+    from agents import LOOP_LIMITS, loop_limits_for_images
+
+    assert loop_limits_for_images(0) is LOOP_LIMITS
+    assert loop_limits_for_images(-1) is LOOP_LIMITS
+
+
+def test_the_ceiling_makes_room_for_the_images_on_every_request():
+    """Four screenshots at the cap must not exhaust the turn's budget.
+
+    Without the headroom the run spends ~19k on its first request and ~38k by
+    its second, and `check_before_request` refuses the third — the student gets
+    the degraded turn for attaching the number of pictures the composer offers.
+    """
+    from agents import LOOP_LIMITS, loop_limits_for_images
+
+    four_at_the_cap = ATTACHED_SCREENSHOTS_MAX * tutor_screenshots.image_tokens(
+        tutor_screenshots.MAX_EDGE, tutor_screenshots.MAX_EDGE,
+    )
+    limits = loop_limits_for_images(four_at_the_cap)
+    # the text budget is untouched, and the request/tool bounds are the real
+    # cost control — this only stops the images from eating the text's room
+    assert limits.request_limit == LOOP_LIMITS.request_limit
+    assert limits.tool_calls_limit == LOOP_LIMITS.tool_calls_limit
+    spent_by_the_images = four_at_the_cap * LOOP_LIMITS.request_limit
+    assert limits.total_tokens_limit == LOOP_LIMITS.total_tokens_limit + spent_by_the_images
+    # every request the run is allowed still has the whole text budget left
+    assert limits.total_tokens_limit - spent_by_the_images == LOOP_LIMITS.total_tokens_limit
+
+
+def test_the_rescue_run_gets_the_same_room():
+    """The #646 continuation resends the turn's images too (its history is the
+    failed run's messages), under its own ceiling."""
+    from agents import CONTINUATION_LIMITS
+    from services.loop.continuation import _continuation_limits
+
+    assert _continuation_limits(0) is CONTINUATION_LIMITS
+    raised = _continuation_limits(3278)
+    assert raised.total_tokens_limit == (
+        CONTINUATION_LIMITS.total_tokens_limit + 3278 * CONTINUATION_LIMITS.request_limit
+    )
+    assert raised.tool_calls_limit == CONTINUATION_LIMITS.tool_calls_limit
+
+
+# ── the upload does not hold the event loop ─────────────────────────────────
+
+
+def test_normalising_an_upload_does_not_block_the_event_loop(monkeypatch):
+    """`normalise` is CPU-bound — a decode, a resize and the two WebP encodes
+    `_encode` compares, measured at 1-2 s for a screenshot at MAX_EDGE and
+    several seconds for a photograph. Run inline it would hold the loop for
+    that long, stalling every other request this worker is serving."""
+    import asyncio
+    import time
+
+    def slow_normalise(_bytes, _declared):
+        time.sleep(0.3)
+        return b"IMG", "image/webp", 10, 10
+
+    monkeypatch.setattr(tutor_screenshots, "normalise", slow_normalise)
+
+    async def no_note(*_a, **_kw):
+        return ""
+
+    async def store(*_a, **_kw):
+        return "u1/s.webp"
+
+    async def insert(_row):
+        return None
+
+    monkeypatch.setattr(tutor_screenshots, "_write_note", no_note)
+    monkeypatch.setattr(tutor_screenshots.storage_service, "upload_tutor_screenshot", store)
+    monkeypatch.setattr(tutor_screenshots, "_insert", insert)
+
+    async def run():
+        ticks = 0
+
+        async def ticking():
+            nonlocal ticks
+            while True:
+                await asyncio.sleep(0.01)
+                ticks += 1
+
+        ticker = asyncio.ensure_future(ticking())
+        try:
+            await tutor_screenshots.upload("u1", b"BYTES", "image/png")
+        finally:
+            ticker.cancel()
+        return ticks
+
+    # inline, the loop never gets a slice and this is 0
+    assert _sync(run()) > 1

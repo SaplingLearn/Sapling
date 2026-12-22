@@ -59,6 +59,7 @@ import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from math import ceil
 
 from fastapi import HTTPException
 from PIL import Image
@@ -91,8 +92,20 @@ MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 #: The long edge every stored screenshot is scaled down to. Past this an image
 #: is resized by the API anyway, so sending more only spends tokens: an image
-#: costs about `width * height / 750` tokens, which is ~1.6k at 1568 square.
+#: costs about `width * height / 750` tokens, which is ~3.3k at 1568 square.
 MAX_EDGE = 1568
+
+
+def image_tokens(width: int, height: int) -> int:
+    """What one image block costs in input tokens (the API's own rule).
+
+    Not an accounting detail: a turn's run resends every block it carries on
+    EACH of its requests, so this is also the headroom the run's token ceiling
+    has to hold (`agents.loop_limits_for_images`). At `MAX_EDGE` square it is
+    ~3.3k, and four of those are more than `LOOP_LIMITS`' whole text budget.
+    """
+    return ceil(max(0, width) * max(0, height) / 750)
+
 
 #: The refusal of a turn naming a screenshot that is not the student's own.
 NOT_FOUND = "Attached screenshot not found"
@@ -299,8 +312,16 @@ async def upload(user_id: str, file_bytes: bytes, declared_type: str | None) -> 
     first and its path is only committed by the row: a crash between the two
     leaves an orphan object, which the purge sweeps, rather than a row
     pointing at nothing.
+
+    `normalise` goes through a worker thread: it is CPU-bound (a decode, a
+    LANCZOS resize and the two WebP encodes `_encode` compares), measured at
+    1-2 s for a screenshot at `MAX_EDGE` and several seconds for a photograph.
+    Run inline it would hold the event loop for that long, stalling every other
+    request this worker is serving, not just this upload.
     """
-    image, media_type, width, height = normalise(file_bytes, declared_type)
+    image, media_type, width, height = await asyncio.to_thread(
+        normalise, file_bytes, declared_type,
+    )
     note = await _write_note(user_id, image, media_type)
     path = await storage_service.upload_tutor_screenshot(user_id, image, media_type)
     row = {
@@ -372,6 +393,10 @@ class ScreenshotTurn:
     block: str
     #: The activity trail's items: one `screenshot` per image the turn read.
     items: list[dict]
+    #: What `parts` costs in input tokens, on EVERY request of the turn's run
+    #: — the headroom `agents.loop_limits_for_images` adds to its ceiling. 0
+    #: when nothing could be read: a record is text like any other block.
+    tokens: int = 0
 
 
 def _record_block(shot: Screenshot, index: int, total: int) -> str:
@@ -392,7 +417,7 @@ def screenshot_parts(shots: Sequence[Screenshot]) -> ScreenshotTurn:
     a storage hiccup costs fidelity, not the turn.
     """
     if not shots:
-        return ScreenshotTurn(parts=[], block="", items=[])
+        return ScreenshotTurn(parts=[], block="", items=[], tokens=0)
     try:
         datas = [storage_service.read_tutor_screenshot_sync(s.storage_path) for s in shots]
     except Exception:  # noqa: BLE001 — the attachment never fails the turn
@@ -421,7 +446,15 @@ def screenshot_parts(shots: Sequence[Screenshot]) -> ScreenshotTurn:
         blocks.append(IMAGE_HEADER)
     if fallbacks:
         blocks.append(RECORD_HEADER + "\n\n" + "\n\n".join(fallbacks))
-    return ScreenshotTurn(parts=parts, block="\n\n".join(blocks), items=items)
+    return ScreenshotTurn(
+        parts=parts,
+        block="\n\n".join(blocks),
+        items=items,
+        tokens=sum(
+            image_tokens(shot.width, shot.height)
+            for shot, data in zip(shots, datas, strict=True) if data
+        ),
+    )
 
 
 # ── Memory: the records later turns read ────────────────────────────────────
