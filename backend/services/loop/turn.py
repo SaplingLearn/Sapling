@@ -3,8 +3,6 @@
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 import copy
 import logging
 import threading
@@ -52,14 +50,7 @@ from models import ChatBody
 from services.tutor import save_message_sync as save_message
 from services.tutor import _turn_message_id
 from services.tutor_sessions import get_pending
-from services.tutor_activity import TurnActivity, attached_row, context_rows, screenshots_row
-from services.tutor_attachments import AttachedDocument, attached_documents, attachment_context
-from services.tutor_screenshots import (
-    Screenshot,
-    attached_screenshots,
-    mark_used,
-    screenshot_parts,
-)
+from services.tutor_activity import TurnActivity, context_rows
 from services import events_service
 from services.agent_events import SaplingEvent
 from services.check_item_service import get_check_item
@@ -117,6 +108,7 @@ from services.loop.context import (
     _RETRIEVAL_FAILED_VALUE,
     _RETRIEVAL_KEY,
 )
+from services.loop.turn_carries import TurnCarries
 from services.loop.continuation import _requests_of, _template_feedback
 from services.loop.served import (
     _item_check_kwargs,
@@ -214,7 +206,7 @@ def _credit_for(entry: dict) -> dict:
     return {"credit": credit}
 
 
-class _LoopTurn:
+class _LoopTurn(TurnCarries):
     """One loop turn, shared by the JSON and streamed paths.
 
     Built BEFORE the budget is read (phase, band, ceiling); `plan(decision)`
@@ -237,25 +229,6 @@ class _LoopTurn:
     # Server text placed before the student's words (an [ACTION: ...] line,
     # the opener's cue, Sapling's note on an artifact the message asked for).
     instruction: str | None
-    # The Library files the student attached to this message (services/tutor_attachments.py);
-    # none on a turn that carries none (an action, an answer, the opener).
-    attached: tuple[AttachedDocument, ...] = ()
-    # The screenshots it carries, and what they cost. Class-level, beside
-    # `attached` and for its reason: the OPENER does not run `__init__`
-    # (see `activity` below) but does run `_plan`, which asks every turn
-    # for these. Without a default here an opener raised AttributeError
-    # inside `_attach_screenshots` and the route answered 502 — every
-    # model-opener path: quiz-ask, guide-ask, just-ask, the degraded-mode
-    # opener and the two-worker handoff. An opener carries no screenshots
-    # by construction: it is the first turn of a session, before any
-    # composer existed to attach one.
-    # Tuples, not lists: a mutable class-level default is shared by every
-    # instance that never rebinds it. These are only ever assigned, so a
-    # list would be safe today and a trap later.
-    shots: tuple[Screenshot, ...] = ()
-    image_parts: Sequence = ()
-    image_tokens: int = 0
-
     @property
     def activity(self) -> TurnActivity:
         """This turn's activity trail (services/tutor_activity.py), made on
@@ -302,18 +275,7 @@ class _LoopTurn:
         self.arm = _arm_for(body.user_id, request)
         self.offering_id, self.course_id = scope or _session_scope(body.session_id, body.user_id)
         self.state = state if state is not None else _load_loop_state(body.session_id)
-        # the Library files the student attached to this message: their own, or a 404
-        self.attached = tuple(attached_documents(body.user_id, getattr(body, "document_ids", None)))
-        # the screenshots the student attached to this message: their own, or a
-        # 404. The images ride THIS turn as content blocks; from the next turn
-        # on the session reads their records instead (services/tutor_screenshots.py).
-        self.shots: tuple[Screenshot, ...] = tuple(
-            attached_screenshots(body.user_id, getattr(body, "image_ids", None))
-        )
-        #: The turn's image content blocks, set when the turn is planned.
-        self.image_parts: list = []
-        #: What `image_parts` costs on every request of the run (0 with none).
-        self.image_tokens: int = 0
+        self.load_carried(body)  # files and screenshots: their own, or a 404
         self._derive(verdict)
 
     def _derive(self, verdict: str | None) -> None:
@@ -614,18 +576,6 @@ class _LoopTurn:
     def slot(self) -> str:
         return LOOP_TIER_SLOTS[self.tier]
 
-    @property
-    def prompt(self):
-        """What this turn sends as its user prompt.
-
-        The assembled text on its own, or — when the student attached
-        screenshots — a sequence with the image blocks FIRST and the text
-        last, which is the shape an image is sent in and the order it is read
-        best in. `assembled` stays the text alone: it is what the evals, the
-        continuation and the function-mode seam inspect.
-        """
-        return [*self.image_parts, self.assembled] if self.image_parts else self.assembled
-
     def budget_counters(self, *, include_current_run: bool = False) -> dict:
         tutor = int(self.state.get("tutor_requests") or 0)
         deep = int(self.state.get("deep_requests") or 0)
@@ -817,10 +767,7 @@ class _LoopTurn:
             context = context._replace(rag_k=0, source_chunks=LOOP_SOURCE_CHUNKS_MAX)
             context_item = self.pq_item
             extra_blocks.append(prequestion_answer_block(self.pq_item.reference_answer))
-        attached = attachment_context(self.user_id, self.attached, self.message)
-        if attached.block:
-            extra_blocks.append(attached.block)  # the student's attached files, as data
-        shot_items = self._attach_screenshots(extra_blocks)
+        self.attach_carried(self.message, extra_blocks)
         self.agent, self.assembled, self.run_kwargs, self.deps = _prepare_loop_run(
             user_id=self.user_id,
             session_id=self.session_id,
@@ -861,27 +808,7 @@ class _LoopTurn:
             mistake=self.confront_line is not None,
         ):
             self.activity.add(row)
-        self.activity.add(attached_row(attached.items))
-        self.activity.add(screenshots_row(shot_items))
         self.deps.loop_leak = self._leak_guard()  # N1: the validator's guard
-
-    def _attach_screenshots(self, extra_blocks: list[str]) -> list[dict]:
-        """This turn's image content blocks (`image_parts`, which `prompt`
-        puts BEFORE its text) and the trusted framing that goes with them,
-        appended to `extra_blocks`. Returns the activity trail's items.
-
-        `image_tokens` goes to `_prepare_loop_run`, which raises the run's
-        token ceiling by it: the blocks are resent on every request of the
-        turn, so without the room four of them would exhaust a budget sized
-        for text (`agents.loop_limits_for_images`)."""
-        shots = screenshot_parts(self.shots)
-        self.image_parts = shots.parts
-        self.image_tokens = shots.tokens
-        if shots.block:
-            # The framing is text; the images themselves are attached to the
-            # prompt, not written into it.
-            extra_blocks.append(shots.block)
-        return shots.items
 
     def _confront_line(self) -> str | None:
         """The confrontation line this turn may carry (PKG-10), or None. Not on
@@ -1225,8 +1152,7 @@ class _LoopTurn:
         if self.persist_user_row:
             save_message(self.session_id, "user", self.message, message_id=user_row_id,
                          document_ids=[d.id for d in self.attached] or None,
-                         image_ids=[s.id for s in self.shots] or None)
-            mark_used([s.id for s in self.shots])
+                         image_ids=self.mark_carried_sent())
         trail = self.activity.rows()  # what the tutor did, kept with its reply
         save_message(self.session_id, "assistant", reply, merged or None, message_id=reply_row_id,
                      activity=trail or None)

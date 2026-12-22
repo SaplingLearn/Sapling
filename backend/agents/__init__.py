@@ -164,12 +164,13 @@ def loop_limits_for_images(image_tokens: int) -> UsageLimits:
     """
     if image_tokens <= 0:
         return LOOP_LIMITS
+    # Both are Optional on UsageLimits: no ceiling stays no ceiling, and a
+    # run with no request cap still gets room for one request's images.
+    total, requests = LOOP_LIMITS.total_tokens_limit, LOOP_LIMITS.request_limit or 1
     return UsageLimits(
         request_limit=LOOP_LIMITS.request_limit,
         tool_calls_limit=LOOP_LIMITS.tool_calls_limit,
-        total_tokens_limit=(
-            LOOP_LIMITS.total_tokens_limit + image_tokens * LOOP_LIMITS.request_limit
-        ),
+        total_tokens_limit=None if total is None else total + image_tokens * requests,
     )
 
 # Learning loop PKG-09 (spec §3.4 tool-less shape, mirrors GRADER_LIMITS): the

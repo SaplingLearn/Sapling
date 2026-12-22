@@ -433,10 +433,21 @@ def _sync(coro):
 
 def test_the_function_mode_seam_answers_for_the_record_slot():
     """A request-path agent task needs a registered handler, or function mode
-    raises UnregisteredHandlerError (CLAUDE.md)."""
-    from agents import _providers, function_handlers_e2e as e2e
+    raises UnregisteredHandlerError (CLAUDE.md).
+
+    Imports the facade FRESH rather than reading whatever is registered now:
+    `_FUNCTION_HANDLERS` is process-wide and the seam's own tests clear it,
+    so reading it ambiently passes or fails on test ORDER. Registration is
+    what importing a handler module does, and that is the thing to assert.
+    """
+    import sys
+
+    from agents import _providers
 
     assert "screenshot_note" in _providers._DEFAULTS
+    sys.modules.pop("agents.function_handlers_e2e", None)
+    from agents import function_handlers_e2e as e2e
+
     assert _providers._FUNCTION_HANDLERS.get("screenshot_note") is not None
     assert e2e.E2E_SCREENSHOT_NOTE.startswith("[e2e-function-model]")
 

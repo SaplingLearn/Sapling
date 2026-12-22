@@ -71,13 +71,12 @@ def _continuation_limits(image_tokens: int) -> UsageLimits:
     """CONTINUATION_LIMITS with room for the images the rescue resends."""
     if image_tokens <= 0:
         return CONTINUATION_LIMITS
+    # Both Optional: no ceiling stays no ceiling (`agents.loop_limits_for_images`).
+    total, requests = CONTINUATION_LIMITS.total_tokens_limit, CONTINUATION_LIMITS.request_limit or 1
     return UsageLimits(
         request_limit=CONTINUATION_LIMITS.request_limit,
         tool_calls_limit=CONTINUATION_LIMITS.tool_calls_limit,
-        total_tokens_limit=(
-            CONTINUATION_LIMITS.total_tokens_limit
-            + image_tokens * CONTINUATION_LIMITS.request_limit
-        ),
+        total_tokens_limit=None if total is None else total + image_tokens * requests,
     )
 
 

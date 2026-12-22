@@ -10,39 +10,21 @@ from learning.evidence import StudentConfidence
 from learning.params import GRADER_ANSWER_MAX_CHARS
 
 
-# ── Request-body bounds ───────────────────────────────────────────────────────
-#
-# Every free-text field a client sends is bounded, so one request cannot carry
-# megabytes into an encrypted column, a prompt or a room transcript (a 422
-# before the handler runs). The limits are generous for real use; where the
-# frontend caps an input (`maxLength`), it uses the same number.
-
-#: Any identifier (user, session, course, room, message, document...). Real ids
-#: are UUIDs or `user_<google id>`; 256 is far past both.
-ID_MAX = 256
-#: One tutor chat / note chat message.
-CHAT_MESSAGE_MAX = 8000
-#: A tutor session's topic as sent on start (a concept or course name).
-TOPIC_MAX = 500
-#: A tutor session's name when the student renames it (the route's own 400).
-SESSION_NAME_MAX = 120
-#: Library files one tutor message carries (the composer's "+",
-#: services/tutor_attachments.py).
-ATTACHED_DOCUMENTS_MAX = 5
-#: Screenshots one tutor message may carry (services/tutor_screenshots.py).
-#: Lower than the file cap on purpose: each image costs about `w * h / 750`
-#: tokens — four at the stored 1568 px ceiling is already ~6k of one turn.
-ATTACHED_SCREENSHOTS_MAX = 4
-#: One study-room message.
-ROOM_MESSAGE_MAX = 4000
-#: A profile bio.
-BIO_MAX = 500
-#: Short labels: names, titles, locations, feedback topics.
-SHORT_TEXT_MAX = 200
-#: Feedback comments and issue-report descriptions.
-LONG_TEXT_MAX = 10_000
-#: A URL a client sends (screenshots, assets).
-URL_MAX = 2048
+# Request-body bounds: how much one request may carry (models/limits.py),
+# re-exported so `from models import CHAT_MESSAGE_MAX` still reads.
+from models.limits import (
+    ATTACHED_DOCUMENTS_MAX as ATTACHED_DOCUMENTS_MAX,
+    ATTACHED_SCREENSHOTS_MAX as ATTACHED_SCREENSHOTS_MAX,
+    BIO_MAX as BIO_MAX,
+    CHAT_MESSAGE_MAX as CHAT_MESSAGE_MAX,
+    ID_MAX as ID_MAX,
+    LONG_TEXT_MAX as LONG_TEXT_MAX,
+    ROOM_MESSAGE_MAX as ROOM_MESSAGE_MAX,
+    SESSION_NAME_MAX as SESSION_NAME_MAX,
+    SHORT_TEXT_MAX as SHORT_TEXT_MAX,
+    TOPIC_MAX as TOPIC_MAX,
+    URL_MAX as URL_MAX,
+)
 
 Id = Annotated[str, Field(max_length=ID_MAX)]
 ShortText = Annotated[str, Field(max_length=SHORT_TEXT_MAX)]
