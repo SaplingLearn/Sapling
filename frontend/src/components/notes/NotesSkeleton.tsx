@@ -5,7 +5,8 @@
  * will take, so nothing shifts when it arrives.
  *
  * It fades out at 720 ms while the content underneath runs its own entrance,
- * exactly as the Library's does.
+ * exactly as the Library's does. The route's loading.tsx passes `hold`: it has
+ * no content underneath yet, so there the skeleton stays until it is replaced.
  */
 import React from "react";
 
@@ -32,9 +33,9 @@ function Bar({
   );
 }
 
-export function NotesSkeleton({ clovOpen }: { clovOpen: boolean }) {
+export function NotesSkeleton({ clovOpen, hold = false }: { clovOpen: boolean; hold?: boolean }) {
   return (
-    <div aria-hidden="true" data-testid="notes-skeleton" className="absolute inset-0 z-40 bg-ink-0 flex flex-col pointer-events-none [animation:sapSkelOut_260ms_ease_720ms_both]">
+    <div aria-hidden="true" data-testid="notes-skeleton" className={cn("absolute inset-0 z-40 bg-ink-0 flex flex-col pointer-events-none", !hold && "[animation:sapSkelOut_260ms_ease_720ms_both]")}>
       <div className="h-19 shrink-0 flex items-center gap-4 pt-0 pr-7 pb-0 pl-8">
         <Bar width={96} height={32} radius={10} />
         <Bar width={300} height={20} radius={8} />
