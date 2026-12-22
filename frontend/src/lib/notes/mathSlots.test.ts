@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   backspaceAt, exitRight, fractionAt, insertTpl, makeFraction, matchClose,
-  matchOpen, nextBox, slotCtx, slotList, slotTex, toTex,
+  MATH_GROUPS, matchOpen, nextBox, slotCtx, slotList, slotTex, SYMBOL_LABEL,
+  toTex,
 } from "./mathSlots";
 
 describe("matchClose", () => {
@@ -285,3 +286,30 @@ function balanced(tex: string): boolean {
   }
   return depth === 0 && !/\\[a-zA-Z]*$/.test(tex);
 }
+
+describe("the symbol groups", () => {
+  const group = (id: string) => MATH_GROUPS.find(g => g.id === id)!;
+  const inserts = (id: string) => group(id).items.map(([, tpl]) => tpl);
+
+  it("offers the keys an equation is actually built from", () => {
+    // They are on the keyboard, but someone building an equation in the
+    // panel should not have to leave it to add one.
+    expect(inserts("operators")).toContain("+");
+    expect(inserts("operators")).toContain("-");
+    expect(inserts("relations")).toContain("=");
+  });
+
+  it("leads each group with them", () => {
+    expect(group("operators").items[0][1]).toBe("+");
+    expect(group("relations").items[0][1]).toBe("=");
+  });
+
+  it("every item a group offers is a known symbol", () => {
+    // `pick` drops a label it cannot find, so a typo would silently shorten
+    // a group rather than fail.
+    for (const g of MATH_GROUPS) {
+      expect(g.items.length).toBeGreaterThan(0);
+      for (const [, tpl] of g.items) expect(SYMBOL_LABEL[tpl]).toBeTruthy();
+    }
+  });
+});

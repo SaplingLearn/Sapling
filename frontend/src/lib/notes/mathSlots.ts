@@ -330,6 +330,11 @@ export const SYMBOLS: [string, string][] = [
   ["±", "\\pm "], ["×", "\\times "], ["·", "\\cdot "], ["→", "\\to "], ["∂", "\\partial "],
   ["α", "\\alpha "], ["β", "\\beta "], ["μ", "\\mu "], ["σ", "\\sigma "],
   ["∈", "\\in "], ["°", "^{\\circ}"],
+  // The keys a student reaches for most. They are on the keyboard too,
+  // but the panel is where someone goes who is building an equation
+  // rather than typing one, and leaving these out sent that person
+  // looking through Greek letters for them (owner, 2026-12-22).
+  ["+", "+"], ["−", "-"], ["=", "="],
 ];
 
 /** How many of `SYMBOLS` are structures (the first grid); the rest are symbols. */
@@ -356,8 +361,8 @@ const pick = (labels: string[]): [string, string][] =>
 export const MATH_GROUPS: { id: string; label: string; items: [string, string][] }[] = [
   { id: "structures", label: "Structures", items: SYMBOLS.slice(0, STRUCTURE_COUNT) },
   { id: "greek", label: "Greek", items: pick(["π", "θ", "λ", "Δ", "α", "β", "μ", "σ"]) },
-  { id: "relations", label: "Relations", items: pick(["≈", "≠", "≤", "≥", "∈", "→"]) },
-  { id: "operators", label: "Operators", items: pick(["±", "×", "·", "∂", "∞", "°"]) },
+  { id: "relations", label: "Relations", items: pick(["=", "≈", "≠", "≤", "≥", "∈", "→"]) },
+  { id: "operators", label: "Operators", items: pick(["+", "−", "±", "×", "·", "∂", "∞", "°"]) },
 ];
 
 /** Where the last-used symbols are remembered, so the common ones stay one
