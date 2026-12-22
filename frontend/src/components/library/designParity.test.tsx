@@ -630,7 +630,20 @@ describe("the notes editor's styles were ported, not reinvented", () => {
       // and its per-group hover — and there is no open box any more, only
       // one caret over the whole equation (owner, 2026-12-21). `mslot`
       // (an empty `{}`) and `mcaret` (that caret) both stay.
-      "blk", "blk-h", "blk-x", "math", "imath", "mslot", "mcaret",
+      //
+      // `blk-h` and `blk-x` are deliberately absent too, for the same
+      // reason: `blk-h` was the header strip (icon tile + category label)
+      // and `blk-x` the remove button that sat in its card's corner, and
+      // neither is drawn any more (owner, 2026-12-22, notes-block-spec.md —
+      // no product studied draws either on a block at rest). `.blk-h` still
+      // exists in notes-editor.css, but only as `display: none` so a
+      // document saved before this change does not render its old header
+      // strip unstyled; that is not "the design styles it", so it stays out
+      // of this list. The remove control survives, restyled and moved to
+      // the left margin as `.blk-handle`, a class this design fixture never
+      // had, so it is not asserted here either; `blk` itself stays, now
+      // carrying only position and spacing, no frame.
+      "blk", "math", "imath", "mslot", "mcaret",
       "mq-pop", "mq-syms", "mx-grid", "mx-out", "tbl-bar", "tbl-edit",
       "check", "tg-body", "tg-arrow", "qa-q", "qa-a", "fc-face", "fc-back",
       "code-ed", "pl-svg", "ch-svg", "pl-row", "ch-row", "pl-sl", "g-kinds",

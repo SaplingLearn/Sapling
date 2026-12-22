@@ -29,38 +29,70 @@
 [data-notes] blockquote { margin: 2px 0 14px; padding: 10px 16px; border-radius: 10px; background: #EBF0E1; font-family: var(--font-serif); font-size: 17px; line-height: 1.65; color: #2F4417; white-space: pre-wrap; }
 [data-notes] mark { background: #F6E7B0; color: inherit; border-radius: 2px; }
 [data-title]:empty::before { content: attr(data-placeholder); color: #B9B1A0; }
-[data-notes][contenteditable="false"] .blk-x, [data-notes][contenteditable="false"] .tbl-edit, [data-notes][contenteditable="false"] .g-edit, [data-notes][contenteditable="false"] .ch-add, [data-notes][contenteditable="false"] .tbl-bar:not(:has(.sbtn[data-act="open"])) { display: none !important; }
+[data-notes][contenteditable="false"] .blk-handle, [data-notes][contenteditable="false"] .tbl-edit, [data-notes][contenteditable="false"] .g-edit, [data-notes][contenteditable="false"] .ch-add, [data-notes][contenteditable="false"] .tbl-bar:not(:has(.sbtn[data-act="open"])) { display: none !important; }
 [data-notes][contenteditable="false"] .math, [data-notes][contenteditable="false"] .imath { cursor: default; } [data-notes][contenteditable="false"] .math:hover, [data-notes][contenteditable="false"] .imath:hover { background: transparent; }
 [data-notes] .meta { font-family: var(--font-sans); font-size: 14px; color: #6F6857; margin: 0 0 18px; }
 [data-chatlist]::-webkit-scrollbar, [data-edscroll]::-webkit-scrollbar { width: 10px; }
 [data-chatlist]::-webkit-scrollbar-thumb, [data-edscroll]::-webkit-scrollbar-thumb { background: rgba(68,93,34,0.30); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
 [data-chatlist]::-webkit-scrollbar-button, [data-edscroll]::-webkit-scrollbar-button { display: none; }
 textarea::placeholder { color: #8A8372; }
-/* A block is the one thing in the document with a surface of its own, so it
-   wears the same frame as a study guide's blocks: a header with a tinted
-   icon tile, the kind, then the body. Same border, radius, panel fill and
-   shadow as `studyGuide/reader/blocks/blocks.module.css`, so the two pages
-   read as one product rather than two. */
-[data-notes] .blk { position: relative; margin: 10px 0 18px; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--shadow-sm); font-family: var(--font-sans); font-size: 15px; color: var(--text); }
-[data-notes] .blk-h { display: flex; align-items: center; gap: var(--sp-5); min-height: 48px; margin: 0; padding: var(--sp-4) var(--sp-7); border-bottom: 1px solid var(--border); background: var(--bg); user-select: none; }
-/* Unscoped, unlike the rest: the Insert menu shows the same tile OUTSIDE the
+/* A block sits directly in the document now, with no card around it: no
+   product studied (Notion, Linear, Craft) draws a border, a panel fill, a
+   shadow or a category label on a block at rest — the owner's call,
+   2026-12-22, after notes-block-spec.md found the same thing everywhere.
+   That includes the four blocks with no product equivalent at all (the
+   matrix calculator, the five graphs, the practice question, the
+   flashcard): the spec's own recommendation was to keep their frames, and
+   the owner chose to strip them too, so every block reads the same way.
+   `.blk` still gives a block a positioning context — for its own controls
+   (the matrix's switch buttons, the table's bar, the flashcard's two faces)
+   and for the remove handle below — and still carries the block's own
+   spacing and base type. */
+[data-notes] .blk { position: relative; margin: 10px 0 18px; font-family: var(--font-sans); font-size: 15px; color: var(--text); }
+/* A student's own notes are stored as this markup, so a document saved
+   before 2026-12-22 still has a `.blk-h` strip in it. `blockHead()` is gone
+   from the builders, but nothing rewrites markup already in the database, so
+   there is nothing left to style it: without this rule it would render
+   unstyled (the icon tile still sized by `.blk-tile` below, but stacked
+   instead of in its flex row, with a bare unstyled label beside it), which
+   reads as broken rather than as a lighter design. Hiding it outright is the
+   least broken thing an old document can do until a migration rewrites the
+   stored markup itself; everything else in the block (the icon-free content
+   below the header) is unaffected. */
+[data-notes] .blk-h { display: none; }
+/* Unscoped, unlike the rest: the Insert menu shows this tile OUTSIDE the
    editor, so a `[data-notes]` scope would leave the menu's icons unsized and
-   invisible. The names are distinctive enough to live at this scope. */
+   invisible. The names are distinctive enough to live at this scope. It used
+   to be the block's own header tile too (`.blk-h`, `.blk-kind`, `.blk-title`,
+   removed 2026-12-22 with the header they belonged to) — the picker is the
+   only place left that wears it, the same job Notion's own `/`-menu icons
+   do. */
 .blk-tile { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; }
 .blk-tile svg { width: 18px; height: 18px; }
-[data-notes] .blk-kind { font-family: var(--font-sans); font-size: var(--fs-md); font-weight: 600; color: var(--text-muted); }
-[data-notes] .blk-title { font-weight: 700; color: var(--text); }
 [data-notes] .blk-body { padding: var(--sp-9); }
 
-/* The tile tones, one per kind — the study guide's own set. */
+/* The picker tile's tones, one per kind — the study guide's own set. */
 .blk-info { background: var(--info-soft); color: var(--info); }
 .blk-err { background: var(--err-soft); color: var(--err); }
 .blk-accent { background: var(--sap-100); color: var(--brand-forest); }
 .blk-amber { background: var(--warn-soft); color: var(--warn); }
 .blk-plum { background: color-mix(in srgb, var(--c-plum) 14%, var(--bg-panel)); color: var(--c-plum); }
 .blk-neutral { background: var(--bg-soft); color: var(--text-dim); }
-[data-notes] .blk-x { position: absolute; top: 10px; right: 10px; z-index: 2; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: var(--text-dim); font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity 140ms, background 120ms; }
-[data-notes] .blk:hover .blk-x { opacity: 1; } [data-notes] .blk-x:hover { background: var(--bg-soft); color: var(--err); }
+/* The remove handle: ONE per block, hover-revealed, living in the left
+   margin outside the text column rather than in a card's corner — there is
+   no card any more to put a corner in, and no product studied draws its
+   block controls inside the content either (notes-block-spec.md §1). The
+   page's own `px-12` gutter between the scroller edge and the text column
+   is exactly where this sits, so it never overlaps the block's content at
+   any width. It keeps the old `.blk-x`'s `data-act="del"` wiring untouched —
+   this is a move and a restyle, not new behaviour (owner, 2026-12-22). */
+[data-notes] .blk-handle { position: absolute; top: 2px; left: -34px; z-index: 2; width: 26px; height: 26px; border: 0; border-radius: 8px; background: transparent; color: var(--text-dim); font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity 140ms, background 120ms; }
+/* `:focus-visible` on the handle itself, not just `.blk:hover`, so a keyboard
+   user tabbing to it sees it appear rather than clicking a control nobody
+   can see (WCAG 2.1 AA). */
+[data-notes] .blk:hover .blk-handle, [data-notes] .blk-handle:focus-visible { opacity: 1; }
+[data-notes] .blk-handle:hover { background: var(--bg-soft); color: var(--err); }
+[data-notes] .blk-handle:focus-visible { outline: 2px solid var(--brand-forest); outline-offset: 2px; }
 [data-notes] .sbtn { white-space: nowrap; flex-shrink: 0; height: 30px; padding: 0 11px; border: 1px solid rgba(42,39,31,0.16); border-radius: 8px; background: #FFFFFF; color: #3F3B31; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 [data-notes] .sbtn:hover { background: #EEF3E6; border-color: #A9C48A; } [data-notes] .sbtn.on { background: #DCE8CE; border-color: #A9C48A; color: #2F4417; }
 [data-notes] .math { display: block; margin: 6px 0 16px; padding: 14px 18px; border-radius: 10px; text-align: center; font-size: 20px; color: #1A1814; cursor: pointer; user-select: none; transition: background 120ms; } [data-notes] .math:hover { background: #F4F1EA; } [data-notes] .math .katex-display { margin: 0; }
@@ -147,20 +179,31 @@ textarea::placeholder { color: #8A8372; }
 [data-notes] th, [data-notes] td { padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid rgba(42,39,31,0.10); border-right: 1px solid rgba(42,39,31,0.10); }
 [data-notes] th { background: #EFEBE2; font-weight: 700; color: #1A1814; } [data-notes] tr:last-child td { border-bottom: 0; } [data-notes] th:last-child, [data-notes] td:last-child { border-right: 0; }
 [data-notes] .tbl-bar { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; margin: 0; padding: var(--sp-5) var(--sp-7); border-top: 1px solid var(--border); user-select: none; }
-/* The table keeps the frame now that it has a header of its own; the table
-   fills the body edge to edge rather than sitting in a card inside a card. */
+/* The table has no card of its own any more (owner, 2026-12-22): it sits
+   directly in the document edge to edge, carrying its own border and header
+   shading exactly as `[data-notes] table` already draws it — the one frame
+   the research found every product keeps, because a grid is the one thing a
+   table cannot be without (notes-block-spec.md §2, §5). It used to sit
+   inside a card that supplied the border instead, which is why the table's
+   own border/radius were zeroed out; without a card there is nothing left
+   to supply it, so that override goes too, or the table would have no edge
+   left to show. */
 [data-notes] .blk[data-blk="table"] > .blk-body { padding: 0; }
-[data-notes] .blk[data-blk="table"] table { border: 0; border-radius: 0; }
 [data-notes] .blk[data-blk="table"] > .tbl-bar { display: none; }
 [data-notes] .blk[data-blk="table"][data-edit="1"] > .tbl-bar { display: flex; }
-/* Edit sits in the header row, beside the kind, where every other block puts
-   its controls. It shows on hover and is replaced by the bar once pressed. */
-[data-notes] .tbl-edit { position: absolute; top: 10px; right: 44px; z-index: 2; height: 28px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-panel); color: var(--brand-forest); font-family: var(--font-sans); font-size: var(--fs-md); font-weight: 700; cursor: pointer; opacity: 0; transition: opacity 140ms, background 120ms; user-select: none; }
+/* Edit now sits in the table's own top-right corner: there is no header row
+   left for it to share, and no card for it to float inside of. The remove
+   handle moved out to the left margin (below), which is what leaves this
+   corner free. The Edit/Done gate itself (what `data-edit` does) is
+   unchanged — only where this button sits moved. */
+[data-notes] .tbl-edit { position: absolute; top: 10px; right: 10px; z-index: 2; height: 28px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-panel); color: var(--brand-forest); font-family: var(--font-sans); font-size: var(--fs-md); font-weight: 700; cursor: pointer; opacity: 0; transition: opacity 140ms, background 120ms; user-select: none; }
 [data-notes] .blk[data-blk="table"]:hover .tbl-edit { opacity: 1; } [data-notes] .tbl-edit:hover { background: var(--sap-100); }
 [data-notes] .blk[data-blk="table"][data-edit="1"] .tbl-edit { display: none; }
 /* Edit mode is visible as well as real: the cells only take typing while the
-   table carries `contenteditable="true"` (see useNoteBlocks). */
-[data-notes] .blk[data-blk="table"][data-edit="1"] { box-shadow: var(--shadow-sm), 0 0 0 3px rgba(89,117,54,0.18); }
+   table carries `contenteditable="true"` (see useNoteBlocks). There is no
+   base frame shadow to add this ring to any more, so it is the whole
+   declaration now rather than a second value appended to `--shadow-sm`. */
+[data-notes] .blk[data-blk="table"][data-edit="1"] { box-shadow: 0 0 0 3px rgba(89,117,54,0.18); }
 [data-notes] .blk[data-blk="table"] table[contenteditable="false"] { cursor: default; }
 [data-notes] .tbl-del { color: #A8443F !important; } [data-notes] .tbl-done { background: #445D22 !important; color: #FFFFFF !important; }
 [data-notes] ul.check { list-style: none; padding-left: 0; } [data-notes] ul.check li { display: flex; align-items: flex-start; gap: 10px; padding-left: 0; }
@@ -175,13 +218,14 @@ textarea::placeholder { color: #8A8372; }
 [data-notes] .blk[data-blk="toggle"]:not([data-open="1"]) > .tg-head { padding-bottom: var(--sp-5); }
 [data-notes] .qa-q { font-weight: 700; font-size: 16px; margin-bottom: 10px; outline: none; } [data-notes] .qa-a { display: none; margin-top: 10px; padding: 10px 12px; border-radius: 9px; background: #EBF0E1; color: #2F4417; outline: none; } [data-notes] .blk[data-open="1"] .qa-a { display: block; }
 [data-notes] .blk[data-blk="qa"] > .qa-a { margin: 0 var(--sp-7) var(--sp-7); }
-/* The flashcard keeps its 3D flip, but inside the same frame as every other
-   block: the BODY is the grid both faces share, so the frame can have a
-   header without breaking `grid-area: 1 / 1`. */
-/* `overflow: visible`, unlike every other block: the frame's `overflow:
-   hidden` flattens the 3D rendering context, and a flattened card shows its
-   BACK face through the front one. */
-[data-notes] .blk[data-blk="card"] { max-width: 560px; margin: 14px auto 22px; overflow: visible; }
+/* The flashcard keeps its 3D flip: the BODY is the grid both faces share.
+   The card used to need `overflow: visible` here to override the frame's own
+   `overflow: hidden`, which otherwise flattened the 3D rendering context and
+   showed the back face through the front. There is no frame left to flatten
+   it (2026-12-22, the owner stripped the frame from the flashcard too), so
+   nothing needs overriding any more — this rule only sets the card's own
+   width and centring now. */
+[data-notes] .blk[data-blk="card"] { max-width: 560px; margin: 14px auto 22px; }
 [data-notes] .blk[data-blk="card"] > .blk-body { display: grid; perspective: 1400px; padding: var(--sp-7); }
 [data-notes] .fc-face { grid-area: 1 / 1; min-height: 240px; box-sizing: border-box; display: grid; place-items: center; padding: 40px 48px; border-radius: 18px; background: #FFFFFF; border: 1px solid rgba(42,39,31,0.10); box-shadow: 0 1px 2px rgba(25,37,11,0.06), 0 8px 20px rgba(25,37,11,0.08); text-align: center; text-wrap: pretty; font-family: var(--font-serif); font-size: 24px; line-height: 1.35; color: #1A1814; outline: none; backface-visibility: hidden; -webkit-backface-visibility: hidden; transform: rotateY(0deg); transition: transform 600ms cubic-bezier(0.3, 0.7, 0.2, 1); }
 [data-notes] .blk[data-blk="card"]:not([data-editing="1"]) .fc-face { cursor: pointer; caret-color: transparent; } [data-notes] .blk[data-blk="card"][data-editing="1"] .fc-face { cursor: text; box-shadow: 0 0 0 3px rgba(89,117,54,0.18), 0 14px 34px rgba(25,37,11,0.10); }
@@ -194,11 +238,16 @@ textarea::placeholder { color: #8A8372; }
 [data-notes] .code-ed { margin: 0; padding: 14px 16px; min-height: 64px; border-radius: 8px; background: #1F2419; color: #E8EDE0; font-family: var(--font-mono); font-size: 14px; line-height: 1.6; white-space: pre-wrap; tab-size: 2; outline: none; caret-color: #C5D7B2; }
 [data-notes] .code-ed code { font: inherit; color: inherit; background: none; padding: 0; }
 [data-notes] .gx { padding: 12px; }
-[data-notes] .gx > .blk-x { top: 12px; right: 12px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border-radius: 8px; background: transparent; color: #6F6857; font-size: 18px; line-height: 1; opacity: 1; }
-[data-notes] .gx > .blk-x:hover { background: #F6E3E1; color: #A8443F; }
-[data-notes] .gx[data-final="1"] > .blk-x { top: 6px; right: 0; opacity: 0; transition: opacity 140ms; } [data-notes] .gx[data-final="1"]:hover > .blk-x { opacity: 1; }
-/* The graph's own controls sit under the frame header, so they get the body's
-   padding rather than reserving a corner for the remove button. */
+/* The graph used to pin its remove button inside its own card corner,
+   visible at rest while editing and hover-revealed once finalized — a
+   second convention beside every other block's. It now follows the same one
+   handle every block uses (above): hover-revealed, in the left margin, so a
+   graph reads like the rest of the document rather than like its own
+   special case (owner, 2026-12-22). */
+/* The graph's own controls (the kind switcher, Done/Edit) sit under the
+   body's padding; `.g-kinds` stays — a student genuinely needs to see and
+   change which graph kind they are in, which is functional chrome, not a
+   category label (notes-block-spec.md §9). */
 [data-notes] .g-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); min-height: 38px; margin: 0; padding: var(--sp-5) var(--sp-7) 0; user-select: none; }
 [data-notes] .blk.gx > .g-body { padding: var(--sp-5) var(--sp-7) var(--sp-7); }
 [data-notes] .g-kinds { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: #F4F1EA; }

@@ -18,14 +18,25 @@ export function esc(s: unknown): string {
   ));
 }
 
-/** The remove button every block carries in its corner. */
-export const X = '<button class="blk-x" contenteditable="false" data-act="del" '
+/**
+ * The remove handle every block carries, in the left margin outside the text
+ * column rather than in a corner of a card: no product studied draws
+ * anything on a block at rest, and hover reveals a control outside the
+ * content, never inside it (notes-block-spec.md §1). The handle is still
+ * reached by keyboard — it stays in tab order at `opacity: 0` and shows
+ * itself on `:focus-visible` the same way it shows on hover (owner,
+ * 2026-12-22, replacing the card-corner `.blk-x`).
+ */
+export const REMOVE_HANDLE = '<button class="blk-handle" contenteditable="false" data-act="del" '
   + 'title="Remove" aria-label="Remove block">×</button>';
 
 /**
- * The icon each block wears in its header tile, as the `d` of a single
- * stroked path on an 18x18 grid — the same shape the graph kinds already
- * use, and the same visual weight as the study guide's block icons.
+ * The icon each block kind wears in the Insert menu's picker tile, as the `d`
+ * of a single stroked path on an 18x18 grid — the same shape the graph kinds
+ * already use. Blocks no longer wear this icon themselves (no product studied
+ * draws a category icon on a block at rest, notes-block-spec.md §1); the menu
+ * keeps it as a picture of what each item inserts, which is exactly the job
+ * Notion's own `/`-menu icons do.
  */
 export const BLOCK_ICONS: Record<string, string> = {
   math: "M4.5 4h9l-5 5 5 5h-9",
@@ -39,18 +50,8 @@ export const BLOCK_ICONS: Record<string, string> = {
   divider: "M3 9h12",
 };
 
-/** One block's header: the icon tile, the kind, and an optional title. */
-export function blockHead(kind: string, label: string, tone: BlockTone, title = ""): string {
-  return '<div class="blk-h" contenteditable="false">'
-    + `<span class="blk-tile blk-${tone}" aria-hidden="true">`
-    + '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" '
-    + `stroke-linecap="round" stroke-linejoin="round"><path d="${BLOCK_ICONS[kind] ?? ""}"/></svg>`
-    + `</span><span class="blk-kind">${esc(label)}</span>`
-    + (title ? `<span class="blk-title">${esc(title)}</span>` : "")
-    + "</div>";
-}
-
-/** The tile tones, one per kind of block — the study guide's own set. */
+/** The Insert menu's tile tones, one per kind of block — the study guide's
+ *  own set. Blocks no longer wear a tone themselves; only the picker does. */
 export type BlockTone = "info" | "err" | "accent" | "amber" | "plum" | "neutral";
 
 /** The line a new code block starts with — a comment and a newline, so the
@@ -90,8 +91,8 @@ export const BLOCKS = {
     const v = values
       ?? (n === 2 ? ["3", "1", "2", "4"] : ["2", "0", "1", "1", "3", "2", "1", "1", "1"]);
     const o = matrixOutput(v);
-    return `<div class="blk" contenteditable="false" data-blk="matrix" data-n="${n}">${X}`
-      + `${blockHead("matrix", "Matrix Calculator", "accent")}<div class="blk-body"><div class="mx">`
+    return `<div class="blk" contenteditable="false" data-blk="matrix" data-n="${n}">${REMOVE_HANDLE}`
+      + '<div class="blk-body"><div class="mx">'
       + `<div class="mx-grid" style="grid-template-columns: repeat(${n}, auto);">`
       + v.map(x => `<input type="text" inputmode="decimal" value="${esc(x)}" `
         + 'aria-label="Matrix entry">').join("")
@@ -104,8 +105,7 @@ export const BLOCKS = {
   table: (head?: string[], rows?: string[][]) => {
     const h = head ?? ["Term", "Meaning", "Example"];
     const r = rows ?? [["", "", ""], ["", "", ""]];
-    return '<div class="blk" data-blk="table" data-edit="0">' + X
-      + blockHead("table", "Table", "info")
+    return '<div class="blk" data-blk="table" data-edit="0">' + REMOVE_HANDLE
       + '<button class="tbl-edit" contenteditable="false" data-act="tedit">Edit</button>'
       // `contenteditable="false"` until Edit is pressed: the editor around it
       // is editable, so without this the cells take typing whatever
@@ -124,8 +124,7 @@ export const BLOCKS = {
   },
 
   check: (items?: string[]) =>
-    '<div class="blk" data-blk="check">' + X
-    + blockHead("check", "Checklist", "accent")
+    '<div class="blk" data-blk="check">' + REMOVE_HANDLE
     + '<div class="blk-body"><ul class="check">'
     + (items ?? ["First thing to review", "Second thing to review"])
       .map(i => '<li data-done="0"><span class="box" contenteditable="false" '
@@ -133,24 +132,21 @@ export const BLOCKS = {
     + `</ul></div></div>${TAIL}`,
 
   toggle: (title?: string, body?: string) =>
-    '<div class="blk" data-blk="toggle" data-open="1">' + X
-    + blockHead("toggle", "Toggle Section", "plum")
+    '<div class="blk" data-blk="toggle" data-open="1">' + REMOVE_HANDLE
     + '<div class="tg-head"><button class="tg-arrow" contenteditable="false" '
     + 'data-act="open" aria-label="Show or hide">▶</button>'
     + `<div class="tg-title">${title || "Worked example"}</div></div>`
     + `<div class="tg-body"><p>${body || "Write the steps here."}</p></div></div>${TAIL}`,
 
   qa: (q?: string, a?: string) =>
-    '<div class="blk" data-blk="qa" data-open="0">' + X
-    + blockHead("qa", "Practice Question", "amber")
+    '<div class="blk" data-blk="qa" data-open="0">' + REMOVE_HANDLE
     + `<div class="blk-body"><div class="qa-q">${q || "Write a question to test yourself."}</div></div>`
     + '<div class="tbl-bar" contenteditable="false">'
     + '<button class="sbtn" data-act="open">Show Answer</button></div>'
     + `<div class="qa-a">${a || "Write the answer here."}</div></div>${TAIL}`,
 
   card: (front?: string, back?: string) =>
-    '<div class="blk" data-blk="card" data-open="0">' + X
-    + blockHead("card", "Flashcard", "err")
+    '<div class="blk" data-blk="card" data-open="0">' + REMOVE_HANDLE
     + `<div class="blk-body"><div class="fc-face fc-front">${front || "Front"}</div>`
     + `<div class="fc-face fc-back">${back || "Back"}</div></div>`
     + '<div class="tbl-bar" contenteditable="false">'
@@ -165,8 +161,7 @@ export const BLOCKS = {
    */
   code: (lang?: string) => {
     const id = normaliseLang(lang);
-    return `<div class="blk code" data-blk="code" data-lang="${esc(id)}">` + X
-      + blockHead("code", "Code", "neutral")
+    return `<div class="blk code" data-blk="code" data-lang="${esc(id)}">` + REMOVE_HANDLE
       + codeBarHtml(id)
       + `<div class="blk-body"><pre class="code-ed" spellcheck="false"><code class="hljs">${CODE_SEED}</code></pre></div>`
       + `</div>${TAIL}`;
@@ -231,17 +226,6 @@ export const BLOCK_MENU: BlockMenuItem[] = [
     icon: "divider", tone: "neutral", html: () => BLOCKS.divider(),
   },
 ];
-
-/** A graph's header: the same frame as every other block, wearing the icon
- *  and name of the kind it is currently drawing. */
-export function graphHead(kind: string): string {
-  const k = GRAPH_KINDS.find(g => g.key === kind) ?? GRAPH_KINDS[0];
-  return '<div class="blk-h" contenteditable="false">'
-    + '<span class="blk-tile blk-info" aria-hidden="true">'
-    + '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" '
-    + `stroke-linecap="round" stroke-linejoin="round"><path d="${k.icon}"/></svg>`
-    + `</span><span class="blk-kind">${esc(k.label)} graph</span></div>`;
-}
 
 /** The five graph kinds the Insert menu offers above the block list. */
 export const GRAPH_KINDS: { key: "fn" | "bar" | "line" | "scatter" | "pie"; label: string; icon: string }[] = [

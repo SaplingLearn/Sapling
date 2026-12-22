@@ -15,7 +15,7 @@ import {
   type ChartFreeze, type ChartKind, type ChartModel, type ChartRow,
   type PlotModel, type PlotRow, type Trace, type View,
 } from "./graphs";
-import { GRAPH_KINDS, X, graphHead } from "./blocks";
+import { GRAPH_KINDS, REMOVE_HANDLE } from "./blocks";
 import { useLatest } from "./useLatest";
 
 /** A plot row's expression input. */
@@ -50,8 +50,7 @@ export function graphHTML(o: GraphOptions = {}): string {
   const exprs = o.exprs?.length ? o.exprs : DEFAULT_EXPRS;
 
   return `<div class="blk gx" contenteditable="false" data-blk="graph" data-kind="${kind}" `
-    + `data-view="${o.view || `0,0,${(20 / W).toFixed(6)}`}" data-final="${o.final ? 1 : 0}">${X}`
-    + graphHead(kind)
+    + `data-view="${o.view || `0,0,${(20 / W).toFixed(6)}`}" data-final="${o.final ? 1 : 0}">${REMOVE_HANDLE}`
     + '<div class="g-head"><div class="g-kinds">'
     + GRAPH_KINDS.map(k => `<button data-act="g-kind" data-k="${k.key}" `
       + `class="${k.key === kind ? "on" : ""}">`

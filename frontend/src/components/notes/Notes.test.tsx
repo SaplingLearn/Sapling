@@ -238,10 +238,11 @@ describe("Notes: a table", () => {
     editor.innerHTML = BLOCKS.table();
     expect(editor.querySelector('[data-blk="table"]')).toBeTruthy();
 
-    // The "x" every block wears. It used to leave edit mode instead, and the
-    // only "Delete table" button lives in the bar edit mode shows — so a
-    // table that was not being edited could not be removed at all.
-    fireEvent.click(editor.querySelector(".blk-x") as HTMLElement);
+    // The remove handle every block wears, in the left margin. It used to
+    // leave edit mode instead, and the only "Delete table" button lives in
+    // the bar edit mode shows, so a table that was not being edited could
+    // not be removed at all.
+    fireEvent.click(editor.querySelector(".blk-handle") as HTMLElement);
 
     await waitFor(() => expect(editor.querySelector('[data-blk="table"]')).toBeNull());
   });

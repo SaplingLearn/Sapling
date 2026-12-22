@@ -66,13 +66,16 @@ describe("every block survives being stored as HTML", () => {
     }
   });
 
-  it("the checklist is a framed block like the rest, not a bare list", () => {
-    // It used to be a naked `<ul>`, which made it the one insertable thing
-    // with no header, no icon and no way to remove it (owner, 2026-12-20).
+  it("the checklist has no header or icon, just the box and the remove handle", () => {
+    // It used to wear a framed header with an icon tile and a "Checklist"
+    // label (owner, 2026-12-20); the owner reversed that call two days later
+    // (2026-12-22, notes-block-spec.md) once research showed no note app
+    // draws a category label on any block at rest. The handle and the items
+    // stay — only the card and its header went.
     const el = roundTrip(BLOCKS.check());
     const blk = el.querySelector('.blk[data-blk="check"]');
     expect(blk).toBeTruthy();
-    expect(blk!.querySelector(".blk-tile svg path")).toBeTruthy();
+    expect(blk!.querySelector(".blk-h")).toBeNull();
     expect(blk!.querySelector("ul.check li")).toBeTruthy();
     expect(blk!.querySelector('[data-act="del"]')).toBeTruthy();
   });
@@ -89,10 +92,13 @@ describe("the table", () => {
     expect(blk.querySelector("table")!.getAttribute("contenteditable")).toBe("false");
   });
 
-  it("wears the same framed header as every other block", () => {
+  it("wears no header any more, just its own grid", () => {
+    // The framed header (icon tile + "Table" label) went with every other
+    // block's (owner, 2026-12-22, notes-block-spec.md): a table reads as
+    // its grid alone, the one frame every product studied keeps.
     const blk = roundTrip(BLOCKS.table()).querySelector('.blk[data-blk="table"]')!;
-    expect(blk.querySelector(".blk-tile svg path")).toBeTruthy();
-    expect(blk.querySelector(".blk-kind")?.textContent).toBe("Table");
+    expect(blk.querySelector(".blk-h")).toBeNull();
+    expect(blk.querySelector("table")).toBeTruthy();
   });
 });
 

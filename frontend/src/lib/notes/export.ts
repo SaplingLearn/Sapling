@@ -10,7 +10,7 @@
 
 /** The chrome that only makes sense while editing. */
 const EDITOR_ONLY = [
-  ".blk-x", ".tbl-bar", ".tbl-edit", ".g-head", ".g-side",
+  ".blk-handle", ".tbl-bar", ".tbl-edit", ".g-head", ".g-side",
   ".pl-zoom", ".ch-tip", ".mq-pop", ".ch-add", ".ch-grip", ".pie-h", ".mslot-key",
 ].join(", ");
 
