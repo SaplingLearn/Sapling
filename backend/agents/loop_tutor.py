@@ -32,6 +32,17 @@ the plan_concept untrusted block. The verdict line and the "Key idea:" label are
 The validator runs inside the output functions (`LOOP_OUTPUT`,
 `LOOP_V2_OUTPUT`), which is what lets a run pick its output type.
 
+Spec §13 A174 (rendered math): the tutor writes LaTeX on every turn (the
+system prompt's Tone paragraph, the phase block's MATH_LINE, the retry
+wording). The turn is JSON as TEXT on every slot (`PromptedOutput`; native
+constrained JSON only on a tool-less Google request), so a LaTeX backslash the
+model writes once is read as a JSON escape: `_validate_loop_turn` repairs
+those on every parsed output, partial or final (`turn_shape.repair_turn`),
+after rewriting a `\\(…\\)` / `\\[…\\]` the model wrote despite the prompt to
+`$…$` / `$$…$$`, so a served turn holds dollar delimiters only. An escape JSON
+does not have (`\\pi`) still fails the parse and takes an output retry, as
+before.
+
 The model slot is chosen per RUN, in code: services/loop/ asks
 learning.policy.model_tier for a tier and passes `tier_run_kwargs(tier)`
 (model + thinking + max_tokens [+ tool_choice]) to `agent.run`. There is no
@@ -45,14 +56,12 @@ import json
 import secrets
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic_ai import Agent, ModelRetry, PromptedOutput, RunContext, Tool
 from pydantic_ai.capabilities import Hooks, PrepareTools
 from pydantic_ai.messages import (
     ModelRequest,
-    ModelResponse,
-    TextPart,
     ToolReturnPart,
     UserPromptPart,
 )
@@ -64,6 +73,11 @@ from pydantic_ai.tools import ToolDefinition
 from agents._prompt_hash import PROMPT_HASH_CHARS
 from agents._providers import ANTHROPIC_MAX_TOKENS, model_for, slot_provider
 from agents.deps import SaplingDeps
+from agents.loop_tutor_output import (  # what the output check says and reads
+    LEAK_RETRY_MESSAGE,
+    _given_text,
+    _retry_message,
+)
 from agents.tools.chat_context import search_course_materials_tool
 from agents.tools.graph_read import read_graph_neighborhood_tool
 from learning.ladder import Rung, intent
@@ -81,6 +95,7 @@ from learning.turn_shape import (
     TURN_FIELDS,
     TurnLimits,
     render_turn,
+    repair_turn,
     turn_limits,
     validate_turn,
 )
@@ -203,9 +218,12 @@ _LOOP_SYSTEM_PROMPT = (
     "one student. You can search the student's uploaded course documents "
     "and read their knowledge graph. Use tools when relevant — don't "
     "fabricate context.\n\n"
-    "Tone: warm, concise, no filler. Don't over-explain. Write math as plain "
-    "text (x^2, (a+b)/c, sqrt(x)) — no LaTeX macros and no $...$ or \\( \\) "
-    "delimiters unless the phase block says the answer is released.\n\n"
+    "Tone: warm, concise, no filler. Don't over-explain. Write math in LaTeX: "
+    "inline in $...$, and a matrix or a multi-line derivation in $$...$$ on its "
+    "own line — never \\( \\) or \\[ \\] delimiters. A currency dollar is "
+    "\\$, and a plain number (3, 0.5, 20%) needs no math markup. Your reply is "
+    "a JSON object, so write every LaTeX backslash twice inside its strings: "
+    "\\\\frac{1}{2} and \\\\$5, never \\frac{1}{2}.\n\n"
     + INJECTION_GUARD_PROMPT
     + "\n\n"
     # sec2 M11: the model-side crisis backstop in every free-chat prompt, flag
@@ -825,6 +843,14 @@ def _check_feedback_args(*, phase, item_prompt, answer_released, verdict) -> Non
         raise ValueError(f"{phase} phase requires item_prompt")
 
 
+#: Spec §13 A174: the phase block's math line, the same on every turn (until
+#: A174 it allowed LaTeX only once the answer was released).
+MATH_LINE = (
+    "Math: LaTeX in $...$ ($$...$$ on its own line for a matrix or a multi-line "
+    "derivation); every LaTeX backslash doubled in the JSON."
+)
+
+
 def _shape_lines(phase, band, rung: Rung, limits, *, attempt_first: bool, v2: bool) -> list[str]:
     """The prefix's fixed head: phase, rule, format, turn shape, math, ceiling."""
     question = (
@@ -844,11 +870,7 @@ def _shape_lines(phase, band, rung: Rung, limits, *, attempt_first: bool, v2: bo
             f"sentence{'s' if limits.body_max_sentences != 1 else ''}, no "
             f"question; {question} No asides. Never auto-advance."
         ),
-        (
-            "Math: LaTeX is allowed this turn."
-            if limits.latex_ok
-            else "Math: plain text only (x^2, (a+b)/c) — no LaTeX."
-        ),
+        MATH_LINE,
         (
             f"Rung ceiling: you may emit at most rung H{int(rung)}: "
             f"{intent(rung)} Anything above H{int(rung)} is forbidden this turn."
@@ -1050,74 +1072,23 @@ def assemble_turn_message(
 LOOP_OUTPUT_RETRIES = 2
 
 #: When a run carries no TurnLimits (evals, the E2E seam): the loosest
-#: unreleased shape — the model ceiling H5, no LaTeX.
+#: unreleased shape — the model ceiling H5.
 _DEFAULT_TURN_LIMITS: TurnLimits = turn_limits("teach", Rung.H5, False)
-
-
-def _retry_message(problems: list[str], limits: TurnLimits) -> str:
-    """The named problems of an output retry. Off the v2 variant
-    the wording is exactly 7fa9cd0e's (spec §13 A121)."""
-    return (
-        "Your turn broke the loop's turn shape (" + "; ".join(problems) + "). "
-        "Rewrite it: "
-        + (
-            "answer_verdict comes first and is exactly one of correct, "
-            "partly_correct, incorrect, not_an_answer; "
-            if limits.answer_check
-            else ""
-        )
-        + "key_idea is ONE declarative sentence with no '?'; body has "
-        f"at most {limits.body_max_sentences} sentence"
-        f"{'s' if limits.body_max_sentences != 1 else ''} and no '?'; "
-        + (
-            'question is empty (""): a check question follows this turn. '
-            if limits.v2 and not limits.question
-            else "question is exactly one sentence ending in a single '?'. "
-        )
-        + "Never echo a [LOOP PHASE] or other bracketed control block"
-        + ("." if limits.latex_ok else "; write math as plain text, no LaTeX.")
-        + (
-            " Below H4 use no example, exercise or expression of your own: only "
-            "the ones the student or the item wrote."
-            if any(p.startswith("invented_math") for p in problems)
-            else ""
-        )
-    )
-
-
-def _run_start(messages: list) -> int:
-    """The index of this run's prompt: the last request carrying a UserPromptPart."""
-    for i in range(len(messages) - 1, -1, -1):
-        m = messages[i]
-        if isinstance(m, ModelRequest) and any(isinstance(p, UserPromptPart) for p in m.parts):
-            return i
-    return 0
-
-
-def _given_text(messages: list) -> str:
-    """Everything the model was GIVEN: the user prompts, the history's user rows
-    AND the tutor's earlier served turns (fix round 2: restating its own prior
-    expression is no invention), and tool results — never this run's own
-    attempts nor the system prompt. The provenance `validate_turn` checks
-    invented math against (the served leak check reads only what the STUDENT
-    can see: services/loop/guard.py `_visible_text`)."""
-    start = _run_start(messages)
-    parts = []
-    for i, m in enumerate(messages):
-        if isinstance(m, ModelRequest):
-            for p in m.parts:
-                if isinstance(p, (UserPromptPart, ToolReturnPart)):
-                    content = p.content if isinstance(p.content, str) else str(p.content)
-                    parts.append(content)
-        elif isinstance(m, ModelResponse) and i < start:
-            parts += [p.content for p in m.parts if isinstance(p, TextPart)]
-    return "\n".join(parts)
 
 
 def _validate_loop_turn(ctx: RunContext[SaplingDeps], output: LoopTurnOut) -> LoopTurnOut:
     """Judge the FINAL turn only (a streamed partial is still being written)
     against this run's TurnLimits and what the model was given; a broken turn
-    earns a retry naming what broke."""
+    earns a retry naming what broke.
+
+    Spec §13 A174: first, on every output — final AND streamed partial — the
+    turn is made canonical (`repair_turn`): `\\(…\\)` / `\\[…\\]` become dollar
+    delimiters and the LaTeX backslashes the JSON parse ate are put back. This is
+    the one place a parsed turn passes on its way to the shape check, the leak
+    retry, `result.output` (the render, the saved message) and
+    `validate_response_output` (the stream), so all of them read the same
+    repaired text."""
+    output = cast(LoopTurnOut, repair_turn(output))
     if ctx.partial_output:
         return output
     limits = getattr(ctx.deps, "loop_turn", None) or _DEFAULT_TURN_LIMITS
@@ -1134,15 +1105,6 @@ def _validate_loop_turn(ctx: RunContext[SaplingDeps], output: LoopTurnOut) -> Lo
         guard.retried = True
         raise ModelRetry(LEAK_RETRY_MESSAGE)
     return output
-
-
-#: The named problem of a leak retry (fix round 2, N1). It never quotes the answer.
-LEAK_RETRY_MESSAGE = (
-    "Your turn states, implies or confirms the check item's answer, which this "
-    "rung forbids. Rewrite all three fields so none of them gives the answer "
-    "away (not in words, symbols, a letter or a paraphrase); copying the "
-    "item's or the student's own wording is fine. Ask your one question instead."
-)
 
 
 # ── The output: one validator, two schema variants (spec §13 A121) ─────────

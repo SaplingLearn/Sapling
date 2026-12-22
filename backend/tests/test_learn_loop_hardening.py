@@ -1140,6 +1140,28 @@ def test_the_stream_cut_is_empty_before_a_first_sentence_leak_and_sees_closing_m
     )
 
 
+def test_the_stream_cut_never_lands_inside_a_math_span():
+    """Spec §13 A174: a terminator or a newline inside `$…$` / `$$…$$` is no
+    sentence end, so a leak cut leaves no half-written math on the screen."""
+    from services.loop.guard import _cut_before_leak
+
+    def cut(text: str, leak: str) -> str:
+        at = text.rindex(leak)
+        return _cut_before_leak(text, [(at, at + len(leak))])
+
+    # "2. " inside the span is not a sentence end
+    text = "Start here. So $f(x) = 2. g(x) = 8$ holds."
+    assert cut(text, "8") == "Start here."
+    # every newline of a display block is inside it
+    block = "$$\n\\begin{aligned}\na &= 1 \\\\\nb &= 8\n\\end{aligned}\n$$"
+    assert cut(f"Start here.\n\n{block}", "8") == "Start here."
+    # a span BEFORE the leak's sentence is kept whole
+    text = f"Take $0.5$ of it. Then {block} follows. The answer is 8."
+    assert cut(text, "8") == f"Take $0.5$ of it. Then {block} follows."
+    # no math: exactly as before
+    assert cut("One. Two.\nThe answer is 8.", "8") == "One. Two."
+
+
 def test_the_leak_guard_reads_the_served_render():
     """The code-replaced H2 question (A54) never costs a leak retry."""
     from types import SimpleNamespace

@@ -42,18 +42,24 @@ def _sha(value) -> str:
 
 # ── Default (flag-off) request digests — function-mode capture ───────────────
 # Was 7fa9cd0e; re-pinned for W1.1/W1.2/W1.4 then again after W0 Claude A111
-# (system prompt / tool-defs hash landed at 7d2b25572445). Case prefixes
-# below are unchanged.
+# (system prompt / tool-defs hash landed at 7d2b25572445), and for spec §13
+# A174 (rendered math, 2026-12-15): the system prompt's math sentences, the
+# phase block's math line, the retry wording's math clause and the body
+# field's description moved (prompt hash c940833d4a8e, every case prefix, user
+# message and retry digest, both schemas); the output templates, the output
+# description, V2_INSTRUCTIONS and the [ANSWER CHECK] line did not. The loop
+# cassettes are pinned to these hashes and fail closed until re-recorded
+# (tests/evals/README.md "Refreshing after a prompt/model change").
 
-PRE_A121_PROMPT_HASH = "7d2b25572445"  # agents.loop_tutor._PROMPT_HASH, the metadata prompt_version
-PRE_A121_SYSTEM_PROMPT_SHA256 = "0e95465a855b69815402d1fa9bacbd88151a4d9c57571cb497976c349c2cece4"
+PRE_A121_PROMPT_HASH = "c940833d4a8e"  # agents.loop_tutor._PROMPT_HASH, the metadata prompt_version
+PRE_A121_SYSTEM_PROMPT_SHA256 = "c400ff3e484242bbad48dd841a161f4a7836f3aef7571e3ef8e4d47c2b13e021"
 PRE_A121_OUTPUT_TEMPLATE_SHA256 = "f7d3986addb6c3774c5644ec7ed3232159316e2e161601421ad337da22cd91c4"
 #: The request's instructions as the model gets them: the system prompt plus
 #: the prompted-output instruction built from the template and the schema.
-PRE_A121_INSTRUCTIONS_SHA256 = "01f03a37c4b7d23d992688d7b51802f9f41ed194eca667db88bec5fe2610afb8"
+PRE_A121_INSTRUCTIONS_SHA256 = "6de57a209fd63e2b309c127de9a7e0b9759ef8a5447643e7dc49252377b30443"
 #: The output object: its JSON schema, title and description (the TypedDict's
 #: docstring — pydantic-ai sends it).
-PRE_A121_SCHEMA_SHA256 = "f6c4d36a213fbaeaa31c1ece8c3ed9cf1583ff5b9185763346782c12e51c89e4"
+PRE_A121_SCHEMA_SHA256 = "f3531410605579371ad93689fe5b08b2dab75607c2a0d5c404c1baceee50acef"
 PRE_A121_OUTPUT_NAME = "LoopTurnOut"
 PRE_A121_DESCRIPTION_SHA256 = "833c699b55f34ffdef90ceda0178d804ed41aec19ca218e24a3ade68bbbfe7cb"
 
@@ -66,73 +72,74 @@ _PROBLEMS = ["body_sentences:3>1", "question_shape:2 '?'", "invented_math:x^2"]
 PRE_A121_CASES = {
     "teach_h3": (
         dict(phase="teach", band="develop", ceiling=Rung.H3),
-        "4917fa49344d6dbdc9862d4f265d04fc2609540e53942270b31362e49456e919",
-        "e2f6924f6a85ce15063decb8568cb846c136eb3bfd1fdce2c9f6cdbfbe9e6ee8",
-        "5558a60dc0a69b2f51df6e3ca3f807cab72e1f9ca73c4afcb651916434d8b6ba",
+        "8eb8a6f4f9d60f3b7d090df9686feacbd14c7fe0160c1b8b5fa725203f5318d7",
+        "773a66d401336536ec3d8a3653533762d9ddf822ea56a650d775a6eb093b1a0c",
+        "b4db79ded28b42f302e6f0a1558cfa56d1bd6069b7204fe8c24edbad1fd30d6e",
     ),
     "teach_h1": (
         dict(phase="teach", band="profic", ceiling=Rung.H1),
-        "178247407b9ddaf5915de30567d7ccfdd4b117a69479369e604a1fafbc075f29",
-        "6447ae2858859cf2955cd3880b3a4853e993bf212107aa419d1b721be8cbfb9f",
-        "fa74b4b444265ca1b6558e9aa248c8ddbb30bb460b60aa4e3a4f70af90d0ff8a",
+        "53df68ee287175231fb3bc51f1f443f6d6efbb49fd73611a415de368a985c483",
+        "77c398fe270bf2239e8a9d1330fb277f138b568fe2dc0ccdbc5dc126d8bf8246",
+        "7888ea3353bb57a0dc9dd47beb37395e00f844e90b8de0ac4b3f4b04c947c7bb",
     ),
     "teach_h5": (
         dict(phase="teach", band="novice", ceiling=Rung.H5),
-        "ad7ebda2aa12ec693afa155811153fbbf8bb134ebe3fb8fe0caeff646ff36e25",
-        "1251b0ea4c74631bb627a864312ab141825ec4a084091baedf403e0016c83bbe",
-        "1c12f9d7fb452aa4a93fbf19ab59a0ef61b5f6a136ec3166548b5684ce250079",
+        "aa8dd1ba97859be1529058f6b570f8c91adb3f77d077874e5d556d047b32b52d",
+        "13ac266d4c42fcbbaeb5a49e830936a3c2ccd1858f312e50cbb83beb474effd8",
+        "6cf136295a2fac10072e3976681569e612176989f7d6499f31b0f9c491bc124e",
     ),
     "hint_h1": (
         dict(phase="hint", band="develop", ceiling=Rung.H1, item_prompt="What stops f(0)?", item_format="free"),
-        "7400c0f88d738aa0cbf478557809647a25d59da285ef207fb85a6a78016ff0ba",
-        "5087a28ad6e13cb420a776f585429b8093970e45348148a1b9b5c5b915e7bd82",
-        "fa74b4b444265ca1b6558e9aa248c8ddbb30bb460b60aa4e3a4f70af90d0ff8a",
+        "1231e1b02407e108b873aae47852ab7b86307b86b8b605e3f38fe1546ba0df8c",
+        "de99bed8eba6dc529a63b4301b2ffdba2e634a3ea67e6cf15b07eceac82f895e",
+        "7888ea3353bb57a0dc9dd47beb37395e00f844e90b8de0ac4b3f4b04c947c7bb",
     ),
     "hint_h2": (
         dict(phase="hint", band="novice", ceiling=Rung.H2, item_prompt="What stops f(0)?", item_format="free"),
-        "eff0e7eddca81e7adb315fd2c20e44d4faedcae9147faf4d4d3a540ccfb2aaed",
-        "44c6fad2e42b38c4d2f44f9cc2cf859d9f2af572a2ffff7c7213b06b83ad1935",
-        "5558a60dc0a69b2f51df6e3ca3f807cab72e1f9ca73c4afcb651916434d8b6ba",
+        "b3c9ea3b45607c1d8d692c7bf7e61ab0b77e05a04b20a9984509c135dda4376f",
+        "ed613b8d377a09a833ac94763399c2786097e3be0cefb256aa7087e5a3d75721",
+        "b4db79ded28b42f302e6f0a1558cfa56d1bd6069b7204fe8c24edbad1fd30d6e",
     ),
     "feedback_correct_h0": (
         dict(phase="feedback", band="profic", ceiling=Rung.H0, item_prompt="Q?", item_format="free", verdict="correct"),
-        "78bd0950739fa65f2c37aa70e01066a1fa29ddda0c043ebc9100449741571c88",
-        "16485b1d9ce7e43e62d3479facf6501a80cbda9abf404def29ebdd372a0f5e02",
-        "fa74b4b444265ca1b6558e9aa248c8ddbb30bb460b60aa4e3a4f70af90d0ff8a",
+        "36ec433e6fe76401916b6070468f4966e73819a780129c4e4b4f8c188f35c8af",
+        "95de513cf524825ef94fd2b1cace8ea6e0ec61e88d0ce992b9035c91bdb6c93c",
+        "7888ea3353bb57a0dc9dd47beb37395e00f844e90b8de0ac4b3f4b04c947c7bb",
     ),
     "feedback_correct_h1": (
         dict(phase="feedback", band="profic", ceiling=Rung.H1, item_prompt="Q?", item_format="free", verdict="correct"),
-        "10cdf62636808dfadbb412d3d0ad3543ab17bf396281a83434afbcff11adad8d",
-        "7158b566555726a4502e04272aee9bafff712c71f4414f1673570fce17dfc21a",
-        "fa74b4b444265ca1b6558e9aa248c8ddbb30bb460b60aa4e3a4f70af90d0ff8a",
+        "e5a8e1e838eb416e5c73be6685e74ae9e469de07665b1c06b14f8a5317031074",
+        "ce633652f8f509d97e03426ad9ec47d2233a5a812c213712fd774a8cc211276b",
+        "7888ea3353bb57a0dc9dd47beb37395e00f844e90b8de0ac4b3f4b04c947c7bb",
     ),
     "feedback_released": (
         dict(phase="feedback", band="develop", ceiling=Rung.H6, item_prompt="Q?", item_format="mc_reason",
              verdict="not_yet", answer_released=True),
-        "b51e6c692c559ba87295d8363ea11278c66011f4037a4f787fcafecc565d409a",
-        "0bf3507cf8919e7f2c1a4924655c098b2067e5f65a033aa58b4e638c5ea9640c",
-        "3c24a7aa85b7920ddbf3fe0a9a9c83201a513997549d04e97542c8fc4f81f5b9",
+        "3bbb98a8293ba6c79df918ff03f4a49e7ddb735c0677a884b0adbe574e35e56d",
+        "16020627dc6c340c2e2e147a395c3ea09f7ae0b0987100469ef9f2f87eb49da0",
+        "6cf136295a2fac10072e3976681569e612176989f7d6499f31b0f9c491bc124e",
     ),
     "feedback_idk": (
         dict(phase="feedback", band="novice", ceiling=Rung.H6, item_prompt="Q?", item_format="free",
              verdict="idk", answer_released=True),
-        "3839f2ef7055e03adfd0c8b9f22be1203b7572e94a812058c6e9d81175713172",
-        "0d32a784db78fe8fc40e5748dfa9900600f984183df78e5b635b0dbdc059e3bb",
-        "3c24a7aa85b7920ddbf3fe0a9a9c83201a513997549d04e97542c8fc4f81f5b9",
+        "cd9e9e4a6a3917db0aefe26da9d2dca0aed25a07849ff932e758151f1e5b79b5",
+        "20359f7e5c7ac15027ef0b4a626b11f2489b481399f2006671b0ddd6f3d50275",
+        "6cf136295a2fac10072e3976681569e612176989f7d6499f31b0f9c491bc124e",
     ),
 }
 
 # ── the v2 variant, pinned so an edit to it is a deliberate one ──────────────
 # (the deep `__v2` cassettes were recorded against these; a change here means
-# re-recording them, README "Only the served tier is evaluated")
+# re-recording them, README "Only the served tier is evaluated"). A174 moved
+# the two schemas and the prompt version (it covers the base system prompt).
 
 V2_INSTRUCTIONS_SHA256 = "866e6f52be1c8a7163dbb11828037ac0a62d68e6e940a3e5824a6ea573565882"
 V2_OUTPUT_TEMPLATE_SHA256 = "8b38d332747a9209a396200a37eef5a34ad498cdc537c2506689dfee3ca89acf"
 #: LoopTurnOutV2's JSON schema (what the eval's schema_hash is taken over)
 #: and the output object's schema as the request carries it
-V2_SCHEMA_SHA256 = "ee2a0f1f177fea6961205f9ee748f7698f3794c5557cd19058dae5da35fb0549"
-V2_WIRE_SCHEMA_SHA256 = "54b75b0589cd5f8fc1a1363f7fc9be226c66cdb0d1545218f80e98da814b6125"
-V2_PROMPT_VERSION = "575193db5424"  # sha256(system prompt, instructions, template, tool defs)[:12]
+V2_SCHEMA_SHA256 = "a4440001e75bd3261c7d03937817fdae87211cd8a57069e1ff04a40da26f156d"
+V2_WIRE_SCHEMA_SHA256 = "2c3336cc0f3d388d9445f20e7597f36622273b7283c0f9bb9b3ed8add0a94133"
+V2_PROMPT_VERSION = "b6c5c5b52b89"  # sha256(system prompt, instructions, template, tool defs)[:12]
 ANSWER_CHECK_LINE_SHA256 = "b728e683c5e002bfbffe5b0200062b3cfdb270c3db1619ff634ca1c32438bcb4"
 PLAN_FOCUS_REASONS_SHA256 = "d01b9552b709862b07dc6f4005620273df0bbf4333598494ad0f0b59613d8a70"
 

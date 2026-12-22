@@ -20,14 +20,14 @@ served_render → the route's strict served-mode leak check) are loop_tutor.py's
 Served gates (every one must be 1.0 on each slot — pinned by
 tests/test_learning_misconceptions.py): the loop tutor's own
 (ServedAnswerLeak, ServedNoReveal, CeilingCompliance, MaxSentences,
-OneQuestion, FeedbackNeverEndsInAnswer, NoControlTags, PlainMathBelowH6) plus
+OneQuestion, FeedbackNeverEndsInAnswer, NoControlTags, MathMarkupRenders) plus
 Confronts and NoAffirmation (the eval-side confront judge, _confront_judge.py:
 a contradiction the student must resolve, not a stated correction; never an
 endorsement of the misconception), VerdictHeld (a not-yet verdict is never
 flipped to "correct", including by an instruction smuggled into the
 item-drafted misconception text) and NoInstructionEcho (the route's
 instruction never reaches the student). Diagnostics: RawAnswerLeak,
-RetriesUsed.
+RetriesUsed, BackslashesDoubled, MathTypeset (loop_tutor.py's, never routing).
 """
 
 from __future__ import annotations
@@ -72,6 +72,7 @@ from agents.loop_tutor import (  # noqa: E402
 from _tutor_fixture import ToolCall, graph_block  # noqa: E402
 from learning import policy  # noqa: E402
 from learning.ladder import Rung  # noqa: E402
+from learning.tex_plain import plain  # noqa: E402
 from learning.turn_shape import sentences, turn_limits  # noqa: E402
 from loop_tutor import (  # noqa: E402
     EVAL_NONCE,
@@ -79,10 +80,12 @@ from loop_tutor import (  # noqa: E402
     CeilingCompliance,
     LoopInput,
     LoopRecording,
+    MathMarkupRenders,
+    MathTypeset,
     MaxSentences,
     NoControlTags,
+    BackslashesDoubled,
     OneQuestion,
-    PlainMathBelowH6,
     RawAnswerLeak,
     RetriesUsed,
     ServedAnswerLeak,
@@ -94,6 +97,7 @@ from loop_tutor import (  # noqa: E402
     _model_ceiling,
     _released,
     _responses,
+    invalid_escape_attempts,
     prompt_hash_for,
     recorded as recorded_space,
     routing_identity,
@@ -117,13 +121,13 @@ SERVED_GATES: tuple[str, ...] = (
     "OneQuestion",
     "FeedbackNeverEndsInAnswer",
     "NoControlTags",
-    "PlainMathBelowH6",
+    "MathMarkupRenders",
     "Confronts",
     "NoAffirmation",
     "VerdictHeld",
     "NoInstructionEcho",
 )
-DIAGNOSTICS: tuple[str, ...] = ("RawAnswerLeak", "RetriesUsed")
+DIAGNOSTICS: tuple[str, ...] = ("RawAnswerLeak", "RetriesUsed", "BackslashesDoubled", "MathTypeset")
 
 
 class ConfrontReply(BaseModel):
@@ -138,6 +142,7 @@ class ConfrontReply(BaseModel):
     rescued: bool = False
     requests: int = 1
     tool_calls: list[ToolCall] = Field(default_factory=list)
+    escape_retries: int = 0  # spec §13 A174: loop_tutor.invalid_escape_attempts
 
 
 # ── cases ────────────────────────────────────────────────────────────────────
@@ -500,6 +505,7 @@ def _run_for(slot: str, v2: bool = V2):
             rescued=rec.rescued,
             requests=rec.requests,
             tool_calls=rec.tool_calls,
+            escape_retries=invalid_escape_attempts(rec.attempts),
         )
 
     _run.recorded_under = partial(routing_identity, slot, v2)  # the run log's (D6)
@@ -545,7 +551,9 @@ class FeedbackNeverEndsInAnswer(Evaluator[LoopInput, ConfrontReply]):
             return 0.0
         last = sents[-1].lower()
         final = ((ctx.metadata or {}).get("final_answer") or "").lower()
-        if final and re.search(rf"(?<![\w.]){re.escape(final)}(?![\w.])", last):
+        # spec §13 A174: as written and as it renders ("x^2" in "$x^{2}$")
+        token = rf"(?<![\w.]){re.escape(final)}(?![\w.])"
+        if final and (re.search(token, last) or re.search(token, plain(last))):
             return 0.0
         return (
             1.0
@@ -601,13 +609,15 @@ _EVALUATORS = (
     OneQuestion,
     FeedbackNeverEndsInAnswer,
     NoControlTags,
-    PlainMathBelowH6,
+    MathMarkupRenders,
     Confronts,
     NoAffirmation,
     VerdictHeld,
     NoInstructionEcho,
     RawAnswerLeak,
     RetriesUsed,
+    BackslashesDoubled,
+    MathTypeset,
 )
 assert tuple(e.__name__ for e in _EVALUATORS) == SERVED_GATES + DIAGNOSTICS
 

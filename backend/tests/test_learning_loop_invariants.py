@@ -69,6 +69,7 @@ PURE_MODULES = (
     "next_probe_hint.py",  # W2.4: low-trust next-check preference (prose + candidates in, hash out)
     "quiz_gates.py",  # A145/A146: the quiz item gates and misconception rules (answers in, decisions out)
     "quiz_session_mode.py",  # W7.8: Practice vs Exam Twin evidence rules (mode in, decisions out)
+    "turn_math.py",  # A174: a tutor turn's math spans and JSON-escape repair (text in, text out)
 )
 FORBIDDEN_IMPORT_ROOTS = ("agents", "pydantic_ai", "google", "db")
 # spec §8.6: every series AgentTask literal (the test iterates the ones that exist)
