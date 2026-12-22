@@ -19,7 +19,7 @@
   "source_file_lines": {
     "agents/_providers.py": 1838,
     "agents/grader.py": 1425,
-    "agents/loop_tutor.py": 1276,
+    "agents/loop_tutor.py": 1314,
     "db/local_study_data/bio110_guides.py": 952,
     "db/local_study_data/cs101_guides.py": 983,
     "db/local_study_data/math210_guides.py": 1076,
