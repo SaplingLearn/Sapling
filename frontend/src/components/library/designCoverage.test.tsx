@@ -205,6 +205,14 @@ const NOTES_DESIGN = read("../notes/__fixtures__/notes.design.html");
  * alignments are three buttons again, and there is no dropdown to position
  * or resize. In normal flow it overlaps nothing, so it needs no z-index and
  * no flex cell. Everything the design draws ON the bar is unchanged.
+ *
+ * The style trigger's transition (owner, 2026-12-21). The handoff sizes the
+ * control with a fixed `width` and spreads the label and chevron across it
+ * with `justify-content: space-between`, which is the empty-gap bug this
+ * fixed: a short label like "Normal" or "Quote" left most of that width as
+ * dead space before the chevron. The control now sizes to its own label with
+ * a `min-width` floor instead, so the property the bar transitions is
+ * `min-width`, not `width`.
  */
 const EXPECTED_DEVIATIONS = [
   /^top: calc\(100% \+ 4px\)$/,
@@ -213,6 +221,7 @@ const EXPECTED_DEVIATIONS = [
   /^margin-left: -58px$/,
   /^padding: 0 3px 0 5px$/,
   /^transition: width 380ms cubic-bezier\(0\.3, 0\.7, 0\.2, 1\), min-width .*background 120ms$/,
+  /^transition: width 380ms cubic-bezier\(0\.3, 0\.7, 0\.2, 1\), height 380ms cubic-bezier\(0\.3, 0\.7, 0\.2, 1\), background 120ms$/,
   /^border-left: 3px solid #A9C48A$/,
   /^border: 1px solid #C9D9B4$/,
   /^text-shadow: 0 0 2px #FAF8F3, 0 0 8px #FAF8F3, 0 0 14px #FAF8F3(, 0 0 22px #FAF8F3)?$/,

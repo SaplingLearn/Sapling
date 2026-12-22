@@ -84,7 +84,16 @@ export interface ToolbarMetrics {
   padX: string;
   separator: string;
   outerPad: string;
-  styleWidth: string;
+  /**
+   * The style control's floor, not its width: the control sizes to its own
+   * label (see NotesToolbar), and this is what stops it from being narrower
+   * than its longest label at this metric tier ("Normal text" wide, "Normal"
+   * narrow — Quote never shortens and is never the longest either way). A
+   * shorter label still leaves the control itself free to grow no further
+   * than it needs, which is the whole point: nothing sits between the label
+   * and the chevron but the fixed gap.
+   */
+  styleMinWidth: string;
   insertPadLeft: string;
   insertPadRight: string;
   top: string;
@@ -123,7 +132,7 @@ export const NARROW_W = 1500;
 export const METRICS: Record<"wide" | "narrow", ToolbarMetrics> = {
   wide: {
     button: "36px", padX: "8px", separator: "6px", outerPad: "6px 8px",
-    styleWidth: "148px", insertPadLeft: "10px", insertPadRight: "14px",
+    styleMinWidth: "126px", insertPadLeft: "10px", insertPadRight: "14px",
     top: "12px", navMax: "300px", headerRight: "0px", headerButtonPad: "14px",
   },
   /**
@@ -135,7 +144,7 @@ export const METRICS: Record<"wide" | "narrow", ToolbarMetrics> = {
    */
   narrow: {
     button: "30px", padX: "5px", separator: "3px", outerPad: "4px 5px",
-    styleWidth: "72px", insertPadLeft: "7px", insertPadRight: "7px",
+    styleMinWidth: "100px", insertPadLeft: "7px", insertPadRight: "7px",
     top: "12px", navMax: "260px", headerRight: "440px", headerButtonPad: "0px",
   },
 };

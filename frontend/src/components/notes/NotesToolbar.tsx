@@ -153,17 +153,26 @@ export function NotesToolbar(props: NotesToolbarProps) {
 
         <div className="relative">
           <button
-            className={cn("sapHoverWarmer", "flex items-center justify-between gap-2.5 pt-0 pr-2.5 pb-0 pl-3 [transition:width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms] border-0 rounded-[9px] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-medium cursor-pointer", menu === "style" ? "[background:#F0ECE3]" : "[background:transparent]")}
+            className={cn("sapHoverWarmer", "flex items-center gap-2.5 pt-0 pr-2.5 pb-0 pl-3 [transition:min-width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms] border-0 rounded-[9px] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-medium cursor-pointer", menu === "style" ? "[background:#F0ECE3]" : "[background:transparent]")}
             onMouseDown={e => { e.preventDefault(); onMenu(menu === "style" ? null : "style"); }}
             aria-haspopup="listbox"
             aria-expanded={menu === "style"}
             title="Text style"
-            style={{ width: m.styleWidth, height: m.button }}
+            style={{ minWidth: m.styleMinWidth, height: m.button }}
           >
             {/* The style control always names the style it is on — it is the
                 one tool whose value you cannot read off the bar otherwise.
                 With Clov open it shortens ("Heading 1" → "H1") rather than
-                going mute. */}
+                going mute.
+                It used to be `justify-between` across a FIXED width, so the
+                label stayed left and the chevron stayed right with whatever
+                was left over stretched between them — large for a short
+                label like "Normal" or "Quote" (owner, 2026-12-21). It is a
+                plain packed row now: the chevron sits right after the label,
+                and `styleMinWidth` only keeps the control from going
+                narrower than its longest label at this metric tier, so the
+                bar does not shift sideways as the caret moves between a
+                paragraph and a heading. */}
             <span className="whitespace-nowrap">{styleLabel(style, narrow)}</span>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
               <path

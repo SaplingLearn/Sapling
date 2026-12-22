@@ -11,8 +11,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  ALIGNMENTS, isSeparator, leadingTools, mainTools, styleLabel, TEXT_STYLES,
-  type Formats, type ToolOrSeparator,
+  ALIGNMENTS, isSeparator, leadingTools, mainTools, METRICS, styleLabel,
+  TEXT_STYLES, type Formats, type ToolOrSeparator,
 } from "./toolbarModel";
 
 const FORMATS = {} as Formats;
@@ -68,5 +68,20 @@ describe("the toolbar's tools", () => {
     expect(h1).toBeTruthy();
     expect(styleLabel(h1!, false)).toBe("Heading 1");
     expect(styleLabel(h1!, true).length).toBeLessThan("Heading 1".length);
+  });
+
+  it("never writes a shortened label longer than \"Normal\", which styleMinWidth "
+    + "is sized against", () => {
+    for (const s of TEXT_STYLES) {
+      expect(styleLabel(s, true).length).toBeLessThanOrEqual("Normal".length);
+    }
+  });
+
+  it("keeps a styleMinWidth for both metric tiers, so the style control has a floor "
+    + "to stop the bar shifting as the caret moves between styles", () => {
+    expect(METRICS.wide.styleMinWidth).toMatch(/^\d+px$/);
+    expect(METRICS.narrow.styleMinWidth).toMatch(/^\d+px$/);
+    expect(parseInt(METRICS.wide.styleMinWidth, 10))
+      .toBeGreaterThan(parseInt(METRICS.narrow.styleMinWidth, 10));
   });
 });
