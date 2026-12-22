@@ -72,7 +72,15 @@ const resizeMatrix = (n: 2 | 3): Action => (_btn, blk) => {
 
 const toggleTableEdit: Action = (_btn, blk) => {
   if (!blk) return false;
-  blk.dataset.edit = blk.dataset.edit === "1" ? "0" : "1";
+  const on = blk.dataset.edit !== "1";
+  blk.dataset.edit = on ? "1" : "0";
+  // The flag has to reach the table itself, not just the styling. The editor
+  // around it is contentEditable, so a table that does not say otherwise
+  // takes typing whether or not Edit was ever pressed — which is what let a
+  // reader edit a finished table (owner, 2026-12-20).
+  const table = blk.querySelector("table");
+  if (table) table.setAttribute("contenteditable", on ? "true" : "false");
+  if (on) (table?.querySelector("th, td") as HTMLElement | null)?.focus?.();
 };
 
 const addRow: Action = (_btn, blk) => {

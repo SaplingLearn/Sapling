@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { BLOCKS, BLOCK_MENU, GRAPH_KINDS, det, matrixOutput } from "./blocks";
+import { BLOCKS, BLOCK_ICONS, BLOCK_MENU, GRAPH_KINDS, det, matrixOutput } from "./blocks";
 import { graphHTML } from "./useNoteGraphs";
 
 /** Parse a block's HTML the way the editor stores and restores it. */
@@ -61,18 +61,38 @@ describe("every block survives being stored as HTML", () => {
 
   it("each block leaves a paragraph after it, so there is somewhere to type", () => {
     for (const [name, html] of cases) {
-      // The design's checklist is a bare `<ul>`: a list grows by pressing
-      // Enter in its last item, so it needs no paragraph after it.
-      if (name === "checklist") continue;
       const el = roundTrip(html);
       expect(el.lastElementChild?.tagName, name).toBe("P");
     }
   });
 
-  it("the checklist is the bare list the design ships", () => {
+  it("the checklist is a framed block like the rest, not a bare list", () => {
+    // It used to be a naked `<ul>`, which made it the one insertable thing
+    // with no header, no icon and no way to remove it (owner, 2026-12-20).
     const el = roundTrip(BLOCKS.check());
-    expect(el.children).toHaveLength(1);
-    expect(el.firstElementChild?.tagName).toBe("UL");
+    const blk = el.querySelector('.blk[data-blk="check"]');
+    expect(blk).toBeTruthy();
+    expect(blk!.querySelector(".blk-tile svg path")).toBeTruthy();
+    expect(blk!.querySelector("ul.check li")).toBeTruthy();
+    expect(blk!.querySelector('[data-act="del"]')).toBeTruthy();
+  });
+});
+
+describe("the table", () => {
+  it("is not editable until Edit is pressed", () => {
+    // The editor around it is contentEditable, so a table that does not say
+    // otherwise takes typing whatever `data-edit` says — which let a reader
+    // type into a finished table (owner, 2026-12-20).
+    const el = roundTrip(BLOCKS.table());
+    const blk = el.querySelector('.blk[data-blk="table"]')!;
+    expect(blk.getAttribute("data-edit")).toBe("0");
+    expect(blk.querySelector("table")!.getAttribute("contenteditable")).toBe("false");
+  });
+
+  it("wears the same framed header as every other block", () => {
+    const blk = roundTrip(BLOCKS.table()).querySelector('.blk[data-blk="table"]')!;
+    expect(blk.querySelector(".blk-tile svg path")).toBeTruthy();
+    expect(blk.querySelector(".blk-kind")?.textContent).toBe("Table");
   });
 });
 
@@ -212,20 +232,33 @@ describe("the graph block", () => {
 });
 
 describe("the Insert menu", () => {
-  it("lists the design's nine blocks, each with a glyph and a description", () => {
-    expect(BLOCK_MENU).toHaveLength(9);
+  it("lists the design's nine blocks, each with an icon and a description", () => {
+    expect(BLOCK_MENU).toHaveLength(10);
     for (const item of BLOCK_MENU) {
       expect(item.label).toBeTruthy();
       expect(item.desc).toBeTruthy();
-      expect(item.glyph).toBeTruthy();
-      expect(item.html()).toContain("<");
+      // The menu shows the block's own icon, so the key has to resolve.
+      expect(BLOCK_ICONS[item.icon], `${item.label} has an icon`).toBeTruthy();
+      expect(item.tone).toBeTruthy();
+      // Either it inserts markup, or the toolbar runs it — never neither.
+      expect(Boolean(item.html) !== Boolean(item.action), item.label).toBe(true);
     }
   });
 
-  it("every item it offers actually builds a block", () => {
+  it("every item that inserts markup actually builds a block", () => {
     for (const item of BLOCK_MENU) {
+      if (!item.html) continue;
       const el = roundTrip(item.html());
       expect(el.children.length, item.label).toBeGreaterThan(0);
     }
+  });
+
+  it("offers the inline equation first, and the display one after it", () => {
+    // Inline is the common case in a page of notes: an equation belongs in
+    // the sentence being written, not in a section of its own.
+    const inline = BLOCK_MENU.findIndex(i => i.action === "equation");
+    const display = BLOCK_MENU.findIndex(i => i.label === "Display Equation");
+    expect(inline).toBe(0);
+    expect(display).toBe(1);
   });
 });

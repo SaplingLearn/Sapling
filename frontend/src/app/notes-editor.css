@@ -36,25 +36,107 @@
 [data-chatlist]::-webkit-scrollbar-thumb, [data-edscroll]::-webkit-scrollbar-thumb { background: rgba(68,93,34,0.30); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
 [data-chatlist]::-webkit-scrollbar-button, [data-edscroll]::-webkit-scrollbar-button { display: none; }
 textarea::placeholder { color: #8A8372; }
-[data-notes] .blk { position: relative; margin: 6px 0 16px; padding: 14px 16px; border: 1px solid rgba(42,39,31,0.12); border-radius: 12px; background: #FDFCF9; font-family: var(--font-sans); font-size: 15px; color: #1A1814; }
-[data-notes] .blk-h { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #6F6857; user-select: none; }
-[data-notes] .blk-x { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border: 0; border-radius: 7px; background: transparent; color: #8A8372; font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; }
-[data-notes] .blk:hover .blk-x { opacity: 1; } [data-notes] .blk-x:hover { background: #F0ECE3; color: #A8443F; }
+/* A block is the one thing in the document with a surface of its own, so it
+   wears the same frame as a study guide's blocks: a header with a tinted
+   icon tile, the kind, then the body. Same border, radius, panel fill and
+   shadow as `studyGuide/reader/blocks/blocks.module.css`, so the two pages
+   read as one product rather than two. */
+[data-notes] .blk { position: relative; margin: 10px 0 18px; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--shadow-sm); font-family: var(--font-sans); font-size: 15px; color: var(--text); }
+[data-notes] .blk-h { display: flex; align-items: center; gap: var(--sp-5); min-height: 48px; margin: 0; padding: var(--sp-4) var(--sp-7); border-bottom: 1px solid var(--border); background: var(--bg); user-select: none; }
+/* Unscoped, unlike the rest: the Insert menu shows the same tile OUTSIDE the
+   editor, so a `[data-notes]` scope would leave the menu's icons unsized and
+   invisible. The names are distinctive enough to live at this scope. */
+.blk-tile { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; }
+.blk-tile svg { width: 18px; height: 18px; }
+[data-notes] .blk-kind { font-family: var(--font-sans); font-size: var(--fs-md); font-weight: 600; color: var(--text-muted); }
+[data-notes] .blk-title { font-weight: 700; color: var(--text); }
+[data-notes] .blk-body { padding: var(--sp-9); }
+
+/* The tile tones, one per kind — the study guide's own set. */
+.blk-info { background: var(--info-soft); color: var(--info); }
+.blk-err { background: var(--err-soft); color: var(--err); }
+.blk-accent { background: var(--sap-100); color: var(--brand-forest); }
+.blk-amber { background: var(--warn-soft); color: var(--warn); }
+.blk-plum { background: color-mix(in srgb, var(--c-plum) 14%, var(--bg-panel)); color: var(--c-plum); }
+.blk-neutral { background: var(--bg-soft); color: var(--text-dim); }
+[data-notes] .blk-x { position: absolute; top: 10px; right: 10px; z-index: 2; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: var(--text-dim); font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity 140ms, background 120ms; }
+[data-notes] .blk:hover .blk-x { opacity: 1; } [data-notes] .blk-x:hover { background: var(--bg-soft); color: var(--err); }
 [data-notes] .sbtn { white-space: nowrap; flex-shrink: 0; height: 30px; padding: 0 11px; border: 1px solid rgba(42,39,31,0.16); border-radius: 8px; background: #FFFFFF; color: #3F3B31; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 [data-notes] .sbtn:hover { background: #EEF3E6; border-color: #A9C48A; } [data-notes] .sbtn.on { background: #DCE8CE; border-color: #A9C48A; color: #2F4417; }
 [data-notes] .math { display: block; margin: 6px 0 16px; padding: 14px 18px; border-radius: 10px; text-align: center; font-size: 20px; color: #1A1814; cursor: pointer; user-select: none; transition: background 120ms; } [data-notes] .math:hover { background: #F4F1EA; } [data-notes] .math .katex-display { margin: 0; }
+/* The faint box an empty group renders as, so a half-written fraction still
+   reads as a fraction while it is being typed. It marks where the next
+   character goes; it is not a thing to click or to navigate into. The box
+   editor's own `.mslot-on` and `.mgrp` decoration went with that model
+   (owner, 2026-12-21). */
+[data-notes] .mslot {
+  display: inline-block; min-width: 0.9em; min-height: 1em; box-sizing: border-box;
+  border: 1.5px dashed #8FA873; border-radius: 3px;
+  background: rgba(235, 240, 225, 0.6); vertical-align: -0.15em;
+}
+
+/* The caret drawn INTO the rendered equation, at the place the hidden input's
+   caret sits. The equation shows rendered maths the whole time it is being
+   written, so this is the only caret there is to see. */
+[data-notes] .mcaret {
+  display: inline-block; width: 0; margin: 0 -1px;
+  border-left: 2px solid #445D22;
+  animation: sapCaret 1s steps(1) infinite;
+}
+@keyframes sapCaret { 50% { border-color: transparent; } }
+
+/* The input that takes the keystrokes. Invisible and unreachable by pointer:
+   it rides with the equation only so the browser never scrolls to it. */
+[data-notes] .mslot-key {
+  position: absolute; width: 1px; height: 1.2em; padding: 0; border: 0;
+  opacity: 0; pointer-events: none; z-index: 21;
+}
+
 [data-notes] .imath { display: inline-block; padding: 1px 4px; margin: 0 1px; border-radius: 5px; cursor: pointer; user-select: none; line-height: 1.2; transition: background 120ms; } [data-notes] .imath:hover { background: #EEF3E6; }
-[data-notes] .mslot { display: inline-block; min-width: 0.9em; min-height: 1em; box-sizing: border-box; border: 1.5px dashed #8FA873; border-radius: 3px; background: rgba(235,240,225,0.6); vertical-align: -0.15em; cursor: text; } [data-notes] .mslot:hover { border-color: #445D22; background: #DCE8CE; } [data-notes] .mslot-on { display: inline-block; min-width: 0.9em; min-height: 1em; padding: 0 2px; border: 1.5px solid #445D22; border-radius: 3px; background: #EBF0E1; box-shadow: 0 0 0 3px rgba(89,117,54,0.18); vertical-align: -0.15em; } [data-notes] .mslot-key { position: absolute; width: 1px; height: 1.2em; padding: 0; border: 0; opacity: 0; pointer-events: none; z-index: 21; }
-[data-notes] .m-on .mgrp { border-radius: 3px; box-shadow: inset 0 -1.5px 0 rgba(89,117,54,0.45); cursor: text; transition: background 120ms; } [data-notes] .m-on .mgrp:hover { background: rgba(220,232,206,0.7); } [data-notes] .imath:not(.m-on) .mgrp:hover, [data-notes] .math:not(.m-on) .mgrp:hover { background: rgba(220,232,206,0.55); border-radius: 3px; }
-[data-notes] .mcaret { display: inline-block; width: 0; border-left: 2px solid #445D22; margin: 0 -1px; animation: sapCaret 1s steps(1) infinite; } @keyframes sapCaret { 50% { border-color: transparent; } } [data-notes] .mq-row[hidden] { display: none; } [data-notes] .mq-syms.st { grid-template-columns: repeat(12, minmax(0, 1fr)); } [data-notes] .mq-lbl { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #6F6857; padding: 2px 2px 0; } [data-notes] .mq-foot { display: flex; align-items: center; gap: 6px; padding-top: 2px; } [data-notes] .mq-foot .mq-hint { flex: 1; } [data-notes] .mq-tex { white-space: nowrap; flex-shrink: 0; height: 30px; padding: 0 10px; border: 1px solid rgba(42,39,31,0.16); border-radius: 8px; background: #FFFFFF; color: #3F3B31; font-family: var(--font-mono); font-size: 12px; cursor: pointer; } [data-notes] .mq-tex.on { background: #DCE8CE; border-color: #A9C48A; color: #2F4417; } [data-notes] .mq-foot .mq-done { height: 30px; white-space: nowrap; flex-shrink: 0; }
-[data-notes] .mq-hint { font-size: 12px; color: #6F6857; padding: 0 2px; }
+.mq-hint { font-size: var(--fs-sm); color: var(--text-muted); padding: 0 2px; }
 [data-notes] .math.m-on, [data-notes] .imath.m-on { background: #EBF0E1; box-shadow: 0 0 0 2px rgba(89,117,54,0.35); } [data-notes] .m-empty { color: #A8A08E; }
 [data-notes] .katex { font-size: 1.5em; } [data-notes] .imath .katex { font-size: 1.5em; line-height: 1; } [data-notes] .math .katex { font-size: 1.9em; }
-[data-notes] .mq-pop.out { animation: sapMenuOut 130ms cubic-bezier(0.4, 0, 1, 1) both !important; pointer-events: none; }
-[data-notes] .mq-pop { animation: sapMenuIn 170ms cubic-bezier(0.2, 0.7, 0.2, 1) both; transform-origin: top center; position: absolute; z-index: 20; width: 520px; box-sizing: border-box; padding: 8px; display: flex; flex-direction: column; gap: 8px; background: #FDFCF9; border: 1px solid rgba(42,39,31,0.14); border-radius: 12px; box-shadow: 0 14px 36px rgba(25,37,11,0.16); font-family: var(--font-sans); user-select: none; }
-[data-notes] .mq-syms { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; } [data-notes] .mq-syms button { height: 44px; padding: 0; display: grid; place-items: center; border: 1px solid rgba(42,39,31,0.08); border-radius: 9px; background: #FFFFFF; font-family: 'KaTeX_Main', var(--font-serif); font-size: 20px; color: #1A1814; cursor: pointer; overflow: hidden; } [data-notes] .mq-syms button .katex { font-size: 1em; } [data-notes] .mq-syms button:hover { background: #EEF3E6; }
-[data-notes] .mq-row { display: flex; gap: 6px; } [data-notes] .mq-in { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid rgba(42,39,31,0.16); border-radius: 8px; background: #FFFFFF; font-family: var(--font-mono); font-size: 14px; color: #1A1814; outline: none; user-select: text; } [data-notes] .mq-in:focus { border-color: #597536; box-shadow: 0 0 0 3px rgba(89,117,54,0.15); }
-[data-notes] .mq-done { height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: #445D22; color: #FFFFFF; font-family: var(--font-sans); font-size: 13.5px; font-weight: 700; cursor: pointer; } [data-notes] .mq-done:hover { background: #3A501C; }
+.mq-pop.out { animation: sapMenuOut 130ms cubic-bezier(0.4, 0, 1, 1) both !important; pointer-events: none; }
+/* An equation with nothing in it yet says so. Without this it is a single
+   dashed box in a wide empty band, which reads as a rendering fault rather
+   than an invitation to type. The hint goes when the slot is opened
+   (`.m-on`) or once there is any LaTeX to show. */
+[data-notes] .math[data-tex=""]:not(.m-on)::after {
+  content: "Click to write an equation";
+  display: block;
+  margin-top: var(--sp-3);
+  font-family: var(--font-sans);
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+}
+[data-notes] .math[data-tex=""] { cursor: text; }
+
+/* The maths palette is mounted outside `[data-notes]` — a sibling of the
+   editor's scroller, so the scroller cannot clip it — which is why these
+   rules are NOT scoped to the editor the way the rest of this file is. It
+   is positioned in VIEWPORT coordinates (`fixed`) for the same reason: its
+   left/top are measured from the equation's own client rect, and `absolute`
+   resolved them against whichever ancestor happened to be positioned. */
+.mq-pop { animation: sapMenuIn 170ms cubic-bezier(0.2, 0.7, 0.2, 1) both; transform-origin: top center; position: fixed; z-index: 30; width: 336px; box-sizing: border-box; padding: 7px; display: flex; flex-direction: column; gap: 5px; background: #FDFCF9; border: 1px solid rgba(42,39,31,0.14); border-radius: 12px; box-shadow: 0 14px 36px rgba(25,37,11,0.16); font-family: var(--font-sans); user-select: none; }
+.mq-syms { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; } .mq-syms button { height: 34px; padding: 0; display: grid; place-items: center; border: 1px solid rgba(42,39,31,0.08); border-radius: 8px; background: #FFFFFF; font-family: 'KaTeX_Main', var(--font-serif); font-size: 16px; color: #1A1814; cursor: pointer; overflow: hidden; } .mq-syms button .katex { font-size: 1em; } .mq-syms button:hover { background: #EEF3E6; }
+/* The group tabs. Small and quiet: they are navigation, not the content. */
+.mq-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding-bottom: 2px; }
+.mq-tabs button {
+  /* Sized to its own label, and the row wraps. Equal-width tabs (`flex: 1 1
+     0`) truncated "Structures" to "Struct..." as soon as Recent made a fifth
+     one — a tab you cannot read is not a tab. */
+  flex: 0 0 auto; height: 24px; padding: 0 8px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-muted);
+  font-family: var(--font-sans); font-size: var(--fs-sm); font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+  transition: background 120ms, color 120ms;
+}
+.mq-tabs button:hover { background: var(--bg-soft); color: var(--text); }
+.mq-tabs button.on { background: var(--sap-100); color: var(--brand-forest); }
+
+.mq-foot { display: flex; gap: var(--sp-4); align-items: center; justify-content: space-between; }
+.mq-foot .mq-hint { flex: 1; min-width: 0; }
+.mq-done { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: #445D22; color: #FFFFFF; font-family: var(--font-sans); font-size: 13.5px; font-weight: 700; cursor: pointer; } .mq-done:hover { background: #3A501C; }
 [data-notes] code { padding: 1px 5px; border-radius: 5px; background: #F0ECE3; font-family: var(--font-mono); font-size: 0.9em; }
 [data-notes] .mx { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
 [data-notes] .mx-grid { display: grid; gap: 6px; padding: 8px 12px; border-left: 2px solid #3F3B31; border-right: 2px solid #3F3B31; border-radius: 6px; }
@@ -64,36 +146,48 @@ textarea::placeholder { color: #8A8372; }
 [data-notes] table { width: 100%; border-collapse: separate; border-spacing: 0; margin: 0; font-size: 15px; border: 1px solid rgba(42,39,31,0.14); border-radius: 10px; overflow: hidden; }
 [data-notes] th, [data-notes] td { padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid rgba(42,39,31,0.10); border-right: 1px solid rgba(42,39,31,0.10); }
 [data-notes] th { background: #EFEBE2; font-weight: 700; color: #1A1814; } [data-notes] tr:last-child td { border-bottom: 0; } [data-notes] th:last-child, [data-notes] td:last-child { border-right: 0; }
-[data-notes] .tbl-bar { display: flex; gap: 6px; margin-top: 10px; user-select: none; }
-[data-notes] .blk[data-blk="table"] { padding: 36px 0 0; margin-top: -6px; border: 0; background: transparent; }
-[data-notes] .blk[data-blk="table"] > .blk-h { display: none; }
-[data-notes] .blk[data-blk="table"] > .blk-x { top: 0; right: 0; width: 28px; height: 28px; background: #FDFCF9; box-shadow: 0 1px 3px rgba(25,37,11,0.16), 0 0 0 1px rgba(42,39,31,0.10); opacity: 0; pointer-events: none; z-index: 2; }
-[data-notes] .blk[data-blk="table"] > .blk-x { display: none; }
-[data-notes] .blk[data-blk="table"] .tbl-done, [data-notes] .blk[data-blk="table"] .tbl-del { position: absolute; top: 0; height: 28px; padding: 0 12px; font-size: 13px; }
-[data-notes] .blk[data-blk="table"] .tbl-done { right: 0; } [data-notes] .blk[data-blk="table"] .tbl-del { right: 66px; }
+[data-notes] .tbl-bar { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; margin: 0; padding: var(--sp-5) var(--sp-7); border-top: 1px solid var(--border); user-select: none; }
+/* The table keeps the frame now that it has a header of its own; the table
+   fills the body edge to edge rather than sitting in a card inside a card. */
+[data-notes] .blk[data-blk="table"] > .blk-body { padding: 0; }
+[data-notes] .blk[data-blk="table"] table { border: 0; border-radius: 0; }
 [data-notes] .blk[data-blk="table"] > .tbl-bar { display: none; }
 [data-notes] .blk[data-blk="table"][data-edit="1"] > .tbl-bar { display: flex; }
-[data-notes] .tbl-edit { position: absolute; top: 0; right: 0; z-index: 2; height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: #FDFCF9; box-shadow: 0 1px 3px rgba(25,37,11,0.16), 0 0 0 1px rgba(42,39,31,0.10); color: #2F4417; font-family: var(--font-sans); font-size: 13px; font-weight: 700; cursor: pointer; opacity: 0; transition: opacity 140ms; user-select: none; }
-[data-notes] .blk[data-blk="table"]:hover .tbl-edit { opacity: 1; } [data-notes] .tbl-edit:hover { background: #EBF0E1; }
+/* Edit sits in the header row, beside the kind, where every other block puts
+   its controls. It shows on hover and is replaced by the bar once pressed. */
+[data-notes] .tbl-edit { position: absolute; top: 10px; right: 44px; z-index: 2; height: 28px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-panel); color: var(--brand-forest); font-family: var(--font-sans); font-size: var(--fs-md); font-weight: 700; cursor: pointer; opacity: 0; transition: opacity 140ms, background 120ms; user-select: none; }
+[data-notes] .blk[data-blk="table"]:hover .tbl-edit { opacity: 1; } [data-notes] .tbl-edit:hover { background: var(--sap-100); }
 [data-notes] .blk[data-blk="table"][data-edit="1"] .tbl-edit { display: none; }
-[data-notes] .blk[data-blk="table"][data-edit="1"] table { box-shadow: 0 0 0 3px rgba(89,117,54,0.18); }
+/* Edit mode is visible as well as real: the cells only take typing while the
+   table carries `contenteditable="true"` (see useNoteBlocks). */
+[data-notes] .blk[data-blk="table"][data-edit="1"] { box-shadow: var(--shadow-sm), 0 0 0 3px rgba(89,117,54,0.18); }
+[data-notes] .blk[data-blk="table"] table[contenteditable="false"] { cursor: default; }
 [data-notes] .tbl-del { color: #A8443F !important; } [data-notes] .tbl-done { background: #445D22 !important; color: #FFFFFF !important; }
 [data-notes] ul.check { list-style: none; padding-left: 0; } [data-notes] ul.check li { display: flex; align-items: flex-start; gap: 10px; padding-left: 0; }
 [data-notes] ul.check li > .box { flex-shrink: 0; width: 20px; height: 20px; margin-top: 4px; box-sizing: border-box; border: 1.5px solid #8A8372; border-radius: 5px; display: grid; place-items: center; cursor: pointer; color: transparent; font-size: 13px; font-family: var(--font-sans); font-weight: 800; user-select: none; }
 [data-notes] ul.check li[data-done="1"] > .box { background: #4E8A3A; border-color: #4E8A3A; color: #FFFFFF; } [data-notes] ul.check li[data-done="1"] > span:last-child { color: #8A8372; text-decoration: line-through; }
 [data-notes] .tg-head { display: flex; align-items: center; gap: 8px; } [data-notes] .tg-arrow { width: 26px; height: 26px; flex-shrink: 0; border: 0; border-radius: 7px; background: transparent; color: #445D22; cursor: pointer; font-size: 12px; transition: transform 150ms; user-select: none; }
 [data-notes] .tg-arrow:hover { background: #EEF3E6; } [data-notes] .blk[data-open="1"] .tg-arrow { transform: rotate(90deg); } [data-notes] .tg-title { flex: 1; font-weight: 700; font-size: 16px; outline: none; }
-[data-notes] .tg-body { display: none; margin: 8px 0 0 34px; } [data-notes] .blk[data-open="1"] .tg-body { display: block; }
+[data-notes] .tg-body { display: none; margin: var(--sp-4) 0 0 34px; } [data-notes] .blk[data-open="1"] .tg-body { display: block; }
+[data-notes] .blk[data-blk="toggle"] > .tg-head, [data-notes] .blk[data-blk="toggle"] > .tg-body { padding-left: var(--sp-7); padding-right: var(--sp-7); }
+[data-notes] .blk[data-blk="toggle"] > .tg-head { padding-top: var(--sp-5); }
+[data-notes] .blk[data-blk="toggle"] > .tg-body { margin-left: 0; padding-left: calc(var(--sp-7) + 34px); padding-bottom: var(--sp-7); }
+[data-notes] .blk[data-blk="toggle"]:not([data-open="1"]) > .tg-head { padding-bottom: var(--sp-5); }
 [data-notes] .qa-q { font-weight: 700; font-size: 16px; margin-bottom: 10px; outline: none; } [data-notes] .qa-a { display: none; margin-top: 10px; padding: 10px 12px; border-radius: 9px; background: #EBF0E1; color: #2F4417; outline: none; } [data-notes] .blk[data-open="1"] .qa-a { display: block; }
-[data-notes] .blk[data-blk="card"] { display: grid; max-width: 560px; margin: 14px auto 22px; padding: 0; border: 0; background: transparent; perspective: 1400px; }
-[data-notes] .blk[data-blk="card"] > .blk-h { display: none; }
-[data-notes] .blk[data-blk="card"] > .blk-x { top: 0; right: -44px; width: 32px; height: 32px; z-index: 3; }
-[data-notes] .fc-face { grid-area: 1 / 1; min-height: 240px; box-sizing: border-box; display: grid; place-items: center; padding: 40px 48px; border-radius: 18px; background: #FFFFFF; border: 1px solid rgba(42,39,31,0.10); box-shadow: 0 1px 2px rgba(25,37,11,0.06), 0 14px 34px rgba(25,37,11,0.10); text-align: center; text-wrap: pretty; font-family: var(--font-serif); font-size: 24px; line-height: 1.35; color: #1A1814; outline: none; backface-visibility: hidden; -webkit-backface-visibility: hidden; transform: rotateY(0deg); transition: transform 600ms cubic-bezier(0.3, 0.7, 0.2, 1); }
+[data-notes] .blk[data-blk="qa"] > .qa-a { margin: 0 var(--sp-7) var(--sp-7); }
+/* The flashcard keeps its 3D flip, but inside the same frame as every other
+   block: the BODY is the grid both faces share, so the frame can have a
+   header without breaking `grid-area: 1 / 1`. */
+/* `overflow: visible`, unlike every other block: the frame's `overflow:
+   hidden` flattens the 3D rendering context, and a flattened card shows its
+   BACK face through the front one. */
+[data-notes] .blk[data-blk="card"] { max-width: 560px; margin: 14px auto 22px; overflow: visible; }
+[data-notes] .blk[data-blk="card"] > .blk-body { display: grid; perspective: 1400px; padding: var(--sp-7); }
+[data-notes] .fc-face { grid-area: 1 / 1; min-height: 240px; box-sizing: border-box; display: grid; place-items: center; padding: 40px 48px; border-radius: 18px; background: #FFFFFF; border: 1px solid rgba(42,39,31,0.10); box-shadow: 0 1px 2px rgba(25,37,11,0.06), 0 8px 20px rgba(25,37,11,0.08); text-align: center; text-wrap: pretty; font-family: var(--font-serif); font-size: 24px; line-height: 1.35; color: #1A1814; outline: none; backface-visibility: hidden; -webkit-backface-visibility: hidden; transform: rotateY(0deg); transition: transform 600ms cubic-bezier(0.3, 0.7, 0.2, 1); }
 [data-notes] .blk[data-blk="card"]:not([data-editing="1"]) .fc-face { cursor: pointer; caret-color: transparent; } [data-notes] .blk[data-blk="card"][data-editing="1"] .fc-face { cursor: text; box-shadow: 0 0 0 3px rgba(89,117,54,0.18), 0 14px 34px rgba(25,37,11,0.10); }
 [data-notes] .fc-back { background: #F4F8EE; color: #2F4417; transform: rotateY(180deg); }
 [data-notes] .blk[data-open="1"] .fc-front { transform: rotateY(-180deg); } [data-notes] .blk[data-open="1"] .fc-back { transform: rotateY(0deg); }
-[data-notes] .blk[data-blk="card"] > .tbl-bar { grid-row: 2; justify-content: center; margin: 14px 0 0; opacity: 0; transition: opacity 160ms; }
-[data-notes] .blk[data-blk="card"]:hover > .tbl-bar, [data-notes] .blk[data-blk="card"]:focus-within > .tbl-bar { opacity: 1; }
+[data-notes] .blk[data-blk="card"] > .tbl-bar { justify-content: center; }
 [data-notes] .blk[data-blk="card"] > .tbl-bar .sbtn { height: 32px; padding: 0 14px; border-radius: 999px; background: #445D22; border-color: #445D22; color: #FFFFFF; font-weight: 700; } [data-notes] .blk[data-blk="card"] > .tbl-bar .sbtn:hover { background: #597536; border-color: #597536; }
 [data-notes] .plot-in { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-family: var(--font-mono); font-size: 15px; }
 [data-notes] .plot-in input { flex: 1; height: 36px; padding: 0 10px; border: 1px solid rgba(42,39,31,0.16); border-radius: 8px; background: #FFFFFF; font: inherit; color: #1A1814; outline-color: #597536; }
@@ -103,7 +197,10 @@ textarea::placeholder { color: #8A8372; }
 [data-notes] .gx > .blk-x { top: 12px; right: 12px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border-radius: 8px; background: transparent; color: #6F6857; font-size: 18px; line-height: 1; opacity: 1; }
 [data-notes] .gx > .blk-x:hover { background: #F6E3E1; color: #A8443F; }
 [data-notes] .gx[data-final="1"] > .blk-x { top: 6px; right: 0; opacity: 0; transition: opacity 140ms; } [data-notes] .gx[data-final="1"]:hover > .blk-x { opacity: 1; }
-[data-notes] .g-head { display: flex; align-items: center; gap: 8px; min-height: 38px; margin: 0 44px 12px 0; user-select: none; }
+/* The graph's own controls sit under the frame header, so they get the body's
+   padding rather than reserving a corner for the remove button. */
+[data-notes] .g-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); min-height: 38px; margin: 0; padding: var(--sp-5) var(--sp-7) 0; user-select: none; }
+[data-notes] .blk.gx > .g-body { padding: var(--sp-5) var(--sp-7) var(--sp-7); }
 [data-notes] .g-kinds { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: #F4F1EA; }
 [data-notes] .g-kinds button { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; font-family: var(--font-sans); font-size: 13.5px; font-weight: 600; color: #6F6857; cursor: pointer; transition: background 120ms, color 120ms; }
 [data-notes] .g-kinds button:hover { color: #1A1814; } [data-notes] .g-kinds button svg { width: 16px; height: 16px; flex-shrink: 0; }
@@ -187,7 +284,8 @@ textarea::placeholder { color: #8A8372; }
    the handoff's design, so the same hljs token classes are mapped here onto
    the palette's light greens instead. Every colour below clears 4.5:1 on
    --code-bg, so a comment is still readable.                              */
-[data-notes] .code-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+[data-notes] .code-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); margin: 0; padding: var(--sp-5) var(--sp-7) 0; }
+[data-notes] .blk[data-blk="code"] > .blk-body { padding: var(--sp-5) var(--sp-7) var(--sp-7); }
 [data-notes] .code-lang { height: 28px; padding: 0 26px 0 9px; border: 1px solid rgba(42,39,31,0.16); border-radius: 8px; background: var(--ink-0); color: var(--ink-600); font-family: var(--font-sans); font-size: 13px; font-weight: 600; cursor: pointer; appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink-400) 50%), linear-gradient(135deg, var(--ink-400) 50%, transparent 50%); background-position: right 12px center, right 7px center; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
 [data-notes] .code-lang:hover { border-color: var(--sap-400); }
 [data-notes] .code-lang:focus-visible { outline: 2px solid var(--brand-forest); outline-offset: 1px; }

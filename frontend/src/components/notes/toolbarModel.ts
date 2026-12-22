@@ -95,70 +95,75 @@ export interface ToolbarMetrics {
   headerButtonPad: string;
 }
 
-export const METRICS: Record<"wide" | "narrow" | "mini", ToolbarMetrics> = {
+/**
+ * Two sizes, and only two: Clov's panel closed, and Clov's panel open.
+ *
+ * There used to be four (`wide → narrow → mini → stacked`), chosen by
+ * measuring the header against a table of hardcoded bar widths. The sizes
+ * below the first two existed to rescue a row that a measurement had decided
+ * was too tight, and the last of them gave the bar its own absolutely
+ * positioned row — which landed on the document title (owner, 2026-12-13).
+ *
+ * Nothing measures anything now. The row holds together because the layout
+ * says so: the breadcrumb truncates, the bar hands its lower-priority tools
+ * cluster of actions. The bar itself is no longer in this row at all — it
+ * has the editor column's own row below the header. See NotesToolbar.
+ */
+/**
+ * Below this window width the bar wears its narrow metrics even with Clov
+ * closed: at 1024 the column is ~855px and the wide bar measures ~1040.
+ *
+ * A window width, read through `matchMedia` — not a measurement of the row.
+ * The window cannot be changed by what the toolbar decides, so there is no
+ * feedback loop, and unlike the tiers this replaced it only ever changes how
+ * big the controls are. The bar carries all eighteen either way.
+ */
+export const NARROW_W = 1500;
+
+export const METRICS: Record<"wide" | "narrow", ToolbarMetrics> = {
   wide: {
     button: "36px", padX: "8px", separator: "6px", outerPad: "6px 8px",
     styleWidth: "148px", insertPadLeft: "10px", insertPadRight: "14px",
     top: "12px", navMax: "300px", headerRight: "0px", headerButtonPad: "14px",
   },
+  /**
+   * Clov open. Every number here is the wide one taken in far enough that
+   * the whole bar — all eighteen controls, nothing hidden — still fits the
+   * column beside the panel at 1280, the narrowest common laptop: ~680px of
+   * column against a bar that measures ~676. The style control keeps its
+   * (shortened) name, which is the one value you cannot read off the bar.
+   */
   narrow: {
     button: "30px", padX: "5px", separator: "3px", outerPad: "4px 5px",
-    styleWidth: "108px", insertPadLeft: "8px", insertPadRight: "8px",
-    top: "18px", navMax: "220px", headerRight: "440px", headerButtonPad: "0px",
-  },
-  /**
-   * The last size before the bar would have to leave the header row.
-   *
-   * The handoff draws two sizes because it draws one window; the app has to
-   * hold the row together with Clov's 440px panel open at widths the
-   * prototype never sat at. Every number here is the narrow one taken in,
-   * and the style control drops to its chevron — the single biggest saving
-   * in the bar, and the one tool whose current value the editor shows again
-   * the moment the menu opens.
-   */
-  mini: {
-    button: "28px", padX: "3px", separator: "2px", outerPad: "3px 4px",
-    styleWidth: "34px", insertPadLeft: "6px", insertPadRight: "6px",
-    top: "18px", navMax: "220px", headerRight: "440px", headerButtonPad: "0px",
+    styleWidth: "72px", insertPadLeft: "7px", insertPadRight: "7px",
+    top: "12px", navMax: "260px", headerRight: "440px", headerButtonPad: "0px",
   },
 };
 
 /**
- * What the header row's two sizes actually measure, in the browser, at the
- * design's own type and metrics (2026-11-27). They are constants because
- * they are consequences of `METRICS` and the labels, not of the window: the
- * bar and the actions are the same width at 1280 as at 1920.
+ * The tools that step aside into the overflow menu when Clov's panel is open.
  *
- * Reading them off the live DOM instead is what made the row flicker. Each
- * reading depended on the state it was being used to choose — collapse the
- * actions and the row looks roomier, which un-collapses them — so the layout
- * settled on whichever pass happened to run last.
+ * Priority order, not a size calculation: what stays is what a person reaches
+ * for without thinking — undo/redo, the style dropdown, the four inline
+ * marks, the equation button and Insert. Highlight, code, link, the three
+ * list kinds and alignment are all one click further away, and every one of
+ * them keeps its tooltip and its keyboard shortcut.
  */
-export const ROW_WIDTHS = {
-  /** The bar with every label: the style name and "Insert". */
-  wideBar: 937,
-  /** The bar under `METRICS.narrow`, labels dropped. */
-  narrowBar: 656,
-  /** The bar under `METRICS.mini`, the style control down to its chevron. */
-  miniBar: 538,
-  /** Share / Download / Finalize written out, plus the Regenerate icon. */
-  wideActions: 371,
-  /** The same four as icons, with Finalize keeping its word. */
-  narrowActions: 227,
-} as const;
-
 /**
- * Narrowest corridor between the breadcrumb and the header actions that the
- * toolbar will still centre itself in. Below it the bar drops to its own row.
- * Sized off the bar's own natural width: `METRICS.narrow` measures ~656px
- * (the Clov-open case, which is the tight one — with Clov closed the bar is
- * wider but the corridor gains that panel's 440px back). The threshold sits
- * just above it so the bar is never left PARTLY squeezed: it either has the
- * room it wants in the header row, or it takes a row of its own and has it
- * there. At 480 the 1700-1800 band kept the bar in the header at two thirds
- * of its width, scrolling, when a full-width row was available below.
+ * The bar carries every tool, at every width, whether Clov's panel is open
+ * or not (owner, 2026-12-20).
+ *
+ * It used to shed tools into an overflow menu through three tiers keyed off
+ * the window width, because it lived in the header row and had to fit the
+ * corridor between the breadcrumb and the actions — about 250px at 1280 with
+ * Clov open, against a bar that wants ~500. No tier made that comfortable:
+ * the bar either lost its tools or scrolled.
+ *
+ * The corridor was the problem, not the bar. On its own row above the
+ * document the bar has the whole editor column: ~520px at the narrowest case
+ * the app supports (1024 with Clov's 440px panel open), which the full bar
+ * fits inside. Nothing is hidden and nothing is measured.
  */
-export const TOOLBAR_MIN_CORRIDOR = 672;
 
 /** The design's shared transition for everything the panel squeezes. */
 export const SQUEEZE = "380ms cubic-bezier(0.3, 0.7, 0.2, 1)";
@@ -234,8 +239,6 @@ export interface ToolsInput {
   insertHTML: (html: string) => void;
   insertCode: () => void;
   insertLink: () => void;
-  /** With Clov open, alignment moves into a dropdown of its own. */
-  clovOpen: boolean;
 }
 
 /** Undo and redo, which sit before the style dropdown. */
@@ -248,7 +251,7 @@ export function leadingTools({ exec }: Pick<ToolsInput, "exec">): Tool[] {
 
 /** Everything after the style dropdown, up to the equation button. */
 export function mainTools(input: ToolsInput): ToolOrSeparator[] {
-  const { formats: f, exec, insertHTML, insertCode, insertLink, clovOpen } = input;
+  const { formats: f, exec, insertHTML, insertCode, insertLink } = input;
   const tools: ToolOrSeparator[] = [
     {
       key: "bold", tip: "Bold (Ctrl+B)", label: "B", on: f.bold, weight: 700,
@@ -289,17 +292,16 @@ export function mainTools(input: ToolsInput): ToolOrSeparator[] {
     { separator: true },
   ];
 
-  // Clov closed, the three alignments fit; open, they become one dropdown
-  // which the toolbar renders separately.
-  if (!clovOpen) {
-    ALIGNMENTS.forEach(a => tools.push({
-      key: a.cmd,
-      tip: a.tip,
-      path: a.path,
-      on: f[a.cmd as "justifyLeft" | "justifyCenter" | "justifyRight"],
-      run: () => exec(a.cmd),
-    }));
-  }
+  // The three alignments are buttons on the bar at every width — the row has
+  // the room for them now that it is the editor column's own, so there is no
+  // longer a dropdown standing in for them when Clov is open.
+  ALIGNMENTS.forEach(a => tools.push({
+    key: a.cmd,
+    tip: a.tip,
+    path: a.path,
+    on: f[a.cmd as "justifyLeft" | "justifyCenter" | "justifyRight"],
+    run: () => exec(a.cmd),
+  }));
   return tools;
 }
 

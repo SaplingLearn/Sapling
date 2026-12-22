@@ -1,20 +1,30 @@
 "use client";
 /**
- * In-place equation editing inside the notes editor.
+ * Equation editing: the equation renders while you type it.
  *
- * KaTeX renders the equation; a hidden input takes the keystrokes. Clicking a
- * rendered glyph reads the `data-pos` that `slotTex` stamped on it and opens
- * exactly that span of the LaTeX for editing — which is what lets a student
- * click a numerator they have already filled and keep typing in it.
+ * The span always shows RENDERED maths — a fraction looks like a fraction
+ * the whole time, never like `\frac{a}{b}`. The keystrokes go to a hidden
+ * input holding the WHOLE LaTeX source, and the caret is painted into the
+ * rendered output at the matching place, so typing, Backspace, the arrow
+ * keys and Home/End all run over one linear string, exactly as they do in
+ * the sentence around it.
  *
- * Ported from the math half of `designs/notes-graph.js`; the slot arithmetic
- * lives in `mathSlots.ts` and is tested there.
+ * What it is NOT, deliberately (owner, 2026-12-21):
+ *
+ * - Not a structured box editor. The hidden input is bound to the whole
+ *   equation, never to one `{}` inside it. There is no Tab between boxes
+ *   and no "open slot", which is what nested a box inside a box as soon as
+ *   a fraction held a power.
+ * - Not a text field somewhere else. A LaTeX field in the panel read as a
+ *   search bar floating over the page, and showing raw source in the line
+ *   put code where the maths should be. The panel carries symbols only.
+ *
+ * An empty `{}` still draws as a faint box: that is where the next
+ * character goes, not something to navigate into.
  */
 import React from "react";
 
-import {
-  fractionAt, insertTpl, nextBox, slotCtx, slotTex, toTex, type MathCtx,
-} from "./mathSlots";
+import { exitRight, makeFraction, slotTex, toTex } from "./mathSlots";
 import { useLatest } from "./useLatest";
 
 type Katex = {
@@ -23,6 +33,9 @@ type Katex = {
 };
 
 const KATEX_OPTS = { throwOnError: false, trust: true, strict: false } as const;
+
+/** The caret drawn into the rendered equation. */
+const CARET = "\\htmlClass{mcaret}{\\vphantom{X}}";
 
 let katexPromise: Promise<Katex> | null = null;
 
@@ -41,17 +54,12 @@ export function loadKatex(): Promise<Katex> {
 }
 
 /** Render one `.math` / `.imath` element from its `data-tex`. */
-export function renderMath(katex: Katex, el: HTMLElement, active?: MathCtx | null): void {
+export function renderMath(katex: Katex, el: HTMLElement): void {
   const raw = el.getAttribute("data-tex") || "";
   const block = el.classList.contains("math");
-  let tex = slotTex(raw);
-
-  if (active && !active.root) {
-    const inner = raw.slice(active.start, active.end);
-    tex = slotTex(raw.slice(0, active.start))
-      + `\\htmlClass{mslot-on}{${inner.trim() ? inner : "\\phantom{0}"}}`
-      + slotTex(raw.slice(active.end), active.end);
-  }
+  // `slotTex` draws an empty `{}` as a faint box, so a half-written fraction
+  // still reads as a fraction.
+  const tex = slotTex(raw);
 
   try {
     katex.render(
@@ -69,6 +77,9 @@ export function renderMath(katex: Katex, el: HTMLElement, active?: MathCtx | nul
 /** Render every equation in `root`, filling in `data-tex` for a pasted one. */
 export function renderAllMath(katex: Katex, root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>(".math, .imath").forEach(el => {
+    // Never the one being written in: it is already painting itself, caret
+    // and all, and a plain render would drop the caret mid-keystroke.
+    if (el.classList.contains("m-on")) return;
     if (!el.hasAttribute("data-tex")) el.setAttribute("data-tex", toTex(el.textContent || ""));
     el.setAttribute("contenteditable", "false");
     renderMath(katex, el);
@@ -76,21 +87,23 @@ export function renderAllMath(katex: Katex, root: HTMLElement): void {
 }
 
 export interface NoteMath {
-  /** Open an equation for editing; `pos` is a clicked slot, 0 for the whole thing. */
-  open: (el: HTMLElement, pos?: number) => void;
+  /** Open an equation for editing. */
+  open: (el: HTMLElement) => void;
   /** Finish editing, re-render, and drop an inline equation left empty. */
   close: () => void;
   /** The equation being edited, if any. */
   active: HTMLElement | null;
-  /** The symbol palette is offered only for an equation with nothing in it yet. */
+  /** The symbol panel is open. */
   paletteOpen: boolean;
-  /** Insert a template from the palette. */
+  /** The LaTeX being edited, for anything that needs to read it. */
+  tex: string;
+  /** Splice a symbol's LaTeX in at the caret. */
   insert: (tpl: string) => void;
-  /** Render a palette button's preview. */
+  /** Render a symbol button's preview. */
   preview: (tex: string) => string;
   /** Re-render everything, e.g. after loading or inserting markup. */
   refresh: () => void;
-  /** Where the palette should sit, in the editor's own coordinates. */
+  /** Where the panel should sit, in viewport coordinates. */
   palettePos: { left: number; top: number };
 }
 
@@ -103,135 +116,118 @@ export interface NoteMathInput {
   readOnly: boolean;
 }
 
+/** The panel's own size, kept in step with `.mq-pop` in notes-editor.css. */
+const POP_W = 336;
+const POP_H = 180;
+const POP_MARGIN = 12;
+
 export function useNoteMath({ rootRef, onChange, readOnly }: NoteMathInput): NoteMath {
   const [katex, setKatex] = React.useState<Katex | null>(null);
   const [active, setActive] = React.useState<HTMLElement | null>(null);
   const [paletteOpen, setPaletteOpen] = React.useState(false);
   const [palettePos, setPalettePos] = React.useState({ left: 0, top: 0 });
+  const [tex, setTexState] = React.useState("");
 
-  // The hidden input that receives the keystrokes while an equation is open.
-  const keyRef = React.useRef<HTMLInputElement | null>(null);
-  const ctxRef = React.useRef<MathCtx | null>(null);
   const activeRef = React.useRef<HTMLElement | null>(null);
+  // The hidden input that takes the keystrokes. It holds the WHOLE source,
+  // always — binding it to one `{}` is what the box editor did.
+  const keyRef = React.useRef<HTMLInputElement | null>(null);
   const changeRef = useLatest(onChange);
 
   React.useEffect(() => { void loadKatex().then(setKatex); }, []);
 
   const rawOf = (el: HTMLElement) => el.getAttribute("data-tex") || "";
 
-  /** Re-render the open equation, showing the caret inside the open span. */
+  /** Re-render the open equation with the caret drawn at its caret. */
   const paint = React.useCallback(() => {
     const el = activeRef.current;
     const key = keyRef.current;
     if (!el || !katex) return;
     const raw = rawOf(el);
-    const ctx = ctxRef.current;
+    const at = key ? key.selectionStart ?? raw.length : raw.length;
 
-    if (!ctx) { renderMath(katex, el); return; }
-
-    const caretAbs = ctx.start + (key ? key.selectionStart ?? 0 : ctx.end - ctx.start);
-    // A caret drawn in the middle of a control sequence would split its name,
-    // so it is left out in that one case rather than corrupting the render.
-    const safe = !/\\[a-zA-Z]*$/.test(raw.slice(0, caretAbs));
-    const caret = "\\htmlClass{mcaret}{\\vphantom{X}}";
-
-    let tex: string;
-    if (ctx.root) {
-      tex = safe
-        ? slotTex(raw.slice(0, caretAbs)) + caret + slotTex(raw.slice(caretAbs), caretAbs)
-        : slotTex(raw);
-      if (!raw) tex = `${caret}\\htmlClass{mslot}{\\phantom{0}}`;
-    } else {
-      const inner = raw.slice(ctx.start, ctx.end);
-      const body = inner.trim()
-        ? (safe
-          ? slotTex(raw.slice(ctx.start, caretAbs), ctx.start)
-            + caret + slotTex(raw.slice(caretAbs, ctx.end), caretAbs)
-          : slotTex(inner, ctx.start))
-        : `${caret}\\phantom{0}`;
-      tex = slotTex(raw.slice(0, ctx.start))
-        + `\\htmlClass{mslot-on}{${body}}`
-        + slotTex(raw.slice(ctx.end), ctx.end);
-    }
+    // A caret drawn in the middle of a control sequence would split its
+    // name, so it is left out in that one case rather than corrupting the
+    // render — the equation still shows, just without the caret for the
+    // keystroke or two while a command is half-typed.
+    const safe = !/\\[a-zA-Z]*$/.test(raw.slice(0, at));
+    let tex = safe
+      ? slotTex(raw.slice(0, at)) + CARET + slotTex(raw.slice(at), at)
+      : slotTex(raw);
+    if (!raw) tex = `${CARET}\\htmlClass{mslot}{\\phantom{0}}`;
 
     try {
-      katex.render(
-        tex || "\\htmlClass{mslot}{\\phantom{0}}",
-        el,
-        { ...KATEX_OPTS, displayMode: el.classList.contains("math") },
-      );
+      katex.render(tex, el, {
+        ...KATEX_OPTS, displayMode: el.classList.contains("math"),
+      });
     } catch {
-      el.textContent = raw;
+      // Keep a good render rather than dumping source into the line.
+      renderMath(katex, el);
     }
     el.classList.toggle("m-empty", !raw);
   }, [katex]);
 
-  /** Point the hidden input at a span of the source and focus it. */
-  const setCtx = React.useCallback((ctx: MathCtx, caret: number) => {
-    const el = activeRef.current;
-    const key = keyRef.current;
-    if (!el || !key) return;
-    const raw = rawOf(el);
-    ctxRef.current = ctx;
-    key.value = raw.slice(ctx.start, ctx.end);
-    const c = Math.max(0, Math.min(key.value.length, caret));
-    key.focus();
-    key.setSelectionRange(c, c);
-    paint();
-  }, [paint]);
-
-  const rootCtx = React.useCallback((caret?: number) => {
-    const el = activeRef.current;
-    if (!el) return;
-    const raw = rawOf(el);
-    setCtx({ start: 0, end: raw.length, root: true }, caret ?? raw.length);
-  }, [setCtx]);
-
-  /** Write the hidden input's value back into the equation's source. */
+  /** Take the hidden input's text as the equation's source. */
   const commit = React.useCallback(() => {
     const el = activeRef.current;
     const key = keyRef.current;
-    const ctx = ctxRef.current;
-    if (!el || !key || !ctx) return;
-    const raw = rawOf(el);
-    el.setAttribute("data-tex", raw.slice(0, ctx.start) + key.value + raw.slice(ctx.end));
-    ctxRef.current = { ...ctx, end: ctx.start + key.value.length };
+    if (!el || !key) return;
+    el.setAttribute("data-tex", key.value);
+    setTexState(key.value);
     paint();
-  }, [paint]);
+    changeRef.current();
+  }, [paint, changeRef]);
 
   const close = React.useCallback(() => {
     const el = activeRef.current;
     activeRef.current = null;
-    ctxRef.current = null;
     setActive(null);
     setPaletteOpen(false);
+    setTexState("");
     if (keyRef.current) { keyRef.current.remove(); keyRef.current = null; }
     if (!el) return;
     el.classList.remove("m-on");
     // An inline equation the student opened and left empty is removed, so a
     // mis-click never leaves an invisible chip behind in the text.
-    if (!rawOf(el) && el.classList.contains("imath")) el.remove();
+    const emptied = !rawOf(el) && el.classList.contains("imath");
+    if (emptied) el.remove();
     else if (katex) renderMath(katex, el);
-    changeRef.current();
-  }, [katex, changeRef]);
 
+    // Hand the caret back to the document, just after the equation, so the
+    // sentence carries straight on from Enter.
+    const root = rootRef.current;
+    if (root) {
+      root.focus();
+      if (!emptied && el.isConnected) {
+        const sel = window.getSelection();
+        const r = document.createRange();
+        r.setStartAfter(el);
+        r.collapse(true);
+        sel?.removeAllRanges();
+        sel?.addRange(r);
+      }
+    }
+    changeRef.current();
+  }, [katex, changeRef, rootRef]);
+
+  /** Splice a symbol's LaTeX in at the caret. */
   const insert = React.useCallback((tpl: string) => {
     const key = keyRef.current;
-    const el = activeRef.current;
-    if (!key || !el) return;
-    if (!ctxRef.current) rootCtx();
-    const ctx = ctxRef.current;
-    if (!ctx) return;
-    const out = insertTpl(
-      rawOf(el), ctx, key.selectionStart ?? 0, key.selectionEnd ?? 0, tpl,
-    );
-    el.setAttribute("data-tex", out.raw);
-    setCtx(out.ctx, out.caret);
-    setPaletteOpen(false);
+    if (!key) return;
+    const at = key.selectionStart ?? key.value.length;
+    const to = key.selectionEnd ?? at;
+    key.value = key.value.slice(0, at) + tpl + key.value.slice(to);
+    // Into the template's first empty box when it brought one, so picking a
+    // fraction leaves the caret in its numerator; otherwise after it, as
+    // typing the same characters would.
+    const hole = tpl.search(/\{\s*\}|\[\s*\]/);
+    const caret = at + (hole >= 0 ? hole + 1 : tpl.length);
     key.focus();
-  }, [rootCtx, setCtx]);
+    key.setSelectionRange(caret, caret);
+    commit();
+  }, [commit]);
 
-  const open = React.useCallback((el: HTMLElement, pos = 0) => {
+  const open = React.useCallback((el: HTMLElement) => {
     if (readOnly) return;
     const root = rootRef.current;
     if (!root) return;
@@ -239,7 +235,10 @@ export function useNoteMath({ rootRef, onChange, readOnly }: NoteMathInput): Not
 
     activeRef.current = el;
     setActive(el);
+    const raw = rawOf(el);
+    setTexState(raw);
     el.classList.add("m-on");
+    setPaletteOpen(true);
 
     if (!keyRef.current) {
       const key = document.createElement("input");
@@ -252,114 +251,97 @@ export function useNoteMath({ rootRef, onChange, readOnly }: NoteMathInput): Not
 
       key.addEventListener("input", e => { e.stopPropagation(); commit(); });
       key.addEventListener("keyup", e => {
+        // Moving the caret moves the painted one with it.
         if (/Arrow|Home|End/.test((e as KeyboardEvent).key)) paint();
       });
-      /** Tab / Shift+Tab, and the arrow keys that step between boxes. */
-      const moveBox = (ev: KeyboardEvent, back: boolean): void => {
-        const cur = activeRef.current;
-        if (!cur) return;
-        ev.preventDefault();
-        const to = nextBox(rawOf(cur), ctxRef.current, key.selectionStart ?? 0, back);
-        if (to) setCtx(to.ctx, to.caret);
-      };
-
-      /** Enter or Escape: finish, and put the text caret after the equation. */
-      const finish = (ev: KeyboardEvent): void => {
-        const finished = activeRef.current;
-        ev.preventDefault();
-        close();
-        if (!finished?.isConnected) return;
-        const sel = window.getSelection();
-        const range = document.createRange();
-        range.setStartAfter(finished);
-        range.collapse(true);
-        sel?.removeAllRanges();
-        sel?.addRange(range);
-      };
-
-      /** `/` after a term turns it into a fraction. */
-      const makeFraction = (ev: KeyboardEvent): void => {
-        const frac = fractionAt(key.value, key.selectionStart ?? 0);
-        if (!frac) return;
-        ev.preventDefault();
-        const caret = key.selectionStart ?? 0;
-        key.value = key.value.slice(0, frac.from) + key.value.slice(caret);
-        key.setSelectionRange(frac.from, frac.from);
+      /** Put `value` in the input with the caret at `caret`, and render. */
+      const put = (value: string, caret: number) => {
+        key.value = value;
+        key.setSelectionRange(caret, caret);
         commit();
-        insert(`\\frac{${frac.term}}{}`);
       };
 
       key.addEventListener("keydown", e => {
         const ev = e as KeyboardEvent;
+        // The document behind must not also act on these: the equation has
+        // the keyboard while it is open.
         ev.stopPropagation();
-        if (!activeRef.current) return;
-
-        if (ev.key === "Tab") { moveBox(ev, ev.shiftKey); return; }
-        if (ev.key === "Enter" || ev.key === "Escape") { finish(ev); return; }
-
-        const ctx = ctxRef.current;
-        if (!ctx || ctx.root) {
-          // At the root only the two structure shortcuts apply.
-          if (ev.key === "^" || ev.key === "_") { ev.preventDefault(); insert(`${ev.key}{}`); }
-          else if (ev.key === "/") makeFraction(ev);
-          return;
-        }
-
-        const atEnd = key.selectionStart === key.value.length;
-        const atStart = key.selectionStart === 0;
-        if (ev.key === "ArrowRight" && atEnd) { moveBox(ev, false); return; }
-        if (ev.key === "ArrowLeft" && atStart) {
+        if (ev.key === "Enter" || ev.key === "Escape") {
           ev.preventDefault();
-          rootCtx(Math.max(0, ctx.start - 1));
+          close();
           return;
         }
-        if (ev.key === "Backspace" && !key.value) {
-          // Backspacing out of an empty slot steps back into the equation.
+        if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+
+        const at = key.selectionStart ?? key.value.length;
+
+        // The structures build themselves as you type, the way they do in
+        // the Desmos editor inside Bluebook — the one students already know.
+        // `/` stacks a fraction out of the term just typed; `^` and `_` open
+        // a superscript or subscript; the caret lands inside either.
+        if (ev.key === "/") {
           ev.preventDefault();
-          rootCtx(ctx.start - 1);
+          const out = makeFraction(key.value, at);
+          put(out.raw, out.caret);
           return;
         }
-        if (ev.key === "/") { makeFraction(ev); return; }
-        if (ev.key === "^" || ev.key === "_") { ev.preventDefault(); insert(`${ev.key}{}`); }
+        if (ev.key === "^" || ev.key === "_") {
+          ev.preventDefault();
+          put(
+            `${key.value.slice(0, at)}${ev.key}{}${key.value.slice(key.selectionEnd ?? at)}`,
+            at + 2,
+          );
+          return;
+        }
+        // And Right steps OUT of one, rather than over a brace the student
+        // never typed: numerator to denominator, then back to the baseline.
+        if (ev.key === "ArrowRight" && key.selectionStart === key.selectionEnd) {
+          const to = exitRight(key.value, at);
+          if (to !== null) {
+            ev.preventDefault();
+            key.setSelectionRange(to, to);
+            paint();
+          }
+        }
       });
     }
 
-    // Position the palette under the equation, clamped inside the editor.
-    const rootBox = root.getBoundingClientRect();
-    const box = el.getBoundingClientRect();
-    const k = rootBox.width / root.offsetWidth || 1;
-    const width = 520;
-    setPalettePos({
-      left: Math.max(0, Math.min(
-        root.offsetWidth - width,
-        (box.left + box.width / 2 - rootBox.left) / k - width / 2,
-      )),
-      top: (box.bottom - rootBox.top) / k + 8,
-    });
-    if (keyRef.current) {
-      keyRef.current.style.left = `${(box.left - rootBox.left) / k}px`;
-      keyRef.current.style.top = `${(box.top - rootBox.top) / k}px`;
-    }
+    const key = keyRef.current;
+    key.value = raw;
+    key.focus();
+    key.setSelectionRange(raw.length, raw.length);
+    paint();
 
-    // The palette is for an equation with nothing in it: a filled one is
-    // edited by clicking its parts.
-    setPaletteOpen(!rawOf(el));
-
-    const raw = rawOf(el);
-    if (pos > 0) {
-      const to = slotCtx(raw, pos);
-      setCtx(to.ctx, to.caret);
-    } else {
-      const slots = raw.match(/\{\s*\}|\[\s*\]/g);
-      if (slots) {
-        const first = raw.search(/\{\s*\}|\[\s*\]/) + 1;
-        const to = slotCtx(raw, first);
-        setCtx(to.ctx, to.caret);
-      } else {
-        rootCtx();
+    // Measured on the NEXT FRAME: `open()` can run in the same tick the span
+    // was inserted, when its rect is still 0x0 at the page origin.
+    requestAnimationFrame(() => {
+      const rootBox = root.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      const k = rootBox.width / root.offsetWidth || 1;
+      // The hidden input rides along with the equation, so the browser never
+      // scrolls the page to reach it.
+      if (keyRef.current) {
+        keyRef.current.style.left = `${(box.left - rootBox.left) / k}px`;
+        keyRef.current.style.top = `${(box.top - rootBox.top) / k}px`;
       }
-    }
-  }, [readOnly, rootRef, close, commit, paint, rootCtx, setCtx, insert]);
+      // Clamped to the EDITOR's column, not the window: the app's rail runs
+      // down the left of the page, and a viewport clamp slid it underneath.
+      const minLeft = Math.max(POP_MARGIN, rootBox.left);
+      const maxLeft = Math.max(
+        minLeft,
+        Math.min(window.innerWidth - POP_MARGIN, rootBox.right) - POP_W,
+      );
+      const below = box.bottom + 8;
+      setPalettePos({
+        left: Math.max(minLeft, Math.min(maxLeft, box.left + box.width / 2 - POP_W / 2)),
+        // Under the equation unless that would run off the bottom, in which
+        // case above it — a panel you cannot see is no panel.
+        top: below + POP_H > window.innerHeight - POP_MARGIN && box.top - POP_H - 8 > POP_MARGIN
+          ? box.top - POP_H - 8
+          : below,
+      });
+    });
+  }, [readOnly, rootRef, close, commit, paint]);
 
   const refresh = React.useCallback(() => {
     const root = rootRef.current;
@@ -369,7 +351,10 @@ export function useNoteMath({ rootRef, onChange, readOnly }: NoteMathInput): Not
   // Render whatever is in the editor once KaTeX is ready.
   React.useEffect(() => { refresh(); }, [refresh]);
 
-  // A pointer anywhere outside the open equation and its palette finishes it.
+  // Paint for an equation opened before KaTeX had loaded.
+  React.useEffect(() => { if (active && katex) paint(); }, [active, katex, paint]);
+
+  // A pointer anywhere outside the open equation and its panel finishes it.
   React.useEffect(() => {
     if (!active) return;
     const onDown = (e: PointerEvent) => {
@@ -383,14 +368,14 @@ export function useNoteMath({ rootRef, onChange, readOnly }: NoteMathInput): Not
     return () => document.removeEventListener("pointerdown", onDown, true);
   }, [active, close]);
 
-  const preview = React.useCallback((tex: string) => {
+  const preview = React.useCallback((value: string) => {
     if (!katex) return "";
     try {
-      return katex.renderToString(tex, { ...KATEX_OPTS, displayMode: false });
+      return katex.renderToString(value, { ...KATEX_OPTS, displayMode: false });
     } catch {
       return "";
     }
   }, [katex]);
 
-  return { open, close, active, paletteOpen, insert, preview, refresh, palettePos };
+  return { open, close, active, paletteOpen, tex, insert, preview, refresh, palettePos };
 }

@@ -32,7 +32,7 @@ vi.mock("@/context/FlagsContext", () => ({
 vi.mock("@/lib/notes/useNoteMath", () => ({
   useNoteMath: () => ({
     open: vi.fn(), close: vi.fn(), active: null, paletteOpen: false,
-    insert: vi.fn(), preview: () => "", refresh: vi.fn(),
+    tex: "", insert: vi.fn(), preview: () => "", refresh: vi.fn(),
     palettePos: { left: 0, top: 0 },
   }),
 }));
@@ -180,8 +180,39 @@ const NOTES_DESIGN = read("../notes/__fixtures__/notes.design.html");
  * sub-perceptual and the gain is that a theme change now reaches Notes at
  * all. Every other Notes colour either matched a token exactly (#2F4417 IS
  * --leaf-800) or kept its literal.
+ *
+ * The save state's `top: calc(100% + 4px)`. The handoff hangs "Saved" below
+ * the breadcrumb, out of the row, because the prototype draws one window and
+ * its header row is never tight. In the app the toolbar has to share that
+ * row, and the strip under the breadcrumb is exactly where the bar lands when
+ * it needs a row of its own — the collision the owner hit on 2026-12-13, with
+ * the bar sitting on the document title. The save state is inline beside the
+ * breadcrumb now, so there is nothing under the row to collide with. Its
+ * glow, tick, colours and wording are unchanged; only the box it sits in is.
+ *
+ * The toolbar's old home, and the Align dropdown with it (owner,
+ * 2026-12-20). The handoff floats the bar in the header row, between the
+ * breadcrumb and the actions, which is why it declares a flex cell
+ * (`flex: 0 1 auto`) and stacking contexts (`z-index: 11`/`12`) for a bar
+ * that overlaps the page. In that corridor — about 250px at 1280 with Clov's
+ * 440px panel open, against a bar that wants ~500 — tools had to be hidden
+ * to make it fit, and the three alignments became one dropdown: hence its
+ * trigger's `padding: 0 3px 0 5px`, the `margin-left: -58px` that centred
+ * its panel, and the four-property transition that resized it.
+ *
+ * The bar has its own row across the editor column now. The row is ~520px at
+ * the narrowest size the app supports, so every tool is on it — the three
+ * alignments are three buttons again, and there is no dropdown to position
+ * or resize. In normal flow it overlaps nothing, so it needs no z-index and
+ * no flex cell. Everything the design draws ON the bar is unchanged.
  */
 const EXPECTED_DEVIATIONS = [
+  /^top: calc\(100% \+ 4px\)$/,
+  /^flex: 0 1 auto$/,
+  /^z-index: 1[12]$/,
+  /^margin-left: -58px$/,
+  /^padding: 0 3px 0 5px$/,
+  /^transition: width 380ms cubic-bezier\(0\.3, 0\.7, 0\.2, 1\), min-width .*background 120ms$/,
   /^border-left: 3px solid #A9C48A$/,
   /^border: 1px solid #C9D9B4$/,
   /^text-shadow: 0 0 2px #FAF8F3, 0 0 8px #FAF8F3, 0 0 14px #FAF8F3(, 0 0 22px #FAF8F3)?$/,

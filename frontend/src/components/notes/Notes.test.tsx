@@ -22,7 +22,7 @@ vi.mock("@/context/FlagsContext", () => ({
 vi.mock("@/lib/notes/useNoteMath", () => ({
   useNoteMath: () => ({
     open: vi.fn(), close: vi.fn(), active: null, paletteOpen: false,
-    insert: vi.fn(), preview: () => "", refresh: vi.fn(),
+    tex: "", insert: vi.fn(), preview: () => "", refresh: vi.fn(),
     palettePos: { left: 0, top: 0 },
   }),
 }));
@@ -195,16 +195,49 @@ describe("Notes: finalize", () => {
   });
 });
 
+/**
+ * Regenerate lives in the header's "⋯" actions menu, so each press of it is
+ * two moves: open the menu, choose the row. The menu closes on choose, which
+ * is why the confirm step opens it a second time.
+ */
+async function chooseRegenerate() {
+  const trigger = screen.getByTestId("notes-actions");
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+  fireEvent.click(trigger);
+  const item = await screen.findByTestId("notes-regenerate");
+  fireEvent.click(item);
+}
+
+describe("Notes: a finalized document", () => {
+  it("closes a table that was left open for editing", async () => {
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+
+    // A table mid-edit, as a document saved without pressing Done holds it.
+    editor.innerHTML = '<div class="blk" data-blk="table" data-edit="1">'
+      + '<table contenteditable="true"><tbody><tr><td>x</td></tr></tbody></table></div>';
+    const table = () => editor.querySelector("table")!;
+    expect(table().getAttribute("contenteditable")).toBe("true");
+
+    fireEvent.click(screen.getByTestId("notes-finalize"));
+
+    // `data-edit` alone is cosmetic — a descendant that says it is editable
+    // stays editable however the editor above it is set.
+    await waitFor(() => expect(table().getAttribute("contenteditable")).toBe("false"));
+    expect(editor.querySelector(".blk")?.getAttribute("data-edit")).toBe("0");
+  });
+});
+
 describe("Notes: regenerate", () => {
   it("asks before replacing the student's work", async () => {
     renderNotes();
     await screen.findByTestId("notes-editor");
 
-    fireEvent.click(screen.getByTestId("notes-regenerate"));
+    await chooseRegenerate();
     expect(screen.getByTestId("notes-regenerate-confirm")).toBeTruthy();
     expect(vi.mocked(regenerateDocumentNotes)).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByTestId("notes-regenerate"));
+    await chooseRegenerate();
     await waitFor(() => expect(vi.mocked(regenerateDocumentNotes)).toHaveBeenCalledWith("d1", "u1"));
     const editor = screen.getByTestId("notes-editor");
     await waitFor(() => expect(editor.innerHTML).toContain("Fresh"));

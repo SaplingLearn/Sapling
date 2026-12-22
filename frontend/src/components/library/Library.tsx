@@ -203,6 +203,7 @@ export function Library() {
             onMenu={ui.openHeaderMenu}
             menuClosing={ui.closing}
             canUpload={courses.length > 0}
+            canNewDocument={scope.scopeCourseId !== null}
           />
             <LibraryScopeBar
               isTrash={scope.isTrash}

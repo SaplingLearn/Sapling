@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  fractionAt, insertTpl, matchClose, nextBox, slotCtx, slotList, slotTex, toTex,
+  exitRight, fractionAt, insertTpl, makeFraction, matchClose, nextBox, slotCtx,
+  slotList, slotTex, toTex,
 } from "./mathSlots";
 
 describe("matchClose", () => {
@@ -151,5 +152,49 @@ describe("toTex", () => {
     // A replacement keeps its trailing space: `\pi x` must not become `\pix`.
     expect(toTex("x² + π")).toBe("x^2 + \\pi ");
     expect(toTex("a ≤ b")).toBe("a \\le  b");
+  });
+});
+
+describe("typing structures, the way Bluebook's editor does", () => {
+  const BS = String.fromCharCode(92);
+
+  it("`/` stacks the term just typed into a fraction", () => {
+    // `3/` is a fraction of 3, with the caret in its denominator — not two
+    // characters. Desmos (inside Bluebook) is where students meet this.
+    const out = makeFraction("3", 1);
+    expect(out.raw).toBe(BS + "frac{3}{}");
+    expect(out.raw.slice(out.caret)).toBe("}");
+  });
+
+  it("takes a multi-character term, and a control sequence, as the numerator", () => {
+    expect(makeFraction("12x", 3).raw).toBe(BS + "frac{12x}{}");
+    expect(makeFraction(BS + "pi", 3).raw).toBe(BS + "frac{" + BS + "pi}{}");
+  });
+
+  it("opens an empty fraction when there is nothing to take", () => {
+    const out = makeFraction("", 0);
+    expect(out.raw).toBe(BS + "frac{}{}");
+    // The caret sits inside the empty denominator, so only its brace is left.
+    expect(out.raw.slice(out.caret)).toBe("}");
+  });
+
+  it("keeps what follows the caret", () => {
+    expect(makeFraction("3+x", 1).raw).toBe(BS + "frac{3}{}+x");
+  });
+
+  it("Right steps from a numerator into the denominator", () => {
+    const raw = BS + "frac{a}{b}";
+    // caret just before the numerator's closing brace
+    expect(exitRight(raw, raw.indexOf("}"))).toBe(raw.indexOf("}") + 2);
+  });
+
+  it("Right steps out of the last group to the baseline", () => {
+    const raw = "x^{2}";
+    expect(exitRight(raw, 4)).toBe(5);
+  });
+
+  it("says nothing to do when the caret is not at a group's end", () => {
+    expect(exitRight("x^{2}", 3)).toBeNull();
+    expect(exitRight("abc", 1)).toBeNull();
   });
 });

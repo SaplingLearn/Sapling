@@ -39,13 +39,70 @@ import { LinkAnchor, LinkPopover, linkAnchorAt } from "./LinkPopover";
 import { SelectionBubble } from "./SelectionBubble";
 import { NotesToolbar, type ToolbarMenu } from "./NotesToolbar";
 import { useNotesMenus } from "./useNotesMenus";
-import { ROW_WIDTHS } from "./toolbarModel";
 import { useNotesSelection } from "./useNotesSelection";
+import { cn } from "@/lib/cn";
 
 /** The skeleton's beat, matched to the Library's. */
 const BOOT_MS = 980;
 /** Where the collapsed state of Ask Clov is remembered. */
 const CLOV_KEY = "sapling:clovClosed";
+
+/**
+ * Put an empty inline equation at the caret and return it.
+ *
+ * Not `execCommand("insertHTML")`: with the caret at the end of a heading or
+ * paragraph that ends in a space, Chrome drops the fragment AFTER the block,
+ * so the equation landed on a line of its own instead of in the sentence
+ * being written (owner, 2026-12-21). Inserting into the live Range puts it
+ * exactly where the caret is, whatever the block around it.
+ */
+function insertInlineMath(root: HTMLElement | null): HTMLElement | null {
+  if (!root) return null;
+  const span = document.createElement("span");
+  span.className = "imath";
+  span.contentEditable = "false";
+  span.setAttribute("data-tex", "");
+
+  const sel = window.getSelection();
+  const range = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+  if (!range || !root.contains(range.commonAncestorContainer)) {
+    // No caret in the document (the menu was opened before anything was
+    // typed): start a paragraph for it rather than dropping it on the root.
+    const p = document.createElement("p");
+    p.append(span);
+    root.append(p);
+    return span;
+  }
+
+  range.deleteContents();
+  range.insertNode(span);
+  // A zero-width space after it, so there is a text position to type into on
+  // the far side of a `contenteditable="false"` span.
+  // U+200B, written as a code point: an invisible literal in the source
+  // is a character nobody can see to maintain.
+  const after = document.createTextNode(String.fromCharCode(0x200b));
+  span.after(after);
+  const next = document.createRange();
+  next.setStart(after, 1);
+  next.collapse(true);
+  sel?.removeAllRanges();
+  sel?.addRange(next);
+  return span;
+}
+
+/**
+ * Put every table in the editor back into its read-only state.
+ *
+ * `data-edit` alone is cosmetic: the cells take typing until the table's own
+ * `contenteditable` says otherwise, so both have to be cleared together (see
+ * `toggleTableEdit`).
+ */
+function closeTableEditing(root: HTMLElement): void {
+  root.querySelectorAll<HTMLElement>('.blk[data-blk="table"]').forEach(blk => {
+    blk.dataset.edit = "0";
+    blk.querySelector("table")?.setAttribute("contenteditable", "false");
+  });
+}
 
 export function Notes({ documentId }: { documentId: string }) {
   const router = useRouter();
@@ -104,7 +161,9 @@ export function Notes({ documentId }: { documentId: string }) {
   const readNotes = React.useCallback(() => editorRef.current?.innerHTML ?? "", []);
   const writeNotes = React.useCallback((html: string) => {
     const ed = editorRef.current;
-    if (ed) ed.innerHTML = html;
+    if (!ed) return;
+    ed.innerHTML = html;
+    closeTableEditing(ed);
   }, []);
 
   const notes = useDocumentNotes({
@@ -124,6 +183,16 @@ export function Notes({ documentId }: { documentId: string }) {
       + "write in, or press Regenerate to try again.",
     );
   }, [draftFailed, toast]);
+
+  // A table carries its own `contenteditable`, and a descendant that says
+  // `true` is editable however the editor above it is set — so finalizing
+  // the document is not enough on its own. Clear it whenever the page goes
+  // read-only, or a table left mid-edit stays typeable in a finished
+  // document, with its Edit button hidden and no way back (owner,
+  // 2026-12-20).
+  React.useEffect(() => {
+    if (notes.final && editorRef.current) closeTableEditing(editorRef.current);
+  }, [notes.final]);
 
   // The title is contentEditable too, so it is written rather than bound.
   React.useEffect(() => {
@@ -234,78 +303,18 @@ export function Notes({ documentId }: { documentId: string }) {
     },
   });
 
-  // ── how much of the header row is left for the toolbar? ─────────────────
-  // A pure function of the layout: the header's width and the breadcrumb's,
-  // neither of which changes with what is decided here. The bar's and the
-  // actions' two sizes are constants (`ROW_WIDTHS`) rather than live reads,
-  // because a live read of either is a reading of the current answer — and
-  // deciding from it made the row flip between states and settle wherever
-  // the last pass left it.
+  // The header row used to measure itself here — the header's width against
+  // a table of hardcoded bar widths — and pick one of four sizes from it,
+  // the last of which moved the toolbar out of the row onto an absolutely
+  // positioned line of its own. That line landed on the document title
+  // (owner, 2026-12-13), and the measurement had to be fenced about with
+  // delayed re-reads because it ran while Clov's 380ms slide was still
+  // moving the very things it was measuring.
   //
-  // Order matters: the labels come down first, and only a row that still
-  // cannot seat the narrow bar gives it a row of its own. A bar you have to
-  // scroll sideways is worse than a bar on the next line, which is what the
-  // squeezed toolbar beside an open Clov panel was.
-  const [compact, setCompact] = React.useState(false);
-  const [mini, setMini] = React.useState(false);
-  const [stacked, setStacked] = React.useState(false);
-  React.useEffect(() => {
-    // Found from the BREADCRUMB, which never leaves the header — not from
-    // the bar, which does. Resolving it through the bar meant that the moment
-    // the bar took its own row the lookup returned null, the effect bailed,
-    // and the row could never be re-measured: stacking latched on for good.
-    // Re-resolved inside `measure` for the same reason.
-    const measure = () => {
-      const bar = barRef.current;
-      const left = leftRef.current;
-      const header = left?.closest("header") as HTMLElement | null;
-      if (!bar || !left || !header) return;
-      // Nothing to measure — a server render, jsdom, a hidden container —
-      // so show the row the handoff draws rather than read zero as "no room".
-      if (!header.clientWidth) { setCompact(false); setStacked(false); return; }
-
-      const cs = getComputedStyle(header);
-      const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
-      const gaps = parseFloat(cs.gap || "0") * 3;
-      const back = (header.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0;
-      const room = header.clientWidth - pad - gaps - back - left.offsetWidth;
-
-      // Four sizes, each tried before the one below it, and the row only
-      // breaks when none of them fit:
-      //   wide    the handoff's bar, actions written out
-      //   narrow  action labels down, the bar's labels with them
-      //   mini    the bar taken in again, style control down to its chevron
-      //   own row the bar cannot be seated at all
-      // With Clov open the bar already wears the narrow metrics for the
-      // panel's sake, so `compact` has nothing of its own to take off.
-      const forWide = room - ROW_WIDTHS.wideActions;
-      const forNarrow = room - ROW_WIDTHS.narrowActions;
-      const tight = clovOpen || forWide < ROW_WIDTHS.wideBar + 40;
-      const tooTightForNarrow = tight && forNarrow < ROW_WIDTHS.narrowBar + 16;
-
-      setCompact(!clovOpen && tight);
-      // A thin margin here on purpose: mini is the last size that keeps the
-      // row together, so it is worth using whenever it genuinely fits. The
-      // wider margin above belongs to `wide`, where overshooting only costs
-      // the action labels rather than the line.
-      setMini(tooTightForNarrow && forNarrow >= ROW_WIDTHS.miniBar + 4);
-      setStacked(tooTightForNarrow && forNarrow < ROW_WIDTHS.miniBar + 4);
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    const head = leftRef.current?.closest("header");
-    if (ro && head) ro.observe(head);
-    if (ro && leftRef.current) ro.observe(leftRef.current);
-    // Clov slides for 380ms and the fonts land a little after; these passes
-    // read the row once it has stopped moving.
-    const timers = [450, 1200].map(ms => setTimeout(measure, ms));
-    return () => {
-      window.removeEventListener("resize", measure);
-      ro?.disconnect();
-      timers.forEach(clearTimeout);
-    };
-  }, [clovOpen, notes.title, notes.final, notes.saveState]);
+  // None of it is needed. The row is one line because each cell can give:
+  // the breadcrumb truncates, the toolbar hands its lower-priority tools to
+  // an overflow menu when Clov is open, and the actions are a fixed-width
+  // pair. `clovOpen` is the only input, and it is state we already have.
 
   // ── header actions ──────────────────────────────────────────────────────
   const docTitle = notes.title || (doc ? titleOf(doc) : "Notes");
@@ -394,45 +403,6 @@ export function Notes({ documentId }: { documentId: string }) {
         // keeps anything else from reintroducing a whole-page scroll.
         className="relative flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col bg-ink-0 text-ink-800 text-[15px] leading-[1.45] [-webkit-font-smoothing:antialiased]"
       >
-        {editable && stacked && (
-          // Under the header, spanning the editor column. The header is 76px
-          // tall and the document's own content starts at 112px, so this sits
-          // in the gap rather than over either.
-          <div className="absolute top-18 left-7 z-11 flex justify-center [transition:right_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)]" style={{ right: (clovOpen ? CLOV_WIDTH : 0) + 28 }}>
-            <NotesToolbar
-              stacked={stacked}
-            formats={editor.formats}
-            clovOpen={clovOpen}
-            compact={compact}
-            mini={mini}
-            barRef={barRef}
-            menu={menus.toolbar}
-            onMenu={menus.openToolbar}
-            menuClosing={menuClosing}
-            exec={editor.exec}
-            insertHTML={editor.insertHTML}
-            insertCode={editor.insertCode}
-            insertLink={openLink}
-            insertEquation={() => {
-              editor.restore();
-              document.execCommand(
-                "insertHTML", false,
-                '<span class="imath" contenteditable="false" data-tex="" data-new="1"></span>&#8203;',
-              );
-              const el = editorRef.current?.querySelector<HTMLElement>('.imath[data-new="1"]');
-              if (el) {
-                el.removeAttribute("data-new");
-                math.open(el);
-              }
-              notes.touch();
-            }}
-            insertBlock={editor.insertHTML}
-            insertGraph={kind => editor.insertHTML(graphs.html(kind))}
-            setBlockStyle={block => editor.exec("formatBlock", block)}
-            />
-          </div>
-        )}
-
         {!booted && <NotesSkeleton clovOpen={clovOpen} />}
 
         <NotesHeader
@@ -441,7 +411,6 @@ export function Notes({ documentId }: { documentId: string }) {
           docTitle={docTitle}
           saveState={notes.saveState}
           clovOpen={clovOpen}
-          compact={compact}
           final={notes.final}
           onBack={back}
           onShare={share}
@@ -451,39 +420,6 @@ export function Notes({ documentId }: { documentId: string }) {
           menu={menus.header}
           onMenu={menus.openHeader}
           downloads={downloads}
-          center={editable && !stacked ? (
-            <NotesToolbar
-              stacked={stacked}
-            formats={editor.formats}
-            clovOpen={clovOpen}
-            compact={compact}
-              mini={mini}
-            barRef={barRef}
-            menu={menus.toolbar}
-            onMenu={menus.openToolbar}
-            menuClosing={menuClosing}
-            exec={editor.exec}
-            insertHTML={editor.insertHTML}
-            insertCode={editor.insertCode}
-            insertLink={openLink}
-            insertEquation={() => {
-              editor.restore();
-              document.execCommand(
-                "insertHTML", false,
-                '<span class="imath" contenteditable="false" data-tex="" data-new="1"></span>&#8203;',
-              );
-              const el = editorRef.current?.querySelector<HTMLElement>('.imath[data-new="1"]');
-              if (el) {
-                el.removeAttribute("data-new");
-                math.open(el);
-              }
-              notes.touch();
-            }}
-            insertBlock={editor.insertHTML}
-            insertGraph={kind => editor.insertHTML(graphs.html(kind))}
-            setBlockStyle={block => editor.exec("formatBlock", block)}
-            />
-          ) : undefined}
           leftRef={leftRef}
           rightRef={rightRef}
         />
@@ -503,13 +439,50 @@ export function Notes({ documentId }: { documentId: string }) {
             aria-label="Notes"
             className="relative flex-1 min-w-0 flex flex-col"
           >
+            {editable && (
+              /* The bar's own row, in normal flow above the scroller, so the
+                 document starts below it and it can never land on the title.
+                 It spans the text column, which is what gives it room for
+                 every tool whether or not Clov's panel is open. */
+              <div className="shrink-0 pt-19 px-12 pb-3">
+                <div className="max-w-260 my-0 mx-auto flex justify-center">
+                  <NotesToolbar
+                    formats={editor.formats}
+                    clovOpen={clovOpen}
+                    barRef={barRef}
+                  menu={menus.toolbar}
+                  onMenu={menus.openToolbar}
+                  menuClosing={menuClosing}
+                  exec={editor.exec}
+                  insertHTML={editor.insertHTML}
+                  insertCode={editor.insertCode}
+                  insertLink={openLink}
+                  insertEquation={() => {
+                    editor.restore();
+                    const el = insertInlineMath(editorRef.current);
+                    if (el) math.open(el);
+                    notes.touch();
+                  }}
+                  insertBlock={editor.insertHTML}
+                  insertGraph={kind => editor.insertHTML(graphs.html(kind))}
+                  setBlockStyle={block => editor.exec("formatBlock", block)}
+                  />
+                </div>
+              </div>
+            )}
+
             <div
               ref={scrollRef}
               data-edscroll=""
               onScroll={selection.hide}
               className="flex-1 min-h-0 overflow-y-auto"
             >
-              <div className="[animation:sapSlideUp_420ms_cubic-bezier(0.2,_0.7,_0.2,_1)_880ms_both] max-w-260 my-0 mx-auto pt-28 px-12 pb-24 [transition:padding-top_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)]">
+              {/* With the bar's row above it the header is already cleared;
+                  finalized there is no bar, so the document clears it. */}
+              <div className={cn(
+                "[animation:sapSlideUp_420ms_cubic-bezier(0.2,_0.7,_0.2,_1)_880ms_both] max-w-260 my-0 mx-auto px-12 pb-24 [transition:padding-top_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)]",
+                editable ? "pt-6" : "pt-28",
+              )}>
                 {notes.error ? (
                   <NotesLoadError onRetry={notes.retry} />
                 ) : (
@@ -540,11 +513,9 @@ export function Notes({ documentId }: { documentId: string }) {
                         if (eq && !notes.final) {
                           e.preventDefault();
                           e.stopPropagation();
-                          const slot = target.closest?.("[data-pos]") as HTMLElement | null;
-                          const pos = slot && eq.contains(slot)
-                            ? Number(slot.getAttribute("data-pos"))
-                            : 0;
-                          math.open(eq, pos > 0 ? pos : 0);
+                          // The whole equation opens in the field; there is
+                          // no longer a clicked box to resolve to.
+                          math.open(eq);
                           return;
                         }
                         blocks.onClick(e);
@@ -552,6 +523,15 @@ export function Notes({ documentId }: { documentId: string }) {
                       onMouseUp={selection.show}
                       onKeyUp={selection.show}
                       onKeyDown={e => {
+                        // An open equation is a span of source text in the
+                        // line. Enter finishes it (and Escape with it), or
+                        // the document's own Enter would split the LaTeX.
+                        if (math.active && (e.key === "Enter" || e.key === "Escape")) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          math.close();
+                          return;
+                        }
                         // Tab inside a code block indents rather than leaving it.
                         const node = window.getSelection()?.anchorNode;
                         const el = node?.parentElement;

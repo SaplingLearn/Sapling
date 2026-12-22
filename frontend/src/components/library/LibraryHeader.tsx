@@ -59,6 +59,8 @@ export interface LibraryHeaderProps {
   menuClosing: boolean;
   /** Disabled until the student is enrolled in something to upload into. */
   canUpload: boolean;
+  /** A course is in scope, so a new document has an offering to key on. */
+  canNewDocument: boolean;
 }
 
 /**
@@ -93,7 +95,7 @@ function GuidesButton() {
 export function LibraryHeader(props: LibraryHeaderProps) {
   const {
     query, onQuery, searchRef, fileRef, onFiles, onNewDocument, onNewFolder,
-    sort, onSort, type, onType, typeCounts, scopedCount, menu, onMenu, menuClosing, canUpload,
+    sort, onSort, type, onType, typeCounts, scopedCount, menu, onMenu, menuClosing, canUpload, canNewDocument,
   } = props;
   const menuAnim = menuClosing ? MENU_OUT : MENU_IN;
 
@@ -197,7 +199,21 @@ export function LibraryHeader(props: LibraryHeaderProps) {
                     Upload Documents
                   </button>
                   <MenuDivider />
-                  <button role="menuitem" className="sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer" onClick={onNewDocument}>
+                  {/* A document keys on a course offering (`documents.offering_id`
+                      is NOT NULL since 0025), so a blank one needs a course the
+                      same way an upload does — the upload dialog asks for one,
+                      and at "All Documents" there is nobody to ask. */}
+                  <button
+                    role="menuitem"
+                    data-testid="library-new-document"
+                    disabled={!canNewDocument}
+                    title={canNewDocument ? "New Document" : "Open a course first: a document belongs to one"}
+                    className={cn(
+                      "flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left",
+                      canNewDocument ? "sapHoverMenu text-ink-800 cursor-pointer" : "text-ink-400 cursor-not-allowed",
+                    )}
+                    onClick={onNewDocument}
+                  >
                     <svg
                       width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#445D22"
                       strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"

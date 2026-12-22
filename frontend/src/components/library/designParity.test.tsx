@@ -34,7 +34,7 @@ vi.mock("@/context/FlagsContext", () => ({
 vi.mock("@/lib/notes/useNoteMath", () => ({
   useNoteMath: () => ({
     open: vi.fn(), close: vi.fn(), active: null, paletteOpen: false,
-    insert: vi.fn(), preview: () => "", refresh: vi.fn(),
+    tex: "", insert: vi.fn(), preview: () => "", refresh: vi.fn(),
     palettePos: { left: 0, top: 0 },
   }),
 }));
@@ -264,6 +264,19 @@ describe("the design's measurements are the rebuild's", () => {
 
 // ── copy ────────────────────────────────────────────────────────────────────
 
+/** A window as wide as the handoff's own 1920, for the media queries the
+ *  toolbar reads (`ROOMY_W`). jsdom is 1024 and matches nothing. */
+function wideWindow() {
+  window.matchMedia = ((query: string) => ({
+    matches: /min-width/.test(query) || query.includes("prefers-reduced-motion"),
+    media: query,
+    onchange: null,
+    addEventListener() {}, removeEventListener() {},
+    addListener() {}, removeListener() {},
+    dispatchEvent() { return false; },
+  })) as unknown as typeof window.matchMedia;
+}
+
 describe("the copy is the design's, verbatim", () => {
   /** Text the page shows straight away. */
   const ALWAYS_VISIBLE = [
@@ -338,13 +351,32 @@ describe("the copy is the design's, verbatim", () => {
   });
 
   it("the Notes header reads as the design writes it", async () => {
-    // Share and Download keep their labels only when Clov leaves room; the
-    // design does the same, so the test opens the page with Clov closed.
+    // The handoff draws one window, and it is 1920 wide. jsdom's is 1024, at
+    // which the bar is correctly in its narrow tier and the labels the design
+    // writes out are icons — so the window has to be the design's before the
+    // copy can be compared with it.
+    wideWindow();
     localStorage.setItem("sapling:clovClosed", "1");
     const root = await renderNotes();
-    for (const text of ["Ask Clov", "Share", "Download", "Finalize", "Insert"]) {
+
+    // On the row itself: the page's own panel, the one action you came here
+    // to take, and the editor's Insert.
+    for (const text of ["Ask Clov", "Finalize", "Insert"]) {
       expect(declares(NOTES_DESIGN, text), `design copy: ${text}`).toBe(true);
       expect(root.textContent).toContain(text);
+    }
+
+    // Share and Download are the design's words still, but they are rows in
+    // the header's "..." actions menu rather than buttons on the row, so the
+    // test has to open it to read them. A fixed-width action cluster is what
+    // stops the header re-measuring itself (see toolbarModel's METRICS).
+    const trigger = screen.getByTestId("notes-actions");
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu", { name: "Document actions" });
+    for (const text of ["Share", "Download"]) {
+      expect(declares(NOTES_DESIGN, text), `design copy: ${text}`).toBe(true);
+      expect(menu.textContent).toContain(text);
     }
   });
 
@@ -468,6 +500,7 @@ describe("the animations are the design's", () => {
    */
   const REMOVED_WITH_TRASH_CHIP = ["sapBumpA", "sapBumpB", "sapLidA", "sapLidB"];
 
+
   it("the stylesheet carries every keyframe the design declares", () => {
     const ported = keyframeNames(PORTED_CSS);
     for (const name of DESIGN_KEYFRAMES) {
@@ -483,6 +516,7 @@ describe("the animations are the design's", () => {
       expect(ported.has(name), `${name} should be gone`).toBe(false);
     }
   });
+
 
   it("the named ones the handoff calls out are all there", () => {
     for (const name of [
@@ -529,11 +563,12 @@ describe("the animations are the design's", () => {
     expect(twStyle(screen.getByTestId("notes-clov")).transition).toContain(curve);
     // The curve used to sit on the toolbar's wrapper, which was absolutely
     // positioned into the gap between the breadcrumb and the actions and so
-    // animated its own `top`/`left`/`right`. The bar is the header row's
-    // middle flex cell now (2026-11-27), so the movement it used to own is the
-    // header's: the row's right edge slides on this curve when Clov opens,
-    // and the cell follows it. The bar's own squeeze is on its padding.
-    const header = screen.getByTestId("notes-toolbar").closest("header")!;
+    // animated its own `top`/`left`/`right`. The bar has its own row across
+    // the editor column now (2026-12-20) and is not in the header at all, so
+    // it is found from the header's own control rather than from the bar.
+    // The header's right edge still slides on this curve when Clov opens,
+    // and the bar's own squeeze is on its padding.
+    const header = screen.getByTestId("notes-back").closest("header")!;
     expect(twStyle(header).transition).toContain(curve);
     expect(twStyle(screen.getByTestId("notes-toolbar")).transition).toContain(curve);
   });
@@ -590,8 +625,13 @@ describe("the notes editor's styles were ported, not reinvented", () => {
   it("carries every block selector the design styles", () => {
     // Each block's own class, wherever the design scopes it from.
     for (const cls of [
-      "blk", "blk-h", "blk-x", "math", "imath", "mslot", "mslot-on", "mgrp",
-      "mcaret", "mq-pop", "mq-syms", "mx-grid", "mx-out", "tbl-bar", "tbl-edit",
+      // `mslot-on` and `mgrp` are deliberately absent: they were the
+      // structured box editor's own decoration — the highlighted OPEN box
+      // and its per-group hover — and there is no open box any more, only
+      // one caret over the whole equation (owner, 2026-12-21). `mslot`
+      // (an empty `{}`) and `mcaret` (that caret) both stay.
+      "blk", "blk-h", "blk-x", "math", "imath", "mslot", "mcaret",
+      "mq-pop", "mq-syms", "mx-grid", "mx-out", "tbl-bar", "tbl-edit",
       "check", "tg-body", "tg-arrow", "qa-q", "qa-a", "fc-face", "fc-back",
       "code-ed", "pl-svg", "ch-svg", "pl-row", "ch-row", "pl-sl", "g-kinds",
       "g-btn", "pl-zoom", "pl-legend", "ch-tip", "ch-add", "ch-grip", "pie-h",

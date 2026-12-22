@@ -1,46 +1,36 @@
 "use client";
 /**
- * The floating formatting toolbar: undo/redo, the text-style dropdown, the
- * inline marks, lists, alignment, the equation button and the Insert menu.
+ * The formatting toolbar: undo/redo, the text-style dropdown, the inline
+ * marks, lists, alignment, the equation button and the Insert menu.
  *
- * It spans the document column with no cover behind it and no gap above, and
- * every size transitions on the same 380 ms curve as the Ask Clov panel — so
- * opening Clov visibly squeezes it rather than swapping it for a smaller one.
+ * It is a bar across the top of the editor column, under the header — not a
+ * pill floating in the header row. That is what lets it carry every tool at
+ * every width: the header row had to seat it between the breadcrumb and the
+ * actions, a corridor about 250px wide at 1280 with Clov open, while the bar
+ * wants ~500. Its own row has the whole column, which is ~520px even at 1024
+ * with Clov's 440px panel open, so nothing has to be hidden to make it fit.
+ *
+ * It still narrows with Clov on the same 380 ms curve as the panel, so the
+ * panel visibly squeezes the column rather than swapping one bar for another.
  */
 import React from "react";
 
-import { BLOCK_MENU, GRAPH_KINDS } from "@/lib/notes/blocks";
+import { BLOCK_ICONS, BLOCK_MENU, GRAPH_KINDS } from "@/lib/notes/blocks";
 import {
-  ALIGNMENTS, METRICS, SQUEEZE, currentAlignment, currentStyle, isSeparator,
-  leadingTools, mainTools, styleLabel, TEXT_STYLES,
-  type Formats, type Tool, type ToolOrSeparator,
+  METRICS, NARROW_W, currentStyle, isSeparator, leadingTools, mainTools,
+  styleLabel, TEXT_STYLES, type Formats, type Tool, type ToolOrSeparator,
 } from "./toolbarModel";
 import { MENU_IN, MENU_OUT } from "../library/primitives";
 import { cn } from "@/lib/cn";
 
-export type ToolbarMenu = "style" | "insert" | "align" | null;
+export type ToolbarMenu = "style" | "insert" | null;
 
 export interface NotesToolbarProps {
   formats: Formats;
+  /** Clov's panel is open, so the column — and the bar across it — is
+   *  440px narrower. It changes the bar's metrics, never its contents. */
   clovOpen: boolean;
-
-
-  /** The row is tight: wear the narrow metrics so it still fits on one line. */
-  compact: boolean;
-  /** Tighter still — the last size before the bar leaves the row. */
-  mini: boolean;
-  /**
-   * Even the narrow bar will not fit the header row, so it has its own row
-   * under the header and spans the editor column. Whole and uncompressed
-   * beats on-the-line-but-scrolling: a toolbar you have to scroll sideways
-   * to reach is a toolbar whose tools are hidden.
-   */
-  stacked: boolean;
-  /**
-   * The bar itself. The page measures its `scrollWidth` — the width it WANTS,
-   * which it still reports while clamped — to decide whether the header row
-   * can hold it.
-   */
+  /** The bar itself. */
   barRef: React.RefObject<HTMLDivElement | null>;
   menu: ToolbarMenu;
   onMenu: (m: ToolbarMenu) => void;
@@ -91,64 +81,90 @@ function renderTools(tools: ToolOrSeparator[], metrics: typeof METRICS.wide) {
     : <ToolButton key={t.key} tool={t} metrics={metrics} />));
 }
 
+/** Whether the window is narrow enough that the bar should wear its smaller
+ *  metrics even with Clov closed (see `NARROW_W`). Starts false so the server
+ *  and the first client paint agree, then corrects on the effect. */
+function useNarrowWindow(): boolean {
+  const [narrow, setNarrow] = React.useState(false);
+  React.useEffect(() => {
+    const q = window.matchMedia(`(max-width: ${NARROW_W - 1}px)`);
+    const read = () => setNarrow(q.matches);
+    read();
+    q.addEventListener("change", read);
+    return () => q.removeEventListener("change", read);
+  }, []);
+  return narrow;
+}
+
 export function NotesToolbar(props: NotesToolbarProps) {
   const {
-    formats, clovOpen, compact, mini, stacked, barRef, menu, onMenu, menuClosing,
+    formats, clovOpen, barRef, menu, onMenu, menuClosing,
     exec, insertHTML,
     insertCode, insertLink, insertEquation, insertBlock, insertGraph, setBlockStyle,
   } = props;
 
-  // Either reason to be narrow produces the same bar: Clov's panel taking
-  // the width, or the header row being too tight to hold the wide one.
-  // Either reason to be narrow produces the same bar, and it has to reach
-  // every width the bar spends: the METRICS alone move ~13px, while the
-  // LABELS (the style name, "Insert") are most of the difference.
-  const tight = clovOpen || compact || mini;
-  const m = mini ? METRICS.mini : tight ? METRICS.narrow : METRICS.wide;
+  // Two independent squeezes on one row: Clov takes 440px of it, and a
+  // narrow window takes the rest. Either one alone leaves room for the
+  // first-tier bar; both together do not, which is the case that used to
+  // leave the bar a few pixels wide with its buttons spilling across the
+  // header (1280 and 1440 with Clov open).
+  // Two things can narrow the column: Clov's 440px panel, and a small
+  // window. Either one puts the bar in its tighter metrics — smaller
+  // buttons and gaps, the same eighteen tools.
+  // One flag for both the sizes and the labels. Keyed separately they
+  // disagreed: at 1400 with Clov closed the control took the narrow 72px
+  // width but still wrote "Normal text", which then clipped.
+  const narrowWindow = useNarrowWindow();
+  const narrow = clovOpen || narrowWindow;
+  const m = narrow ? METRICS.narrow : METRICS.wide;
   const anim = menuClosing ? MENU_OUT : MENU_IN;
   const style = currentStyle(formats);
-  const align = currentAlignment(formats);
+  const lead = leadingTools({ exec });
+  const tools = mainTools({ formats, exec, insertHTML, insertCode, insertLink });
 
   return (
-    // The bar is the header row's middle cell, between the breadcrumb and the
-    // actions. It used to be absolutely positioned into the gap between them,
-    // with the page measuring that gap and dropping the bar to its own row
-    // when it looked too small — which is how it ended up on a second line in
-    // a row that had the space for it. Two measurements made that unreliable:
-    // they ran while Clov's 380ms slide was still moving the things being
-    // measured, and the answer changed the widths the next pass would read.
+    // Its own row across the editor column, in normal flow — not absolutely
+    // positioned, which is what used to drop it onto the document title.
     //
-    // A flex cell needs neither. `flex: 1 1 0` takes whatever the breadcrumb
-    // and the actions leave, independent of what the bar itself contains, so
-    // the row is one line because the layout says so rather than because a
-    // calculation agreed.
-    <div className="[animation:sapFadeIn_220ms_cubic-bezier(0.2,_0.7,_0.2,_1)_900ms_both] flex justify-center z-11 pointer-events-none" style={{ ...(stacked
-        ? { width: "100%" }
-        : { flex: "1 1 0", minWidth: 0 }) }}>
+    // The bar is as wide as the tools it holds and centred in the row, so it
+    // re-centres on the editor pane by itself when Clov's panel opens or
+    // closes. Stretching it to the row's full width instead left a stretch of
+    // empty bar after the last tool, and moved its visual centre off the
+    // column's (owner, 2026-12-20).
+    //
+    // Where the column is narrower than the bar — 1024 or 1150 with Clov's
+    // 440px panel open — the tools WRAP onto a second line. They must not
+    // scroll instead: `overflow-x` forces `overflow-y` to match, so a
+    // scrolling bar becomes a clip box for its own dropdowns, and the Insert
+    // palette (600px tall, against a 40px bar) vanished entirely.
+    // `relative z-20`: the row comes BEFORE the document in the DOM, so
+    // without a stacking order of its own the editor's text paints over the
+    // open dropdowns — the Insert palette hangs 600px down across it.
+    <div className="[animation:sapFadeIn_220ms_cubic-bezier(0.2,_0.7,_0.2,_1)_900ms_both] w-full min-w-0 flex justify-center relative z-20">
       <div
         ref={barRef}
         role="toolbar"
         aria-label="Formatting"
         data-testid="notes-toolbar"
-        className="pointer-events-auto flex items-center gap-0.5 [transition:padding_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)] bg-bg-panel border border-[rgba(42,39,31,0.10)] rounded-[14px] [box-shadow:0_4px_16px_rgba(25,37,11,0.07)] max-w-full overflow-x-auto [scrollbar-width:thin]" style={{ padding: m.outerPad }}
+        className="flex items-center gap-0.5 [transition:padding_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)] bg-bg-panel border border-[rgba(42,39,31,0.10)] rounded-[14px] [box-shadow:0_4px_16px_rgba(25,37,11,0.07)] max-w-full flex-wrap justify-center" style={{ padding: m.outerPad }}
       >
-        {renderTools(leadingTools({ exec }), m)}
+        {renderTools(lead, m)}
         <Separator margin={m.separator} />
 
         <div className="relative">
           <button
-            className={cn("sapHoverWarmer", "flex items-center gap-2.5 [transition:width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms] border-0 rounded-[9px] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-medium cursor-pointer", mini ? "py-0 px-1.5" : "pt-0 pr-2.5 pb-0 pl-3", mini ? "justify-center" : "justify-between", menu === "style" ? "[background:#F0ECE3]" : "[background:transparent]")}
+            className={cn("sapHoverWarmer", "flex items-center justify-between gap-2.5 pt-0 pr-2.5 pb-0 pl-3 [transition:width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms] border-0 rounded-[9px] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-medium cursor-pointer", menu === "style" ? "[background:#F0ECE3]" : "[background:transparent]")}
             onMouseDown={e => { e.preventDefault(); onMenu(menu === "style" ? null : "style"); }}
             aria-haspopup="listbox"
             aria-expanded={menu === "style"}
             title="Text style"
             style={{ width: m.styleWidth, height: m.button }}
           >
-            {/* At mini the chevron alone stands for the control; the menu
-                still names the current style when it opens. */}
-            {!mini && (
-              <span className="whitespace-nowrap">{styleLabel(style, tight)}</span>
-            )}
+            {/* The style control always names the style it is on — it is the
+                one tool whose value you cannot read off the bar otherwise.
+                With Clov open it shortens ("Heading 1" → "H1") rather than
+                going mute. */}
+            <span className="whitespace-nowrap">{styleLabel(style, narrow)}</span>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
               <path
                 d="M3 4.5L6 7.5 9 4.5" fill="none" stroke="#6F6857" strokeWidth="1.5"
@@ -183,67 +199,7 @@ export function NotesToolbar(props: NotesToolbarProps) {
         </div>
 
         <Separator margin={m.separator} />
-        {renderTools(
-          mainTools({ formats, exec, insertHTML, insertCode, insertLink, clovOpen: tight }), m,
-        )}
-
-        {clovOpen && (
-          <div className="relative">
-            <button
-              className={cn("sapHoverWarmer", "flex items-center gap-px pt-0 pr-[3px] pb-0 pl-[5px] border-0 rounded-[8px] text-ink-600 cursor-pointer", menu === "align" ? "[background:#F0ECE3]" : "[background:transparent]")}
-              onMouseDown={e => { e.preventDefault(); onMenu(menu === "align" ? null : "align"); }}
-              title="Align"
-              aria-label="Align"
-              aria-expanded={menu === "align"}
-              style={{ height: m.button, transition: `width ${SQUEEZE}, min-width ${SQUEEZE}, `
-                  + `height ${SQUEEZE}, padding ${SQUEEZE}, background 120ms` }}
-            >
-              <svg
-                width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor"
-                strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"
-              >
-                <path d={align.path} />
-              </svg>
-              <svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true">
-                <path
-                  d="M3 4.5L6 7.5 9 4.5" fill="none" stroke="#6F6857" strokeWidth="1.5"
-                  strokeLinecap="round" strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-            {menu === "align" && (
-              /*
-               * A GROUP of toggles, not a `role="menu"`. Every control in
-               * this toolbar acts on the editor's live selection, which is
-               * why each one is `onMouseDown` + `preventDefault()`: focus
-               * must never leave the contenteditable, or the selection the
-               * command applies to is already gone. A real menu — ui/Menu,
-               * or any ARIA menu — moves focus into the panel on open, so it
-               * cannot be one here. `aria-pressed` says which alignment is
-               * on, which a menuitem could not.
-               */
-              <div role="group" aria-label="Align" className="absolute top-10 left-1/2 -ml-14.5 z-12 p-1 flex gap-0.5 bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-md [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] [transform-origin:top_center]" style={{ animation: anim }}>
-                {ALIGNMENTS.map(a => (
-                  <button
-                    key={a.cmd}
-                    aria-pressed={a === align}
-                    className={cn("sapHoverWarmer", "w-8.5 h-8 grid place-items-center border-0 rounded-[7px] text-ink-600 cursor-pointer", a === align ? "bg-sap-200" : "[background:transparent]")}
-                    onMouseDown={e => { e.preventDefault(); exec(a.cmd); onMenu(null); }}
-                    title={a.tip}
-                    aria-label={a.tip}
-                  >
-                    <svg
-                      width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor"
-                      strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"
-                    >
-                      <path d={a.path} />
-                    </svg>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        {renderTools(tools, m)}
 
         <Separator margin={m.separator} />
 
@@ -268,7 +224,7 @@ export function NotesToolbar(props: NotesToolbarProps) {
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
               <path d="M7 2v10M2 7h10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
             </svg>
-            {!tight && <span>Insert</span>}
+            {!narrow && <span>Insert</span>}
           </button>
 
           {menu === "insert" && (
@@ -301,9 +257,26 @@ export function NotesToolbar(props: NotesToolbarProps) {
                 <button
                   key={b.label}
                   className="sapHoverMenu flex items-center gap-3 py-2 px-2.5 border-0 rounded-md [background:transparent] [font:inherit] text-left cursor-pointer"
-                  onMouseDown={e => { e.preventDefault(); insertBlock(b.html()); onMenu(null); }}
+                  onMouseDown={e => {
+                    e.preventDefault();
+                    // The inline equation is the toolbar's own √x: it has to
+                    // open the palette on the span it just made, which a
+                    // plain markup insert cannot do.
+                    if (b.action === "equation") insertEquation();
+                    else if (b.html) insertBlock(b.html());
+                    onMenu(null);
+                  }}
                 >
-                  <span className="w-8.5 h-8.5 shrink-0 rounded-[9px] grid place-items-center font-serif text-[15px] font-bold" style={{ background: b.bg, color: b.fg }}>{b.glyph}</span>
+                  {/* The same tile the block itself wears, so the menu is a
+                      picture of what you are about to insert. */}
+                  <span className={cn("blk-tile", `blk-${b.tone}`, "shrink-0")} aria-hidden="true">
+                    <svg
+                      viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.7"
+                      strokeLinecap="round" strokeLinejoin="round"
+                    >
+                      <path d={BLOCK_ICONS[b.icon]} />
+                    </svg>
+                  </span>
                   <span className="flex flex-col">
                     <span className="text-[15px] font-bold text-ink-800">{b.label}</span>
                     <span className="text-md text-text-muted">{b.desc}</span>

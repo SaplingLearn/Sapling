@@ -22,8 +22,36 @@ export function esc(s: unknown): string {
 export const X = '<button class="blk-x" contenteditable="false" data-act="del" '
   + 'title="Remove" aria-label="Remove block">×</button>';
 
-/** A block's mono caps heading. */
-const H = (t: string) => `<div class="blk-h" contenteditable="false">${t}</div>`;
+/**
+ * The icon each block wears in its header tile, as the `d` of a single
+ * stroked path on an 18x18 grid — the same shape the graph kinds already
+ * use, and the same visual weight as the study guide's block icons.
+ */
+export const BLOCK_ICONS: Record<string, string> = {
+  math: "M4.5 4h9l-5 5 5 5h-9",
+  matrix: "M6.5 3.5H4.5v11h2M11.5 3.5h2v11h-2M8 7h.5M10 7h.5M8 11h.5M10 11h.5",
+  table: "M2.5 4.5h13v9h-13zM2.5 8h13M7 4.5v9",
+  check: "M2.5 5.2l1.4 1.4L6.8 3.8M2.5 12.2l1.4 1.4 2.9-2.8M9.5 5h6M9.5 12h6",
+  toggle: "M4 5.5l3.2 3.5L4 12.5M9.5 9h6",
+  qa: "M7 6.6A2.2 2.2 0 0 1 9 5.2a2.1 2.1 0 0 1 .8 4.1c-.5.2-.8.6-.8 1.1M9 13h.01",
+  card: "M3.5 6.5h9v7h-9zM6 4.5h8.5v7",
+  code: "M6.5 6L3.5 9l3 3M11.5 6l3 3-3 3",
+  divider: "M3 9h12",
+};
+
+/** One block's header: the icon tile, the kind, and an optional title. */
+export function blockHead(kind: string, label: string, tone: BlockTone, title = ""): string {
+  return '<div class="blk-h" contenteditable="false">'
+    + `<span class="blk-tile blk-${tone}" aria-hidden="true">`
+    + '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" '
+    + `stroke-linecap="round" stroke-linejoin="round"><path d="${BLOCK_ICONS[kind] ?? ""}"/></svg>`
+    + `</span><span class="blk-kind">${esc(label)}</span>`
+    + (title ? `<span class="blk-title">${esc(title)}</span>` : "")
+    + "</div>";
+}
+
+/** The tile tones, one per kind of block — the study guide's own set. */
+export type BlockTone = "info" | "err" | "accent" | "amber" | "plum" | "neutral";
 
 /** The line a new code block starts with — a comment and a newline, so the
  *  caret has a line of its own to type on. */
@@ -63,12 +91,12 @@ export const BLOCKS = {
       ?? (n === 2 ? ["3", "1", "2", "4"] : ["2", "0", "1", "1", "3", "2", "1", "1", "1"]);
     const o = matrixOutput(v);
     return `<div class="blk" contenteditable="false" data-blk="matrix" data-n="${n}">${X}`
-      + `${H("Matrix Calculator")}<div class="mx">`
+      + `${blockHead("matrix", "Matrix Calculator", "accent")}<div class="blk-body"><div class="mx">`
       + `<div class="mx-grid" style="grid-template-columns: repeat(${n}, auto);">`
       + v.map(x => `<input type="text" inputmode="decimal" value="${esc(x)}" `
         + 'aria-label="Matrix entry">').join("")
       + `</div><div><div class="mx-out">${o.out}</div>`
-      + `<div class="mx-note">${esc(o.note)}</div></div></div>`
+      + `<div class="mx-note">${esc(o.note)}</div></div></div></div>`
       + `<div class="tbl-bar"><button class="sbtn ${n === 2 ? "on" : ""}" data-act="mx2">2 × 2</button>`
       + `<button class="sbtn ${n === 3 ? "on" : ""}" data-act="mx3">3 × 3</button></div></div>${TAIL}`;
   },
@@ -77,10 +105,14 @@ export const BLOCKS = {
     const h = head ?? ["Term", "Meaning", "Example"];
     const r = rows ?? [["", "", ""], ["", "", ""]];
     return '<div class="blk" data-blk="table" data-edit="0">' + X
+      + blockHead("table", "Table", "info")
       + '<button class="tbl-edit" contenteditable="false" data-act="tedit">Edit</button>'
-      + `<table><thead><tr>${h.map(c => `<th>${c}</th>`).join("")}</tr></thead>`
+      // `contenteditable="false"` until Edit is pressed: the editor around it
+      // is editable, so without this the cells take typing whatever
+      // `data-edit` says, and the Edit button only changed how it looked.
+      + `<div class="blk-body"><table contenteditable="false"><thead><tr>${h.map(c => `<th>${c}</th>`).join("")}</tr></thead>`
       + `<tbody>${r.map(row => `<tr>${row.map(c => `<td>${c || "<br>"}</td>`).join("")}</tr>`).join("")}</tbody>`
-      + '</table><div class="tbl-bar" contenteditable="false">'
+      + '</table></div><div class="tbl-bar" contenteditable="false">'
       + '<button class="sbtn" data-act="row">+ Row</button>'
       + '<button class="sbtn" data-act="col">+ Column</button>'
       + '<button class="sbtn" data-act="delrow">− Row</button>'
@@ -92,30 +124,35 @@ export const BLOCKS = {
   },
 
   check: (items?: string[]) =>
-    '<ul class="check">'
+    '<div class="blk" data-blk="check">' + X
+    + blockHead("check", "Checklist", "accent")
+    + '<div class="blk-body"><ul class="check">'
     + (items ?? ["First thing to review", "Second thing to review"])
       .map(i => '<li data-done="0"><span class="box" contenteditable="false" '
         + `data-act="check">✓</span><span>${i}</span></li>`).join("")
-    + "</ul>",
+    + `</ul></div></div>${TAIL}`,
 
   toggle: (title?: string, body?: string) =>
     '<div class="blk" data-blk="toggle" data-open="1">' + X
+    + blockHead("toggle", "Toggle Section", "plum")
     + '<div class="tg-head"><button class="tg-arrow" contenteditable="false" '
     + 'data-act="open" aria-label="Show or hide">▶</button>'
     + `<div class="tg-title">${title || "Worked example"}</div></div>`
     + `<div class="tg-body"><p>${body || "Write the steps here."}</p></div></div>${TAIL}`,
 
   qa: (q?: string, a?: string) =>
-    '<div class="blk" data-blk="qa" data-open="0">' + X + H("Practice Question")
-    + `<div class="qa-q">${q || "Write a question to test yourself."}</div>`
+    '<div class="blk" data-blk="qa" data-open="0">' + X
+    + blockHead("qa", "Practice Question", "amber")
+    + `<div class="blk-body"><div class="qa-q">${q || "Write a question to test yourself."}</div></div>`
     + '<div class="tbl-bar" contenteditable="false">'
     + '<button class="sbtn" data-act="open">Show Answer</button></div>'
     + `<div class="qa-a">${a || "Write the answer here."}</div></div>${TAIL}`,
 
   card: (front?: string, back?: string) =>
-    '<div class="blk" data-blk="card" data-open="0">' + X + H("Flashcard")
-    + `<div class="fc-face fc-front">${front || "Front"}</div>`
-    + `<div class="fc-face fc-back">${back || "Back"}</div>`
+    '<div class="blk" data-blk="card" data-open="0">' + X
+    + blockHead("card", "Flashcard", "err")
+    + `<div class="blk-body"><div class="fc-face fc-front">${front || "Front"}</div>`
+    + `<div class="fc-face fc-back">${back || "Back"}</div></div>`
     + '<div class="tbl-bar" contenteditable="false">'
     + `<button class="sbtn" data-act="open">Flip Card</button></div></div>${TAIL}`,
 
@@ -128,9 +165,10 @@ export const BLOCKS = {
    */
   code: (lang?: string) => {
     const id = normaliseLang(lang);
-    return `<div class="blk code" data-blk="code" data-lang="${esc(id)}">` + X + H("Code")
+    return `<div class="blk code" data-blk="code" data-lang="${esc(id)}">` + X
+      + blockHead("code", "Code", "neutral")
       + codeBarHtml(id)
-      + `<pre class="code-ed" spellcheck="false"><code class="hljs">${CODE_SEED}</code></pre>`
+      + `<div class="blk-body"><pre class="code-ed" spellcheck="false"><code class="hljs">${CODE_SEED}</code></pre></div>`
       + `</div>${TAIL}`;
   },
 
@@ -141,50 +179,69 @@ export const BLOCKS = {
 export interface BlockMenuItem {
   label: string;
   desc: string;
-  glyph: string;
-  bg: string;
-  fg: string;
-  html: () => string;
+  /** The key into `BLOCK_ICONS`: the menu shows the icon the block wears. */
+  icon: string;
+  tone: BlockTone;
+  /** The markup to insert. Absent for an item the toolbar runs itself. */
+  html?: () => string;
+  /** An item the toolbar handles rather than inserting markup for: the
+   *  inline equation has to open its palette on the span it just made. */
+  action?: "equation";
 }
 
 export const BLOCK_MENU: BlockMenuItem[] = [
   {
-    label: "Math Equation", desc: "A centered formula line", glyph: "∑",
-    bg: "#F4F1EA", fg: "#1A1814", html: () => BLOCKS.math(),
+    label: "Math Equation", desc: "Inline, where you are typing",
+    icon: "math", tone: "neutral", action: "equation",
   },
   {
-    label: "Matrix Calculator", desc: "Live determinant, 2×2 or 3×3", glyph: "[ ]",
-    bg: "#EBF0E1", fg: "#2F4417", html: () => BLOCKS.matrix(2),
+    label: "Display Equation", desc: "A centred formula on its own line",
+    icon: "math", tone: "neutral", html: () => BLOCKS.math(),
   },
   {
-    label: "Table", desc: "Rows and columns you can extend", glyph: "▦",
-    bg: "#EFEBE2", fg: "#3F3B31", html: () => BLOCKS.table(),
+    label: "Matrix Calculator", desc: "Live determinant, 2×2 or 3×3",
+    icon: "matrix", tone: "accent", html: () => BLOCKS.matrix(2),
   },
   {
-    label: "Checklist", desc: "Tick items off as you review", glyph: "✓",
-    bg: "#EBF0E1", fg: "#2F4417", html: () => BLOCKS.check(),
+    label: "Table", desc: "Rows and columns you can extend",
+    icon: "table", tone: "info", html: () => BLOCKS.table(),
   },
   {
-    label: "Toggle Section", desc: "Hide worked examples until needed", glyph: "▸",
-    bg: "#F4F1EA", fg: "#3F3B31", html: () => BLOCKS.toggle(),
+    label: "Checklist", desc: "Tick items off as you review",
+    icon: "check", tone: "accent", html: () => BLOCKS.check(),
   },
   {
-    label: "Practice Question", desc: "Question with a hidden answer", glyph: "?",
-    bg: "#FBF1DC", fg: "#8A6420", html: () => BLOCKS.qa(),
+    label: "Toggle Section", desc: "Hide worked examples until needed",
+    icon: "toggle", tone: "plum", html: () => BLOCKS.toggle(),
   },
   {
-    label: "Flashcard", desc: "Front and back you can flip", glyph: "⇄",
-    bg: "#F6E3E1", fg: "#8E2F29", html: () => BLOCKS.card(),
+    label: "Practice Question", desc: "Question with a hidden answer",
+    icon: "qa", tone: "amber", html: () => BLOCKS.qa(),
   },
   {
-    label: "Code Block", desc: "Type or paste code", glyph: "{ }",
-    bg: "#EFEBE2", fg: "#3F3B31", html: () => BLOCKS.code(),
+    label: "Flashcard", desc: "Front and back you can flip",
+    icon: "card", tone: "err", html: () => BLOCKS.card(),
   },
   {
-    label: "Divider", desc: "Separate sections", glyph: "—",
-    bg: "#F4F1EA", fg: "#6F6857", html: () => BLOCKS.divider(),
+    label: "Code Block", desc: "Type or paste code",
+    icon: "code", tone: "neutral", html: () => BLOCKS.code(),
+  },
+  {
+    label: "Divider", desc: "Separate sections",
+    icon: "divider", tone: "neutral", html: () => BLOCKS.divider(),
   },
 ];
+
+/** A graph's header: the same frame as every other block, wearing the icon
+ *  and name of the kind it is currently drawing. */
+export function graphHead(kind: string): string {
+  const k = GRAPH_KINDS.find(g => g.key === kind) ?? GRAPH_KINDS[0];
+  return '<div class="blk-h" contenteditable="false">'
+    + '<span class="blk-tile blk-info" aria-hidden="true">'
+    + '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" '
+    + `stroke-linecap="round" stroke-linejoin="round"><path d="${k.icon}"/></svg>`
+    + `</span><span class="blk-kind">${esc(k.label)} graph</span></div>`;
+}
 
 /** The five graph kinds the Insert menu offers above the block list. */
 export const GRAPH_KINDS: { key: "fn" | "bar" | "line" | "scatter" | "pie"; label: string; icon: string }[] = [

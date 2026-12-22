@@ -189,6 +189,42 @@ export function fractionAt(value: string, selStart: number): { term: string; fro
   return { term: m[1], from: selStart - m[1].length };
 }
 
+/**
+ * Typing `/` builds a stacked fraction out of the term just typed, and drops
+ * the caret into the denominator — the Desmos/MathQuill behaviour Bluebook
+ * puts in front of students, so it is the one they already know.
+ *
+ * `3/4` becomes `\frac{3}{4}`, not `3/4`. With nothing before the caret to
+ * before the caret to take as a numerator it opens an empty one.
+ */
+export function makeFraction(raw: string, caret: number): { raw: string; caret: number } {
+  const term = fractionAt(raw, caret);
+  const from = term ? term.from : caret;
+  const num = term ? term.term : "";
+  // Built from a code point rather than a literal backslash so the escaping
+  // is unambiguous: the result holds a real TeX control sequence.
+  const open = String.fromCharCode(92) + "frac{";
+  const next = raw.slice(0, from) + open + num + "}{" + "}" + raw.slice(caret);
+  // Just inside the empty denominator.
+  return { raw: next, caret: from + open.length + num.length + 2 };
+}
+
+/**
+ * Where Right Arrow goes when the caret sits at the end of a group.
+ *
+ * Desmos traps the caret inside a fraction or an exponent until you step out
+ * of it, and Right is the step. From a numerator it moves into the
+ * denominator (`\frac{a|}{b}` → `\frac{a}{|b}`); from the last group it
+ * moves past the brace, back to the baseline. `null` means "nothing
+ * structural here" and the caret should just move a character.
+ */
+export function exitRight(raw: string, caret: number): number | null {
+  if (raw[caret] !== "}") return null;
+  // `}{` is one group ending and the next beginning: step into the next.
+  if (raw[caret + 1] === "{") return caret + 2;
+  return caret + 1;
+}
+
 /** The symbol palette: a label, and the LaTeX it inserts. */
 export const SYMBOLS: [string, string][] = [
   ["a⁄b", "\\frac{}{}"], ["x²", "^{}"], ["xₙ", "_{}"], ["√", "\\sqrt{}"],
@@ -204,6 +240,45 @@ export const SYMBOLS: [string, string][] = [
 
 /** How many of `SYMBOLS` are structures (the first grid); the rest are symbols. */
 export const STRUCTURE_COUNT = 12;
+
+/**
+ * The palette's groups.
+ *
+ * One group is shown at a time, behind a row of tabs, rather than every
+ * symbol at once. A flat sheet of everything is faster for someone who has
+ * memorised where each glyph lives, and worse for everyone else: it fills
+ * the page the student is trying to write on, and reads as a wall to scan.
+ * Google Docs groups them for the same reason; the tabs keep the popover to
+ * a couple of rows so it sits beside the writing instead of burying it.
+ *
+ * `Recent` answers the one real cost of grouping — hunting for the same
+ * symbol through the same tab every time (see `RECENT_KEY`).
+ */
+/** Pick entries out of `SYMBOLS` by their label, so a group never restates
+ *  a template and the two can never drift apart. */
+const pick = (labels: string[]): [string, string][] =>
+  labels.map(l => SYMBOLS.find(([label]) => label === l)).filter(Boolean) as [string, string][];
+
+export const MATH_GROUPS: { id: string; label: string; items: [string, string][] }[] = [
+  { id: "structures", label: "Structures", items: SYMBOLS.slice(0, STRUCTURE_COUNT) },
+  { id: "greek", label: "Greek", items: pick(["π", "θ", "λ", "Δ", "α", "β", "μ", "σ"]) },
+  { id: "relations", label: "Relations", items: pick(["≈", "≠", "≤", "≥", "∈", "→"]) },
+  { id: "operators", label: "Operators", items: pick(["±", "×", "·", "∂", "∞", "°"]) },
+];
+
+/** Where the last-used symbols are remembered, so the common ones stay one
+ *  click away whichever tab they came from. */
+export const RECENT_KEY = "sapling:mathRecent";
+
+/** How many to keep. Enough to cover a session's working set, few enough to
+ *  stay on one row. */
+export const RECENT_MAX = 8;
+
+/** The LaTeX of every symbol the palette offers, for resolving a remembered
+ *  template back to its label. */
+export const SYMBOL_LABEL: Record<string, string> = Object.fromEntries(
+  SYMBOLS.map(([label, tpl]) => [tpl, label]),
+);
 
 /** What a palette button renders as, when a template's own LaTeX would not read. */
 export const SYMBOL_PREVIEW: Record<string, string> = {
