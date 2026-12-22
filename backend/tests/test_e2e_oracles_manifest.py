@@ -20,7 +20,6 @@ BACKEND = Path(__file__).resolve().parents[1]
 #: The only 🔒 columns the oracle may leave out. Excluding another one is a
 #: decision: add it here with the change that adds it to `CIPHERTEXT_EXCLUDED`.
 DELIBERATELY_EXCLUDED = {
-    ("document_uploads", "file_data"),      # binary
     ("encryption_key_check", "canary"),     # the key canary, v1 on purpose
 }
 

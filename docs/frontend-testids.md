@@ -80,7 +80,7 @@ renders the element.
 | Local sample-data hold screen | `setup` | `frontend/src/app/setting-up/page.tsx` (where a new account waits after signing in to a LOCAL backend while the sample dataset is copied onto it, #715) |
 | Onboarding | `onboarding` | `frontend/src/components/screens/Onboarding.tsx` (the first-run funnel, rendered bare outside `(shell)`) and the pieces it was split into under `frontend/src/components/onboarding/` (`screens.tsx`, `CourseStep.tsx`, `LegalStep.tsx`, `ConsentSheet.tsx`, `chrome.tsx`, `ScreenHead.tsx`) |
 | Legal pages | `legal` | `frontend/src/components/legal/LegalDocumentPage.tsx` (the `/terms` and `/privacy` body, rendered from `src/lib/legal/documents.ts`) |
-| Upload modal | `upload-modal` | `frontend/src/components/DocumentUploadModal.tsx` |
+| Upload modal | `upload-modal` | `frontend/src/components/DocumentUploadModal.tsx` (+ the rights notice `src/components/upload/UploadRightsNotice.tsx`, shared with the Library's upload dialog; its prefix is passed in) |
 | Tutor | `tutor` | `frontend/src/components/chat/ChatPanel.tsx` (rendered by `screens/Learn.tsx`; + the session-resume rows in `src/components/screens/Learn.tsx` itself) |
 | Quiz | `quiz` | `frontend/src/components/quiz/**` — `QuizScreen.tsx` (route root + error card) switching on phase between `home/QuizHome.tsx` (+ `AdjustDialog`/`TopicList`/`LiveNeighbourhood`/`QuizSettings`), `question/QuizQuestion.tsx` (+ `AskPanel`/`LeaveDialog`) and `results/QuizResults.tsx` (+ `MissedList`); the ids on the shared `ui/` primitives and `graph/ConceptNeighbourhood.tsx` are passed in from those files as a `testid` prop (#537) |
 | Quiz v2 | `quiz-v2` | `frontend/src/components/quizV2/**` — the `/quiz` home is `list/QuizzesPage.tsx`; the session is `QuizV2Screen.tsx` inside `QuizV2Root.tsx`, switching between `builder/QuizV2Builder.tsx`, `QuizV2Setup.tsx` (+ `setup/TypePicker.tsx`, `ConceptCard.tsx`, `SettingsRail.tsx`), `QuizV2Loading.tsx`, `QuizV2Session.tsx` (+ `types/`, `SessionChrome.tsx`, `Feedback.tsx`), `QuizV2Summary.tsx` and `QuizV2States.tsx`; `QuizV2ResumeRail.tsx` renders on the Study hub's rail. Behind the `quiz_v2` flag, chosen by `components/quiz/QuizRoute.tsx`; it shares no id with `quiz` |
@@ -269,6 +269,8 @@ With flag `guided_onboarding` on, the two explainer screens ("Your notes become 
 | `upload-modal-cancel` | footer "Cancel" |
 | `upload-modal-submit` | footer "Start upload" |
 | `upload-modal-done` | footer "Done" (replaces submit once every row finished) |
+| `upload-modal-rights` | the upload rights notice above the footer (flag `document_originals`, #1087; `upload/UploadRightsNotice.tsx`): what Sapling does with an uploaded file. Absent while the flag is off |
+| `upload-modal-rights-confirm` | its required checkbox, "I have the right to upload these files for my own study." Shown only before this account's first upload on this device (remembered in localStorage, `lib/upload/uploadRights.ts`); `upload-modal-submit` stays disabled until it is ticked |
 
 ### `tutor`
 
@@ -684,14 +686,14 @@ never collide in the DOM.
 
 | testid | element |
 | --- | --- |
-| `app-shell` | authed shell root — the scrolling `<main id="main-content">` in `ShellFrame.tsx`, present in both (top-nav and sidebar) layout variants; the Playwright harness smoke spec (#385) anchors on it as the "authed shell mounted" signal |
-| `[data-shell-frame]` / `[data-shell-panel]` / `[data-sidenav-slot]` / `[data-app-sidenav][data-floating="closed"]` / `[data-app-sidenav][data-floating="open"]` | the desktop side-nav layout (`ShellFrame.tsx`, `SideNav.tsx`): the framed shell's root, the page panel (`app-shell`'s parent), the rail's fixed 64px slot, and the rail's floating state; data hooks, not testids, absent on a phone and in the top-nav layout (`e2e/shell-frame.spec.ts`) |
+| `app-shell` | authed shell root — the scrolling `<main id="main-content">` in `ShellFrame.tsx`, present on a computer (side rail) and on a phone (`PhoneNav` bar) alike; the Playwright harness smoke spec (#385) anchors on it as the "authed shell mounted" signal |
+| `[data-shell-frame]` / `[data-shell-panel]` / `[data-sidenav-slot]` / `[data-app-sidenav][data-floating="closed"]` / `[data-app-sidenav][data-floating="open"]` | the desktop side-nav layout (`ShellFrame.tsx`, `SideNav.tsx`): the framed shell's root, the page panel (`app-shell`'s parent), the rail's fixed 64px slot, and the rail's floating state; data hooks, not testids, absent on a phone (`e2e/shell-frame.spec.ts`) |
 | `error-fallback` | root `ErrorFallback` surface (`ErrorBoundary.tsx`) — the whole-app "We hit a snag" page; journeys assert its ABSENCE (#538) so the check survives copy rewording |
 | `nav-link-<route>` | a SideNav destination row (`SideNav.tsx` `NavLink`), `<route>` = its href minus the leading slash (`nav-link-quiz`, `nav-link-course-planner`, `nav-link-settings`); a feature hidden by its `hide_*` flag (#620) renders no row, so journeys assert its count is 0 |
-| `nav-report-issue` | the SideNav footer's Report button (a bug icon, accessible name "Report an issue"), directly above the profile block; opens `ReportIssueFlow`. Sidebar layout only: the top-nav layout and phones open the same dialog from the top bar's bug button (`ShellActions.tsx`, no testid) |
+| `nav-report-issue` | the SideNav footer's Report button (a bug icon, accessible name "Report an issue"), directly above the profile block; opens `ReportIssueFlow`. Computers only: a phone opens the same dialog from the phone bar's bug button (`ShellActions.tsx`, no testid) |
 | `nav-feature-gate` | `NavFeatureGate.tsx` wrapper around every shell page (`display: contents`); carries `data-veiled` while a flagged route waits for flags or is redirecting (#620) |
 | `nav-retention-due` | the "retention check due" dot on the SideNav Study row's icon (`RetentionDueDot.tsx`; spec §13 A126); the row's aria-label then reads "Study, retention check due" |
-| `topnav-group-retention-due` / `topnav-retention-due` / `topnav-menu-retention-due` / `topnav-mobile-retention-due` | the same dot in `TopNav.tsx`: on the group trigger holding Study, on the Study row of its dropdown, on the closed mobile menu button, and on the Study row of the open mobile menu |
+| `phonenav-menu-retention-due` / `phonenav-retention-due` | the same dot in `PhoneNav.tsx` (the phone's nav bar): on the closed menu button, and on the Study row of the open menu |
 
 ### `social`
 
@@ -758,14 +760,12 @@ never collide in the DOM.
 | `dashboard-plan-quiz` / `dashboard-plan-first-session` / `dashboard-plan-due-{assignmentId}` | plan items other than the session resume |
 | `dashboard-action-start` / `dashboard-action-calendar` | the greeting row's Start learning / Calendar buttons |
 | `dashboard-course-rows` / `dashboard-mastery-tree` | the mastery card's per-course rows and its Open Tree link |
-| `dashboard-learn-next` / `dashboard-study-room` | the top-nav layout's Learn next card (`dashboard/LearnNextCard.tsx`) and its Study room button |
-| `dashboard-learn-next-item` | one Learn next recommendation, repeated with **no suffix** (an older server names no concept); carries `data-node-id` when the recommendation names its concept. With the learning loop on it opens the Tutor on that concept (`?concept=&course=`, #866 K05), otherwise main's `?topic=&mode=socratic` link |
 | `dashboard-getting-started` | the "Getting started" card (flag `guided_onboarding`; `dashboard/GettingStarted.tsx`), first in the right column in place of `dashboard-plan` for a new student until closed; `data-complete="true"` once every step is done |
 | `dashboard-getting-started-tour` | "Show me around" under the steps: runs the whole welcome tour (`welcome`), at once. Nothing else starts it (flag `guided_onboarding`) |
 | `dashboard-getting-started-step-{stepId}` | one step (`file` / `tutor` / `study` / `deadlines`, suffixed with the step's fixed id, and before them `courses` only while the student has none); `data-state` is `done`, `next` or `todo`. `deadlines` is done once the student has opened the Calendar from it; the rest are ticked from their data |
 | `dashboard-getting-started-start-here` / `dashboard-getting-started-go` | the next step's "Start here" mark and its button |
 | `dashboard-getting-started-progress` / `dashboard-getting-started-close` / `dashboard-getting-started-finish` | the "N of M done" line, the close (X) button, and the all-done state's "Show today's plan" button |
-| `dashboard-graph` | the knowledge-map container on the phone and top-nav layouts (`screens/Dashboard.tsx`; the desktop sidebar layout's is `dashboard-stage-graph`) |
+| `dashboard-graph` | the knowledge-map container on a phone (`screens/Dashboard.tsx`; the desktop stage's is `dashboard-stage-graph`) |
 | `dashboard-retention-due` / `dashboard-retention-open` | the "A retention check is due" notice (spec §13 A126; only while the shell's due read says so) and its button to `/study?retention-course={courseId}` — a link, never an opened check |
 
 ### `tour`
@@ -1277,6 +1277,7 @@ under its Saved toggle).
 | `library-upload-where` | the "Where Does This Belong?" dialog: course + folder pickers, then the files' live progress. `data-upload` says where the upload stands: `pick`, `reading` (a file still in flight), `done` (every file settled and at least one in) or `failed` (every file failed); the Library tour's last step shows only on `done` |
 | `library-upload-confirm` | that dialog's "Add to Library" button (disabled until a course is picked) |
 | `library-upload-done` | that dialog's "Done" button once the upload has started (disabled while any file is still working) |
+| `library-upload-rights` / `library-upload-rights-confirm` | that dialog's upload rights notice under the folder picker and its required checkbox (flag `document_originals`, #1087; the same `upload/UploadRightsNotice.tsx` and rules as `upload-modal-rights`): `library-upload-confirm` stays disabled until the box is ticked, and the box is asked only before the account's first upload |
 | `library-guides` | header "Study Guide" link to the Study Guides home |
 | `library-search` | header search input |
 | `library-course-switcher` | the scope heading and its menu: All Documents, each course, No Course, Trash |
@@ -1285,6 +1286,7 @@ under its Saved toggle).
 | `library-doc-{docId}` | one document row (list view) / tile (panel view); its subtitle is the summary |
 | `library-doc-menu` | a document's menu (summary, key concepts, actions) |
 | `library-detail-scan` / `library-detail-delete` | that menu's concept scan and delete |
+| `library-doc-original` | that menu's "View original" link: the uploaded file, `GET /api/documents/doc/{id}/original`, in a new tab (#1087). Only while flag `document_originals` is on and the document has `has_original` |
 | `library-bulk-reveal` / `library-bulk-bar` / `library-bulk-menu` | the selection bar for checked rows and its menu |
 | `library-empty` / `library-empty-trash` | the empty state / "Empty Trash" |
 | `library-skeleton` | the first-load skeleton |
@@ -1552,7 +1554,7 @@ inside `loop-messages` is `ChatPanel`, whose own `tutor-*` ids
 | `tutor-side-slide` | the desktop chat history sidebar's sliding wrapper (`tutor/Presence.tsx`, lib/motion `collapseX`): opens from 0 width and slides shut; the sidebar stays mounted until it has (wait for `tutor-sidebar` to go). Skipped in test-mode builds |
 | `tutor-side-switch` | the sidebar column inside `tutor-side-slide` (`tutor/SidebarSwitch.tsx`): `data-pane` `tutor` / `plan`. Going into a plan session and back out, the two are one width (nothing tweens), and the outgoing one fades out and the incoming one fades and rises in (wait for the outgoing `tutor-sidebar` / `plan-sidebar` to go). Reduced motion: an instant swap. Skipped in test-mode builds |
 | `artifact-pane-view` | the pane's current view (`artifacts/PaneSwap.tsx`): re-keyed as an artifact opens (slides in from the right) and the list comes back (from the left) |
-| `tutor-panel-window` | the artifacts window (`chat/ArtifactWindow.tsx`), where an artifact opens from the session, the course page and the home (one shared, remembered width: `tutor/panelWidth.ts` `usePanelSize`). Beside the page: on a computer with the side nav it renders (portal, `components/ShellAside.tsx`) into ShellFrame's `[data-shell-aside]` slot to the right of `[data-shell-panel]`, on the nav's colour, popping out of the page's right edge; holds `tutor-panel-resize` and `artifact-pane`. It slides open from 0 width and shut again (closing keeps it mounted until it has; skipped in test-mode builds). Absent in the top-nav layout and on phones, where the panel stays inside the page. Not a descendant of `app-shell`/`loop-phase`: locate the pane from `page`. Full screen hides `[data-shell-panel]` (the page stays mounted) |
+| `tutor-panel-window` | the artifacts window (`chat/ArtifactWindow.tsx`), where an artifact opens from the session, the course page and the home (one shared, remembered width: `tutor/panelWidth.ts` `usePanelSize`). Beside the page: on a computer with the side nav it renders (portal, `components/ShellAside.tsx`) into ShellFrame's `[data-shell-aside]` slot to the right of `[data-shell-panel]`, on the nav's colour, popping out of the page's right edge; holds `tutor-panel-resize` and `artifact-pane`. It slides open from 0 width and shut again (closing keeps it mounted until it has; skipped in test-mode builds). Absent on phones, where the panel stays inside the page. Not a descendant of `app-shell`/`loop-phase`: locate the pane from `page`. Full screen hides `[data-shell-panel]` (the page stays mounted) |
 | `tutor-panel-resize` | the gap between the conversation and the session panel (`tutor/PanelResizer.tsx`): a vertical `separator`, `aria-valuenow` = the panel's width in px, `aria-controls` = the pane; drag, ←/→ (Shift ×4), Home/End, Enter or double-click resets; the width is remembered per browser (`tutor/panelWidth.ts`). Absent while the pane is full screen; `data-dragging` during a drag |
 | `tutor-key-idea` | the tutor turn's "Key idea:" paragraph, shown as the labelled key-idea block (`ChatPanel`'s `splitKeyIdea`) |
 | `chat-footer` | `ChatPanel`'s `tail`, inside the log: the open check-in question, the plan turn, the actions between checks, the wrap-up. A check card sits under the turn that posed it and stays there once answered (`loop-check-card` `data-answered="true"`); a written answer is typed in the composer (`tutor-input`) |
@@ -1773,7 +1775,7 @@ no analytics).
 | `settings-sign-out` | "Sign out" at the foot of the section list (hidden on a phone, where the Profile section shows its own) |
 | `settings-school-name` | Profile's "School" field (`components/settings/SchoolField.tsx`): the school the student typed, saved on blur as `school_name` through `PATCH /api/profile/{id}` (emptied = null); a school that comes from the student's courses is its placeholder |
 | `settings-save-status` | the one status line in the top bar: "Changes save automatically", or "Saving…" while any field's save is in flight |
-| `settings-layout` / `settings-font-size` / `settings-visibility` | a Preferences row's pick-one pill (`ui/Toggle`); each option is `${testid}-${value}` (`settings-font-size-large`, `settings-visibility-private`). A student whose school Sapling doesn't list has no `settings-visibility-school` (unless already set), and the row's help says why; a 422 `no_listed_school` is said in words |
+| `settings-font-size` / `settings-visibility` | a Preferences row's pick-one pill (`ui/Toggle`); each option is `${testid}-${value}` (`settings-font-size-large`, `settings-visibility-private`). A student whose school Sapling doesn't list has no `settings-visibility-school` (unless already set), and the row's help says why; a 422 `no_listed_school` is said in words |
 | `settings-getting-started-show` | Preferences' last row, "Getting started" (flag `guided_onboarding`; absent with it off): "Show again" clears what this device remembers for this student about the dashboard's Getting started card and the tours (closed, celebrated, Calendar seen, pointer shown), then goes to `/dashboard` |
 | `settings-quiz-prefs` | Preferences → Quiz block (Length / Difficulty / Answers / Format ↔ `lib/quiz/prefs.ts`; absent under `hide_quiz`) |
 | `settings-quiz-length` / `settings-quiz-difficulty` / `settings-quiz-answers` / `settings-quiz-format` | CustomSelect triggers for those rows (`-option-<value>` on each open option) |

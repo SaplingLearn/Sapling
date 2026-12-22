@@ -282,7 +282,7 @@ REQUIRED_COLUMN_ATTRIBUTES = {("learner_state", "evidence_touch_at"): ("YES", No
 # key) carries extra_float_digits = 3, so every float it reads is exact.
 REQUIRED_ROLE_SETTINGS = {
     "service_role": {"extra_float_digits": "3"},
-    # spec §13 A148: the role a `db_user_scope` request runs as (RLS step 2)
+    # spec §13 A148: the role a student-scoped request runs as (RLS step 2)
     "authenticated": {"extra_float_digits": "3"},
 }
 # spec §13 A136: the constant-only function (20261108162223) the float probe reads

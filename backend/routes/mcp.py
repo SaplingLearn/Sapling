@@ -1,8 +1,7 @@
 """/api/mcp: the session routes of the Sapling MCP (Trov #163/#164).
 
 Thin handlers over ``services/mcp``. Session cookie only: an MCP bearer
-token is never read here (nothing on /api/* reads one). Every route 404s
-while ``mcp_connect`` is off for the caller.
+token is never read here (nothing on /api/* reads one).
 
 * ``GET/PATCH/DELETE /connection``: Settings > Connected accounts > Claude.
 * ``GET /oauth/authorize``: the OAuth authorization endpoint. Advertised as

@@ -15,7 +15,7 @@ from collections.abc import Mapping
 logger = logging.getLogger(__name__)
 
 
-#: The ``db_user_scope`` refusals (db/scope.py) that main.py answers itself:
+#: The user-scope refusals (db/scope.py) that main.py answers itself:
 #: 404 (RLS denied), 503 (token unusable or rejected), 500 (no subject).
 _SCOPE_ERRORS = ("ScopedAccessDenied", "ScopeUnavailable", "UnscopedQueryError")
 
@@ -23,7 +23,7 @@ _SCOPE_ERRORS = ("ScopedAccessDenied", "ScopeUnavailable", "UnscopedQueryError")
 def _next_in_chain(exc: BaseException) -> BaseException | None:
     """The exception Python would print as this one's cause: the explicit
     ``__cause__``, else the implicit ``__context__`` unless ``raise ... from
-    None`` suppressed it (as services/log_privacy.py's chain walk does)."""
+    None`` suppressed it (as services/observability/log_privacy.py's chain walk does)."""
     if exc.__cause__ is not None:
         return exc.__cause__
     return None if exc.__suppress_context__ else exc.__context__
@@ -48,7 +48,7 @@ def domain_status(exc: BaseException, statuses: Mapping[type, int], default: int
     """The status of the first class in ``type(exc).__mro__`` that ``statuses`` maps.
 
     #115: a service that wraps every failure (``except Exception: raise
-    StorageError(...) from e``) would otherwise turn a ``db_user_scope=enforce``
+    StorageError(...) from e``) would otherwise turn a user-scope (RLS)
     refusal into its own status (a 500 carrying the refusal's text). When the
     domain error was raised from one, that refusal is re-raised instead, so
     main.py answers it the one way it answers it everywhere (404 / 503 / 500)."""

@@ -61,11 +61,12 @@ BUCKETS: dict[str, frozenset[str]] = {
         "role_cosmetics", "growth_stages", "xp_rules",
     }),
     "E_service_only": frozenset({
-        "gradescope_syncs",
         "events", "llm_usage", "feature_flags", "feature_flag_targets", "admin_audit_log",
         "email_broadcasts", "email_sends", "email_suppressions", "newsletter_emails",
-        "job_applications", "encryption_key_check", "schema_migrations", "jobs",
-        "document_uploads",
+        "job_applications", "encryption_key_check", "schema_migrations",
+        # #1087: kept originals and their takedown blocklist (20261214235250),
+        # and the embedding cache (20261214234902): backend only.
+        "document_blobs", "document_blob_blocks", "embedding_cache",
         "llm_budgets",
         "ai_tiers", "user_ai_plans",  # 20261207205241_ai_plans.sql
         "promo_cards", "promo_card_claims",  # 20261210224323_promo_cards.sql

@@ -105,7 +105,6 @@ from learning.checks import (
     KEY_AUDIT_AMBIGUOUS,
     KEY_AUDIT_WRONG,
     KEY_HOLD_FLAGS,
-    KEY_UNCORROBORATED,
     PROVENANCE_FLAGS,
     REPORTS_THRESHOLD,
     STAFF_HOLD_FLAGS,
@@ -541,10 +540,6 @@ def _store_screened(
         source_docs=source_docs,
         unsourced=unsourced,
     )
-    if _corroboration_on():
-        # Trov #174, flag `check_item_corroborated_keys` (off = this line is
-        # skipped and the rows are written exactly as before).
-        _hold_uncorroborated([b for _, b in built if isinstance(b, dict)])
     hashes = [b["question_hash"] for _, b in built if isinstance(b, dict)]
     decided = review_statuses(course_id, hashes) if hashes else {}
     audited = audit_holds(course_id, hashes) if hashes else {}
@@ -574,84 +569,6 @@ def _store_screened(
         _resolve_drops(mc_drops, inserted),
         unverified,
     )
-
-
-#: Trov #174: the flag behind the stricter key rule (services/feature_flags.py).
-CORROBORATION_FLAG = "check_item_corroborated_keys"
-#: Independent course-material documents a verified key needs under it.
-CORROBORATING_SOURCES = 2
-
-
-def _corroboration_on() -> bool:
-    """The stricter key rule is on. Global (no student: drafting serves a
-    course). `flag_on` fails closed to off, which writes as before."""
-    from services.feature_flags import flag_on
-
-    return flag_on(CORROBORATION_FLAG, None)
-
-
-def _independent_course_sources(chunk_ids: Iterable[str]) -> dict[str, set[str]]:
-    """{chunk id: the uploaders of its live source documents that are course
-    material now}. Raises on a failed read (the caller holds)."""
-    ids = sorted({c for c in chunk_ids if c})
-    docs_of: dict[str, set[str]] = {}
-    for start in range(0, len(ids), _DOC_ID_BATCH):
-        batch = ids[start : start + _DOC_ID_BATCH]
-        for r in page_all(
-            table("course_chunk_sources"), "chunk_id,doc_id",
-            filters={"chunk_id": "in.(" + ",".join(pg_quote_value(c) for c in batch) + ")"},
-            order="chunk_id,doc_id",
-        ):
-            if r.get("doc_id"):
-                docs_of.setdefault(r["chunk_id"], set()).add(r["doc_id"])
-    docs = sorted({d for found in docs_of.values() for d in found})
-    uploader: dict[str, str] = {}
-    for start in range(0, len(docs), _DOC_ID_BATCH):
-        batch = docs[start : start + _DOC_ID_BATCH]
-        for row in table("documents").select(
-            SOURCE_DOCUMENT_COLUMNS,
-            filters={
-                "id": "in.(" + ",".join(pg_quote_value(d) for d in batch) + ")",
-                "deleted_at": "is.null",
-            },
-        ) or []:
-            if row.get("user_id") and _document_is_course_material_now(row):
-                uploader[row["id"]] = row["user_id"]
-    return {
-        cid: {uploader[d] for d in found if d in uploader} for cid, found in docs_of.items()
-    }
-
-
-def _hold_uncorroborated(rows: list[dict]) -> None:
-    """Trov #174 (F2): the blind solve shows a key agrees with its passages,
-    not that the passages are right. Under `check_item_corroborated_keys` a
-    VERIFIED row keeps its verification only when the passages it cites come
-    from at least CORROBORATING_SOURCES course-material documents uploaded by
-    different students; otherwise it is stored HELD (`key_uncorroborated`,
-    canonical_verified false) for staff to approve or retire in the review
-    queue. A read that fails holds every verified row (fail closed). Rows
-    edited in place; held rows are unchanged."""
-    verified = [r for r in rows if r.get("canonical_verified")]
-    if not verified:
-        return
-    try:
-        sources = _independent_course_sources(
-            c for r in verified for c in (r.get("source_chunk_ids") or [])
-        )
-    except (httpx.HTTPError, RuntimeError, ValueError) as exc:
-        logger.warning("check items: corroboration read failed (%s); holding verified drafts",
-                       type(exc).__name__)
-        sources = {}
-    held = 0
-    for row in verified:
-        uploaders = {u for c in row.get("source_chunk_ids") or [] for u in sources.get(c, ())}
-        if len(uploaders) >= CORROBORATING_SOURCES:
-            continue
-        row["canonical_verified"] = False
-        row["lint_flags"] = merge_flags(row.get("lint_flags"), [KEY_UNCORROBORATED])
-        held += 1
-    if held:
-        logger.info("check items: %d verified draft(s) held as key_uncorroborated", held)
 
 
 def _built_rows(
@@ -4308,8 +4225,8 @@ def mark_drafting(document_id: str, status: str, *, course_id: str | None = None
 def _write_drafting(document_id: str, data: dict, only_if: dict, what: str) -> None:
     """The one drafting-bookkeeping write (mark_drafting, clear_drafting):
     never raises. It runs as the service role: the upload's post-roll and the
-    drafting pool carry the upload request's scope, and under
-    `db_user_scope=enforce` the student's role holds no UPDATE on these two
+    drafting pool carry the upload request's scope, and the student's role
+    (RLS, db/scope.py) holds no UPDATE on these two
     columns (main's step-2c grant lists the documents columns a student
     edits; the drafting status is the backend's)."""
     try:
@@ -4493,7 +4410,7 @@ def claim_undrafted_documents(
 # (queued or running), so a bulk upload never queues hours of drafting ahead
 # of every classmate's; a document past that bound gets its `pending` mark
 # taken back (`clear_drafting`), and draft on enable
-# (services/check_item_jobs.py::draft_missing_for_course) claims it when its
+# (services/check_item_drafting.py::draft_missing_for_course) claims it when its
 # uploader next opens a loop session in the course.
 # The workers are not daemons: concurrent.futures joins them at interpreter
 # exit. So the app's shutdown hook (main.py's lifespan) calls

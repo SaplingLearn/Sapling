@@ -988,3 +988,39 @@ def test_a_failed_retention_pass_never_raises_out_of_the_loop(monkeypatch):
     monkeypatch.setattr(sweeper.pg_lease, "lease", held)
     monkeypatch.setattr(sweeper.tutor_screenshots, "sweep_retired", boom)
     assert sweeper.run_retention_pass() == 0
+
+
+# ── the opener carries none, and must not crash asking ──────────────────
+
+
+def test_a_turn_class_answers_for_screenshots_without_running_init():
+    """`_LoopOpener` overrides `__init__` and never calls `_LoopTurn`'s, but
+    it DOES run `_plan`, which asks every turn for its screenshots. The
+    defaults therefore have to be class-level, beside `attached`, which was
+    already class-level for exactly this reason.
+
+    Without them `_attach_screenshots` raised AttributeError and the route
+    answered 502 on every model-opener path — quiz-ask, guide-ask, just-ask,
+    the degraded-mode opener and the two-worker handoff.
+    """
+    from services.loop.opener import _LoopOpener
+    from services.loop.turn import _LoopTurn
+
+    blank = _LoopOpener.__new__(_LoopOpener)  # no __init__, like the real path
+    assert blank.shots == ()
+    assert list(blank.image_parts) == []
+    assert blank.image_tokens == 0
+    # and an opener carries no screenshots by construction: it is a session's
+    # first turn, before any composer existed to attach one
+    assert tutor_screenshots.screenshot_parts(blank.shots).parts == []
+    assert tutor_screenshots.screenshot_parts(blank.shots).tokens == 0
+    assert _LoopTurn.shots == ()
+
+
+def test_the_shared_defaults_are_not_mutable():
+    """A list on the class is one object every instance that never rebinds it
+    shares. These are only ever assigned today; a tuple keeps that true."""
+    from services.loop.turn import _LoopTurn
+
+    assert isinstance(_LoopTurn.shots, tuple)
+    assert isinstance(_LoopTurn.image_parts, tuple)

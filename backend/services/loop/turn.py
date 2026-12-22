@@ -3,6 +3,8 @@
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import copy
 import logging
 import threading
@@ -23,7 +25,7 @@ from agents.loop_tutor import (
     prequestion_item_block,
     routable_tier,
 )
-from agents.usage import record_agent_usage, served_model_name
+from agents.usage import record_agent_usage
 from learning import arms, gates, ladder, policy, turn_activity, zpd_events
 from learning import prequestion as prequestion_rules
 from learning import self_explain
@@ -48,7 +50,7 @@ from learning.params import (
 from learning.turn_shape import FIELD_JOIN, clamp_model_ceiling, turn_limits
 from models import ChatBody
 from services.tutor import save_message_sync as save_message
-from services.tutor import _observe_persisted_turn, _turn_message_id
+from services.tutor import _turn_message_id
 from services.tutor_sessions import get_pending
 from services.tutor_activity import TurnActivity, attached_row, context_rows, screenshots_row
 from services.tutor_attachments import AttachedDocument, attached_documents, attachment_context
@@ -238,6 +240,21 @@ class _LoopTurn:
     # The Library files the student attached to this message (services/tutor_attachments.py);
     # none on a turn that carries none (an action, an answer, the opener).
     attached: tuple[AttachedDocument, ...] = ()
+    # The screenshots it carries, and what they cost. Class-level, beside
+    # `attached` and for its reason: the OPENER does not run `__init__`
+    # (see `activity` below) but does run `_plan`, which asks every turn
+    # for these. Without a default here an opener raised AttributeError
+    # inside `_attach_screenshots` and the route answered 502 — every
+    # model-opener path: quiz-ask, guide-ask, just-ask, the degraded-mode
+    # opener and the two-worker handoff. An opener carries no screenshots
+    # by construction: it is the first turn of a session, before any
+    # composer existed to attach one.
+    # Tuples, not lists: a mutable class-level default is shared by every
+    # instance that never rebinds it. These are only ever assigned, so a
+    # list would be safe today and a trap later.
+    shots: tuple[Screenshot, ...] = ()
+    image_parts: Sequence = ()
+    image_tokens: int = 0
 
     @property
     def activity(self) -> TurnActivity:
@@ -271,8 +288,6 @@ class _LoopTurn:
     ):
         self.user_id, self.session_id = body.user_id, body.session_id
         self.observer_body = body
-        self.observer_history: list = []
-        self.served_model: str | None = None
         self.mode = body.mode
         self.message, self.kind, self.persist_user_row = message, kind, persist_user_row
         # an [ACTION: ...] turn's message is server text (so is the prequestion
@@ -745,7 +760,6 @@ class _LoopTurn:
             context = context._replace(rag_k=0, source_chunks=0, tool_choice="none")
         nonce = new_nonce()
         history = self.history()
-        self.observer_history = history
         # N1: the provenance the served leak check reads (and the scan set's)
         self.given = _visible_text(
             history,
@@ -980,7 +994,6 @@ class _LoopTurn:
         # PKG-10 (fix round F4): the model requests this turn cost (a run, its
         # output/leak retries, a continuation) — a confronting turn counts them all
         self.run_requests += _requests_of(run_result)
-        self.served_model = served_model_name(run_result, self.slot)
         record_agent_usage(
             run_result,
             feature="loop_tutor",
@@ -1228,15 +1241,6 @@ class _LoopTurn:
                 request_id=self.request_id,
                 payload={"mode": self.mode, "session_id": self.session_id},
                 content=self.message,
-            )
-        if self.kind == "chat" and self.persist_user_row:
-            # Observe only after both message rows persist. The shared helper
-            # catches scheduling failures; no router answer controls teaching.
-            _observe_persisted_turn(
-                self.observer_body,
-                history=self.observer_history,
-                ran_on=(self.tier, self.served_model),
-                request_id=self.request_id,
             )
         offer_rung = out.get("offer_rung")
         return {

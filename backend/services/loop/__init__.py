@@ -39,7 +39,7 @@ every other per-item key is this package's (HANDOFF-07 Deviations). The
 session is checked to be the requesting student's before any read or write.
 
 Every module logs as ``routes.learn_loop``, the name the route always logged
-under (services/ops_logging.py and the tests key on it).
+under (services/observability/ops_logging.py and the tests key on it).
 
 Modules, lowest first (each imports only the ones above it):
 

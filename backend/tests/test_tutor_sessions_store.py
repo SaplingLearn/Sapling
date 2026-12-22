@@ -1,10 +1,10 @@
 """#117: lazy tutor sessions that survive two API replicas.
 
-With `stateless_tutor_sessions` on, a pending session and its end/delete
-tombstone live in `tutor_pending_sessions` (services/tutor_sessions.py), so a
-session started on one replica can be continued, ended or deleted on the
-other. Each test wipes the process-local store between steps (`_replica_hop`)
-to stand in for "the next request landed on the other replica".
+A pending session and its end/delete tombstone live in
+`tutor_pending_sessions` (services/tutor_sessions.py; the
+`stateless_tutor_sessions` flag graduated, Trov 199), so a session started on
+one replica can be continued, ended or deleted on the other: nothing is
+process-local.
 
 The fake below mirrors the three SQL functions of
 20261109024225_tutor_pending_sessions.sql (with the loop document of
@@ -191,15 +191,8 @@ class _FakeDB:
         return was
 
 
-def _replica_hop():
-    """The next request lands on the other replica: no process memory."""
-    ts.PENDING_SESSIONS.clear()
-    ts._DISCARDED.clear()
-
-
 @pytest.fixture
-def db(monkeypatch):
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "on")
+def db(monkeypatch, tutor_store_db):
     fake = _FakeDB()
 
     async def arpc(fn, p, **k):
@@ -207,7 +200,6 @@ def db(monkeypatch):
 
     agent = MagicMock()
     agent.run = AsyncMock(side_effect=[run_result(GREETING)] + [run_result("A reply.")] * 5)
-    _replica_hop()
     with (
         patch_tutor("table", side_effect=fake.table),
         patch("services.tutor_sessions.table", side_effect=fake.table),
@@ -221,7 +213,6 @@ def db(monkeypatch):
     ):
         fake.log_event = log_event
         yield fake
-    _replica_hop()
 
 
 def _start(uid=USER) -> str:
@@ -263,11 +254,9 @@ def _started_events(db):
 
 def _live_session(db) -> str:
     sid = _start()
-    _replica_hop()
     assert _chat(sid).status_code == 200  # the first turn materialises it
     db.rpcs.clear()
     db.reads.clear()
-    _replica_hop()
     return sid
 
 
@@ -296,77 +285,13 @@ def test_the_stash_carries_the_bounds():
                               bind=bind("messages", "content", "s2")) is None
 
 
-# ── a close racing the first turn (claim_pending under the lock) ────────────
+# ── a close racing the first turn (claim_pending) ───────────────────────────
+#
+# Over tests/tutor_pending_fake.py (the conftest store); the SQL's own locking
+# is pinned against Postgres in tests/integration/.
 
 
-def test_a_close_waits_for_a_materialising_first_turn_and_finds_nothing_pending(monkeypatch):
-    """Turn first: it holds the materialisation lock while it writes the row and
-    only then drops the pending entry. The close's claim_pending waits for it
-    and then sees the session as materialised (None)."""
-    import threading
-    from concurrent.futures import ThreadPoolExecutor
-    from concurrent.futures import TimeoutError as FutureTimeout
-
-    monkeypatch.setattr(ts, "stored", lambda: False)
-    monkeypatch.setitem(ts.PENDING_SESSIONS, "s-race", {"user_id": "u1", "stashed_at": "now"})
-    inside, release = threading.Event(), threading.Event()
-
-    def first_turn():
-        with ts.materialization_lock("s-race"):
-            inside.set()
-            release.wait(5)
-            ts.PENDING_SESSIONS.pop("s-race", None)  # the row is written: no longer pending
-
-    # Futures re-raise a thread's exception at .result(), so a failing
-    # claim_pending surfaces as itself; release is set whatever happens.
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        turn = pool.submit(first_turn)
-        try:
-            assert inside.wait(5)
-            close = pool.submit(ts.claim_pending, "s-race", "u1")
-            with pytest.raises(FutureTimeout):
-                close.result(timeout=0.2)  # still waiting for the turn's lock
-        finally:
-            release.set()
-        turn.result(timeout=5)
-        assert close.result(timeout=5) is None
-    assert ts.discarded_reason("s-race", "u1") is None, "nothing was ended: the turn won"
-
-
-def test_a_close_that_wins_makes_a_waiting_first_turn_answer_409_at_materialisation(monkeypatch):
-    """Close first, memory mode: a first turn already past its ownership check
-    and waiting on the materialisation lock re-checks under it, finds the entry
-    gone and the claim's "ended" tombstone, and refuses with 409 — it never
-    writes into (or 404s on) the session being closed."""
-    import threading
-    from concurrent.futures import ThreadPoolExecutor
-
-    from fastapi import HTTPException
-
-    from services.tutor import pending as tutor_pending
-
-    monkeypatch.setattr(ts, "stored", lambda: False)
-    monkeypatch.setitem(ts.PENDING_SESSIONS, "s-won", {"user_id": "u1", "topic": "T"})
-    turn_started = threading.Event()
-    real_lock = ts.materialization_lock
-
-    def lock_announcing_the_turn(session_id):
-        turn_started.set()
-        return real_lock(session_id)
-
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        with real_lock("s-won"):  # the close holds the lock first...
-            monkeypatch.setattr(tutor_pending, "materialization_lock", lock_announcing_the_turn)
-            turn = pool.submit(tutor_pending._consume_pending, "s-won", "u1")
-            assert turn_started.wait(5), "the turn reached its locked re-check"
-            # ...and claims under it, exactly as claim_pending does.
-            assert ts.discard_pending("s-won", user_id="u1", reason="ended") == {"user_id": "u1", "topic": "T"}
-        with pytest.raises(HTTPException) as exc:
-            turn.result(timeout=5)
-    assert exc.value.status_code == 409
-
-
-def test_a_close_that_wins_leaves_a_tombstone_until_its_row_is_stored(monkeypatch):
+def test_a_close_that_wins_leaves_a_tombstone_until_its_row_is_stored():
     """Close first: the claim takes the payload and leaves the "ended"
     tombstone; a later first turn answers 409. Once the close has stored the
     row, release_claim_tombstone drops it — the row's close is the guard."""
@@ -374,11 +299,12 @@ def test_a_close_that_wins_leaves_a_tombstone_until_its_row_is_stored(monkeypatc
 
     from services.tutor import pending as tutor_pending
 
-    monkeypatch.setattr(ts, "stored", lambda: False)
-    monkeypatch.setitem(ts.PENDING_SESSIONS, "s-won", {"user_id": "u1", "topic": "T"})
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
-    assert ts.claim_pending("s-won", "u1") == {"user_id": "u1", "topic": "T"}
-    assert "s-won" not in ts.PENDING_SESSIONS
+    PENDING_SESSIONS["s-won"] = {"user_id": "u1", "topic": "T"}
+
+    assert ts.claim_pending("s-won", "u1")["topic"] == "T"
+    assert "s-won" not in PENDING_SESSIONS
     assert ts.discarded_reason("s-won", "u1") == "ended"
     with pytest.raises(HTTPException) as exc:
         tutor_pending._consume_pending("s-won", "u1")
@@ -395,33 +321,31 @@ def test_a_close_that_wins_leaves_a_tombstone_until_its_row_is_stored(monkeypatc
 
 
 
-def test_claim_pending_refuses_another_students_session(monkeypatch):
+def test_claim_pending_refuses_another_students_session():
     from fastapi import HTTPException
 
-    monkeypatch.setattr(ts, "stored", lambda: False)
-    monkeypatch.setitem(ts.PENDING_SESSIONS, "s-other", {"user_id": "u2"})
+    from tests.tutor_pending_fake import PENDING_SESSIONS
+
+    PENDING_SESSIONS["s-other"] = {"user_id": "u2"}
     with pytest.raises(HTTPException) as exc:
         ts.claim_pending("s-other", "u1")
     assert exc.value.status_code == 404
-    assert "s-other" in ts.PENDING_SESSIONS and ts.discarded_reason("s-other") is None
+    assert "s-other" in PENDING_SESSIONS and ts.discarded_reason("s-other") is None
 
 
 # ── Tutor hierarchy: a just-ask chat starts with no greeting ────────────────
 
 
 @pytest.fixture
-def store_db(monkeypatch):
-    """The table-held store alone (`stateless_tutor_sessions` on), over _FakeDB."""
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "on")
+def store_db(monkeypatch, tutor_store_db):
+    """The table-held store alone, over _FakeDB."""
     fake = _FakeDB()
-    _replica_hop()
     with (
         patch("services.tutor_sessions.table", side_effect=fake.table),
         patch("services.tutor_sessions.rpc", side_effect=fake.rpc),
         patch("services.events_service.log_event"),
     ):
         yield fake
-    _replica_hop()
 
 
 def test_a_chat_with_no_greeting_materialises_its_row_and_no_message(store_db):
@@ -439,7 +363,6 @@ def test_a_chat_with_no_greeting_materialises_its_row_and_no_message(store_db):
     stored = db.store("s-chat")
     assert stored["assistant_reply"] is None and stored["loop_state"] == just_ask_state()
     assert ts.get_pending("s-chat")["assistant_reply"] is None
-    _replica_hop()
     assert ts.materialize_stored("s-chat", USER) is True
     (row,) = [s for s in db.rows["sessions"] if s["id"] == "s-chat"]
     assert row["loop_state"] == just_ask_state()

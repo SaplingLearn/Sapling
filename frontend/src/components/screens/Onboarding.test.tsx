@@ -28,7 +28,8 @@ const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn() };
 vi.mock("@/components/ToastProvider", () => ({ useToast: () => toast }));
 
 let seedRoute: string | null = null;
-vi.mock("@/lib/localSeed", () => ({ onboardingRedirect: async () => seedRoute }));
+let seedCheck: () => Promise<string | null> = async () => seedRoute;
+vi.mock("@/lib/localSeed", () => ({ onboardingRedirect: () => seedCheck() }));
 
 const COURSES = [
   { id: "c1", course_code: "CAS CS 111", course_name: "Introduction to Computer Science 1" },
@@ -118,6 +119,10 @@ async function agreeToLegal() {
 }
 
 const dobField = () => screen.getByTestId("onboarding-dob");
+
+/** The flow draws once the local-seed check answers (a microtask here): let
+ * it, and the draft's hydration after it, settle inside act. */
+const settleSeedCheck = () => act(async () => {});
 const dobCalendar = () => screen.queryByTestId("onboarding-dob-calendar");
 
 /** The calendar's Month or Year, chosen from its list. */
@@ -141,6 +146,7 @@ function resetAll() {
   user = { userId: "user_a", userName: "Ada Lovelace" };
   authed = true;
   seedRoute = null;
+  seedCheck = async () => seedRoute;
   reducedMotion(true);
   onboardingCoursesSearch.mockImplementation(allCourses);
   onboardingCourseTerm.mockImplementation(fallTerm);
@@ -155,6 +161,7 @@ describe("Onboarding: the draft", () => {
     seedDraft("user_b", { ...AT_CONNECT, name: "Bob" });
     localStorage.setItem("sapling_onboarding_draft", JSON.stringify({ ...AT_CONNECT, name: "Legacy" }));
     render(<Onboarding />);
+    await settleSeedCheck();
     // Fresh account → the name screen, prefilled from Google, not user_b's draft.
     const name = (await screen.findByTestId("onboarding-name")) as HTMLInputElement;
     expect(name.value).toBe("Ada");
@@ -165,6 +172,7 @@ describe("Onboarding: the draft", () => {
   it("never reads a signed-out visitor's guest draft", async () => {
     localStorage.setItem(GUEST_DRAFT_KEY, JSON.stringify({ ...AT_CONNECT, name: "Sam", savedAt: Date.now() }));
     render(<Onboarding />);
+    await settleSeedCheck();
     expect(((await screen.findByTestId("onboarding-name")) as HTMLInputElement).value).toBe("Ada");
     expect(continueBtn().textContent).toBe("Next");
   });
@@ -255,10 +263,28 @@ describe("Onboarding: signed in only", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/?signin=1"));
   });
 
-  it("keeps the local-seed hold redirect (#715)", async () => {
+  it("keeps the local-seed hold redirect (#715), without flashing the flow first", async () => {
     seedRoute = "/setting-up";
     render(<Onboarding />);
+    expect(screen.getByTestId("onboarding-checking").getAttribute("aria-busy")).toBe("true");
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/setting-up"));
+    // Still the neutral stand-in: the intro never showed to an account that is leaving.
+    expect(screen.getByTestId("onboarding-checking")).toBeTruthy();
+    expect(screen.queryByTestId("onboarding-name")).toBeNull();
+    expect(document.querySelector(".ob-content")).toBeNull();
+  });
+
+  it("draws the flow anyway if the local-seed check hangs", async () => {
+    vi.useFakeTimers();
+    seedCheck = () => new Promise<string | null>(() => {});
+    render(<Onboarding />);
+    expect(screen.getByTestId("onboarding-checking")).toBeTruthy();
+    await act(async () => { vi.advanceTimersByTime(1400); });
+    expect(screen.getByTestId("onboarding-checking")).toBeTruthy();
+    await act(async () => { vi.advanceTimersByTime(200); });
+    expect(screen.queryByTestId("onboarding-checking")).toBeNull();
+    expect(document.querySelector(".ob-content")).not.toBeNull();
+    vi.useRealTimers();
   });
 
   it("has a visible Sign out on every screen that signs out and leaves", async () => {
@@ -329,6 +355,7 @@ describe("Onboarding: screens", () => {
 
   it("asks for a first and an optional last name, both from the Google account", async () => {
     render(<Onboarding />);
+    await settleSeedCheck();
     const first = (await screen.findByTestId("onboarding-name")) as HTMLInputElement;
     const last = screen.getByTestId("onboarding-last-name") as HTMLInputElement;
     // Each field is named by its visible label, and shows what goes in it when empty.
@@ -965,6 +992,7 @@ describe("Onboarding: accessibility", () => {
     reducedMotion(false);
     vi.useFakeTimers();
     render(<Onboarding />);
+    await settleSeedCheck();
     const content = document.querySelector(".ob-content")!;
     expect(content.getAttribute("aria-hidden")).toBe("true");
     expect(content.hasAttribute("inert")).toBe(true);

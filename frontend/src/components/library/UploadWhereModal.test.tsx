@@ -27,7 +27,7 @@ function modal(props: Partial<UploadWhereModalProps>) {
   const noop = () => {};
   return render(
     <UploadWhereModal
-      rows={[]} courses={[COURSE]} folders={[]} courseId="c1" onCourseId={noop}
+      userId="u1" rows={[]} courses={[COURSE]} folders={[]} courseId="c1" onCourseId={noop}
       folderId={null} onFolderId={noop} suggested={null} started busy={false} finished={false}
       onConfirm={noop} onRetry={noop} onCancelRow={noop} onClose={noop} closing={false}
       {...props}

@@ -203,7 +203,7 @@ if [ "$MODE" = "background" ]; then
   slot="$(e2e_manifest_slot "$REPO_ROOT")"
   # A held stack is reused only in the profile asked for: `make sec-up` on an
   # ordinary `make e2e-up` hold would otherwise report a stack without the
-  # hardened flags, the worker or the personas (and the reverse).
+  # hardened flags or the personas (and the reverse).
   held_profile="$(e2e_manifest_profile "$REPO_ROOT")"
   if [ "$held_profile" != "${E2E_PROFILE:-e2e}" ]; then
     echo "✗ this checkout holds an E2E stack in the '$held_profile' profile, not '${E2E_PROFILE:-e2e}'."

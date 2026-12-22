@@ -1,4 +1,4 @@
-"""Uvicorn's access log keeps the path, never the query string (services/access_log.py)."""
+"""Uvicorn's access log keeps the path, never the query string (services/observability/access_log.py)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import logging
 
 import pytest
 
-from services import access_log
+from services.observability import access_log
 
 
 @pytest.fixture

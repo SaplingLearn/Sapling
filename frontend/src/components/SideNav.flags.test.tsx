@@ -2,11 +2,13 @@
 /**
  * SideNav × hide_* feature flags (#620): a hidden destination renders no row,
  * a section emptied by flags drops its header, and flagged rows wait for the
- * flags to load. (TopNav renders the same `useVisibleNavSections` list.)
+ * flags to load. The phone bar (PhoneNav) renders the same
+ * `useVisibleNavSections` list (lib/navFeatures.ts): the last test pins the
+ * two together.
  */
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard" }));
 vi.mock("@/context/UserContext", () => ({
@@ -19,10 +21,13 @@ vi.mock("next/link", () => ({
 }));
 vi.mock("./Avatar", () => ({ Avatar: () => null }));
 vi.mock("./Icon", () => ({ Icon: () => null }));
+vi.mock("./ShellActions", () => ({ ShellActions: () => null }));
 let flagState: { flags: Record<string, string>; ready: boolean } = { flags: {}, ready: true };
 vi.mock("@/context/FlagsContext", () => ({ useFlagMap: () => flagState }));
 
 import { SideNav } from "./SideNav";
+import { PhoneNav } from "./PhoneNav";
+import { visibleNavSections } from "@/lib/navFeatures";
 
 function renderRail() {
   act(() => { render(<SideNav />); });
@@ -60,5 +65,23 @@ describe("SideNav hide_* flags", () => {
     expect(screen.getByTestId("nav-link-settings")).toBeTruthy();
     expect(screen.queryByTestId("nav-link-study")).toBeNull();
     expect(screen.queryByTestId("nav-link-learn")).toBeNull();
+  });
+
+  it("the phone bar's menu lists the rail's destinations, flags and all", () => {
+    const flags = { hide_study: "on", hide_social: "on", hide_achievements: "on" };
+    flagState = { flags, ready: true };
+    const expected = visibleNavSections((f) => flags[f as keyof typeof flags] === "on")
+      .flatMap((sec) => sec.items.map((i) => i.href));
+    renderRail();
+    for (const href of expected) expect(screen.getByTestId(`nav-link-${href.slice(1)}`)).toBeTruthy();
+    expect(screen.queryByTestId("nav-link-study")).toBeNull();
+    cleanup();
+    act(() => { render(<PhoneNav />); });
+    fireEvent.click(screen.getByRole("button", { name: "Navigation menu" }));
+    // Every link but the bar's own wordmark (home) is a menu row.
+    const rows = screen.getAllByRole("link")
+      .filter((a) => a.getAttribute("aria-label") !== "Sapling — home")
+      .map((a) => a.getAttribute("href"));
+    expect(rows).toEqual(expected);
   });
 });

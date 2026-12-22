@@ -747,9 +747,8 @@ def anthropic_key_missing() -> bool:
 def warn_if_anthropic_key_missing() -> None:
     """Log once at boot when Claude-backed work will fail for want of a key.
 
-    Called by both entry points that run `config.validate_config()` (the API
-    lifespan and `python -m worker`), since APP_ENV=local lets either boot
-    without ANTHROPIC_API_KEY."""
+    Called by the API lifespan after `config.validate_config()`, since
+    APP_ENV=local lets it boot without ANTHROPIC_API_KEY."""
     if anthropic_key_missing():
         _logger.warning(
             "ANTHROPIC_API_KEY is not set: the process is up, but every "

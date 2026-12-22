@@ -43,7 +43,7 @@ export GALLERY_OUT_DIR="$OUT_DIR"
   ( cd backend && venv/bin/python -m db.seed_showcase ) || { echo "✗ seed_showcase failed"; exit 1; }
   echo "▶ Capturing twelve screens into $GALLERY_OUT_DIR …"
   mkdir -p "$GALLERY_OUT_DIR"
-  ( cd frontend && GALLERY_SHOTS_DIR="$GALLERY_OUT_DIR" npx playwright test gallery-shots.spec.ts --reporter=list ) \
+  ( cd frontend && GALLERY_SHOTS_DIR="$GALLERY_OUT_DIR" npx playwright test -c playwright.tools.config.ts gallery-shots --reporter=list ) \
     || { echo "✗ capture failed — no partial screenshots were committed"; exit 1; }
 ' || die "gallery capture cycle failed"
 

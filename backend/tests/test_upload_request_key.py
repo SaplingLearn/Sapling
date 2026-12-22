@@ -31,7 +31,6 @@ from fastapi.testclient import TestClient
 
 from db.connection import is_unique_violation
 from db.scope import in_service_scope
-from services import document_jobs as dj
 from services.documents import library
 from services.documents import persistence
 from tests.split_patches import patch_documents
@@ -226,7 +225,6 @@ def _upload_env(docs: _Documents):
         enter = stack.enter_context
         enter(patch_documents("_validate_user"))
         enter(patch_documents("require_course_enrollment", return_value=OFFERING))
-        enter(patch.object(dj, "flag_on", return_value=False))
         enter(patch_documents("extract_text_from_file", return_value=_text()))
         enter(patch_documents("process_document", AsyncMock(return_value=_result())))
         enter(patch_documents("table", side_effect=docs))
@@ -322,41 +320,6 @@ def test_stream_upload_that_loses_the_race_reports_the_document_the_winner_saved
     assert events[-1][1]["data"]["document_id"] == winner["id"]
     assert env.award.call_count == 1 and env.processed_events() == 1
     spawn.assert_not_called()
-
-
-# ── the document.process worker ─────────────────────────────────────────────
-
-
-def test_worker_that_loses_the_race_records_the_document_the_winner_saved():
-    from tests.test_document_upload_jobs import _agent_patches, _staged_row, _Uploads
-
-    docs = _Documents()
-    docs.racer = _save_as_the_other_attempt(docs)
-    uploads = _Uploads(_staged_row(request_id=REQUEST_ID))
-    patches = list(_agent_patches())
-    with patch.object(dj, "table", uploads), \
-         patch_documents("table", side_effect=docs), \
-         patch_documents("extract_text_from_file", return_value=_text()), \
-         patch_documents("award_xp_safe") as award, \
-         patch_documents("_refresh_course_context") as refresh, \
-         patch_documents("_check_upload_achievements"), \
-         patch.object(persistence.events_service, "log_event"), \
-         patch("services.document_indexing.schedule_document_index") as sched:
-        for p in patches:
-            p.start()
-        try:
-            dj._run_document_process_job({"upload_id": "up-1"})
-        finally:
-            for p in patches:
-                p.stop()
-
-    (winner,) = docs.live()
-    assert docs.insert_calls == 2
-    assert uploads.row["stage"] == "done"
-    assert uploads.row["document_id"] == winner["id"]
-    assert award.call_count == 1
-    sched.assert_not_called()
-    refresh.assert_not_called()
 
 
 # ── Trash restore: the key belongs to the newer document ────────────────────

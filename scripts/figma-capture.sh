@@ -6,7 +6,7 @@
 #        scripts/figma-capture.sh --pool <pool.json> <states.json> <promptId>  (chain on nextCaptureId)
 #        scripts/figma-capture.sh --dryrun <dir> [ids]  validate recipes → <dir>/*.png + results.json
 #   captures.json = [{state, captureId, endpoint}, ...] minted via the Figma MCP
-#   generate_figma_design tool. Recipes: frontend/e2e/figma-capture.spec.ts;
+#   generate_figma_design tool. Recipes: frontend/e2e/tools/figma-capture.capture.ts;
 #   state ids: docs/figma/inventory/.
 #
 # (Derived from scripts/gallery-shots.sh — same showcase stack.)
@@ -63,14 +63,14 @@ echo "▶ Applying the showcase overlay…"
 
 if [ "$MODE" = pool ]; then
   echo "▶ Pushing $(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))))' "$STATES") states to Figma (pool+chain)…"
-  ( cd frontend && FIGMA_POOL_FILE="$POOL" FIGMA_STATES_FILE="$STATES" FIGMA_PROMPT_ID="$PROMPT" FIGMA_WORKERS="${FIGMA_WORKERS:-4}" npx playwright test figma-capture.spec.ts --reporter=line --workers="${FIGMA_WORKERS:-4}" --fully-parallel ) \
+  ( cd frontend && FIGMA_POOL_FILE="$POOL" FIGMA_STATES_FILE="$STATES" FIGMA_PROMPT_ID="$PROMPT" FIGMA_WORKERS="${FIGMA_WORKERS:-4}" npx playwright test -c playwright.tools.config.ts figma-capture --reporter=line --workers="${FIGMA_WORKERS:-4}" --fully-parallel ) \
     || echo "✗ some captures failed — see $(dirname "$POOL")/results.json"
 elif [ "$MODE" = dryrun ]; then
   echo "▶ Dry run → $DRY_DIR"
-  ( cd frontend && FIGMA_DRYRUN_DIR="$DRY_DIR" FIGMA_ONLY="$ONLY" npx playwright test figma-capture.spec.ts --reporter=line ) \
+  ( cd frontend && FIGMA_DRYRUN_DIR="$DRY_DIR" FIGMA_ONLY="$ONLY" npx playwright test -c playwright.tools.config.ts figma-capture --reporter=line ) \
     || echo "✗ some recipes failed — see $DRY_DIR/results.json"
 else
   echo "▶ Pushing $(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))))' "$CAPTURES") states to Figma…"
-  ( cd frontend && FIGMA_CAPTURES_FILE="$CAPTURES" npx playwright test figma-capture.spec.ts --reporter=line ) \
+  ( cd frontend && FIGMA_CAPTURES_FILE="$CAPTURES" npx playwright test -c playwright.tools.config.ts figma-capture --reporter=line ) \
     || echo "✗ some captures failed — see $(dirname "$CAPTURES")/results.json"
 fi

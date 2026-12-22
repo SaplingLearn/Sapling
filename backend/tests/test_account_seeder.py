@@ -280,7 +280,7 @@ def test_wipe_runs_before_any_account_data_is_written(db):
 
 def test_returns_major_wiped_and_created_counts(db):
     out = _seed(db)
-    assert out["major"] == PACK.key
+    assert out["major"] == out["source"] == PACK.key
     assert out["wiped"] == {"notes": 3, "documents": 1}
     created = out["created"]
     assert created["enrollments"] == 4

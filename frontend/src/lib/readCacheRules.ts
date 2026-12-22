@@ -93,6 +93,7 @@ export const WRITE_RULES: readonly WriteRule[] = [
   rule(`POST /api/onboarding/profile`, "all", "onboarding sets the courses"),
   rule(`${W} ${GRAPH}${ID}/nodes(?:/.+)?`, "all", "a concept added to or removed from the graph"),
   rule(`DELETE /api/profile/${ID}/account`, "all", "the account is deleted"),
+  rule(`POST /api/auth/local-seed`, "all", "a local reseed replaces every course and all study data"),
   rule(`${W} /api/admin/.+`, "all", "an admin tool (seed, wipe, roles …)"),
 
   // ── Documents. ──

@@ -508,26 +508,6 @@ def test_nav_flags_match_the_frontend_nav_list():
                for k in backend)
 
 
-def test_decision_router_resolves_like_any_flag(monkeypatch):
-    """No special case: the env override is the generic one, and the stored
-    config is read the same way as every other flag's."""
-    monkeypatch.setenv("SAPLING_FLAG_DECISION_ROUTER", "jev_shadow")
-    r = ff.explain("decision_router", "u1")
-    assert (r.variant, r.step) == ("jev_shadow", "env_override")
-    monkeypatch.delenv("SAPLING_FLAG_DECISION_ROUTER")
-    row = {**_row("jev"), "key": "decision_router"}
-    with patch("services.feature_flags.table", side_effect=_tables(flags=[row])):
-        r = ff.explain("decision_router", "u1")
-    assert (r.variant, r.step) == ("jev", "default")
-
-
-def test_decision_router_is_server_only_and_off_first():
-    fd = ff.REGISTRY["decision_router"]
-    assert fd.variants == ("off", "jev", "jev_shadow") and not fd.client_visible
-
-
-
-
 # ── #117: cross-replica invalidation through feature_flags_version ─────────
 
 

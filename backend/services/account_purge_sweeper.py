@@ -6,8 +6,7 @@ the self-delete removes them at once, so a row is left only when that delete
 and its after-response retries failed); that runs whatever `account_purge`
 says, since the credentials were due at the delete itself, behind its own
 `credential_sweep` flag (seeded on; SAPLING_FLAG_CREDENTIAL_SWEEP=off is the
-kill switch), on one replica at a time (a `services/pg_lease.py` lease, under
-`stateless_locks`). It then reconciles the PostHog erasures of the accounts
+kill switch), on one replica at a time (a `services/pg_lease.py` lease). It then reconciles the PostHog erasures of the accounts
 deleted in the last `POSTHOG_ERASURE_WINDOW_DAYS` days
 (`reconcile_posthog_erasures`, #685), the same shape: its own flag
 (`posthog_erasure_sweep`, seeded on; SAPLING_FLAG_POSTHOG_ERASURE_SWEEP=off is
@@ -22,6 +21,12 @@ the next pass without a restart) it claims accounts deleted more than
 can run passes at once: the claim hands each account to one of them, and the
 purge itself is idempotent, so a pass that dies mid-account leaves it to be
 claimed again once the lease runs out.
+
+Last, the uploaded-originals GC (#1087,
+`services/documents/blob_gc.py::run_pass`): the R2 objects no document links
+any more (a hard delete, the wipe and the purge above release them), past a
+24 h grace. The same shape again: its own flag (`document_blob_gc`, default
+off; SAPLING_FLAG_DOCUMENT_BLOB_GC=off is the kill switch) and its own lease.
 
 The first pass runs `FIRST_PASS_DELAY_SECONDS` after boot (not a day later:
 deploys restart every process, and a 24 h first sleep could postpone the
@@ -42,9 +47,8 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 from db.connection import rpc, table
-from services import (
-    account_credentials, account_purge, events_service, pg_lease, posthog_client,
-)
+from services import account_credentials, account_purge, events_service, pg_lease
+from services.observability import posthog_client
 from services.feature_flags import flag_on
 
 logger = logging.getLogger(__name__)
@@ -153,9 +157,9 @@ def sweep_leftover_credentials(stop: threading.Event | None = None) -> int:
     raises.
 
     One replica sweeps at a time: the sweep holds the
-    CREDENTIAL_SWEEP_LEASE_KEY lease (`stateless_locks`), and a pass that
-    finds it held elsewhere skips its sweep. With that flag off, or the lease
-    store unreachable, every replica sweeps, as before: the sweep is
+    CREDENTIAL_SWEEP_LEASE_KEY lease, and a pass that finds it held
+    elsewhere skips its sweep. With the lease store unreachable every
+    replica sweeps: the sweep is
     idempotent, so that costs duplicate work, never harm.
 
     A no-op (nothing read, no lease taken) while the `credential_sweep` flag
@@ -237,9 +241,8 @@ def reconcile_posthog_erasures(stop: threading.Event | None = None) -> int:
     This pass notices, and `bulk_delete` is idempotent, so re-issuing it for
     an already-erased account costs one 400 ("no person for this id").
 
-    One replica reconciles at a time (the POSTHOG_ERASURE_LEASE_KEY lease,
-    under `stateless_locks`); with that flag off, or the lease store
-    unreachable, every replica reconciles, which costs duplicate deletes of
+    One replica reconciles at a time (the POSTHOG_ERASURE_LEASE_KEY lease);
+    with the lease store unreachable every replica reconciles, which costs duplicate deletes of
     the same already-deleted people and nothing else.
 
     A no-op (nothing read, no lease taken, no request issued) while the
@@ -285,15 +288,29 @@ def _reconcile_posthog_erasures(stop: threading.Event | None) -> int:
     return sent
 
 
+def collect_document_originals(stop: threading.Event | None = None) -> int:
+    """The uploaded-originals GC (#1087), after the purge. Never raises."""
+    try:
+        from services.documents import blob_gc  # lazy: the documents package is heavy
+
+        return blob_gc.run_pass(stop)
+    except Exception:  # noqa: BLE001 — never raises; retried on the next pass
+        logger.warning("[account-purge] the document originals GC stopped", exc_info=True)
+        return 0
+
+
 def run_pass(stop: threading.Event | None = None) -> int:
     """One daily pass: the leftover credentials, the PostHog erasure
-    reconciliation, then the purge (each flag-gated). Returns how many
-    accounts were purged. Stops early on a stop request. Never raises."""
+    reconciliation, the purge, then the document originals GC (each
+    flag-gated). Returns how many accounts were purged. Stops early on a stop
+    request. Never raises."""
     if stop is not None and stop.is_set():
         return 0
     sweep_leftover_credentials(stop)
     reconcile_posthog_erasures(stop)
-    return purge_once(stop)
+    purged = purge_once(stop)
+    collect_document_originals(stop)
+    return purged
 
 
 async def _loop(stop: threading.Event) -> None:

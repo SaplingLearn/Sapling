@@ -4,8 +4,7 @@ docs/design/async-db-client.md §4.1).
 End to end over the REAL ``SupabaseTable`` onto an ``httpx.MockTransport``
 (the ``wire`` fixture from test_async_handlers_off_loop.py, which turns on
 ``no_sync_db_on_loop`` and fails if any sync PostgREST request left from an
-event-loop thread), with ``async_db_client`` off and on: the same answers,
-and with the flag on the handler reads go out on the native client.
+event-loop thread): the handler reads go out on the native client.
 """
 from __future__ import annotations
 
@@ -53,39 +52,31 @@ def _seed(w: Wire) -> None:
     w.rows[("GET", "node_mastery_events")] = []
 
 
-def _assert_mode(w: Wire, mode: str, reads: set[tuple[str, str]]) -> None:
-    if mode == "on":
-        assert reads <= set(w.native)
-        assert not reads & {(m, n) for m, n, _ in w.calls}
-    else:
-        assert w.native == []
-        assert reads <= {(m, n) for m, n, _ in w.calls}
+def _assert_mode(w: Wire, reads: set[tuple[str, str]]) -> None:
+    assert reads <= set(w.native)
+    assert not reads & {(m, n) for m, n, _ in w.calls}
 
 
-@pytest.mark.parametrize("async_mode", ["off", "on"])
-def test_get_graph(wire, monkeypatch, async_mode):  # noqa: F811
-    monkeypatch.setenv("SAPLING_FLAG_ASYNC_DB_CLIENT", async_mode)
+def test_get_graph(wire, monkeypatch):  # noqa: F811
     _seed(wire)
     r = client.get("/api/graph/user_andres")
     assert r.status_code == 200, r.text
     body = r.json()
     assert {n["id"] for n in body["nodes"]} == {"n1", "subject_root__c1"}
     assert body["stats"]["total_nodes"] == 1
-    _assert_mode(wire, async_mode, {
+    _assert_mode(wire, {
         ("GET", "users"), ("GET", "enrollments"), ("GET", "graph_nodes"),
         ("GET", "graph_edges"), ("GET", "node_mastery_events"),
     })
 
 
-@pytest.mark.parametrize("async_mode", ["off", "on"])
 @pytest.mark.parametrize("history_rows", [3, 1000])
-def test_get_graph_week_delta(wire, monkeypatch, async_mode, history_rows):  # noqa: F811
+def test_get_graph_week_delta(wire, monkeypatch, history_rows):  # noqa: F811
     """`week_delta` on the wire, from a short history and from a full page
     (the events read is paged, on the same seam as every other read of the
     handler; this wire's Content-Range total ends it after one page)."""
     from datetime import datetime, timedelta, timezone
 
-    monkeypatch.setenv("SAPLING_FLAG_ASYNC_DB_CLIENT", async_mode)
     _seed(wire)
     now = datetime.now(timezone.utc)
     old = {"node_id": "n1", "delta": 0.5, "created_at": (now - timedelta(days=30)).isoformat(),
@@ -100,13 +91,11 @@ def test_get_graph_week_delta(wire, monkeypatch, async_mode, history_rows):  # n
     nodes = {n["id"]: n for n in r.json()["nodes"]}
     assert nodes["n1"]["week_delta"] == pytest.approx(0.12)
     assert "week_delta" not in nodes["subject_root__c1"]
-    sent = wire.native if async_mode == "on" else [(m, n) for m, n, _ in wire.calls]
+    sent = wire.native
     assert sent.count(("GET", "node_mastery_events")) == 1
 
 
-@pytest.mark.parametrize("async_mode", ["off", "on"])
-def test_get_graph_semester_lookup_runs_off_the_loop(wire, monkeypatch, async_mode):  # noqa: F811
-    monkeypatch.setenv("SAPLING_FLAG_ASYNC_DB_CLIENT", async_mode)
+def test_get_graph_semester_lookup_runs_off_the_loop(wire, monkeypatch):  # noqa: F811
     _seed(wire)
     wire.rows[("GET", "terms")] = [{"id": "t-spring"}]
     wire.rows[("GET", "course_offerings")] = [{"id": "off-1", "course_id": "c1"}]
@@ -117,23 +106,19 @@ def test_get_graph_semester_lookup_runs_off_the_loop(wire, monkeypatch, async_mo
     assert wire.to("GET", "terms") and not any(wire.to("GET", "terms"))
 
 
-@pytest.mark.parametrize("async_mode", ["off", "on"])
-def test_recommendations(wire, monkeypatch, async_mode):  # noqa: F811
-    monkeypatch.setenv("SAPLING_FLAG_ASYNC_DB_CLIENT", async_mode)
+def test_recommendations(wire, monkeypatch):  # noqa: F811
     _seed(wire)
     r = client.get("/api/graph/user_andres/recommendations")
     assert r.status_code == 200, r.text
     assert [x["concept_name"] for x in r.json()["recommendations"]] == ["Loops"]
-    _assert_mode(wire, async_mode, {("GET", "graph_nodes")})
+    _assert_mode(wire, {("GET", "graph_nodes")})
 
 
-@pytest.mark.parametrize("async_mode", ["off", "on"])
-def test_list_courses(wire, monkeypatch, async_mode):  # noqa: F811
-    monkeypatch.setenv("SAPLING_FLAG_ASYNC_DB_CLIENT", async_mode)
+def test_list_courses(wire, monkeypatch):  # noqa: F811
     _seed(wire)
     r = client.get("/api/graph/user_andres/courses")
     assert r.status_code == 200, r.text
     (course,) = r.json()["courses"]
     assert course["course_id"] == "c1" and course["node_count"] == 1
     assert course["term"] == "Spring 2026" and course["color"] == "#123456"
-    _assert_mode(wire, async_mode, {("GET", "enrollments"), ("GET", "graph_nodes")})
+    _assert_mode(wire, {("GET", "enrollments"), ("GET", "graph_nodes")})

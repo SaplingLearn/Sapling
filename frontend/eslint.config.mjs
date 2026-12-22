@@ -220,6 +220,8 @@ const eslintConfig = [
       "src/components/onboarding/ConsentSheet.tsx",
       "src/components/onboarding/chrome.tsx",
       "src/components/DocumentUploadModal.tsx",
+      // The upload rights notice both upload surfaces render (#1087). New file, no backlog.
+      "src/components/upload/UploadRightsNotice.tsx",
       "src/components/TopicChecklistPanel.tsx",
       "src/components/chat/ChatPanel.tsx",
       // The crisis-support card (docs/safety/crisis-support.md). New file, no backlog.

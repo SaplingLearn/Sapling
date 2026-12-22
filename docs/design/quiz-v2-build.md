@@ -111,13 +111,13 @@ If you find yourself about to add a raised shadow, a stopwatch or an
 ### The PR stack
 
 ```
-PR #985  (this one)   quiz v2, FLAT, no timers, no flag, learning system STUBBED
-   └─ #1015  feat/quiz-v2-learning-system   adds the connection back
+PR #985               quiz v2, FLAT, no timers, no flag, learning system STUBBED
+   └─ #1015  feat/quiz-v2-learning-system   turned the connection on (it is on today)
         └─ #1016  feat/quiz-v2-3d           the 3D style, on the house buttons
 ```
 
-**The bulk of #985 is the quiz, not the learning system.** The connection is
-stubbed at the seam here and ported in on the branch above.
+**The bulk of #985 is the quiz, not the learning system.** #985 stubbed the
+connection at the seam; #1015 turned it on.
 
 ### Override 1 — flat, on the repo's own design system
 
@@ -174,12 +174,17 @@ not write that migration in this PR.
 Handoff sections now void: §5.4 (timers and clocks), §5.5 (recommended seconds
 per type), and the time parts of §6.8 (summary contents).
 
-### Override 3 — the learning system is STUBBED here, ported in on top
+### Override 3 — the learning system was STUBBED in #985; #1015 turned it on
 
 **One constant does it:** `backend/services/quiz_v2/wire.py::LEARNING_SYSTEM`,
-`False` in #985. `feat/quiz-v2-learning-system` flips it to `True` and every
-real implementation is reached again. Nothing else in `services/quiz_v2/`
-knows the difference.
+`False` in #985. `feat/quiz-v2-learning-system` (#1015) flipped it to `True`
+and every real implementation is reached again. Nothing else in
+`services/quiz_v2/` knows the difference.
+
+**Since #1015 the constant is `True`.** The table below describes
+#985 as it shipped, and what a test that sets the constant to `False` still
+gets: today evidence and mastery flow (there is no XP), and the two tests
+named at the end of this section run.
 
 It stubs as **a student with no learner state** — a path the system already
 handles everywhere, because a brand-new student is exactly that. So no pure

@@ -292,6 +292,13 @@ async def search_course_materials(
     ]
 
 
+#: `wrap_untrusted` labels on the student's OWN documents' text (this read is
+#: user-scoped, #125). `agents/tools/graph.py::own_source_labels` counts them
+#: as a source a new concept may come from (AUD-P6-04).
+DOCUMENT_SUMMARY_SOURCE = "document summary"
+DOCUMENT_CONCEPT_NOTE_SOURCE = "document concept note"
+
+
 def _harden_materials(materials: list[CourseMaterial]) -> list[CourseMaterial]:
     """#150: envelope student-derived free text at the LLM boundary.
 
@@ -313,7 +320,7 @@ def _harden_materials(materials: list[CourseMaterial]) -> list[CourseMaterial]:
                 note["name"] = neutralize_delimiters(note["name"])
             if isinstance(note.get("description"), str) and note["description"]:
                 note["description"] = wrap_untrusted(
-                    note["description"], source="document concept note"
+                    note["description"], source=DOCUMENT_CONCEPT_NOTE_SOURCE
                 )
             notes.append(note)
         hardened.append(
@@ -321,7 +328,7 @@ def _harden_materials(materials: list[CourseMaterial]) -> list[CourseMaterial]:
                 document_id=m.document_id,
                 file_name=neutralize_delimiters(m.file_name),
                 summary=(
-                    wrap_untrusted(m.summary, source="document summary")
+                    wrap_untrusted(m.summary, source=DOCUMENT_SUMMARY_SOURCE)
                     if m.summary
                     else m.summary
                 ),

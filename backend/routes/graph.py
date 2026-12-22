@@ -8,7 +8,8 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from typing import Optional
 from pydantic_ai.exceptions import AgentRunError
 
-from services import abuse_limits, cache, crisis_support, llm_budget
+from services import abuse_limits, cache, llm_budget
+from services.crisis import support as crisis_support
 from services.academics import (
     COURSE_NOT_ENROLLED_DETAIL, CourseAtAnotherSchool, require_course_enrollment,
     require_courses_in_account_school,

@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 import services.auth as auth_service
 from db.connection import page_all, pg_quote_value, table
 from models import AllowlistBulkBody, AllowlistEmailBody
-from services import email_service
+from services.mail import service as email_service
 from services.admin.errors import Conflict, NotFound
 from services.admin_audit import log_admin_action
 from services.auth_guard import clear_account_state_cache

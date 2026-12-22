@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkMath from "remark-math";
 import remarkGfm from "remark-gfm";
@@ -20,6 +20,9 @@ import {
 import { MermaidBlock } from "./MermaidBlock";
 import { FunctionPlot } from "./FunctionPlot";
 import { INERT_COMPONENTS, type MarkdownProfile } from "./inertMarkdown";
+import { normalizeMathDelimiters } from "./mathDelimiters";
+import { rehypeFocusableDisplayMath, remarkDollarDisplayMath } from "./displayMath";
+import { cn } from "@/lib/cn";
 import { GEOGEBRA_ORIGIN } from "@/lib/securityHeaders";
 import styles from "./MarkdownChat.module.css";
 
@@ -59,6 +62,13 @@ const KATEX_MACROS: Readonly<Record<string, string>> = Object.freeze({
 // verbatim — gets its own copy of the pristine table instead, so its \gdef
 // stays in that message and no other message's reaches it (Z32).
 const SHARED_KATEX_MACROS: Record<string, string> = { ...KATEX_MACROS };
+
+// What KaTeX does with a formula it cannot set. rehype-katex never lets one
+// throw: the source is shown as text (`.katex-error`, the parse error in its
+// title), and an unknown command is shown inside its formula, both in this
+// colour. A token, AA as body text on the chat's surfaces (5.9:1 on --bg);
+// KaTeX's own default is a raw #cc0000.
+const KATEX_ERROR_COLOR = "var(--err)";
 
 const CALLOUT_NAMES = new Set([
   "theorem",
@@ -345,17 +355,25 @@ export const MarkdownChat = React.memo(function MarkdownChat({
   profile?: MarkdownProfile;
 }) {
   const inert = profile === "inert";
+  // `\(…\)` and `\[…\]` as the `$` delimiters remark-math reads (both
+  // profiles). A row whose text is missing at runtime is passed on as it came:
+  // react-markdown draws nothing for it.
+  const markdown = useMemo(
+    () => (typeof children === "string" ? normalizeMathDelimiters(children) : children),
+    [children],
+  );
   return (
-    <div className="leading-[1.55]">
+    <div className={cn("leading-[1.55]", styles.root)}>
       <ReactMarkdown
         remarkPlugins={
           inert
-            ? [remarkGfm, remarkMath] // a "::geogebra{…}" line stays text
-            : [remarkGfm, remarkMath, remarkDirective, remarkSaplingDirectives]
+            ? [remarkGfm, remarkMath, remarkDollarDisplayMath] // a "::geogebra{…}" line stays text
+            : [remarkGfm, remarkMath, remarkDollarDisplayMath, remarkDirective, remarkSaplingDirectives]
         }
         rehypePlugins={[
           // Z32: inert, a fresh copy of the pristine table per render
-          [rehypeKatex, { macros: inert ? { ...KATEX_MACROS } : SHARED_KATEX_MACROS, strict: "ignore" }],
+          [rehypeKatex, { macros: inert ? { ...KATEX_MACROS } : SHARED_KATEX_MACROS, strict: "ignore", errorColor: KATEX_ERROR_COLOR }],
+          rehypeFocusableDisplayMath,
           rehypeExtractDiagramBlocks,
           [rehypeHighlight, { detect: true, ignoreMissing: true }],
         ]}
@@ -365,7 +383,7 @@ export const MarkdownChat = React.memo(function MarkdownChat({
             : { ...COMPONENTS, ...(components || {}) }
         }
       >
-        {children}
+        {markdown}
       </ReactMarkdown>
     </div>
   );

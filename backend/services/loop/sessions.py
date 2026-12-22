@@ -10,7 +10,7 @@ from starlette.requests import Request
 from db.connection import table
 from services.tutor_sessions import get_pending
 from services.academics import course_offering_ids, offering_course_id
-from services.check_item_jobs import draft_missing_for_course
+from services.check_item_drafting import draft_missing_for_course
 from services.check_item_service import get_check_item
 from services.session_modes import NOT_REVIEW, session_kind, session_plan_id
 

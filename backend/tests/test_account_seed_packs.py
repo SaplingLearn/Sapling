@@ -12,6 +12,7 @@ import re
 import pytest
 
 from services.account_seed.packs import PACKS
+from services.account_seed.sources import UPCOMING_DAYS
 
 EXPECTED_MAJORS = [
     "cs", "business", "biology", "psychology", "health", "mech_eng", "computer_engineering",
@@ -52,13 +53,50 @@ def test_pack_has_no_placeholder_text(key):
 
 @pytest.mark.parametrize("key", EXPECTED_MAJORS)
 def test_pack_has_graded_history_and_upcoming_work(key):
-    # The seeder grades only past-due items. A term-start offset split keeps
-    # both the gradebook (graded) and the dashboard (upcoming) populated on
-    # any seed day inside the term.
+    # Due dates count from the SEED DAY (due_in_days), so the gradebook has a
+    # graded past and the dashboard has work in the next two weeks on any
+    # day a seed runs, whatever the term's length.
     for course in PACKS[key].courses:
-        offsets = sorted(a.due_offset_days for a in course.assignments)
-        assert any(a.points_earned is not None for a in course.assignments), course.code
-        assert offsets[0] < 45 and offsets[-1] > 70, (course.code, offsets)
+        assert all(a.due_in_days is not None for a in course.assignments), course.code
+        days = [a.due_in_days for a in course.assignments]
+        assert any(a.points_earned is not None and a.due_in_days < 0
+                   for a in course.assignments), course.code
+        assert any(1 <= d <= UPCOMING_DAYS for d in days), (course.code, sorted(days))
+        # Graded exactly when past due: nothing upcoming carries a grade.
+        for a in course.assignments:
+            if a.due_in_days >= 0:
+                assert a.points_earned is None, (course.code, a.title)
+        [midterm] = [a for a in course.assignments if a.is_midterm]
+        assert (midterm.due_in_days < 0) == (midterm.points_earned is not None), course.code
+
+
+@pytest.mark.parametrize("key", EXPECTED_MAJORS)
+def test_pack_has_an_exam_in_the_next_two_weeks(key):
+    exams = [(c.code, a.title) for c in PACKS[key].courses for a in c.assignments
+             if a.type == "exam" and 1 <= a.due_in_days <= UPCOMING_DAYS]
+    assert exams, key
+
+
+@pytest.mark.parametrize("key", EXPECTED_MAJORS)
+def test_pack_fills_the_study_layer(key):
+    """What the local study layer fills, a cloud pack fills too (docs/design/
+    seed-unification.md §5)."""
+    courses = PACKS[key].courses
+    for course in courses:
+        assert all(card.concept for card in course.flashcards), course.code
+        assert 2 <= len(course.units) <= 4, course.code
+        assert course.card_sets, course.code
+        # One set is for the next exam (or, in a course without one, the next
+        # project): it is linked to that assignment.
+        ahead = {a.title for a in course.assignments
+                 if a.type in ("exam", "project") and a.due_in_days > 0}
+        assert any(s.exam in ahead for s in course.card_sets), course.code
+    states = [q.state for c in courses for q in c.quizzes]
+    assert states.count("open") == 1 and "abandoned" in states, key
+    sessions = [s for c in courses for s in c.tutor_sessions]
+    assert any(s.days_ago == 0 for s in sessions), key
+    assert any(s.ended for s in sessions), key
+    assert len({(c.study_guide.goal, c.study_guide.depth) for c in courses}) > 1, key
 
 
 def test_course_nicknames_and_colors_distinct_within_a_major():

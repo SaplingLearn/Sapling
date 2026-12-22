@@ -5,21 +5,24 @@ Hermetic. The wire is a recording fake for `db.connection._client`; the
 "requests" run through a small app carrying the real RequestIDMiddleware (which
 stamps the session subject) or through `main.app` itself.
 
-What is pinned:
+What is pinned (one mode since Trov #199: the `db_user_scope` flag and its
+off/shadow modes are gone):
 
-* flag ``off``: every verb sends exactly the bytes it sent before this seam
-  existed (no ``headers=`` argument added; the client's service-role defaults
-  untouched), no token is minted, and nothing is shadowed;
-* ``enforce``: ``apikey`` = the anon key, ``Authorization`` = a minted JWT whose
-  claims and signature are checked here (HS256 and ES256), cached per subject
-  until near expiry; fail closed with no key (503) or no subject (500), and a
-  PostgREST 403 maps to 404;
-* ``shadow``: the service-role answer is what the caller gets; a sampled read is
-  re-run user-scoped and a divergence logged + evented; writes never shadowed;
+* outside a request, or on a service-marked route: every verb sends exactly
+  the bytes of a plain service-role call (no ``headers=`` argument added) and
+  no token is minted;
+* inside a request: ``apikey`` = the anon key, ``Authorization`` = a minted
+  JWT whose claims and signature are checked here (HS256 and ES256), cached
+  per subject until near expiry; fail closed with no key (503) or no subject
+  (500), and a PostgREST 403 maps to 404; no flag (or its old env override)
+  can turn it off;
 * ``service_scope`` / ``runs_as_service``: sync, async, nested, and across the
   sanctioned thread hops (and NOT across a raw thread, by design);
-* the auth guard, the flag store and the pre-session auth endpoints stay service role under
-  enforce, or every request would 500.
+* the auth guard, the flag store and the pre-session auth endpoints stay
+  service role, or every request would 500.
+
+The conftest answers the service role for the rest of the hermetic suite;
+this module runs the real resolver (``real_db_scope``).
 """
 from __future__ import annotations
 
@@ -28,7 +31,6 @@ import base64
 import hashlib
 import hmac
 import json
-import logging
 import threading
 from unittest.mock import MagicMock
 
@@ -47,7 +49,10 @@ LOCAL_SECRET = b"super-secret-jwt-token-with-at-least-32-characters-long"
 OCT_JWK = json.dumps({"kty": "oct", "k": base64.urlsafe_b64encode(LOCAL_SECRET).rstrip(b"=").decode(),
                       "kid": "local-hs"})
 ANON = "anon-key-for-tests"
-FLAG_ENV = "SAPLING_FLAG_DB_USER_SCOPE"
+#: The retired flag's env override: setting it must change nothing.
+RETIRED_FLAG_ENV = "SAPLING_FLAG_DB_USER_SCOPE"
+
+pytestmark = pytest.mark.real_db_scope
 
 
 def _b64d(part: str) -> bytes:
@@ -112,10 +117,9 @@ def wire(monkeypatch):
 @pytest.fixture(autouse=True)
 def _fresh(monkeypatch):
     user_jwt.clear_token_cache()
-    monkeypatch.delenv(FLAG_ENV, raising=False)
+    monkeypatch.delenv(RETIRED_FLAG_ENV, raising=False)
     monkeypatch.delenv(user_jwt.SIGNING_KEY_ENV, raising=False)
     monkeypatch.delenv(user_jwt.ANON_KEY_ENV, raising=False)
-    db_scope._warned.clear()
     yield
     user_jwt.clear_token_cache()
 
@@ -168,7 +172,7 @@ def _read_notes():
     return {"rows": table("notes").select("id", filters={"user_id": "eq.u1"})}
 
 
-# ── Flag off: nothing changes ───────────────────────────────────────────────
+# ── Service role: nothing changes on the wire ──────────────────────────────
 
 
 def _every_verb():
@@ -209,33 +213,33 @@ def test_service_role_client_defaults_are_unchanged():
     }
 
 
-def test_outside_a_request_every_verb_is_byte_identical(wire, monkeypatch):
-    monkeypatch.setenv(FLAG_ENV, "enforce")  # even enforce: no request -> service
-    _every_verb()
+def test_outside_a_request_every_verb_is_byte_identical(wire, monkeypatch, keys):
+    _every_verb()  # no request -> service
     assert wire.calls == _LEGACY
 
 
-def test_flag_off_in_a_request_is_byte_identical_and_mints_nothing(wire, real_guard, monkeypatch, keys):
-    monkeypatch.setenv(FLAG_ENV, "off")
-
+def test_a_service_marked_request_is_byte_identical_and_mints_nothing(wire, real_guard, monkeypatch, keys):
     def _boom(*_a, **_k):
-        raise AssertionError("minted a token with the flag off")
+        raise AssertionError("minted a token on a service-marked route")
     monkeypatch.setattr(user_jwt, "token_for", _boom)
-    monkeypatch.setattr(dbconn, "_maybe_shadow", lambda *a, **k: (_ for _ in ()).throw(
-        AssertionError("shadowed with the flag off")) if db_scope.shadow_headers() else None)
 
     def handler(request: Request):
         _every_verb()
         return {"ok": True}
 
-    r = _app(handler).get("/probe", cookies=_cookie("u1"))
+    r = _app(handler, dependencies=[Depends(db_scope.service_route)]).get(
+        "/probe", cookies=_cookie("u1"))
     assert r.status_code == 200
     assert wire.calls == _LEGACY
 
 
-def test_flag_off_is_resolved_once_per_request(wire, real_guard, monkeypatch):
-    calls = []
+def test_a_request_reads_no_flag_to_decide_its_identity(wire, real_guard, keys, monkeypatch):
+    """The `db_user_scope` flag is gone: nothing on the identity path asks
+    the flag store, so a flag-store outage cannot drop anyone to the service
+    role (the old ADR 0029 `off` fallback)."""
     import services.feature_flags as ff
+
+    calls = []
     monkeypatch.setattr(ff, "flag_variant", lambda key, uid: calls.append((key, uid)) or "off")
 
     def handler():
@@ -245,14 +249,27 @@ def test_flag_off_is_resolved_once_per_request(wire, real_guard, monkeypatch):
         return {}
 
     _app(handler).get("/probe", cookies=_cookie("u1"))
-    assert calls == [("db_user_scope", "u1")]
+    assert calls == []
+    assert len(wire.scoped()) == 3
 
 
-# ── Enforce ────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("value", ["off", "shadow", "enforce", ""])
+def test_the_retired_flag_override_changes_nothing(wire, real_guard, keys, monkeypatch, value):
+    """SAPLING_FLAG_DB_USER_SCOPE was the kill switch; it is not one any more."""
+    from services.feature_flags import REGISTRY
+
+    assert "db_user_scope" not in REGISTRY
+    monkeypatch.setenv(RETIRED_FLAG_ENV, value)
+    r = _app(lambda: _read_notes()).get("/probe", cookies=_cookie("u1"))
+    assert r.status_code == 200
+    (_, _, kwargs), = wire.for_table("notes")
+    assert kwargs["headers"]["apikey"] == ANON
+
+
+# ── As the student ─────────────────────────────────────────────────────────
 
 
 def test_enforce_sends_the_anon_key_and_a_minted_user_jwt(wire, real_guard, keys, monkeypatch):
-    monkeypatch.setenv(FLAG_ENV, "enforce")
     r = _app(lambda: _read_notes()).get("/probe", cookies=_cookie("user_abc"))
     assert r.status_code == 200
     (verb, args, kwargs), = wire.for_table("notes")
@@ -268,7 +285,6 @@ def test_enforce_sends_the_anon_key_and_a_minted_user_jwt(wire, real_guard, keys
 
 
 def test_enforce_every_verb_is_scoped(wire, real_guard, keys, monkeypatch):
-    monkeypatch.setenv(FLAG_ENV, "enforce")
 
     def handler():
         _every_verb()
@@ -335,7 +351,6 @@ def test_bad_or_missing_signing_key_is_refused(monkeypatch, bad):
 
 @pytest.mark.parametrize("missing", [user_jwt.SIGNING_KEY_ENV, user_jwt.ANON_KEY_ENV])
 def test_enforce_without_a_key_fails_closed(wire, real_guard, keys, monkeypatch, missing):
-    monkeypatch.setenv(FLAG_ENV, "enforce")
     monkeypatch.delenv(missing)
     r = _app(lambda: _read_notes()).get("/probe", cookies=_cookie("u1"))
     assert r.status_code == 503
@@ -343,26 +358,13 @@ def test_enforce_without_a_key_fails_closed(wire, real_guard, keys, monkeypatch,
 
 
 def test_enforce_without_a_subject_fails_closed(wire, keys, monkeypatch, events):
-    monkeypatch.setenv(FLAG_ENV, "enforce")
     r = _app(lambda: _read_notes()).get("/probe")  # no session cookie
     assert r.status_code == 500
     assert wire.for_table("notes") == []
     assert [e for e, _ in events] == ["db.unscoped_query"]
 
 
-def test_shadow_without_a_subject_runs_as_service_and_reports(wire, keys, monkeypatch, events, caplog):
-    monkeypatch.setenv(FLAG_ENV, "shadow")
-    with caplog.at_level(logging.WARNING, logger="sapling.db_scope"):
-        r = _app(lambda: _read_notes()).get("/probe")
-    assert r.status_code == 200
-    (_, _, kwargs), = wire.for_table("notes")
-    assert "headers" not in kwargs
-    assert events[0][0] == "db.unscoped_query" and events[0][1]["table"] == "notes"
-    assert "db_user_scope.divergence event=db.unscoped_query kind=no_subject mode=shadow" in caplog.text
-
-
 def test_enforce_postgrest_403_is_scoped_access_denied_404(wire, real_guard, keys, monkeypatch, events):
-    monkeypatch.setenv(FLAG_ENV, "enforce")
     wire.status = lambda verb, url, headers: 403 if headers and "Bearer ey" in str(headers) else 200
 
     def handler():
@@ -375,7 +377,6 @@ def test_enforce_postgrest_403_is_scoped_access_denied_404(wire, real_guard, key
 
 
 def test_enforce_postgrest_401_is_scope_unavailable_503(wire, real_guard, keys, monkeypatch):
-    monkeypatch.setenv(FLAG_ENV, "enforce")
     wire.status = lambda verb, url, headers: 401 if headers and "Bearer ey" in str(headers) else 200
     r = _app(lambda: _read_notes()).get("/probe", cookies=_cookie("u1"))
     assert r.status_code == 503
@@ -402,100 +403,6 @@ def test_main_maps_the_scope_errors(exc, status):
     req.state.request_id = "rid-12345678"
     resp = asyncio.run(handler(req, exc))
     assert resp.status_code == status
-
-
-# ── Shadow ─────────────────────────────────────────────────────────────────
-
-
-@pytest.fixture
-def inline_shadow(monkeypatch):
-    monkeypatch.setattr(dbconn, "_submit_shadow", lambda fn, *args: fn(*args))
-    monkeypatch.setattr(db_scope.random, "random", lambda: 0.0)
-
-
-def test_shadow_serves_the_service_answer_and_logs_divergence(
-        wire, real_guard, keys, monkeypatch, inline_shadow, events, caplog):
-    monkeypatch.setenv(FLAG_ENV, "shadow")
-    wire.rows = lambda verb, url, headers: (
-        [{"id": "n1"}] if headers and "Bearer ey" in str(headers) else [{"id": "n1"}, {"id": "n2"}])
-    with caplog.at_level(logging.WARNING, logger="sapling.db_scope"):
-        r = _app(lambda: _read_notes()).get("/probe", cookies=_cookie("u1"))
-    assert r.json() == {"rows": [{"id": "n1"}, {"id": "n2"}]}  # the service-role answer
-    service, scoped = wire.for_table("notes")
-    assert "headers" not in service[2]
-    assert scoped[2]["headers"]["apikey"] == ANON
-    assert events == [("db.rls_shadow_divergence",
-                       {"table": "notes", "route": "/probe", "kind": "fewer_rows", "method": "GET",
-                        "op": "select", "service_count": 2, "scoped_count": 1})]
-    assert "db.rls_shadow_divergence" in caplog.text
-
-
-def test_shadow_agreement_is_silent(wire, real_guard, keys, monkeypatch, inline_shadow, events):
-    monkeypatch.setenv(FLAG_ENV, "shadow")
-    wire.rows = lambda verb, url, headers: [{"id": "n1"}]
-    _app(lambda: _read_notes()).get("/probe", cookies=_cookie("u1"))
-    assert len(wire.for_table("notes")) == 2 and events == []
-
-
-def test_shadow_scoped_error_is_reported_not_raised(wire, real_guard, keys, monkeypatch, inline_shadow, events):
-    monkeypatch.setenv(FLAG_ENV, "shadow")
-    wire.status = lambda verb, url, headers: 403 if headers and "Bearer ey" in str(headers) else 200
-    r = _app(lambda: _read_notes()).get("/probe", cookies=_cookie("u1"))
-    assert r.status_code == 200
-    assert events[0][1]["status"] == 403 and events[0][1]["scoped_count"] == -1
-    assert "error" not in events[0][1]  # the redundant duplicate of status is gone
-
-
-def test_shadow_never_reruns_writes_or_rpc(wire, real_guard, keys, monkeypatch, inline_shadow):
-    monkeypatch.setenv(FLAG_ENV, "shadow")
-
-    def handler():
-        t = table("notes")
-        t.insert({"a": 1})
-        t.update({"a": 1}, {"id": "eq.1"})
-        t.upsert({"a": 1})
-        t.delete({"id": "eq.1"})
-        rpc("apply_mastery_delta", {})
-        return {}
-
-    _app(handler, method="post").post("/probe", cookies=_cookie("u1"))
-    writes = [c for c in wire.calls if str(c[1][0]).endswith(("/notes", "/rpc/apply_mastery_delta"))]
-    assert len(writes) == 5
-    assert wire.scoped() == []
-
-
-def test_shadow_unsampled_reads_are_not_rerun(wire, real_guard, keys, monkeypatch):
-    monkeypatch.setenv(FLAG_ENV, "shadow")
-    monkeypatch.setattr(db_scope.random, "random", lambda: 0.99)
-    submitted = []
-    monkeypatch.setattr(dbconn, "_submit_shadow", lambda fn, *a: submitted.append(a))
-    _app(lambda: _read_notes()).get("/probe", cookies=_cookie("u1"))
-    assert submitted == []
-
-
-def test_shadow_without_keys_skips_quietly(wire, real_guard, monkeypatch, inline_shadow):
-    monkeypatch.setenv(FLAG_ENV, "shadow")
-    r = _app(lambda: _read_notes()).get("/probe", cookies=_cookie("u1"))
-    assert r.status_code == 200 and len(wire.for_table("notes")) == 1
-
-
-def test_shadow_compare_runs_off_the_request_thread(wire, real_guard, keys, monkeypatch):
-    """The real pool: the comparison is submitted, never awaited by the
-    request; it finishes on a worker thread and releases its slot."""
-    monkeypatch.setenv(FLAG_ENV, "shadow")
-    monkeypatch.setattr(db_scope.random, "random", lambda: 0.0)
-    done = threading.Event()
-    real = dbconn._shadow_compare
-
-    def _wrapped(*args):
-        try:
-            real(*args)
-        finally:
-            done.set()
-    monkeypatch.setattr(dbconn, "_shadow_compare", _wrapped)
-    _app(lambda: _read_notes()).get("/probe", cookies=_cookie("u1"))
-    assert done.wait(5)
-    assert dbconn._shadow_slots._value == dbconn._SHADOW_IN_FLIGHT_MAX
 
 
 # ── service_scope / runs_as_service ─────────────────────────────────────────
@@ -555,7 +462,6 @@ def test_service_scope_follows_the_sanctioned_thread_hops_only():
 
 
 def test_service_scope_beats_enforce_inside_a_request(wire, real_guard, keys, monkeypatch):
-    monkeypatch.setenv(FLAG_ENV, "enforce")
 
     @db_scope.runs_as_service
     def svc_read():
@@ -577,7 +483,6 @@ def test_service_scope_beats_enforce_inside_a_request(wire, real_guard, keys, mo
 def test_background_task_keeps_scope_and_its_service_opt_out(wire, real_guard, keys, monkeypatch):
     """BackgroundTasks run after the response with the request's state: an
     undecorated task stays user-scoped, a @runs_as_service one is service."""
-    monkeypatch.setenv(FLAG_ENV, "enforce")
 
     def user_task():
         table("notes").select("id")
@@ -597,17 +502,16 @@ def test_background_task_keeps_scope_and_its_service_opt_out(wire, real_guard, k
 
 
 def test_router_marks_service(wire, real_guard, keys, monkeypatch):
-    monkeypatch.setenv(FLAG_ENV, "enforce")
     client = _app(lambda: _read_notes(), dependencies=[Depends(db_scope.service_route)])
     assert client.get("/probe").status_code == 200  # no subject, still fine: service
     assert client.get("/probe", cookies=_cookie("u1")).status_code == 200
     assert wire.scoped() == []
 
 
-def test_admin_router_checks_admin_whatever_the_flag(wire, real_guard, keys, monkeypatch):
+def test_admin_router_checks_admin_on_every_request(wire, real_guard, keys, monkeypatch):
     """P1-05: the admin check used to run only once the flag was past `off`,
-    so under `off` (the default) a handler that forgot `require_admin` was
-    open to any student. It runs for every variant now, after the mark."""
+    so under `off` a handler that forgot `require_admin` was open to any
+    student. It runs on every request, after the mark."""
     seen = []
 
     def check(request):
@@ -615,46 +519,47 @@ def test_admin_router_checks_admin_whatever_the_flag(wire, real_guard, keys, mon
 
     monkeypatch.setattr(auth_guard, "require_admin", check)
     client = _app(lambda: {"ok": 1}, dependencies=[Depends(db_scope.admin_service_route)])
-
-    for variant in ("off", "shadow", "enforce"):
-        monkeypatch.setenv(FLAG_ENV, variant)
-        client.get("/probe", cookies=_cookie("u1"))
+    client.get("/probe", cookies=_cookie("u1"))
+    client.get("/probe")
     # Checked every time, with the request already marked service.
-    assert seen == [db_scope.SERVICE] * 3
+    assert seen == [db_scope.SERVICE] * 2
+    assert wire.scoped() == []
 
 
 # ── The guard, the flag store and the pre-session auth endpoints stay service
 
 
-def test_guard_and_flag_store_reads_stay_service_under_enforce(wire, real_guard, keys, monkeypatch):
-    monkeypatch.setenv(FLAG_ENV, "")  # resolved from the (fake) store, not the env
+def test_guard_and_flag_store_reads_stay_service_in_a_request(wire, real_guard, keys, monkeypatch):
     import services.feature_flags as ff
 
     def rows(verb, url, headers):
         if url.endswith("/users"):
             return [{"id": "u1", "deleted_at": None, "is_approved": True}]
         if url.endswith("/feature_flags"):
-            return [{"key": "db_user_scope", "default_variant": "enforce", "rollout_percent": 0,
+            return [{"key": "llm_budget", "default_variant": "on", "rollout_percent": 0,
                      "rollout_variant": None, "updated_at": None, "updated_by": None}]
         return []
     wire.rows = rows
+    monkeypatch.delenv("SAPLING_FLAG_LLM_BUDGET", raising=False)
     ff.clear_feature_flags_cache()
 
     def handler(request: Request):
         uid = auth_guard.get_session_user_id(request)
-        return {"uid": uid, **_read_notes()}
+        variant = ff.flag_variant("llm_budget", uid)  # a flag read inside a student's request
+        return {"uid": uid, "variant": variant, **_read_notes()}
 
     r = _app(handler).get("/probe", cookies=_cookie("u1"))
     assert r.status_code == 200, r.text
+    assert r.json()["variant"] == "on"
     for name in ("users", "feature_flags", "feature_flag_targets"):
         assert wire.for_table(name), name
         assert all("headers" not in c[2] or "Bearer ey" not in str(c[2]["headers"])
                    for c in wire.for_table(name)), name
     assert wire.for_table("notes")[0][2]["headers"]["apikey"] == ANON
+    ff.clear_feature_flags_cache()
 
 
 def test_require_admin_role_read_stays_service_under_enforce(wire, real_guard, keys, monkeypatch):
-    monkeypatch.setenv(FLAG_ENV, "enforce")
     monkeypatch.setattr(auth_guard, "require_admin", auth_guard._real_require_admin)
     monkeypatch.setattr(auth_guard, "account_record", lambda uid: auth_guard.AccountRecord(auth_guard.ACCOUNT_ACTIVE))
     wire.rows = lambda verb, url, headers: (
@@ -670,11 +575,10 @@ def test_require_admin_role_read_stays_service_under_enforce(wire, real_guard, k
 
 def test_test_login_stays_service_under_enforce(wire, monkeypatch):
     """Through main.app: POST /api/auth/test-login signs every Playwright
-    journey in before any session exists; under enforce with no keys at all
-    it must not fail closed (the endpoint is marked service)."""
+    journey in before any session exists; with no keys at all it must not
+    fail closed (the endpoint is marked service)."""
     import main
 
-    monkeypatch.setenv(FLAG_ENV, "enforce")
     client = TestClient(main.app, raise_server_exceptions=False)
     r = client.post("/api/auth/test-login", json={"user_id": "user_andres"})
     assert r.status_code == 200, r.text
@@ -683,12 +587,11 @@ def test_test_login_stays_service_under_enforce(wire, monkeypatch):
 
 def test_auth_me_runs_as_the_student_under_enforce(wire, real_guard, keys, monkeypatch):
     """GET /api/auth/me reads only the caller's own rows (users, user_profiles,
-    user_roles, user_settings) plus catalog rows, so it is user-scoped: under
-    enforce every one of its reads carries the student's token, while the
+    user_roles, user_settings) plus catalog rows, so it is user-scoped: every
+    one of its reads carries the student's token, while the
     guard's account-state read stays service (services/auth_guard.py)."""
     import main
 
-    monkeypatch.setenv(FLAG_ENV, "enforce")
     monkeypatch.setattr(auth_guard, "account_record",
                         lambda uid: auth_guard.AccountRecord(auth_guard.ACCOUNT_ACTIVE))
     wire.rows = lambda verb, url, headers: (
@@ -708,26 +611,15 @@ def test_auth_me_runs_as_the_student_under_enforce(wire, real_guard, keys, monke
 def test_public_catalog_route_needs_no_session_under_enforce(wire, monkeypatch):
     import main
 
-    monkeypatch.setenv(FLAG_ENV, "enforce")
     r = TestClient(main.app, raise_server_exceptions=False).get("/api/semesters")
     assert r.status_code == 200, r.text
     assert wire.scoped() == []
 
 
-def test_boot_warns_when_the_flag_could_not_leave_off(monkeypatch, caplog):
-    import config
-
-    monkeypatch.setenv(FLAG_ENV, "enforce")
-    with caplog.at_level(logging.ERROR, logger="sapling.config"):
-        config._warn_db_user_scope_config()
-    assert "SUPABASE_JWT_SIGNING_KEY is not set" in caplog.text
-
-
-def test_enforce_scopes_insert_ignore_duplicates(wire, real_guard, keys, monkeypatch):
+def test_insert_ignore_duplicates_is_scoped(wire, real_guard, keys, monkeypatch):
     """The DO-NOTHING insert (the loop's prequestion / self-explanation /
     session-row stores) runs as the student like every other verb: it was the
     one verb that posted as the service role, outside the RLS seam."""
-    monkeypatch.setenv(FLAG_ENV, "enforce")
 
     def handler():
         table("notes").insert_ignore_duplicates({"id": "n1"}, on_conflict="id")
@@ -743,24 +635,17 @@ def test_enforce_scopes_insert_ignore_duplicates(wire, real_guard, keys, monkeyp
 
 def test_insert_ignore_duplicates_reports_itself_as_an_insert(wire, monkeypatch):
     """A refusal of the DO-NOTHING insert names the INSERT grant/policy it
-    needs, never a missing UPDATE one: the scope seam and the refusal mapping
-    see op "insert", while upsert keeps "upsert"."""
+    needs, never a missing UPDATE one: the refusal mapping sees op "insert",
+    while upsert keeps "upsert"."""
     seen = []
-    real_scope, real_raise = dbconn._scope_headers, dbconn._raise_for_status
-
-    def scope(target=None, write_op=None, **kw):
-        seen.append(("scope", target, write_op))
-        return real_scope(target, write_op, **kw)
+    real_raise = dbconn._raise_for_status
 
     def raise_for(r, scoped, target, op):
-        seen.append(("raise", target, op))
+        seen.append((target, op))
         return real_raise(r, scoped, target, op)
 
-    monkeypatch.setattr(dbconn, "_scope_headers", scope)
     monkeypatch.setattr(dbconn, "_raise_for_status", raise_for)
     table("notes").insert_ignore_duplicates({"id": "n1"})
     table("notes").upsert({"id": "n1"}, ignore_duplicates=True)  # the same DO NOTHING
     table("notes").upsert({"id": "n1"})
-    assert seen == [("scope", "notes", "insert"), ("raise", "notes", "insert"),
-                    ("scope", "notes", "insert"), ("raise", "notes", "insert"),
-                    ("scope", "notes", "upsert"), ("raise", "notes", "upsert")]
+    assert seen == [("notes", "insert"), ("notes", "insert"), ("notes", "upsert")]

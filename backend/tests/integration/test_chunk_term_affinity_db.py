@@ -2,8 +2,8 @@
 
 Pins 20261203094242_chunk_term_affinity.sql: for chunk ids the caller already
 holds, how each relates to the reader's own term (0 = same term, own material
-or not term-bound; 1 = earlier terms only; 2 = later terms only). The flag
-`rag_term_preference` orders retrieval on it (services/rag_service.py; the
+or not term-bound; 1 = earlier terms only; 2 = later terms only). Retrieval
+orders on it (services/rag_service.py; the
 ordering itself is pinned hermetically in tests/test_rag_term_preference.py).
 
 One course code run in two terms at one school:

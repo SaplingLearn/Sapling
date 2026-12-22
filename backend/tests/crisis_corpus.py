@@ -1,4 +1,4 @@
-"""The differential corpus for services/crisis_detection.py.
+"""The differential corpus for services/crisis/detection.py.
 
 Every review round of the crisis screen fixed some phrases and broke others,
 because each fix was checked only against the cases it was written for. This
@@ -474,7 +474,7 @@ def load_base_results() -> dict[str, str | None]:
 _BASE_SCRIPT = """
 import json, sys
 sys.path.insert(0, ".")
-from services.crisis_detection import detect
+from services.crisis.detection import detect
 out = {}
 for t in json.load(sys.stdin):
     m = detect(t)
@@ -494,7 +494,7 @@ def run_base(texts: list[str], backend_dir: Path | None = None) -> dict[str, str
 
 
 def main(argv: list[str]) -> int:
-    from services.crisis_detection import detect
+    from services.crisis.detection import detect
     from tests.test_crisis_detection import expected_corpus
 
     texts = list(expected_corpus())

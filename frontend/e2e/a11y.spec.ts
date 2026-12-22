@@ -6,7 +6,7 @@
  * reports everything.
  *
  * Surfaces and states:
- *  - the shell's top-navigation layout, wide and on a phone with its menu open;
+ *  - the shell on a phone (the PhoneNav bar), with its menu open;
  *  - dashboard (and its courses key open), library (documents, a document's
  *    details dialog, the upload menu), study (the Study hub with its
  *    tools and a Flashcards card with reviews due, its course picker open, the deadlines pop-up, the dates
@@ -42,7 +42,9 @@
  *    another school (a typed course added) and for Boston University ("Add a
  *    course that isn't listed" open); the Courses & Semesters hub's "Add your
  *    own course", beside the catalog and alone (a typed school, routed); the
- *    upload dialog's "Add "<text>" as your own course".
+ *    upload dialog's "Add "<text>" as your own course";
+ *  - the upload rights notice (#1087) asking for
+ *    its confirmation, in the Library's upload dialog and the upload modal.
  *
  * Determinism: function mode (agents/function_handlers_e2e.py) supplies every
  * model's text; scans run with reduced motion and wait for animations to end.
@@ -54,6 +56,8 @@
  * routed `/probe/next` saying questions are being prepared (function mode never
  * drafts on a schedule).
  */
+import path from "node:path";
+
 import type { Browser, Page } from "@playwright/test";
 
 import { expectAccessible } from "./support/a11y";
@@ -62,10 +66,11 @@ import { expect, test } from "./support/fixtures";
 import { learningParams } from "./support/params";
 import { showsAnotherItem } from "./support/probe";
 import { holdBuilding } from "./support/quizV2";
-import { forceMcpFlag, markNotesFromClaude, mockMcp } from "./support/mcp";
+import { markNotesFromClaude, mockMcp } from "./support/mcp";
 import { mintStorageState } from "./support/session";
 import { USER_ACTIVE, USER_CAPPED, USER_LOOP, USER_NEW } from "./support/stack";
 import { liveCheck, liveCheckCard, liveProbe, passQuickGuess, sendInComposer, startTopicSession, startTyped } from "./support/tutor";
+import { forgetUploadRights } from "./support/uploadRights";
 
 const USER_ADMIN = "rich-user-admin"; // seeded with the admin role
 const USER_SECOND = "rich-user-second";
@@ -137,20 +142,17 @@ test("dashboard", async ({ page }) => {
   await expectAccessible(page, "dashboard");
 });
 
-test("shell: the top navigation layout, wide and on a phone with its menu open", async ({ page }) => {
-  // The other shell skin a student can pick (Settings → Preferences → Layout),
-  // and the one every phone gets.
-  await page.addInitScript(() => {
-    window.localStorage.setItem("sapling_layout", "topnav");
-  });
+test("shell: on a phone, the nav bar and its menu open", async ({ page }) => {
+  // The side rail is the one layout; a phone has no room for it and gets
+  // PhoneNav's bar instead.
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/dashboard");
   await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
-  // this layout's dashboard has no plan card; its greeting types itself out.
-  // The line varies with the hour and the day (lib/greeting.ts); every one
-  // ends with the name. Its accessible name leaves out the typing caret.
+  // The greeting types itself out. The line varies with the hour and the day
+  // (lib/greeting.ts); every one ends with the name. Its accessible name
+  // leaves out the typing caret.
   await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName(/, Rich\??$/);
-  await expectAccessible(page, "shell: top navigation");
-  await page.setViewportSize({ width: 390, height: 844 });
+  await expectAccessible(page, "shell: phone");
   const menu = page.getByRole("button", { name: /^Navigation menu/ });
   await menu.click();
   await expect(menu).toHaveAttribute("aria-expanded", "true");
@@ -339,7 +341,7 @@ test("settings and a profile", async ({ page }) => {
   const loaded: Record<string, () => ReturnType<Page["getByText"]>> = {
     profile: () => page.getByRole("button", { name: /Sign out/ }),
     cosmetics: () => page.getByRole("heading", { level: 2, name: "Cosmetics" }), // the tab is named Cosmetics too
-    preferences: () => page.getByTestId("settings-layout"), // the Layout row's pills
+    preferences: () => page.getByTestId("settings-font-size"), // the Text size row's pills
     notifications: () => page.getByTestId("settings-toggle-notification_email"),
     data: () => page.getByTestId("settings-analytics-toggle"),
   };
@@ -355,7 +357,6 @@ test("settings and a profile", async ({ page }) => {
 });
 
 test("connecting Claude: Settings before and after, the consent page and the notes Claude saved", async ({ page, browser }) => {
-  await forceMcpFlag(page);
   const m = await mockMcp(page);
   await page.goto("/settings/connections");
   await expect(page.getByTestId("mcp-server-url")).toBeVisible();
@@ -1093,7 +1094,11 @@ test("review queue: the Flashcards card's Review now, then in its modal a flashc
     await page.unroute("**/api/learn/loop/review/next*");
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    await expect(review).toBeFocused(); // focus returns to the row
+    // The one due card is answered, so Review now goes once the count
+    // refreshes (#1030: the card's link shows only with reviews due), and
+    // the focus it got back from the modal moves to what took its place.
+    await expect(review).toHaveCount(0);
+    await expect(page.getByTestId("study-tool-home-cards")).toBeFocused();
   } finally {
     await context.close();
   }
@@ -1219,4 +1224,31 @@ test("upload dialog: a search with no match offers the text as your own course",
   await page.getByTestId("upload-modal-course-search").fill("Zzyzx Seminar");
   await expect(page.getByTestId("upload-modal-course-add-own")).toBeVisible({ timeout: 15_000 });
   await expectAccessible(page, "upload dialog: add as your own course");
+});
+
+/**
+ * Keep uploaded originals (#1087 step 9): the rights notice and its
+ * confirmation, in the Library's "Where Does This Belong?" dialog and in the
+ * upload modal, before a first upload. Nothing is uploaded.
+ */
+test("upload rights notice: the Library dialog and the upload modal, asking", async ({ page }) => {
+  const fixture = path.join(__dirname, "fixtures", "upload-journey.pdf");
+  await forgetUploadRights(page, USER_ACTIVE);
+
+  await page.goto("/library");
+  await expect(page.getByTestId("library-upload")).toBeEnabled();
+  await page.getByTestId("library-upload-input").setInputFiles(fixture);
+  const where = page.getByTestId("library-upload-where");
+  await expect(where).toBeVisible();
+  await expect(page.getByTestId("library-upload-rights-confirm")).toBeVisible();
+  await expectAccessible(page, "library upload dialog: rights notice");
+  await where.getByRole("button", { name: "Cancel" }).click();
+  await expect(where).toBeHidden();
+
+  await page.goto("/calendar");
+  await page.getByTestId("calendar-import-syllabus").click();
+  await expect(page.getByTestId("upload-modal")).toBeVisible();
+  await page.getByTestId("upload-modal-file-input").setInputFiles(fixture);
+  await expect(page.getByTestId("upload-modal-rights-confirm")).toBeVisible();
+  await expectAccessible(page, "upload modal: rights notice");
 });

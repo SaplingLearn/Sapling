@@ -200,6 +200,8 @@ AUTHENTICATED_COLUMNS_EXCEPT: dict[tuple[str, str], frozenset[str]] = {
     ("documents", "INSERT"): frozenset({
         "check_items_status", "check_items_at",
         "source", "mcp_connection_id", "review_state",
+        # + the uploaded original's link (20261214235250_document_originals.sql, #1087)
+        "blob_sha256",
     }),
 }
 
@@ -476,10 +478,8 @@ BACKEND_RPCS = frozenset({
     "chunk_term_affinity",           # services/rag_service.py (rag_term_preference, 20261203094242)
     "claim_accounts_for_purge",      # services/account_purge_sweeper.py (20261114192918)
     "claim_documents_for_indexing",  # services/index_sweeper.py
-    "claim_jobs",                    # services/jobs.py (#116)
     "claim_lease",                   # services/pg_lease.py (#117, stateless_locks)
     "claim_rate_limit",              # services/request_limits.py (#117, stateless_rate_limit)
-    "complete_job",                  # services/jobs.py (#116)
     "consume_auth_handoff",          # routes/auth_handoff.py (sec2 M2, 20261116155242)
     "db_scope_divergences",          # routes/admin_analytics.py (#115, 20261109023455)
     "discard_tutor_session",         # services/tutor_sessions.py (#117, stateless_tutor_sessions)
@@ -487,10 +487,6 @@ BACKEND_RPCS = frozenset({
     "encryption_aad_swap",           # db/backfill_encryption_aad.py (sec2 M13, 20261116162200)
     "encryption_aad_swap_nested",    # db/backfill_encryption_aad.py (PR #866 C6, 20261118195701)
     "learning_prequestion_guess_reseal",  # db/backfill_encryption_aad.py APPEND_ONLY_SWAPS (PR #866 Z15, 20261120055827)
-    "enqueue_job",                   # services/jobs.py (#116)
-    "fail_job",                      # services/jobs.py (#116)
-    "heartbeat_job",                 # services/jobs.py (#116, 20261108213623)
-    "jobs_overview",                 # routes/admin_jobs.py (#116, 20261109023347)
     "llm_budget_status",             # pre-AI-plans gate read (#119, 20261108213311); kept for a deploy
     "llm_spend_status",              # services/llm_budget.py (AI plans, 20261207205241)
     "llm_top_spenders",              # services/ai_plans/spend.py (20261207205241)
@@ -500,9 +496,6 @@ BACKEND_RPCS = frozenset({
     "materialize_tutor_session",     # services/tutor_sessions.py (#117, stateless_tutor_sessions)
     "promo_card_claim",              # services/promo_cards/claims.py (/card launch cards, 20261210224323)
     "promo_card_preview",            # services/promo_cards/cards.py (20261210224323)
-    "prune_jobs",                    # services/jobs.py (#116, 20261108213623)
-    "prune_document_uploads",        # services/jobs.py jobs.prune (#116, 20261108212226)
-    "prune_gradescope_syncs",        # services/jobs.py jobs.prune (#116, 20261108214227)
     # Learning loop (all service_role-only, spec §13 A148)
     "ai_budget_bump_tutor_calls",    # services/ai_budget.py (_TUTOR_CALLS_RPC)
     "check_item_report_quarantine",  # learning/item_reports.py (_REPORT_RPC)

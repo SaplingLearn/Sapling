@@ -24,11 +24,11 @@ import logging
 import os
 from typing import Callable, Tuple
 
-from pypdf import PdfReader
 
 from services import cache
 from services.image_safety import ImageTooLarge
 from services.pdf_safety import check_pdf_streams
+from services.pdf_text import extract_pdf_text
 from services.pdf_sandbox import PdfUnreadable, SandboxedPdf
 from services.extraction_backends import tesseract_backend
 from services.extraction_backends.docling_backend import (
@@ -337,12 +337,15 @@ def _image_to_pdf_bytes(image_bytes: bytes) -> bytes:
 
 
 def extract_text_from_pdf_native(pdf_bytes: bytes, max_pages: int = 50) -> Tuple[str, int]:
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    page_count = min(len(reader.pages), max_pages)
-    chunks = []
-    for i in range(page_count):
-        chunks.append(reader.pages[i].extract_text() or "")
-    return _clean_text("\n\n".join(chunks)), page_count
+    """The PDF's own text layer. AUD-P5-09: the stream pre-flight runs FIRST
+    (it used to run only before OCR, after pypdf had walked everything), then
+    ``services/pdf_text`` bounds pypdf's walk: a size cap on the decoded page
+    content, and a child process with a deadline for anything past a small
+    form-free document. Every caller (the extract route, the inline upload,
+    the job worker) comes through here. ImageTooLarge past a bound."""
+    check_pdf_streams(pdf_bytes)
+    text, page_count = extract_pdf_text(pdf_bytes, max_pages=max_pages)
+    return _clean_text(text), page_count
 
 
 def extract_text_from_pdf_ocr(
@@ -636,6 +639,8 @@ def _extract_text_from_file_uncached(file_bytes: bytes, filename: str, content_t
             text, _ = extract_text_from_pdf_native(file_bytes)
             if len(text) >= 50:
                 return text
+        except ImageTooLarge:
+            raise  # AUD-P5-09: past a bound; scanning the same pages costs as much
         except Exception:
             pass
         text, _ = extract_text_from_pdf_ocr(file_bytes)
