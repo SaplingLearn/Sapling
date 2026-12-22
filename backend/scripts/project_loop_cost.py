@@ -80,12 +80,39 @@ SESSIONS_PER_MONTH = 12
 #: 800 (§3.5); every other Gemini loop slot runs with thinking off.
 CLAUDE_THINKING = {"low": 100, "medium": 400, "high": 1200}
 GEMINI_PRO_THINKING = 800
+#: † screenshots a student attaches to a tutor message per session
+#: (services/tutor_screenshots.py). 0 by default: the share of sessions that
+#: carry one is not measured yet — the no-record log line added with the
+#: feature is what will give production a rate. Set --screenshots-per-session
+#: to price a cohort that uses them.
+SCREENSHOTS_PER_SESSION = 0.0
+#: † a typical laptop screenshot once normalised to MAX_EDGE on the long edge.
+#: The worst case the cap allows is MAX_EDGE square, ~3.3k tokens.
+SCREENSHOT_SIZE = (1568, 900)
+
 #: Caching: by default one student alone (the first call of each prefix in a
 #: session or an upload writes it, the rest read it); --steady-traffic: other
 #: students keep every prefix warm, so every call reads.
 STEADY_TRAFFIC = False
 
+def _shot_tokens() -> int:
+    """What one screenshot's image block costs on a request it rides."""
+    from services.tutor_screenshots import image_tokens
+
+    return image_tokens(*SCREENSHOT_SIZE)
+
+
+def _record_tokens() -> int:
+    """What a screenshot's stored record costs in the history of every LATER
+    turn, at its ceiling (the pixels are never replayed, the record is)."""
+    from agents.screenshot_note import NOTE_MAX_CHARS
+
+    return _tokens("x" * NOTE_MAX_CHARS)
+
+
 TUTOR_SLOTS = tuple(TIER_MIX)
+#: Tutor slots `measure_tutor` found no cassette for, filled by the run.
+TUTOR_SLOTS_UNMEASURED: list[str] = []
 #: ANTHROPIC_BASE_URL during a projection: port 9 (discard) on loopback, a
 #: closed port, so nothing the SDK sends can connect anywhere.
 CLOSED_PORT_URL = "http://127.0.0.1:9"
@@ -93,11 +120,12 @@ CLOSED_PORT_URL = "http://127.0.0.1:9"
 
 def _claude_models() -> tuple[str, str]:
     """(Haiku, Sonnet), read from agents/_providers.py, the one home of model
-    ids: Haiku is the cheapest Claude model (HEALTH_PROBE_MODEL), Sonnet the
-    tutor's step-up model (the chat_tutor slot's default)."""
-    from agents._providers import _DEFAULTS, HEALTH_PROBE_MODEL
+    ids: Haiku off a slot that is Haiku by decision (ADR 0030 put every
+    generation slot there), Sonnet off the tutor's step-up slot. Read from
+    `_DEFAULTS` rather than written out, so a model bump moves this with it."""
+    from agents._providers import _DEFAULTS
 
-    return HEALTH_PROBE_MODEL, _DEFAULTS["chat_tutor"]
+    return _DEFAULTS["classifier"], _DEFAULTS["chat_tutor"]
 
 
 def _gemini_deep_model() -> str | None:
@@ -227,6 +255,7 @@ def measure_prefixes() -> dict[str, int]:
     from agents.grader import SpanVerdicts, Withdrawals, grader_agent
     from agents.learning_decision import learning_decision_agent
     from agents.loop_tutor import loop_tutor_agent
+    from agents.screenshot_note import screenshot_note_agent
     from agents.session_close import session_close_agent
 
     with _anthropic_capture():
@@ -238,6 +267,7 @@ def measure_prefixes() -> dict[str, int]:
             "verify": _prefix_tokens(_request(check_items_verify_agent, "check_items_verify")),
             "solve": _prefix_tokens(_request(check_items_solve_agent, "check_items_solve")),
             "decision": _prefix_tokens(_request(learning_decision_agent, "learning_decision")),
+            "screenshot_note": _prefix_tokens(_request(screenshot_note_agent, "screenshot_note")),
             "close": _prefix_tokens(_request(session_close_agent, "session_close")),
             "tutor": _prefix_tokens(_request(loop_tutor_agent, "loop_tutor")),
         }
@@ -300,6 +330,12 @@ def measure_tutor(prefixes: dict[str, int]) -> dict[str, Call]:
     ev = _eval("loop_tutor")
     out: dict[str, Call] = {}
     message_tokens = []
+    # A slot with no recording is SKIPPED, not guessed at: only the deep tier
+    # is recorded today (the A111 re-record is what fills the other two), and
+    # before this the first unrecorded slot emptied the history sample and
+    # ended the run in a StatisticsError. `TUTOR_SLOTS_UNMEASURED` is printed
+    # with the projection so a reader knows which tiers it leaves out.
+    samples: dict[str, tuple[list, list, list]] = {}
     for slot in TUTOR_SLOTS:
         ins, outs, requests = [], [], []
         for case in ev.CASES:
@@ -313,17 +349,54 @@ def measure_tutor(prefixes: dict[str, int]) -> dict[str, Call]:
             requests.append(rec.requests)
             message_tokens.append(_tokens(json.dumps(rec.output)))
             message_tokens.append(_tokens(case.inputs[3]))
+        if ins:
+            samples[slot] = (ins, outs, requests)
+    TUTOR_SLOTS_UNMEASURED[:] = [s for s in TUTOR_SLOTS if s not in samples]
+    if not samples:
+        raise SystemExit("no loop-tutor cassettes: nothing to project from")
+    for slot, (ins, outs, requests) in samples.items():
         context = (
             _tokens("x" * LEARNER_BRIEF_MAX_CHARS)
             + MEAN_HISTORY_MESSAGES * statistics.mean(message_tokens)
             + TEACH_SHARE * LOOP_RAG_K_TEACH * CHUNK_TOKENS
         )
+        per_turn = statistics.mean(requests)
+        notes = [f"+{context:.0f} context tokens (brief, history, chunks)"]
+        if SCREENSHOTS_PER_SESSION:
+            # A screenshot is TWO costs, and only the second one recurs. The
+            # image blocks ride every request of the ONE turn that carries
+            # them (nothing caches them: loop_tutor*'s breakpoint is at the
+            # end of its static system prefix, before the user prompt), so
+            # over a session they cost shots x tokens x the turn's requests,
+            # spread here over the session's requests. The record then stands
+            # in for the picture in the history of every LATER request —
+            # taken as half of them, the mean over a session.
+            images = SCREENSHOTS_PER_SESSION * _shot_tokens() * per_turn / TUTOR_REQUESTS
+            records = SCREENSHOTS_PER_SESSION * _record_tokens() * 0.5
+            context += images + records
+            notes.append(f"+{images:.0f} image +{records:.0f} record tokens "
+                         f"({SCREENSHOTS_PER_SESSION:g} screenshots/session)")
         out[slot] = Call(
             slot, prefixes["tutor"], statistics.mean(ins) + context, statistics.mean(outs),
-            per_unit=statistics.mean(requests), samples=len(ins),
-            notes=[f"+{context:.0f} context tokens (brief, history, chunks)"],
+            per_unit=per_turn, samples=len(ins), notes=notes,
         )
     return out
+
+
+def measure_screenshot_note(prefixes: dict[str, int]) -> Call:
+    """The record written once per upload (agents/screenshot_note.py): the
+    image itself plus the instruction in, a record at its ceiling out. No
+    cassette — the agent has no eval — so both sides are the bounds, which is
+    the right direction for a projection."""
+    from agents.screenshot_note import NOTE_PROMPT
+
+    return Call(
+        "screenshot_note", prefixes["screenshot_note"],
+        _shot_tokens() + _tokens(NOTE_PROMPT), _record_tokens(),
+        notes=["one run per upload, off the turn the student waits on; prefix 0 "
+               "is right — the agent is toolless and puts its instruction in "
+               "the user turn, not a system prompt"],
+    )
 
 
 def measure_decisions(prefixes: dict[str, int]) -> Call:
@@ -387,7 +460,10 @@ def measure_drafting(prefixes: dict[str, int]) -> list[Call]:
         concept, chunks = case.inputs
         passages = [{"id": cid, "text": text} for cid, text in chunks]
         ins.append(_tokens(build_prompt([concept], passages)))
-        output = CheckItemsOutput.model_validate(body)
+        # The cassette gained an `output` wrapper (the recording now carries
+        # the run's metadata beside the agent's answer); older ones are the
+        # bare answer, so take whichever this file is.
+        output = CheckItemsOutput.model_validate(body.get("output", body))
         outs.append(_tokens(output.model_dump_json()))
         items.append(len(output.items))
     # the eval drafts one concept per call; production batches three
@@ -454,16 +530,23 @@ class Projection:
     other: float  # decisions + close
     drafting_per_upload: float
     thinking: float
+    #: The records the session's screenshots had written at upload. The images
+    #: themselves are inside `tutor`, where they are billed.
+    screenshots: float = 0.0
 
     @property
     def session(self) -> float:
-        return self.tutor + self.grading + self.other
+        return self.tutor + self.grading + self.other + self.screenshots
 
     def month(self, sessions: float) -> float:
         return self.session * sessions + self.drafting_per_upload * UPLOADS_PER_STUDENT_MONTH
 
 
 def project(measured: dict, mix: dict[str, str], name: str, cached: bool) -> Projection:
+    # The record slot is not one of EVIDENCE_SLOTS, so no mix names it: it is
+    # Haiku in every mix, as its default says.
+    from agents._providers import _DEFAULTS
+
     tutor = grading = other = drafting = thinking = 0.0
     for slot, call in measured["tutor"].items():
         usd, think = call_cost(call, mix[slot], cached=cached, calls=TUTOR_REQUESTS * TIER_MIX[slot] * call.per_unit)
@@ -482,7 +565,11 @@ def project(measured: dict, mix: dict[str, str], name: str, cached: bool) -> Pro
     for call in measured["drafting"]:
         usd, _think = call_cost(call, mix[call.slot], cached=cached, calls=batches)
         drafting += usd
-    return Projection(name, cached, tutor, grading, other, drafting, thinking)
+    shots, _think = call_cost(
+        measured["screenshot_note"], mix.get("screenshot_note", _DEFAULTS["screenshot_note"]),
+        cached=cached, calls=SCREENSHOTS_PER_SESSION,
+    )
+    return Projection(name, cached, tutor, grading, other, drafting, thinking, shots)
 
 
 def measure() -> dict:
@@ -494,6 +581,7 @@ def measure() -> dict:
         "decision": measure_decisions(prefixes),
         "close": measure_close(prefixes),
         "drafting": measure_drafting(prefixes),
+        "screenshot_note": measure_screenshot_note(prefixes),
     }
 
 
@@ -505,17 +593,22 @@ def _guard() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    global SESSIONS_PER_MONTH, STEADY_TRAFFIC
+    global SESSIONS_PER_MONTH, STEADY_TRAFFIC, SCREENSHOTS_PER_SESSION
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--sessions-per-month", type=float, default=SESSIONS_PER_MONTH)
     ap.add_argument(
         "--steady-traffic", action="store_true",
         help="cached rows: every call reads the prefix (others keep it warm)",
     )
+    ap.add_argument(
+        "--screenshots-per-session", type=float, default=SCREENSHOTS_PER_SESSION,
+        help="screenshots attached per session (default 0: no measured rate yet)",
+    )
     ap.add_argument("--markdown", action="store_true", help="print Markdown tables")
     args = ap.parse_args(argv)
     SESSIONS_PER_MONTH = args.sessions_per_month
     STEADY_TRAFFIC = args.steady_traffic
+    SCREENSHOTS_PER_SESSION = args.screenshots_per_session
     _guard()
     sys.path.insert(0, str(BACKEND))
     sys.path.insert(0, str(EVALS))
@@ -528,16 +621,18 @@ def main(argv: list[str] | None = None) -> int:
         for cached in ((False,) if name.startswith("today") else (False, True))
     ]
     sep = " | " if args.markdown else "  "
-    head = ["mix", "caching", "tutor", "grading", "decisions+close", "per session",
-            "of which thinking", "drafting per upload", "per student-month", "× target"]
+    head = ["mix", "caching", "tutor", "grading", "decisions+close", "screenshot records",
+            "per session", "of which thinking", "drafting per upload", "per student-month",
+            "× target"]
     lines = [sep.join(head)]
     if args.markdown:
         lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in rows:
         month = r.month(SESSIONS_PER_MONTH)
         cells = [r.mix, "on" if r.cached else "off", f"${r.tutor:.4f}", f"${r.grading:.4f}",
-                 f"${r.other:.4f}", f"${r.session:.4f}", f"${r.thinking:.4f}",
-                 f"${r.drafting_per_upload:.4f}", f"${month:.3f}", f"{month / target:.1f}×"]
+                 f"${r.other:.4f}", f"${r.screenshots:.4f}", f"${r.session:.4f}",
+                 f"${r.thinking:.4f}", f"${r.drafting_per_upload:.4f}", f"${month:.3f}",
+                 f"{month / target:.1f}×"]
         lines.append(("| " + " | ".join(cells) + " |") if args.markdown else sep.join(cells))
     print("\n".join(lines))
     print()
@@ -545,10 +640,16 @@ def main(argv: list[str] | None = None) -> int:
           f"answers, {GRADED_ANSWERS * DECISIONS_PER_ANSWER:g} decisions, 1 close; "
           f"{SESSIONS_PER_MONTH:g} sessions and {UPLOADS_PER_STUDENT_MONTH:g} upload "
           f"({UPLOAD_CONCEPTS} concepts) per student-month; target ${target}/student-month; "
-          f"caching: {'steady traffic (every call reads)' if STEADY_TRAFFIC else 'one student (first call writes)'}")
+          f"caching: {'steady traffic (every call reads)' if STEADY_TRAFFIC else 'one student (first call writes)'}; "
+          f"{SCREENSHOTS_PER_SESSION:g} screenshots per session "
+          f"({SCREENSHOT_SIZE[0]}x{SCREENSHOT_SIZE[1]}, {_shot_tokens()} tokens each on every "
+          f"request of their turn, {_record_tokens()} as a record on every later one)")
+    if TUTOR_SLOTS_UNMEASURED:
+        print(f"NOT projected: {', '.join(TUTOR_SLOTS_UNMEASURED)} "
+              f"(no cassette; their share of TIER_MIX is missing from the tutor column)")
     print("static prefixes (tokens, chars/4):", json.dumps(measured["prefixes"], sort_keys=True))
     for call in [*measured["grading"], *measured["tutor"].values(), measured["decision"],
-                 measured["close"], *measured["drafting"]]:
+                 measured["close"], *measured["drafting"], measured["screenshot_note"]]:
         print(f"  {call.slot:20} prefix {call.prefix:5} input {call.input:7.0f} output {call.output:6.0f} "
               f"per unit {call.per_unit:4.2f} (n={call.samples}) {' '.join(call.notes)}")
     return 0
