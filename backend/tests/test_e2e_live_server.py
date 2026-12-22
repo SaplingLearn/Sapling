@@ -4,16 +4,19 @@ The server only reads what a run writes, so a test writes those files by hand
 — a cycle's run log, the reporter's events, a backend log with a traceback, a
 failure screenshot — and reads the page's Server-Sent Events snapshot back.
 What it pins: a failure arrives with where it happened and its screenshot, a
-backend error is tagged with the test that was running, the last run's backend
-log is not reported again, the run's end and exit code come through, and the
-file endpoint serves a run's media and nothing else.
+backend error is tagged with the test it was logged during, the last run's
+backend log is not reported again, the run's end and exit code come through,
+the file endpoint serves a run's media and nothing else, and neither a
+malformed URL nor a very long log line stops the server.
 """
 import json
 import shutil
 import subprocess
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -51,6 +54,11 @@ def _until(predicate, timeout: float = 5.0):
         time.sleep(0.2)
 
 
+def _ms(stamp: str) -> int:
+    """A backend log stamp (local time) as the reporter's epoch milliseconds."""
+    return int(datetime.fromisoformat(stamp).timestamp() * 1000)
+
+
 @pytest.fixture
 def run(tmp_path):
     root = tmp_path / "checkout"
@@ -85,8 +93,8 @@ def test_a_run_as_the_page_sees_it(run):
     shot.write_bytes(b"\x89PNG fake")
     (live / "run.log").write_text("▶ E2E cycle in slot 4 (http://localhost:3104)\n  [NOTICE] relation exists\n")
     events = [
-        {"t": 1, "type": "begin", "total": 2},
-        {"t": 2, "type": "testBegin", "id": "a", "title": "quiz › answers", "file": "e2e/quiz.spec.ts", "line": 12},
+        {"t": _ms("2026-12-21 12:59:58"), "type": "begin", "total": 2},
+        {"t": _ms("2026-12-21 12:59:59"), "type": "testBegin", "id": "a", "title": "quiz › answers", "file": "e2e/quiz.spec.ts", "line": 12},
     ]
     (live / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     _until(lambda: _snapshot(url)["units"]["1"]["current"])
@@ -98,7 +106,7 @@ def test_a_run_as_the_page_sees_it(run):
         "ValueError: boom\n"
         "2026-12-21 13:00:01,000 [INFO] other: fine\n"
     )
-    end = {"t": 3, "type": "testEnd", "id": "a", "title": "quiz › answers", "file": "e2e/quiz.spec.ts", "line": 12,
+    end = {"t": _ms("2026-12-21 13:00:02"), "type": "testEnd", "id": "a", "title": "quiz › answers", "file": "e2e/quiz.spec.ts", "line": 12,
            "status": "failed", "ok": False, "duration": 1200,
            "errors": [{"message": "Error: expected 3", "file": "e2e/quiz.spec.ts", "line": 20, "snippet": "> 20 | expect(x)"}],
            "attachments": [{"name": "screenshot", "path": str(shot), "contentType": "image/png"}]}
@@ -122,7 +130,13 @@ def test_a_run_as_the_page_sees_it(run):
     assert any(text.startswith("✘ e2e/quiz.spec.ts:12") for text in feed)
 
     assert _status(url.rstrip("/") + failure["screenshots"][0]["url"]) == 200
-    for outside in (run["root"] / "backend" / ".env", state / "live" / "events.jsonl", Path("/etc/passwd")):
+    # Media outside the two roots, by path and through a symlink inside one:
+    # the extension is allowed, so only the containment check refuses it.
+    private = run["root"] / "private.png"
+    private.write_bytes(b"\x89PNG private")
+    link = shot.parent / "link.png"
+    link.symlink_to(private)
+    for outside in (private, link, run["root"] / "backend" / ".env", state / "live" / "events.jsonl", Path("/etc/passwd")):
         outside.parent.mkdir(parents=True, exist_ok=True)
         outside.exists() or outside.write_text("secret")
         assert _status(f"{url}file?p={urllib.parse.quote(str(outside))}") == 404
@@ -131,3 +145,37 @@ def test_a_run_as_the_page_sees_it(run):
     run["watched"].kill()
     ended = _until(lambda: (s := _snapshot(url))["endedAt"] and s)
     assert ended["exit"] == 1
+
+
+def test_a_backend_error_goes_to_the_test_it_was_logged_during(run):
+    """Both tests' events and the error between them arrive in one poll."""
+    state, live, url = run["state"], run["live"], run["url"]
+    where = {"file": "e2e/a.spec.ts", "line": 1}
+    events = [
+        {"t": _ms("2026-12-21 13:00:00"), "type": "testBegin", "id": "a", "title": "first", **where},
+        {"t": _ms("2026-12-21 13:00:05"), "type": "testEnd", "id": "a", "title": "first", **where,
+         "status": "passed", "ok": True, "duration": 5000, "errors": [], "attachments": []},
+        {"t": _ms("2026-12-21 13:00:06"), "type": "testBegin", "id": "b", "title": "second", **where},
+    ]
+    (live / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    (state / "backend.log").write_text(
+        "2026-12-21 13:00:03,000 [ERROR] x: during the first\n"
+        "2026-12-21 13:00:05,500 [ERROR] x: between the two\n"
+        "2026-12-21 13:00:07,000 [ERROR] x: during the second\n"
+        "2026-12-21 13:00:08,000 [INFO] x: fine\n"
+    )
+    snap = _until(lambda: (s := _snapshot(url)) and len(s["backend"]) == 3 and s)
+    assert [b["test"] for b in snap["backend"]] == [
+        "e2e/a.spec.ts:1 › first", None, "e2e/a.spec.ts:1 › second",
+    ]
+
+
+def test_a_malformed_url_or_a_long_line_does_not_stop_the_server(run):
+    url = run["url"]
+    assert _status(f"{url}frame/%") == 400
+    # No carriage return in it: the old pattern took about 25 s on this line.
+    (run["live"] / "run.log").write_text(f"  {'x' * 120_000}\n▶ 10%\r▶ after the long line\n")
+    started = time.monotonic()
+    assert _until(lambda: _snapshot(url)["units"]["1"]["phase"] == "after the long line")
+    assert time.monotonic() - started < 4
+    assert run["server"].poll() is None

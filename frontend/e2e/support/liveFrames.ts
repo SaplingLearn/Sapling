@@ -47,25 +47,28 @@ export async function startLiveFrames(page: Page): Promise<StopLiveFrames> {
 
   let latest: Buffer | undefined; // the newest frame not yet on disk
   let lastWrite = 0;
-  let writing = false;
+  let writing: Promise<void> | undefined; // the write in flight
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+
+  const put = async (data: Buffer): Promise<void> => {
+    try {
+      await writeFile(temp, data);
+      await rename(temp, target);
+    } catch {
+      // The view misses a frame; the test does not notice.
+    }
+  };
 
   const write = async (): Promise<void> => {
     timer = undefined;
     if (writing || latest === undefined) return;
     const data = latest;
     latest = undefined;
-    writing = true;
     lastWrite = Date.now();
-    try {
-      await writeFile(temp, data);
-      await rename(temp, target);
-    } catch {
-      // The view misses a frame; the test does not notice.
-    } finally {
-      writing = false;
-    }
+    writing = put(data);
+    await writing;
+    writing = undefined;
     // A frame that came in while this one was written is not dropped: the
     // page may not paint again (a test waiting on a still screen).
     if (latest !== undefined && !stopped) schedule();
@@ -99,6 +102,8 @@ export async function startLiveFrames(page: Page): Promise<StopLiveFrames> {
     const stop = (async () => {
       try {
         // The last frame of the test stays up until the next test paints.
+        // write() declines while an earlier one is in flight, so let that end.
+        while (writing) await writing;
         if (latest !== undefined) await write();
         await screencast.dispose();
       } catch {

@@ -40,7 +40,7 @@ const AFTER_END_EXIT_MS = 30 * 60 * 1000;
 const PORTS = [3190, 3199];
 const READ_CAP = 1 << 20; // the most of one file read in one poll
 const HEAD_BYTES = 64;
-const KEEP = { feed: 2000, failures: 300, backend: 400, raw: 600 };
+const KEEP = { feed: 2000, failures: 300, backend: 400, raw: 600, spans: 200 };
 const SNAPSHOT_RAW = 400;
 
 // ── arguments ──────────────────────────────────────────────────────────────
@@ -118,9 +118,17 @@ class Tail {
     this.offset += chunk.length;
     const lines = (this.partial + this.decoder.write(chunk)).split("\n");
     this.partial = lines.pop() ?? "";
-    // eslint-disable-next-line no-control-regex
-    return lines.map((line) => line.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r$/, "").replace(/.*\r/, ""));
+    return lines.map(cleanLine);
   }
+}
+
+/** A log line as a terminal would leave it: no colour codes, and only what
+ * follows the last carriage return (a progress line rewrites itself). */
+function cleanLine(line) {
+  // eslint-disable-next-line no-control-regex
+  let text = line.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "");
+  if (text.endsWith("\r")) text = text.slice(0, -1);
+  return text.slice(text.lastIndexOf("\r") + 1);
 }
 
 const readText = (file) => {
@@ -258,7 +266,9 @@ function onRunLine(unit, line) {
 }
 
 // ── what a reporter event means ────────────────────────────────────────────
-const fileUrl = (p) => (p ? `/file?p=${encodeURIComponent(p)}` : null);
+// The file's time is in the URL: the next run writes the same path, and the
+// browser may still hold this one's copy.
+const fileUrl = (p) => (p ? `/file?p=${encodeURIComponent(p)}&v=${Math.round(mtime(p))}` : null);
 const fmtS = (ms) => `${(ms / 1000).toFixed(1)}s`;
 
 function onEvent(unit, event) {
@@ -271,6 +281,7 @@ function onEvent(unit, event) {
       patchUnit(unit, { total: unit.begins === 1 ? event.total : (v.total ?? 0) + event.total, phase: "running tests", pwStatus: null });
       break;
     case "testBegin":
+      push((unit.spans ??= []), { name: `${event.file}:${event.line} › ${event.title}`, from: event.t, to: Infinity }, KEEP.spans);
       patchUnit(unit, {
         current: { title: event.title, file: event.file, line: event.line, startedAt: event.t, retry: event.retry },
         // The pace the page's ETA is measured from, for a lone cycle (which
@@ -279,6 +290,8 @@ function onEvent(unit, event) {
       });
       break;
     case "testEnd": {
+      const span = unit.spans?.at(-1);
+      if (span) span.to = event.t;
       const skipped = event.status === "skipped";
       const failed = !skipped && !event.ok;
       const patch = { done: v.done + 1, current: null, lastTestMs: event.duration };
@@ -332,11 +345,32 @@ function onEvent(unit, event) {
 const BACKEND_TRIGGER = /\[ERROR\]|\[CRITICAL\]|Traceback|Unhandled exception|db_scope\.refusal|^ERROR:/;
 const NEW_RECORD = /^(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d|(INFO|WARNING|DEBUG|ERROR|CRITICAL):\s)/;
 const BLOCK_LINES = 30;
+const LOG_TIME = /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?:[.,](\d{1,3}))?/;
+
+/** When a record was logged (the backend stamps local time), or null. */
+function loggedAt(line) {
+  const m = line.match(LOG_TIME);
+  const t = m ? Date.parse(`${m[1]}T${m[2]}.${(m[3] ?? "0").padEnd(3, "0")}`) : NaN;
+  return Number.isNaN(t) ? null : t;
+}
 
 function flushBlock(unit) {
-  const block = unit.block;
-  if (!block) return;
+  if (unit.block) (unit.blocks ??= []).push(unit.block);
   unit.block = null;
+}
+
+/** Report the finished blocks. After the poll's events, so the test a stamped
+ * error falls in is known even when both arrived in the same half second; one
+ * with no stamp keeps the test that was running when the poll began. */
+function reportBlocks(unit) {
+  for (const { at, ...block } of unit.blocks ?? []) {
+    if (at !== null) block.test = unit.spans?.findLast((s) => s.from <= at && at <= s.to)?.name ?? null;
+    reportBlock(unit, block);
+  }
+  unit.blocks = [];
+}
+
+function reportBlock(unit, block) {
   const item = { n: ++seq, ...block };
   push(state.backend, item, KEEP.backend);
   ops.push(["backend", item]);
@@ -356,7 +390,7 @@ function onBackendLine(unit, line) {
   }
   if (BACKEND_TRIGGER.test(line)) {
     const c = unit.view.current;
-    unit.block = { t: now, last: now, unit: unit.view.id, test: c ? `${c.file}:${c.line} › ${c.title}` : null, lines: [line] };
+    unit.block = { at: loggedAt(line), t: now, last: now, unit: unit.view.id, test: c ? `${c.file}:${c.line} › ${c.title}` : null, lines: [line] };
   }
 }
 
@@ -402,9 +436,9 @@ const stamp = (file) => {
 function pollUnit(unit) {
   unit.rawBatch = [];
   for (const line of unit.runLog.lines()) onRunLine(unit, line);
-  // The backend log before the events: an error written in this poll's half
-  // second belongs to the test that was running when it began, not to the
-  // next one a testEnd/testBegin in the same half second would make current.
+  // The backend log before the events: an error with no time of its own is
+  // put on the test that was running when this half second began (reportBlocks
+  // places the ones that have one).
   for (const line of unit.backendLog.lines()) onBackendLine(unit, line);
   for (const line of unit.events.lines()) {
     if (!line.trim()) continue;
@@ -415,6 +449,7 @@ function pollUnit(unit) {
     }
   }
   if (unit.block && Date.now() - unit.block.last > 1000) flushBlock(unit);
+  reportBlocks(unit);
   const frameAt = mtime(path.join(unit.live, "frame.jpg"));
   if (frameAt && frameAt !== unit.frameAt) {
     unit.frameAt = frameAt;
@@ -471,7 +506,10 @@ function poll() {
     if (exitText !== undefined || !alive) {
       // One more poll after the end is seen, for what was written last.
       if (endSeen++ >= 1) {
-        for (const unit of units.values()) flushBlock(unit);
+        for (const unit of units.values()) {
+          flushBlock(unit);
+          reportBlocks(unit);
+        }
         const code = exitText !== undefined && /^-?\d+$/.test(exitText) ? Number(exitText) : null;
         patchRun({ endedAt: Date.now(), exit: code });
         addFeed(null, code === null ? "■ the run ended (no exit code: it was killed?)" : `■ the run ended — exit ${code}`, code === 0 ? "ok" : "error");
@@ -531,15 +569,29 @@ function allowedMedia(p) {
   return inside ? { real, type } : null;
 }
 
+/** The request's path and query, or null when either is malformed (`/frame/%`). */
+function parseUrl(raw) {
+  try {
+    const url = new URL(raw ?? "/", "http://127.0.0.1");
+    return { path: decodeURIComponent(url.pathname), query: url.searchParams };
+  } catch {
+    return null;
+  }
+}
+
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url ?? "/", "http://127.0.0.1");
+  const url = parseUrl(req.url);
+  if (!url) {
+    res.writeHead(400).end();
+    return;
+  }
   if (req.method !== "GET") {
     res.writeHead(405).end();
     return;
   }
-  if (url.pathname === "/") {
+  if (url.path === "/") {
     serveFile(res, path.join(HERE, "index.html"), "text/html; charset=utf-8");
-  } else if (url.pathname === "/events") {
+  } else if (url.path === "/events") {
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive" });
     res.write(`retry: 2000\nevent: snapshot\ndata: ${JSON.stringify(snapshot())}\n\n`);
     clients.add(res);
@@ -547,12 +599,12 @@ const server = http.createServer((req, res) => {
       clients.delete(res);
       lastClientAt = Date.now();
     });
-  } else if (url.pathname.startsWith("/frame/")) {
-    const unit = units.get(decodeURIComponent(url.pathname.slice(7)));
+  } else if (url.path.startsWith("/frame/")) {
+    const unit = units.get(url.path.slice(7));
     if (!unit) res.writeHead(404).end();
     else serveFile(res, path.join(unit.live, "frame.jpg"), "image/jpeg");
-  } else if (url.pathname === "/file") {
-    const media = allowedMedia(url.searchParams.get("p"));
+  } else if (url.path === "/file") {
+    const media = allowedMedia(url.query.get("p"));
     if (!media) res.writeHead(404).end();
     else serveFile(res, media.real, media.type, "private, max-age=3600");
   } else {

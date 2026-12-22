@@ -358,14 +358,16 @@ teardown() {
     echo "  (nothing booted by this cycle — no teardown)"
   fi
   [ "$MODE" = "hold" ] && [ "$(cat "$E2E_DIR/cycle.pid" 2>/dev/null)" = "$$" ] && rm -f "$E2E_DIR/cycle.pid"
+  # The live view's end of the run: its exit code (the cycle's, unchanged).
+  # Before the checkout lock goes back: the next cycle recreates $LIVE, and a
+  # late write would end ITS view with this run's code.
+  [ -n "$LIVE" ] && echo "$rc" >"$LIVE/exit"
   # Both locks go back LAST, after e2e-down: the kernel would have dropped an
   # flock when this process exits, but the mkdir fallback has nothing to do
   # that for it (scripts/lib/locks.sh). A cycle killed outright skips this —
   # the fallback then detects the dead holder and lets the next taker steal it.
   [ -n "${SLOT_LOCK:-}" ] && e2e_lock_drop 9 "$SLOT_LOCK"
   e2e_lock_drop 8 "$CHECKOUT_LOCK"
-  # The live view's end of the run: its exit code (the cycle's, unchanged).
-  [ -n "$LIVE" ] && echo "$rc" >"$LIVE/exit"
   return 0
 }
 trap teardown EXIT

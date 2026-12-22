@@ -281,6 +281,10 @@ function rebuild() {
   const sel = $("filter");
   sel.length = 1;
   for (const id of S.order) { addCard(id); addFilter(S.units[id]); rawDirty.add(id); }
+  // The options were rebuilt: show the shard still filtered on, or drop the
+  // filter when this run has no such shard.
+  if (filter && !S.units[filter]) filter = "";
+  sel.value = filter;
   $("failures").textContent = "";
   setPanel("p-fail", "f-count", "f-note", 0, "No failures so far");
   for (const f of S.failures) addFailure(f);
@@ -433,6 +437,9 @@ function draw() {
       : `${ok ? "✓" : "✗"} The run ${ok ? "passed" : "failed"} (exit ${S.exit}) in ${span((S.endedAt - S.startedAt) / 1000)}: ${counts}.`;
     document.title = `${ok ? "✓" : "✗"} E2E live`;
   } else {
+    // The page may have reconnected to the next run: take down the last one's end.
+    $("final").hidden = true;
+    $("s-eta").hidden = false;
     st.textContent = f ? `running · ${f} failed` : "running";
     st.className = `pill ${f ? "fail" : "running"}`;
     document.title = `${f ? "✗ " : ""}${done}/${knownTotal ? total : "?"} E2E live`;
