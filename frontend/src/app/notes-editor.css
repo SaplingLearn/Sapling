@@ -29,7 +29,7 @@
 [data-notes] blockquote { margin: 2px 0 14px; padding: 10px 16px; border-radius: 10px; background: #EBF0E1; font-family: var(--font-serif); font-size: 17px; line-height: 1.65; color: #2F4417; white-space: pre-wrap; }
 [data-notes] mark { background: #F6E7B0; color: inherit; border-radius: 2px; }
 [data-title]:empty::before { content: attr(data-placeholder); color: #B9B1A0; }
-[data-notes][contenteditable="false"] .blk-handle, [data-notes][contenteditable="false"] .tbl-edit, [data-notes][contenteditable="false"] .g-edit, [data-notes][contenteditable="false"] .ch-add, [data-notes][contenteditable="false"] .tbl-bar:not(:has(.sbtn[data-act="open"])) { display: none !important; }
+[data-notes][contenteditable="false"] .blk-handle, [data-notes][contenteditable="false"] .g-edit, [data-notes][contenteditable="false"] .ch-add, [data-notes][contenteditable="false"] .tbl-bar:not(:has(.sbtn[data-act="open"])) { display: none !important; }
 [data-notes][contenteditable="false"] .math, [data-notes][contenteditable="false"] .imath { cursor: default; } [data-notes][contenteditable="false"] .math:hover, [data-notes][contenteditable="false"] .imath:hover { background: transparent; }
 [data-notes] .meta { font-family: var(--font-sans); font-size: 14px; color: #6F6857; margin: 0 0 18px; }
 [data-chatlist]::-webkit-scrollbar, [data-edscroll]::-webkit-scrollbar { width: 10px; }
@@ -189,23 +189,24 @@ textarea::placeholder { color: #8A8372; }
    to supply it, so that override goes too, or the table would have no edge
    left to show. */
 [data-notes] .blk[data-blk="table"] > .blk-body { padding: 0; }
+/* The bar is hover- and caret-revealed, not gated behind an Edit button: a
+   table takes typing the instant you click a cell, the same as every
+   product studied (notes-block-spec.md §5, owner 2026-12-22, reversing the
+   2026-12-20 report that asked for the Edit/Done gate). `[data-active="1"]`
+   is set by `useNoteBlocks.ts`'s `selectionchange` listener: a
+   `contentEditable` has no per-element browser focus for `:focus-within` to
+   key off, since the whole editor is the one focused element, so the
+   block whose table the caret is actually in has to be tracked in JS and
+   marked explicitly instead. */
 [data-notes] .blk[data-blk="table"] > .tbl-bar { display: none; }
-[data-notes] .blk[data-blk="table"][data-edit="1"] > .tbl-bar { display: flex; }
-/* Edit now sits in the table's own top-right corner: there is no header row
-   left for it to share, and no card for it to float inside of. The remove
-   handle moved out to the left margin (below), which is what leaves this
-   corner free. The Edit/Done gate itself (what `data-edit` does) is
-   unchanged — only where this button sits moved. */
-[data-notes] .tbl-edit { position: absolute; top: 10px; right: 10px; z-index: 2; height: 28px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-panel); color: var(--brand-forest); font-family: var(--font-sans); font-size: var(--fs-md); font-weight: 700; cursor: pointer; opacity: 0; transition: opacity 140ms, background 120ms; user-select: none; }
-[data-notes] .blk[data-blk="table"]:hover .tbl-edit { opacity: 1; } [data-notes] .tbl-edit:hover { background: var(--sap-100); }
-[data-notes] .blk[data-blk="table"][data-edit="1"] .tbl-edit { display: none; }
-/* Edit mode is visible as well as real: the cells only take typing while the
-   table carries `contenteditable="true"` (see useNoteBlocks). There is no
-   base frame shadow to add this ring to any more, so it is the whole
-   declaration now rather than a second value appended to `--shadow-sm`. */
-[data-notes] .blk[data-blk="table"][data-edit="1"] { box-shadow: 0 0 0 3px rgba(89,117,54,0.18); }
-[data-notes] .blk[data-blk="table"] table[contenteditable="false"] { cursor: default; }
-[data-notes] .tbl-del { color: #A8443F !important; } [data-notes] .tbl-done { background: #445D22 !important; color: #FFFFFF !important; }
+[data-notes] .blk[data-blk="table"]:hover > .tbl-bar,
+[data-notes] .blk[data-blk="table"][data-active="1"] > .tbl-bar { display: flex; }
+[data-notes] .tbl-del { color: #A8443F !important; }
+/* A refused control (the last body row, the last column) is `disabled`, not
+   merely inert: WCAG 2.1 AA asks for more than a colour cue, and `disabled`
+   is announced by assistive technology on its own, so the opacity/cursor
+   below is the sighted half of that, not the only half. */
+[data-notes] .sbtn:disabled { opacity: 0.45; cursor: not-allowed; }
 [data-notes] ul.check { list-style: none; padding-left: 0; } [data-notes] ul.check li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; padding-left: 0; }
 [data-notes] ul.check li > .box { flex-shrink: 0; width: 20px; height: 20px; margin-top: 4px; box-sizing: border-box; border: 1.5px solid #8A8372; border-radius: 5px; display: grid; place-items: center; cursor: pointer; color: transparent; font-size: 13px; font-family: var(--font-sans); font-weight: 800; user-select: none; }
 [data-notes] ul.check li[data-done="1"] > .box { background: #4E8A3A; border-color: #4E8A3A; color: #FFFFFF; } [data-notes] ul.check li[data-done="1"] > span:last-child { color: #8A8372; text-decoration: line-through; }

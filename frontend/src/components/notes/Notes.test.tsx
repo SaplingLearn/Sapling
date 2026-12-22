@@ -210,23 +210,38 @@ async function chooseRegenerate() {
   fireEvent.click(item);
 }
 
-describe("Notes: a finalized document", () => {
-  it("closes a table that was left open for editing", async () => {
+describe("Notes: a document saved under the old table markup", () => {
+  it("strips the Edit gate on load, so the table takes typing again", async () => {
+    // A document saved before 2026-12-22 carries the Edit/Done gate: `data-edit`
+    // on the block and `contenteditable="false"` on the table itself, plus the
+    // Edit button. CSS cannot undo an attribute, so a reader opening this exact
+    // row is the regression this test exists to catch: without normalizing on
+    // load, the table would stay permanently uneditable.
+    vi.mocked(getDocumentNotes).mockResolvedValue({
+      ...NOTES,
+      content: '<div class="blk" data-blk="table" data-edit="0">'
+        + '<button class="tbl-edit" contenteditable="false" data-act="tedit">Edit</button>'
+        + '<table contenteditable="false"><tbody><tr><td>x</td></tr></tbody></table>'
+        + '<div class="tbl-bar"><button class="sbtn tbl-done" data-act="tedit">Done</button></div></div>',
+    });
     renderNotes();
     const editor = await screen.findByTestId("notes-editor");
+    await waitFor(() => expect(editor.querySelector("table")).toBeTruthy());
 
-    // A table mid-edit, as a document saved without pressing Done holds it.
-    editor.innerHTML = '<div class="blk" data-blk="table" data-edit="1">'
-      + '<table contenteditable="true"><tbody><tr><td>x</td></tr></tbody></table></div>';
-    const table = () => editor.querySelector("table")!;
-    expect(table().getAttribute("contenteditable")).toBe("true");
+    expect(editor.querySelector(".blk")?.getAttribute("data-edit")).toBeNull();
+    expect(editor.querySelector("table")?.getAttribute("contenteditable")).toBeNull();
+    expect(editor.querySelector(".tbl-edit")).toBeNull();
+    expect(editor.querySelector(".tbl-done")).toBeNull();
+  });
+});
 
+describe("Notes: a finalized document", () => {
+  it("hides the table's controls and stops taking typing", async () => {
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    editor.innerHTML = BLOCKS.table();
     fireEvent.click(screen.getByTestId("notes-finalize"));
-
-    // `data-edit` alone is cosmetic — a descendant that says it is editable
-    // stays editable however the editor above it is set.
-    await waitFor(() => expect(table().getAttribute("contenteditable")).toBe("false"));
-    expect(editor.querySelector(".blk")?.getAttribute("data-edit")).toBe("0");
+    await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("false"));
   });
 });
 

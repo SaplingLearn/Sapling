@@ -85,14 +85,16 @@ describe("every block survives being stored as HTML", () => {
 });
 
 describe("the table", () => {
-  it("is not editable until Edit is pressed", () => {
-    // The editor around it is contentEditable, so a table that does not say
-    // otherwise takes typing whatever `data-edit` says — which let a reader
-    // type into a finished table (owner, 2026-12-20).
+  it("is editable the instant it is inserted, with no Edit gate", () => {
+    // No `data-edit` and no `contenteditable="false"` on the table: a table
+    // takes typing immediately, like every product studied
+    // (notes-block-spec.md §5, owner 2026-12-22, reversing the 2026-12-20
+    // report that asked for the Edit/Done gate).
     const el = roundTrip(BLOCKS.table());
     const blk = el.querySelector('.blk[data-blk="table"]')!;
-    expect(blk.getAttribute("data-edit")).toBe("0");
-    expect(blk.querySelector("table")!.getAttribute("contenteditable")).toBe("false");
+    expect(blk.getAttribute("data-edit")).toBeNull();
+    expect(blk.querySelector("table")!.getAttribute("contenteditable")).toBeNull();
+    expect(blk.querySelector(".tbl-edit")).toBeNull();
   });
 
   it("wears no header any more, just its own grid", () => {
@@ -138,11 +140,10 @@ describe("the matrix calculator", () => {
 });
 
 describe("the table", () => {
-  it("opens with a head and two rows, and an edit mode that starts off", () => {
+  it("opens with a head and two rows", () => {
     const el = roundTrip(BLOCKS.table());
     expect(el.querySelectorAll("thead th")).toHaveLength(3);
     expect(el.querySelectorAll("tbody tr")).toHaveLength(2);
-    expect(el.querySelector('[data-blk="table"]')?.getAttribute("data-edit")).toBe("0");
   });
 
   it("takes the heads and rows it is given", () => {
@@ -151,10 +152,14 @@ describe("the table", () => {
     expect(el.querySelector("td")?.textContent).toBe("Swap");
   });
 
-  it("offers every row and column control", () => {
+  it("offers every directional row and column control, relative to a cell rather than the end of the table", () => {
     const el = roundTrip(BLOCKS.table());
     const acts = [...el.querySelectorAll("[data-act]")].map(b => b.getAttribute("data-act"));
-    expect(acts).toEqual(expect.arrayContaining(["row", "col", "delrow", "delcol", "tedit"]));
+    expect(acts).toEqual(expect.arrayContaining([
+      "rowabove", "rowbelow", "colleft", "colright", "delrow", "delcol", "del",
+    ]));
+    // The old append-at-the-end actions are gone, not just renamed.
+    expect(acts).not.toEqual(expect.arrayContaining(["row", "col", "tedit"]));
   });
 });
 

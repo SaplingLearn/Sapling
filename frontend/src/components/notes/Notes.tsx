@@ -24,6 +24,7 @@ import { exportHTML, exportMarkdown, download, fileBase, printPDF } from "@/lib/
 import { editedLabel, useDocumentNotes } from "@/lib/notes/useDocumentNotes";
 import { highlightAllCode } from "@/lib/notes/codeHighlight";
 import { useClovChat, type ClovMessage } from "@/lib/notes/useClovChat";
+import { syncTableBarState } from "@/lib/notes/tableKeys";
 import { useNoteBlocks } from "@/lib/notes/useNoteBlocks";
 import { useNoteEditor } from "@/lib/notes/useNoteEditor";
 import { useNoteGraphs } from "@/lib/notes/useNoteGraphs";
@@ -91,16 +92,23 @@ function insertInlineMath(root: HTMLElement | null): HTMLElement | null {
 }
 
 /**
- * Put every table in the editor back into its read-only state.
+ * Strip the old Edit-mode gate out of a document being loaded.
  *
- * `data-edit` alone is cosmetic: the cells take typing until the table's own
- * `contenteditable` says otherwise, so both have to be cleared together (see
- * `toggleTableEdit`).
+ * A document saved before 2026-12-22 carries `data-edit` on the table's
+ * block and `contenteditable="false"` on the `<table>` itself, plus the Edit
+ * and Done buttons that gate used. CSS cannot undo an attribute: a document
+ * read back under that markup would stay permanently uneditable without
+ * this, which is the opposite of what "no edit mode" means. The current
+ * builder (`BLOCKS.table()`) never emits any of it, so this only has
+ * anything to do on an old document, and only has to run once, on load.
  */
-function closeTableEditing(root: HTMLElement): void {
+function normalizeLegacyTables(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>('.blk[data-blk="table"]').forEach(blk => {
-    blk.dataset.edit = "0";
-    blk.querySelector("table")?.setAttribute("contenteditable", "false");
+    blk.removeAttribute("data-edit");
+    blk.querySelector("table")?.removeAttribute("contenteditable");
+    blk.querySelector(".tbl-edit")?.remove();
+    blk.querySelector(".tbl-done")?.remove();
+    syncTableBarState(blk);
   });
 }
 
@@ -163,7 +171,7 @@ export function Notes({ documentId }: { documentId: string }) {
     const ed = editorRef.current;
     if (!ed) return;
     ed.innerHTML = html;
-    closeTableEditing(ed);
+    normalizeLegacyTables(ed);
   }, []);
 
   const notes = useDocumentNotes({
@@ -183,16 +191,6 @@ export function Notes({ documentId }: { documentId: string }) {
       + "write in, or press Regenerate to try again.",
     );
   }, [draftFailed, toast]);
-
-  // A table carries its own `contenteditable`, and a descendant that says
-  // `true` is editable however the editor above it is set — so finalizing
-  // the document is not enough on its own. Clear it whenever the page goes
-  // read-only, or a table left mid-edit stays typeable in a finished
-  // document, with its Edit button hidden and no way back (owner,
-  // 2026-12-20).
-  React.useEffect(() => {
-    if (notes.final && editorRef.current) closeTableEditing(editorRef.current);
-  }, [notes.final]);
 
   // The title is contentEditable too, so it is written rather than bound.
   React.useEffect(() => {
@@ -214,12 +212,17 @@ export function Notes({ documentId }: { documentId: string }) {
     // Notes that arrive from a save hold their code as plain text; colour it
     // once it is in the DOM, the same beat equations and graphs render on.
     highlightAllCode(editorRef.current);
+    // A table just inserted or just read back from a save needs its
+    // delete-row/delete-column buttons set from its actual row/column count,
+    // not only after a student presses one (see `tableKeys.ts`).
+    editorRef.current?.querySelectorAll<HTMLElement>('.blk[data-blk="table"]')
+      .forEach(syncTableBarState);
   }, [math, graphs]);
 
   const editor = useNoteEditor({
     editorRef, onChange: notes.touch, afterInsert, readOnly: notes.final,
   });
-  const blocks = useNoteBlocks({ onChange: notes.touch, refresh: afterInsert });
+  const blocks = useNoteBlocks({ editorRef, onChange: notes.touch, refresh: afterInsert });
 
   // Render the loaded markup once it is in the DOM.
   React.useEffect(() => {
@@ -363,7 +366,6 @@ export function Notes({ documentId }: { documentId: string }) {
       // Finalizing settles every block into its read-only shape, so what is
       // saved is what a reader will see.
       ed.querySelectorAll(".blk.gx").forEach(b => b.setAttribute("data-final", "1"));
-      ed.querySelectorAll('.blk[data-blk="table"]').forEach(b => b.setAttribute("data-edit", "0"));
       math.close();
     }
     notes.setFinal(next);

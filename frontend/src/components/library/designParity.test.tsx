@@ -645,8 +645,18 @@ describe("the notes editor's styles were ported, not reinvented", () => {
       // the left margin as `.blk-handle`, a class this design fixture never
       // had, so it is not asserted here either; `blk` itself stays, now
       // carrying only position and spacing, no frame.
+      //
+      // `tbl-edit` is absent for the same reason again, a third time: it was
+      // the table's Edit button, and the owner dropped the whole Edit/Done
+      // gate it belonged to (2026-12-22, reversing the 2026-12-20 report
+      // that asked for it) — a table is editable the instant you click a
+      // cell, like every product studied (notes-block-spec.md §5). There is
+      // no `.tbl-edit` left anywhere, styled or not: `BLOCKS.table()` never
+      // emits it, and a document saved under the old markup has it stripped
+      // on load (`Notes.tsx`'s `normalizeLegacyTables`), so unlike `.blk-h`
+      // there is nothing left over to keep hidden either.
       "blk", "math", "imath", "mslot", "mcaret",
-      "mq-pop", "mq-syms", "mx-grid", "mx-out", "tbl-bar", "tbl-edit",
+      "mq-pop", "mq-syms", "mx-grid", "mx-out", "tbl-bar",
       "check", "tg-body", "tg-arrow", "qa-q", "qa-a", "fc-face", "fc-back",
       "code-ed", "pl-svg", "ch-svg", "pl-row", "ch-row", "pl-sl", "g-kinds",
       "g-btn", "pl-zoom", "pl-legend", "ch-tip", "ch-add", "ch-grip", "pie-h",

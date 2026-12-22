@@ -106,21 +106,25 @@ export const BLOCKS = {
   table: (head?: string[], rows?: string[][]) => {
     const h = head ?? ["Term", "Meaning", "Example"];
     const r = rows ?? [["", "", ""], ["", "", ""]];
-    return '<div class="blk" data-blk="table" data-edit="0">' + REMOVE_HANDLE
-      + '<button class="tbl-edit" contenteditable="false" data-act="tedit">Edit</button>'
-      // `contenteditable="false"` until Edit is pressed: the editor around it
-      // is editable, so without this the cells take typing whatever
-      // `data-edit` says, and the Edit button only changed how it looked.
-      + `<div class="blk-body"><table contenteditable="false"><thead><tr>${h.map(c => `<th>${c}</th>`).join("")}</tr></thead>`
+    // No Edit gate and no `contenteditable="false"` on the table: a table is
+    // editable the instant you click a cell, like every product studied
+    // (notes-block-spec.md §5, owner 2026-12-22 — reversing the 2026-12-20
+    // report that asked for the gate). The six row/column controls below are
+    // DIRECTIONAL, relative to the cell the caret is in, replacing the old
+    // always-append-at-the-end `+ Row`/`+ Column`; `useNoteBlocks.ts` resolves
+    // which cell that is and `tableKeys.ts` does the DOM work.
+    return '<div class="blk" data-blk="table">' + REMOVE_HANDLE
+      + `<div class="blk-body"><table><thead><tr>${h.map(c => `<th>${c}</th>`).join("")}</tr></thead>`
       + `<tbody>${r.map(row => `<tr>${row.map(c => `<td>${c || "<br>"}</td>`).join("")}</tr>`).join("")}</tbody>`
       + '</table></div><div class="tbl-bar" contenteditable="false">'
-      + '<button class="sbtn" data-act="row">+ Row</button>'
-      + '<button class="sbtn" data-act="col">+ Column</button>'
-      + '<button class="sbtn" data-act="delrow">− Row</button>'
-      + '<button class="sbtn" data-act="delcol">− Column</button>'
+      + '<button class="sbtn" data-act="rowabove" aria-label="Insert row above">Row above</button>'
+      + '<button class="sbtn" data-act="rowbelow" aria-label="Insert row below">Row below</button>'
+      + '<button class="sbtn" data-act="colleft" aria-label="Insert column left">Column left</button>'
+      + '<button class="sbtn" data-act="colright" aria-label="Insert column right">Column right</button>'
+      + '<button class="sbtn" data-act="delrow" aria-label="Delete this row">Delete row</button>'
+      + '<button class="sbtn" data-act="delcol" aria-label="Delete this column">Delete column</button>'
       + '<span style="flex:1"></span>'
-      + '<button class="sbtn tbl-del" data-act="del">Delete table</button>'
-      + '<button class="sbtn tbl-done" data-act="tedit">Done</button>'
+      + '<button class="sbtn tbl-del" data-act="del" aria-label="Delete table">Delete table</button>'
       + `</div></div>${TAIL}`;
   },
 
