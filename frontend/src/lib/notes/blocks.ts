@@ -176,6 +176,53 @@ export const BLOCKS = {
 };
 
 /**
+ * Three backticks followed by a space, at the start of an empty paragraph:
+ * the universal fenced-code shortcut (CommonMark/GFM; every product studied
+ * documents it identically, notes-block-spec.md §4, §7). Mirrors
+ * `startChecklistFromShortcut` in checklistKeys.ts — the same plain DOM
+ * swap, run from the same delegated `input` handler, rather than a second
+ * insertion mechanism. It lives here rather than in codeHighlight.ts because
+ * it needs `BLOCKS.code()`'s full markup (the remove handle, the code bar),
+ * which `blocks.ts` already builds and `codeHighlight.ts` cannot reach
+ * without importing back into this module.
+ */
+const CODE_SHORTCUT = /^```[  ]$/;
+
+export function startCodeFromShortcut(p: HTMLElement): HTMLElement | null {
+  if (p.tagName !== "P" || !CODE_SHORTCUT.test(p.textContent ?? "")) return null;
+  const tmp = document.createElement("div");
+  tmp.innerHTML = BLOCKS.code();
+  const nodes = [...tmp.childNodes];
+  const block = nodes.find(n => n.nodeType === 1) as HTMLElement | undefined;
+  if (!block) return null;
+  p.replaceWith(...nodes);
+  return block;
+}
+
+/**
+ * Run after every editor `input` alongside `handleChecklistInput`: turn a
+ * ```` ``` ```` + space paragraph into a code block, and put the caret at
+ * the start of its seed line so typing continues straight into the new
+ * block — the same "the shortcut you typed is also where you land" rule
+ * `startChecklistFromShortcut`'s caller follows.
+ */
+export function handleCodeShortcutInput(): void {
+  const anchor = window.getSelection()?.anchorNode ?? null;
+  const anchorEl = anchor instanceof Element ? anchor : anchor?.parentElement ?? null;
+  const p = anchorEl?.closest("p");
+  if (!p?.parentElement?.hasAttribute("data-notes")) return;
+  const block = startCodeFromShortcut(p as HTMLElement);
+  const code = block?.querySelector(".code-ed code") as HTMLElement | null;
+  if (!code) return;
+  const range = document.createRange();
+  range.selectNodeContents(code);
+  range.collapse(true);
+  const sel = window.getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(range);
+}
+
+/**
  * What the Insert menu lists, in the design's order.
  *
  * A checklist is not one of them (owner, 2026-12-22: "remove checklist as a

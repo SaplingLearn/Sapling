@@ -13,7 +13,7 @@
  */
 import React from "react";
 
-import { BLOCKS, matrixOutput } from "./blocks";
+import { BLOCKS, handleCodeShortcutInput, matrixOutput } from "./blocks";
 import { handleChecklistInput, handleChecklistKeyDown } from "./checklistKeys";
 import { highlightCode, normaliseLang } from "./codeHighlight";
 import { useLatest } from "./useLatest";
@@ -184,6 +184,11 @@ export function useNoteBlocks({ onChange, refresh }: NoteBlocksInput): NoteBlock
     // `preventDefault` (nothing here fights the browser), so it runs
     // before the rest of this handler rather than instead of it.
     handleChecklistInput();
+
+    // Same story for ```` ``` ````+space: turn it into a code block the way
+    // `handleChecklistInput` turns `[]`+space into a checklist. Runs after,
+    // not instead, for the same reason (nothing here fights the browser).
+    handleCodeShortcutInput();
 
     // The code block's language dropdown. A `<select>` fires `input` as well
     // as `change`, so it arrives here with the rest of a block's fields.

@@ -242,7 +242,13 @@ textarea::placeholder { color: #8A8372; }
 [data-notes] .blk[data-blk="card"] > .tbl-bar .sbtn { height: 32px; padding: 0 14px; border-radius: 999px; background: #445D22; border-color: #445D22; color: #FFFFFF; font-weight: 700; } [data-notes] .blk[data-blk="card"] > .tbl-bar .sbtn:hover { background: #597536; border-color: #597536; }
 [data-notes] .plot-in { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-family: var(--font-mono); font-size: 15px; }
 [data-notes] .plot-in input { flex: 1; height: 36px; padding: 0 10px; border: 1px solid rgba(42,39,31,0.16); border-radius: 8px; background: #FFFFFF; font: inherit; color: #1A1814; outline-color: #597536; }
-[data-notes] .code-ed { margin: 0; padding: 14px 16px; min-height: 64px; border-radius: 8px; background: #1F2419; color: #E8EDE0; font-family: var(--font-mono); font-size: 14px; line-height: 1.6; white-space: pre-wrap; tab-size: 2; outline: none; caret-color: #C5D7B2; }
+/* The code block's dark field is the only chrome left on it: no bar, no
+   card, no title row sit above it any more (owner, 2026-12-22). `.code-bar`
+   (below, in the "Code blocks" section) is restyled to be part of this same
+   surface — same background, flush against its top edge — rather than a
+   separate light strip, so a code block reads as one dark thing, not a pale
+   control row stacked on a dark box. */
+[data-notes] .code-ed { margin: 0; padding: 14px 16px; min-height: 64px; border-radius: 0 0 8px 8px; background: var(--code-bg); color: var(--code-fg); font-family: var(--font-mono); font-size: 14px; line-height: 1.6; white-space: pre-wrap; tab-size: 2; outline: none; caret-color: var(--sap-200); }
 [data-notes] .code-ed code { font: inherit; color: inherit; background: none; padding: 0; }
 [data-notes] .gx { padding: 12px; }
 /* The graph used to pin its remove button inside its own card corner,
@@ -340,12 +346,44 @@ textarea::placeholder { color: #8A8372; }
    the handoff's design, so the same hljs token classes are mapped here onto
    the palette's light greens instead. Every colour below clears 4.5:1 on
    --code-bg, so a comment is still readable.                              */
-[data-notes] .code-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); margin: 0; padding: var(--sp-5) var(--sp-7) 0; }
-[data-notes] .blk[data-blk="code"] > .blk-body { padding: var(--sp-5) var(--sp-7) var(--sp-7); }
-[data-notes] .code-lang { height: 28px; padding: 0 26px 0 9px; border: 1px solid rgba(42,39,31,0.16); border-radius: 8px; background: var(--ink-0); color: var(--ink-600); font-family: var(--font-sans); font-size: 13px; font-weight: 600; cursor: pointer; appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink-400) 50%), linear-gradient(135deg, var(--ink-400) 50%, transparent 50%); background-position: right 12px center, right 7px center; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
-[data-notes] .code-lang:hover { border-color: var(--sap-400); }
-[data-notes] .code-lang:focus-visible { outline: 2px solid var(--brand-forest); outline-offset: 1px; }
-[data-notes] .code-copy { margin-left: auto; }
+/* The bar sits ON the dark field now, not above it in its own light strip:
+   same `--code-bg` as `.code-ed`, flush against its top edge (the two share
+   one rounded rectangle — `.code-bar` rounds the top corners, `.code-ed`
+   above rounds the bottom), so hovering between them never crosses a seam.
+   `.blk-body`'s own padding is zeroed for the code block only, because the
+   dark surface now supplies its own inset (`.code-bar`'s padding, `.code-ed`'s
+   own 14px/16px) — the old padding was what held the bar away from the field
+   as a separate strip. */
+[data-notes] .blk[data-blk="code"] > .blk-body { padding: 0; }
+[data-notes] .code-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); margin: 0; padding: var(--sp-3) var(--sp-5); border-radius: 8px 8px 0 0; background: var(--code-bg); color: var(--code-fg); }
+/* The language picker stays visible at rest: Notion's own code block keeps
+   its language name "at the top-left of the block itself" all the time and
+   hover-reveals only Copy/Wrap/Caption (notes-block-spec.md §4) — followed
+   here rather than hiding the language too, because a student reading a
+   note (not editing it) still benefits from seeing what language a snippet
+   is without having to hover first. */
+[data-notes] .code-lang { height: 26px; padding: 0 24px 0 8px; border: 1px solid color-mix(in srgb, var(--code-fg) 28%, transparent); border-radius: 7px; background-color: transparent; color: var(--code-fg); font-family: var(--font-sans); font-size: 13px; font-weight: 600; cursor: pointer; appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--code-fg) 50%), linear-gradient(135deg, var(--code-fg) 50%, transparent 50%); background-position: right 11px center, right 6.5px center; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+[data-notes] .code-lang:hover { border-color: color-mix(in srgb, var(--code-fg) 50%, transparent); background-color: color-mix(in srgb, var(--code-fg) 10%, transparent); }
+[data-notes] .code-lang:focus-visible { outline: 2px solid var(--sap-200); outline-offset: 1px; }
+/* Copy is hover-revealed, not a permanent fixture: Notion's own copy/wrap/
+   caption buttons only appear "Hover over your code block to reveal [them]
+   at the top right" (notes-block-spec.md §4) — the same hover-reveals-
+   control convention `.blk-handle` already follows for the remove button.
+   `:focus-visible` on the button itself, like `.blk-handle`'s, so a keyboard
+   user tabbing to Copy sees it appear rather than activating a control
+   nobody can see (WCAG 2.1 AA). */
+[data-notes] .code-copy {
+  margin-left: auto; opacity: 0;
+  background: color-mix(in srgb, var(--code-fg) 8%, transparent);
+  border-color: color-mix(in srgb, var(--code-fg) 26%, transparent);
+  color: var(--code-fg);
+  transition: opacity 140ms, background 120ms, border-color 120ms;
+}
+[data-notes] .blk:hover .code-copy,
+[data-notes] .blk:focus-within .code-copy,
+[data-notes] .code-copy:focus-visible { opacity: 1; }
+[data-notes] .code-copy:hover { background: color-mix(in srgb, var(--code-fg) 18%, transparent); border-color: color-mix(in srgb, var(--code-fg) 44%, transparent); }
+[data-notes] .code-copy:focus-visible { outline: 2px solid var(--sap-200); outline-offset: 2px; }
 
 /* highlight.js tokens on the dark block. Grouped exactly as highlight.js's
    own themes group them, so a grammar we have not thought about still lands

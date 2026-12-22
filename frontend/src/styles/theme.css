@@ -153,6 +153,8 @@
   --color-paper-100: var(--paper-100);
   --color-paper-200: var(--paper-200);
   --color-paper-300: var(--paper-300);
+  --color-code-bg: var(--code-bg);
+  --color-code-fg: var(--code-fg);
 
   --text-2xs: var(--fs-2xs);
   --text-xs: var(--fs-xs);

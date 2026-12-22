@@ -418,6 +418,17 @@
   --paper-100: #ECE9DE;
   --paper-200: #E8E5DA;
   --paper-300: #E3E0D5;
+
+  /* The Notes editor's code block: the one surface in that editor that is
+     dark by design, because a monospace field is content a running-text
+     page cannot carry (notes-block-spec.md §2). These were raw hex on
+     `.code-ed` before 2026-12-22; promoting them to tokens is what lets the
+     language picker and Copy button, now sitting ON that same field, derive
+     their border/hover colours from --code-fg with color-mix() instead of
+     introducing separate raw colours for a control that must stay AA on a
+     field this dark. */
+  --code-bg: #1F2419;
+  --code-fg: #E8EDE0;
 }
 
 /* Light-mode only per .impeccable.md. Dark-mode rules removed to
