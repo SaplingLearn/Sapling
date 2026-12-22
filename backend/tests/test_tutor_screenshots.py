@@ -581,7 +581,7 @@ class _Forgettable:
 
     def __init__(self, rows: dict):
         self.rows, self.deleted_objects, self.filters = copy.deepcopy(rows), [], []
-        #: one entry per PATCH: (the ids in its filter, its keyword options)
+        #: one entry per PATCH: (ids in its filter, the values written, its options)
         self.writes = []
 
     def __call__(self, name):
@@ -597,8 +597,11 @@ class _Forgettable:
             rows = [r for r in rows if r["id"] in ids]
         if (filters or {}).get("user_id"):
             rows = [r for r in rows if r["user_id"] == filters["user_id"][len("eq."):]]
-        if (filters or {}).get("used_at") == "is.null":
+        used = (filters or {}).get("used_at")
+        if used == "is.null":          # the orphan sweep: never carried
             rows = [r for r in rows if not r.get("used_at")]
+        elif used == "not.is.null":    # retention: carried by a turn
+            rows = [r for r in rows if r.get("used_at")]
         cut = (filters or {}).get("created_at", "")
         if cut.startswith("lt."):
             rows = [r for r in rows if r.get("created_at", "") < cut[len("lt."):]]
@@ -606,7 +609,7 @@ class _Forgettable:
 
     def update(self, values, filters=None, **kw):
         ids = (filters or {})["id"][len("in.("):-1].replace('"', "").split(",")
-        self.writes.append((ids, kw))
+        self.writes.append((ids, values, kw))
         for i in ids:
             if i in self.rows and values.get("deleted_at"):
                 self.rows[i]["deleted"] = True
@@ -790,12 +793,12 @@ def test_a_big_sweep_is_written_in_bounded_chunks(monkeypatch):
     assert tutor_screenshots.sweep_unused() == 250
     assert fake.live == []
     assert len(fake.deleted_objects) == 250
-    sizes = [len(ids) for ids, _kw in fake.writes]
+    sizes = [len(ids) for ids, _v, _kw in fake.writes]
     assert sizes == [100, 100, 50]
     assert max(sizes) <= tutor_screenshots._FORGET_BATCH
     # Nobody reads the updated rows back, and every one of them carries an
     # encrypted `note` that would come over the wire with it.
-    assert all(kw.get("prefer_return_minimal") for _ids, kw in fake.writes)
+    assert all(kw.get("prefer_return_minimal") for _ids, _v, kw in fake.writes)
 
 
 def test_a_chunk_that_fails_leaves_the_chunks_before_it_done(forgettable, monkeypatch):
@@ -903,3 +906,85 @@ def test_forgetting_all_of_a_student_with_none_touches_nothing(forgettable, monk
     )
     assert tutor_screenshots.forget_all("u_nobody") == 0
     assert forgettable.deleted_objects == [] and forgettable.writes == []
+
+
+# ── retention: the only thing that makes the store shrink ────────────────
+
+
+def test_retention_takes_sent_screenshots_past_the_window(forgettable):
+    """The mirror image of the orphan sweep: this one takes ONLY what a turn
+    carried, because an unsent upload is the other pass's business."""
+    assert tutor_screenshots.sweep_retired() == 1  # `sent`, dated 2020
+    assert forgettable.deleted_objects == ["u1/sent.webp"]
+    assert forgettable.live == ["fresh", "orphan", "theirs"]
+
+
+def test_retention_reads_the_opposite_filter_to_the_orphan_sweep(forgettable):
+    tutor_screenshots.sweep_retired()
+    scan = next(f for f in forgettable.filters if f.get("used_at") == "not.is.null")
+    assert scan["deleted_at"] == "is.null"
+    assert scan["created_at"].startswith("lt.")
+
+
+def test_retention_leaves_the_text_record_alone(forgettable):
+    """What the tutor remembers of a picture is its note, not its pixels.
+    The retention pass retires bytes; if it touched the record an old
+    session would lose its meaning and not just its thumbnail."""
+    tutor_screenshots.sweep_retired()
+    [(_ids, values, _kw)] = forgettable.writes
+    assert list(values) == ["deleted_at"]
+
+
+
+# ── the retention pass's gates ───────────────────────────────────
+
+
+def test_retention_is_off_by_default_and_does_nothing(monkeypatch):
+    """The window is a product decision. The machinery ships ready and
+    switched off, so turning it on is a flag, not a deploy."""
+    from services import tutor_screenshot_sweeper as sweeper
+
+    def never():
+        raise AssertionError("the retention sweep ran with its flag off")
+
+    monkeypatch.setattr(sweeper, "flag_on", lambda key, _u: False)
+    monkeypatch.setattr(sweeper.tutor_screenshots, "sweep_retired", never)
+    assert sweeper.run_retention_pass() == 0
+
+
+def test_retention_takes_its_own_lease_not_the_orphan_sweeps(monkeypatch):
+    """Separate leases, so one pass holding its lease never stops the other:
+    they reclaim different things and run on the same tick."""
+    from services import tutor_screenshot_sweeper as sweeper
+
+    taken = []
+
+    @contextlib.contextmanager
+    def lease(key, _secs):
+        taken.append(key)
+        yield True
+
+    monkeypatch.setattr(sweeper, "flag_on", lambda _k, _u: True)
+    monkeypatch.setattr(sweeper.pg_lease, "lease", lease)
+    monkeypatch.setattr(sweeper.tutor_screenshots, "sweep_retired", lambda: 2)
+    monkeypatch.setattr(sweeper.tutor_screenshots, "sweep_unused", lambda: 0)
+    assert sweeper.run_retention_pass() == 2
+    sweeper.run_pass()
+    assert taken == [sweeper.RETENTION_LEASE_KEY, sweeper.LEASE_KEY]
+    assert sweeper.RETENTION_LEASE_KEY != sweeper.LEASE_KEY
+
+
+def test_a_failed_retention_pass_never_raises_out_of_the_loop(monkeypatch):
+    from services import tutor_screenshot_sweeper as sweeper
+
+    @contextlib.contextmanager
+    def held(_key, _secs):
+        yield True
+
+    def boom():
+        raise RuntimeError("storage is down")
+
+    monkeypatch.setattr(sweeper, "flag_on", lambda _k, _u: True)
+    monkeypatch.setattr(sweeper.pg_lease, "lease", held)
+    monkeypatch.setattr(sweeper.tutor_screenshots, "sweep_retired", boom)
+    assert sweeper.run_retention_pass() == 0

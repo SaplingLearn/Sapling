@@ -328,6 +328,54 @@ as it did before. The two caps live in `frontend/src/lib/inputLimits.ts`
 and are pinned to the server's by
 `backend/tests/test_input_limits_frontend_twin.py`.
 
+## What the store holds, and what makes it shrink
+
+Every other forgetting path above is reactive: a student removes a picture,
+deletes a session, closes an account, or never sends an upload at all. None
+of them fire on their own. So the part of the store made of screenshots
+students **sent** only ever grows, for as long as the product is used, and
+nothing reported the number. "It is small" was true on the day this shipped
+and was not a property anyone was watching.
+
+**The number.** `GET /api/admin/analytics/screenshot-storage`, over the
+`tutor_screenshot_storage()` aggregate (migration
+`20261222183000_tutor_screenshot_storage.sql`). Aggregated in SQL rather
+than by scanning rows into Python, for the reason `db_scope_divergences()`
+exists: summing a column over a growing table is exactly what a capped scan
+gets wrong, and quietly.
+
+Read its two halves differently:
+
+* `unsent_bytes` is uploads no turn carried. The orphan sweep already takes
+  these hourly, so a large number here is a sweep falling behind — a bug,
+  not usage. (The sweep says so itself now: a pass that fills its batch logs
+  at warning.)
+* `sent_bytes` is real usage, and the honest growth curve.
+* `top_users` says which shape the curve has — one heavy holder, or everyone.
+
+**The reclaim.** `sweep_retired` forgets screenshots a turn carried once they
+are past `SENT_RETENTION_DAYS`, on the same hourly tick as the orphan sweep,
+with its own flag and its own lease so it can be turned on, watched and
+turned off without touching the other.
+
+It is **off by default**, and that is the point rather than an oversight:
+the window is a product decision, this is the machinery waiting for it, and
+the endpoint above is the number that says when.
+
+What makes it a cheaper trade than it first sounds is the convention at the
+top of this document. After its own turn a screenshot's bytes are a UI
+artifact and nothing more: the tutor's memory of the picture is the text
+record, which the pass leaves alone. So retiring the pixels costs the
+student a thumbnail in an old conversation. It does not change what that
+conversation means, or anything the tutor could say about it. And a
+transcript showing no picture is not a new state to support — it is what
+`message_screenshots` has always rendered for an id that is gone, which is
+what the composer's Remove produces.
+
+If it is ever switched on against a large table it wants an index first: the
+partial index the table carries is for `used_at IS NULL`, the opposite of
+what this reads.
+
 ## Budgets
 
 The upload is a model route: its own hourly abuse budget

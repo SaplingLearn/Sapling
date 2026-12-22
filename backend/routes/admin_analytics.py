@@ -43,6 +43,7 @@ from services.admin.analytics.models import (
     DbScopeWindow,
     ErrorEvent,
     ErrorsPage,
+    ScreenshotStorage,
     EventTypeCount,
     GroupBy,
     LLMCost,
@@ -406,3 +407,45 @@ def db_scope_report(
         top=[DbScopeGroup(**g) for g in admin_db_scope.ranked(groups, limit)],
         scan_cap=_DB_SCOPE_SCAN_CAP, process=scope_report.snapshot(limit),
     )
+
+
+#: The aggregate behind /screenshot-storage (migration
+#: 20261222183000_tutor_screenshot_storage.sql).
+SCREENSHOT_STORAGE_FN = "tutor_screenshot_storage"
+
+
+@router.get("/screenshot-storage", response_model=ScreenshotStorage)
+def screenshot_storage(
+    request: Request,
+    response: Response,
+    top: int = Query(10, ge=0, le=100),
+):
+    """What the tutor-screenshot bucket is holding, and who holds it.
+
+    The number nobody was watching. A screenshot a student SENT is part of a
+    transcript, so nothing deletes it until they delete the session or the
+    account — correct, and it means the store only grows. This is the curve,
+    early enough to act on rather than discover on an invoice.
+
+    Read the two halves differently. `unsent` is uploads no turn carried: the
+    orphan sweep already reclaims those hourly, so a large number there is a
+    sweep that is behind, not usage. `sent` is real usage, and the only
+    things that reduce it are a student deleting a session, the account
+    going, or the retention pass if it is ever turned on
+    (`services/tutor_screenshot_sweeper.py`).
+
+    Aggregated in SQL, not by scanning rows into Python, because summing a
+    column over a growing table is exactly what a capped scan reports wrong.
+    503 when the database cannot answer: never a made-up zero, which here
+    would read as "nothing is stored".
+    """
+    require_admin(request)
+    response.headers["Cache-Control"] = "private"
+    try:
+        payload = rpc(SCREENSHOT_STORAGE_FN, {"p_top": top})
+        if isinstance(payload, list):
+            payload = payload[0] if payload else None
+        return ScreenshotStorage.model_validate(payload)
+    except Exception as exc:
+        logger.warning("screenshot storage unavailable: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Screenshot storage signal unavailable") from exc

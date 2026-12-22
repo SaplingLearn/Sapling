@@ -192,3 +192,32 @@ class DbScopeReport(BaseModel):
     #: when the window held more, and then `top` covers only the newest.
     scan_cap: int
     process: dict
+
+
+class ScreenshotHolder(BaseModel):
+    """One student's share of the tutor-screenshot bucket."""
+
+    user_id: str
+    rows: int
+    bytes: int
+
+
+class ScreenshotStorage(BaseModel):
+    """What the tutor-screenshot bucket holds (`tutor_screenshot_storage()`).
+
+    `unsent` is the orphan sweep's backlog: already reclaimable, and a number
+    that should stay small. `sent` is the part that only grows, because a
+    screenshot a student sent is transcript and nothing takes it until they
+    delete the session or the account. The two are separate for that reason:
+    one of them is a bug when it is large and the other is just usage.
+    """
+
+    live_rows: int
+    live_bytes: int
+    unsent_rows: int
+    unsent_bytes: int
+    sent_rows: int
+    sent_bytes: int
+    oldest: str | None = None
+    newest: str | None = None
+    top_users: list[ScreenshotHolder] = []

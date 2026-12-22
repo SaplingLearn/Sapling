@@ -50,6 +50,17 @@ PASS_INTERVAL_SECONDS = 60 * 60
 LEASE_KEY = "tutor_screenshots:orphan_sweep"
 LEASE_SECONDS = 10 * 60
 
+#: The retention pass, on the same hourly tick and its own flag — OFF by
+#: default. It is the only thing that makes the store SHRINK on its own:
+#: a screenshot a student sent is transcript, so otherwise the only
+#: reductions are a deleted session and a closed account, and
+#: `sent_bytes` only ever climbs. Off rather than on because
+#: `SENT_RETENTION_DAYS` is a product decision; this is the machinery
+#: waiting for it, and `/api/admin/analytics/screenshot-storage` is the
+#: number that says when.
+RETENTION_FLAG_KEY = "screenshot_retention"
+RETENTION_LEASE_KEY = "tutor_screenshots:retention_sweep"
+
 _task: asyncio.Task | None = None
 _stop: threading.Event | None = None
 
@@ -100,6 +111,52 @@ def run_pass(stop: threading.Event | None = None) -> int:
     return forgotten
 
 
+def run_retention_pass(stop: threading.Event | None = None) -> int:
+    """One pass of the retention sweep: forget up to `SWEEP_BATCH`
+    screenshots a turn carried that are older than
+    `tutor_screenshots.SENT_RETENTION_DAYS`. Returns how many.
+
+    Its own flag and its own lease, so it can be turned on, watched and
+    turned off again without touching the orphan sweep — they reclaim
+    different things and only one of them is reversible by the student
+    (an orphan was never in a transcript; this was).
+
+    What it costs the student is a thumbnail in an old conversation. The
+    tutor's memory of the picture is its text record, which this leaves
+    alone, so nothing the tutor can say about that session changes.
+
+    A no-op while the flag is off, which is the default. Never raises.
+    """
+    if stop is not None and stop.is_set():
+        return 0
+    try:
+        if not flag_on(RETENTION_FLAG_KEY, None):
+            return 0
+    except Exception:  # noqa: BLE001 — never raises; the pass is skipped
+        logger.warning(
+            "[screenshot-retention] could not read the %s flag; pass skipped",
+            RETENTION_FLAG_KEY,
+        )
+        return 0
+    try:
+        with pg_lease.lease(RETENTION_LEASE_KEY, LEASE_SECONDS) as held:
+            if not held:
+                logger.info("[screenshot-retention] another replica is sweeping; skipped")
+                return 0
+            forgotten = tutor_screenshots.sweep_retired()
+    except Exception:  # noqa: BLE001 — retried on the next pass
+        logger.warning(
+            "[screenshot-retention] pass stopped; retried on the next one", exc_info=True,
+        )
+        return 0
+    if forgotten:
+        logger.info(
+            "[screenshot-retention] retired %d screenshot(s) past %d days",
+            forgotten, tutor_screenshots.SENT_RETENTION_DAYS,
+        )
+    return forgotten
+
+
 async def _loop(stop: threading.Event) -> None:
     delay = FIRST_PASS_DELAY_SECONDS
     while True:
@@ -109,6 +166,10 @@ async def _loop(stop: threading.Event) -> None:
             await asyncio.to_thread(run_pass, stop)
         except Exception:
             logger.exception("[screenshot-sweep] pass raised; the loop continues")
+        try:
+            await asyncio.to_thread(run_retention_pass, stop)
+        except Exception:
+            logger.exception("[screenshot-retention] pass raised; the loop continues")
 
 
 def start_screenshot_sweeper() -> None:

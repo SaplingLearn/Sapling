@@ -716,6 +716,62 @@ def unused_screenshots(limit: int = SWEEP_BATCH) -> list[tuple[str, str]]:
     return [(r["id"], r.get("storage_path") or "") for r in rows if r.get("id")]
 
 
+#: How long a screenshot a student SENT is kept, for the retention pass.
+#: A year, and the pass is OFF by default (`screenshot_retention`): the
+#: window is a product decision and this is the machinery for it, not the
+#: decision. Turn it on when `/api/admin/analytics/screenshot-storage` says
+#: the curve needs it.
+SENT_RETENTION_DAYS = 365
+
+
+def retired_screenshots(limit: int = SWEEP_BATCH) -> list[tuple[str, str]]:
+    """`(id, storage_path)` for screenshots a turn DID carry, older than
+    `SENT_RETENTION_DAYS` — oldest first.
+
+    What makes this cheaper than it sounds: after its own turn, a
+    screenshot's bytes are a UI artifact and nothing more. The tutor's
+    memory of the picture is the text `note`, which is what every later turn
+    reads and which this does NOT touch. So retiring the pixels costs the
+    student a thumbnail in an old transcript; it does not change what the
+    conversation means or what the tutor can say about it.
+
+    And a transcript missing its pictures is already a supported state, not
+    a new one: `message_screenshots` reads a deleted id as no screenshot,
+    which is what the composer's Remove has always produced.
+
+    Unindexed on purpose-for-now: the partial index the table carries is for
+    `used_at IS NULL`, the opposite of this. One pass an hour over a
+    `created_at` range is a scan the admin endpoint's own aggregate already
+    does; if this is ever switched on for a large table it wants an index of
+    its own first.
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(days=SENT_RETENTION_DAYS)
+    rows = table("tutor_screenshots").select(
+        "id,storage_path",
+        filters={
+            "used_at": "not.is.null",
+            "deleted_at": "is.null",
+            "created_at": f"lt.{cutoff.isoformat()}",
+        },
+        order="created_at.asc",
+        limit=limit,
+    ) or []
+    return [(r["id"], r.get("storage_path") or "") for r in rows if r.get("id")]
+
+
+@runs_as_service
+def sweep_retired(limit: int = SWEEP_BATCH) -> int:
+    """One pass of the retention sweep: forget up to `limit` screenshots
+    older than `SENT_RETENTION_DAYS` that a turn carried. Returns how many
+    rows were marked deleted.
+
+    The only thing that makes the store shrink on its own. Without it the
+    only reductions are a student deleting a session and an account going,
+    so `sent_bytes` is monotonic for as long as the product is used.
+    """
+    return _forget(retired_screenshots(limit))
+
+
 @runs_as_service
 def sweep_unused(limit: int = SWEEP_BATCH) -> int:
     """One pass of the orphan sweep: forget up to `limit` uploads no turn ever

@@ -255,6 +255,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/tutor_screenshots.py", "sweep_unused", "runs_as_service"):
         "the orphan sweep runs for no student at all: it reads every uploader's rows that no "
         "turn ever carried, so there is no user scope it could run under",
+    ("services/tutor_screenshots.py", "sweep_retired", "runs_as_service"):
+        "the retention sweep runs for no student at all, like the orphan sweep beside it: "
+        "it reads every uploader's rows past the retention window, so there is no user "
+        "scope it could run under",
     ("services/tutor_screenshots.py", "forget_all", "runs_as_service"):
         "the admin screenshot lever acts ON a student rather than as one: an operator with no "
         "session of the target's cannot read their rows under their scope, and the route "

@@ -294,6 +294,19 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "Hourly job: delete the tutor screenshots a student uploaded in the "
             "composer and never sent. Global: per-user rules and rollouts do not "
             "apply.", False),
+    FlagDef(
+        "screenshot_retention",
+        ("off", "on"),
+        "Hourly job: delete the tutor screenshots a student SENT once they are past "
+        "SENT_RETENTION_DAYS. The only thing that makes the store shrink on its own "
+        "— a sent screenshot is transcript, so nothing else takes it until the "
+        "student deletes the session. OFF by default: the window is a product "
+        "decision, and /api/admin/analytics/screenshot-storage is the number that "
+        "says when. The student loses a thumbnail in an old conversation, never the "
+        "tutor's memory of it (that is the text record, which this leaves). Global: "
+        "per-user rules and rollouts do not apply.",
+        False,
+    ),
     FlagDef("credential_sweep", ("off", "on"),
             "Daily job: remove (and revoke at Google) the credentials a deleted "
             "account still holds after its delete could not remove them. "
