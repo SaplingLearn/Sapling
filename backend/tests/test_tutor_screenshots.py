@@ -10,9 +10,11 @@ The two halves of the convention, each tested on its own:
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import io
 import random
+from datetime import datetime, timezone
 
 import pytest
 from fastapi import HTTPException
@@ -565,3 +567,201 @@ def test_normalising_an_upload_does_not_block_the_event_loop(monkeypatch):
 
     # inline, the loop never gets a slice and this is 0
     assert _sync(run()) > 1
+
+
+# ── forgetting one: the composer's Remove, and the orphan sweep ─────────────
+#
+# The upload is eager, so an upload is not evidence a message was sent. Both
+# paths end the same way: the bytes go, and the row reads as gone.
+
+
+class _Forgettable:
+    """`tutor_screenshots` reads AND writes, for the two forgetting paths."""
+
+    def __init__(self, rows: dict):
+        self.rows, self.deleted_objects, self.filters = copy.deepcopy(rows), [], []
+
+    def __call__(self, name):
+        assert name == "tutor_screenshots"
+        return self
+
+    def select(self, columns, filters=None, **_kw):
+        self.filters.append(filters or {})
+        cols = columns.split(",")
+        rows = [r for r in self.rows.values() if not r.get("deleted")]
+        if "id" in (filters or {}):
+            ids = filters["id"][len("in.("):-1].replace('"', "").split(",")
+            rows = [r for r in rows if r["id"] in ids]
+        if (filters or {}).get("user_id"):
+            rows = [r for r in rows if r["user_id"] == filters["user_id"][len("eq."):]]
+        if (filters or {}).get("used_at") == "is.null":
+            rows = [r for r in rows if not r.get("used_at")]
+        cut = (filters or {}).get("created_at", "")
+        if cut.startswith("lt."):
+            rows = [r for r in rows if r.get("created_at", "") < cut[len("lt."):]]
+        return [{c: r.get(c) for c in cols} for r in rows]
+
+    def update(self, values, filters=None, **_kw):
+        ids = (filters or {})["id"][len("in.("):-1].replace('"', "").split(",")
+        for i in ids:
+            if i in self.rows and values.get("deleted_at"):
+                self.rows[i]["deleted"] = True
+
+    @property
+    def live(self):
+        return sorted(i for i, r in self.rows.items() if not r.get("deleted"))
+
+
+@pytest.fixture
+def forgettable(monkeypatch):
+    old = datetime(2020, 1, 1, tzinfo=timezone.utc).isoformat()
+    now = datetime.now(timezone.utc).isoformat()
+    fake = _Forgettable({
+        # u1's, never sent, old enough for the sweep
+        "orphan": {"id": "orphan", "user_id": "u1", "storage_path": "u1/orphan.webp",
+                   "created_at": old},
+        # u1's, never sent, uploaded a moment ago: the composer may still hold it
+        "fresh": {"id": "fresh", "user_id": "u1", "storage_path": "u1/fresh.webp",
+                  "created_at": now},
+        # u1's, carried by a turn: part of a transcript, never the sweep's
+        "sent": {"id": "sent", "user_id": "u1", "storage_path": "u1/sent.webp",
+                 "created_at": old, "used_at": old},
+        # a classmate's orphan: swept as readily, but never deletable by u1
+        "theirs": {"id": "theirs", "user_id": "u2", "storage_path": "u2/x.webp",
+                   "created_at": old},
+    })
+    monkeypatch.setattr(tutor_screenshots, "table", fake)
+    monkeypatch.setattr(tutor_screenshots, "decrypt_if_present", lambda v, bind=None: v)
+    monkeypatch.setattr(
+        tutor_screenshots.storage_service, "delete_objects",
+        lambda _bucket, paths: fake.deleted_objects.extend(paths),
+    )
+    return fake
+
+
+def test_remove_forgets_the_bytes_and_the_row(forgettable):
+    tutor_screenshots.delete("u1", "fresh")
+    assert forgettable.deleted_objects == ["u1/fresh.webp"]
+    assert "fresh" not in forgettable.live
+
+
+def test_remove_cannot_reach_a_classmates_screenshot(forgettable):
+    with pytest.raises(HTTPException) as exc:
+        tutor_screenshots.delete("u1", "theirs")
+    assert exc.value.status_code == 404
+    assert exc.value.detail == tutor_screenshots.NOT_FOUND
+    assert forgettable.deleted_objects == []
+    assert "theirs" in forgettable.live
+
+
+def test_removing_one_twice_is_a_404_not_a_second_delete(forgettable):
+    tutor_screenshots.delete("u1", "fresh")
+    forgettable.deleted_objects.clear()
+    with pytest.raises(HTTPException) as exc:
+        tutor_screenshots.delete("u1", "fresh")
+    # the same answer as a screenshot that never existed: a student cannot
+    # learn from this route whether an id is real
+    assert exc.value.status_code == 404
+    assert forgettable.deleted_objects == []
+
+
+def test_the_sweep_takes_only_uploads_no_turn_carried(forgettable):
+    forgotten = tutor_screenshots.sweep_unused()
+    assert forgotten == 2  # orphan + theirs; both are past the grace
+    assert sorted(forgettable.deleted_objects) == ["u1/orphan.webp", "u2/x.webp"]
+    # a sent screenshot is part of a transcript, and a fresh one may still be
+    # sitting in a composer the student is typing in
+    assert forgettable.live == ["fresh", "sent"]
+
+
+def test_the_sweep_deletes_the_object_before_the_row(forgettable, monkeypatch):
+    """A row marked deleted whose object survived is a leak nothing can find
+    again: the sweep only ever looks at LIVE rows."""
+    def boom(_bucket, _paths):
+        raise RuntimeError("storage is down")
+
+    monkeypatch.setattr(tutor_screenshots.storage_service, "delete_objects", boom)
+    with pytest.raises(RuntimeError):
+        tutor_screenshots.sweep_unused()
+    assert "orphan" in forgettable.live  # still claimable by the next pass
+
+
+def test_the_sweep_reads_the_partial_index_it_was_given(forgettable):
+    tutor_screenshots.sweep_unused()
+    scan = next(f for f in forgettable.filters if "used_at" in f)
+    assert scan["used_at"] == "is.null"
+    assert scan["deleted_at"] == "is.null"
+    assert scan["created_at"].startswith("lt.")
+
+
+def test_nothing_to_sweep_touches_no_storage(forgettable):
+    tutor_screenshots.sweep_unused()
+    forgettable.deleted_objects.clear()
+    assert tutor_screenshots.sweep_unused() == 0
+    assert forgettable.deleted_objects == []
+
+
+# ── the sweeper's own gates ─────────────────────────────────────────────────
+
+
+def test_the_sweep_is_a_no_op_while_its_flag_is_off(monkeypatch):
+    from services import tutor_screenshot_sweeper as sweeper
+
+    def never():
+        raise AssertionError("the sweep ran with its flag off")
+
+    monkeypatch.setattr(sweeper, "flag_on", lambda key, _u: False)
+    monkeypatch.setattr(sweeper.tutor_screenshots, "sweep_unused", never)
+    assert sweeper.run_pass() == 0
+
+
+def test_an_unreadable_flag_skips_the_pass_rather_than_sweeping(monkeypatch):
+    from services import tutor_screenshot_sweeper as sweeper
+
+    def unreadable(_key, _u):
+        raise RuntimeError("the flag store is down")
+
+    def never():
+        raise AssertionError("the sweep ran without knowing its flag")
+
+    monkeypatch.setattr(sweeper, "flag_on", unreadable)
+    monkeypatch.setattr(sweeper.tutor_screenshots, "sweep_unused", never)
+    assert sweeper.run_pass() == 0
+
+
+def test_only_one_replica_sweeps_at_a_time(monkeypatch):
+    from services import tutor_screenshot_sweeper as sweeper
+
+    @contextlib.contextmanager
+    def held_elsewhere(_key, _secs):
+        yield False
+
+    def never():
+        raise AssertionError("two replicas swept at once")
+
+    monkeypatch.setattr(sweeper, "flag_on", lambda _k, _u: True)
+    monkeypatch.setattr(sweeper.pg_lease, "lease", held_elsewhere)
+    monkeypatch.setattr(sweeper.tutor_screenshots, "sweep_unused", never)
+    assert sweeper.run_pass() == 0
+
+
+def test_a_failed_pass_never_raises_out_of_the_loop(monkeypatch):
+    from services import tutor_screenshot_sweeper as sweeper
+
+    @contextlib.contextmanager
+    def held(_key, _secs):
+        yield True
+
+    def boom():
+        raise RuntimeError("storage is down")
+
+    monkeypatch.setattr(sweeper, "flag_on", lambda _k, _u: True)
+    monkeypatch.setattr(sweeper.pg_lease, "lease", held)
+    monkeypatch.setattr(sweeper.tutor_screenshots, "sweep_unused", boom)
+    assert sweeper.run_pass() == 0
+
+
+def test_the_sweeper_never_runs_under_pytest():
+    from services import tutor_screenshot_sweeper as sweeper
+
+    assert sweeper.sweeper_enabled() is False

@@ -284,6 +284,16 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # start of every sweep. Seeded "on" by
     # 20261115005314_credential_sweep_flag.sql; switching it off (or
     # SAPLING_FLAG_CREDENTIAL_SWEEP=off) is the kill switch. Server-only.
+    # The tutor screenshots' orphan sweep (services/tutor_screenshot_sweeper.py),
+    # resolved globally at the start of every pass. Seeded "on" by
+    # 20261222050703_screenshot_sweep_flag.sql; switching it off (or SAPLING_FLAG_SCREENSHOT_SWEEP=off)
+    # is the kill switch. It deletes bucket objects every pass, which is why it
+    # has a switch at all; what it can reach is only uploads no turn ever
+    # carried. Server-only.
+    FlagDef("screenshot_sweep", ("off", "on"),
+            "Hourly job: delete the tutor screenshots a student uploaded in the "
+            "composer and never sent. Global: per-user rules and rollouts do not "
+            "apply.", False),
     FlagDef("credential_sweep", ("off", "on"),
             "Daily job: remove (and revoke at Google) the credentials a deleted "
             "account still holds after its delete could not remove them. "

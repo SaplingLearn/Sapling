@@ -174,6 +174,7 @@ _PUBLIC = {
     "probe_exam_done": "probe",
     "probe_next": "probe",
     "rating": "reports",
+    "delete_screenshot": "images",
     "read_screenshot": "images",
     "report_item": "reports",
     "review_answer": "reviews",

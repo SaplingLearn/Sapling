@@ -436,6 +436,18 @@ export const uploadScreenshot = async (
   return res.json();
 };
 
+/** Forget one screenshot — the composer's Remove, and the only way a student
+ *  takes a picture back. Without it Remove was local only: the thumbnail left
+ *  the composer and the bytes stayed until the orphan sweep came for them.
+ *
+ *  Best effort by design: the caller has already dropped the thumbnail, and a
+ *  failure here leaves an upload the sweep will take. Never surfaced. */
+export const deleteScreenshot = (userId: string, imageId: string): Promise<void> =>
+  fetchJSON<void>(
+    `/api/learn/loop/screenshot/${encodeURIComponent(imageId)}?user_id=${encodeURIComponent(userId)}`,
+    { method: 'DELETE' },
+  ).catch(() => undefined);
+
 /** The attempt box's ONLY submit path (spec §13 A16): an explicit answer, never a chat message. */
 export const streamLoopCheckAnswer = (
   sessionId: string, userId: string, questionHash: string, a: LoopCheckAnswer, handlers: StreamChatHandlers = {},

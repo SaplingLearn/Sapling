@@ -45,6 +45,11 @@ The functions, in the order a turn meets them:
   for the history (`services/tutor/messages.py::_history_from_rows`).
 - `message_screenshots`: the screenshots a stored user message carried, for a
   session's transcript read (`messages.image_ids`, ids only, plaintext).
+- `delete` / `sweep_unused`: the two ways a screenshot is forgotten. The
+  upload is eager, so an upload is not evidence a message was sent: the
+  composer's Remove calls the first, and the hourly sweep
+  (`services/tutor_screenshot_sweeper.py`) calls the second on uploads no turn
+  ever carried. Both delete the bytes and leave the row reading as gone.
 
 Everything a student uploads is untrusted content twice over — the image, and
 the record a model wrote from it — so both reach the tutor inside
@@ -58,7 +63,7 @@ import logging
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from math import ceil
 
 from fastapi import HTTPException
@@ -538,6 +543,98 @@ def one_screenshot(user_id: str, image_id: str) -> Screenshot:
     if not found:
         raise HTTPException(status_code=404, detail=NOT_FOUND)
     return _row_to_screenshot(found[0])
+
+
+# ── Forgetting one: the composer's Remove, and the orphan sweep ─────────────
+#
+# The upload is EAGER — the composer uploads while the student is still
+# typing, so the record's cost lands off the turn they wait on — which means
+# an upload is not evidence that a message was ever sent. A student who pastes
+# an image and then removes the thumbnail, or never sends the message at all,
+# leaves a row and an object behind. Both paths below end the same way: the
+# bytes go, and the row reads as gone.
+
+#: How long an upload no turn has carried is kept before the sweep takes it.
+#: Generous on purpose: `used_at` is stamped when a turn carries the image, so
+#: anything shorter could take a picture out of a composer a student has been
+#: typing in. A day is far past any session.
+UNUSED_GRACE_HOURS = 24
+
+#: Most screenshots one sweep pass forgets. A pass runs hourly, so this is a
+#: ceiling on one pass's work, not on what is eventually swept.
+SWEEP_BATCH = 500
+
+
+def _forget(shots: Sequence[tuple[str, str]]) -> int:
+    """Delete the bucket objects of `(id, storage_path)` and mark their rows
+    deleted. Returns how many rows were marked.
+
+    The OBJECT goes first. A row marked deleted whose object survived is a
+    leak nothing can find again — the sweep only looks at live rows — while an
+    object deleted before its row is a row that reads as gone, which is what
+    it is about to be. A storage failure therefore leaves the row live and the
+    next pass retries it.
+    """
+    if not shots:
+        return 0
+    ids = [i for i, _p in shots]
+    paths = [p for _i, p in shots if p]
+    if paths:
+        storage_service.delete_objects(storage_service.TUTOR_SCREENSHOT_BUCKET, paths)
+    with service_scope():
+        table("tutor_screenshots").update(
+            {"deleted_at": datetime.now(timezone.utc).isoformat()},
+            filters={
+                "id": f"in.({','.join(pg_quote_value(i) for i in ids)})",
+                "deleted_at": "is.null",
+            },
+        )
+    return len(ids)
+
+
+def delete(user_id: str, image_id: str) -> None:
+    """Forget one of the student's own live screenshots — the composer's
+    Remove. A 404 (`NOT_FOUND`) for a classmate's, an already-removed one and
+    one that never existed, which `one_screenshot` cannot tell apart either.
+
+    The row is marked deleted rather than dropped: a message that already
+    named this id reads it as no screenshot (`message_screenshots`), which is
+    what a removed picture should look like, and nothing in the loop has to
+    learn about a missing row.
+    """
+    shot = one_screenshot(user_id, image_id)
+    _forget([(shot.id, shot.storage_path)])
+
+
+def unused_screenshots(limit: int = SWEEP_BATCH) -> list[tuple[str, str]]:
+    """`(id, storage_path)` for uploads no turn ever carried and that are
+    past `UNUSED_GRACE_HOURS` — oldest first, so a backlog drains in order.
+
+    The read is the partial index the table was created with
+    (`tutor_screenshots_unused_idx`: `used_at IS NULL AND deleted_at IS NULL`).
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=UNUSED_GRACE_HOURS)
+    rows = table("tutor_screenshots").select(
+        "id,storage_path",
+        filters={
+            "used_at": "is.null",
+            "deleted_at": "is.null",
+            "created_at": f"lt.{cutoff.isoformat()}",
+        },
+        order="created_at.asc",
+        limit=limit,
+    ) or []
+    return [(r["id"], r.get("storage_path") or "") for r in rows if r.get("id")]
+
+
+@runs_as_service
+def sweep_unused(limit: int = SWEEP_BATCH) -> int:
+    """One pass of the orphan sweep: forget up to `limit` uploads no turn ever
+    carried. Returns how many rows were marked deleted. Raises on a database
+    or storage failure — the caller logs it and the next pass retries, and a
+    pass that half-finished has simply forgotten fewer than it could.
+    """
+    return _forget(unused_screenshots(limit))
 
 
 def stored_paths(user_id: str) -> list[str]:

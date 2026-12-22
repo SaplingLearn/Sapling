@@ -177,6 +177,45 @@ copied transcript keeps its text and shows no pictures. The wipe deletes the
 objects before the rows (`account_wipe._delete_screenshot_files`), because
 those rows are study data and go, unlike the avatar the wipe keeps.
 
+## Forgetting one
+
+The upload is eager, which buys the student a thumbnail at once and keeps the
+record's model call off the turn they are waiting on. The price is that **an
+upload is not evidence a message was sent**: a student who pastes an image and
+then removes the thumbnail, or never sends the message at all, has already
+stored a row and an object. Two paths take those back, and they end the same
+way — the bytes go, and the row reads as gone (`deleted_at`, which every read
+already filters on, so a message that named the id reads it as no screenshot).
+
+**Remove, at once.** The composer's Remove calls
+`DELETE /api/learn/loop/screenshot/{id}`, which forgets one of the caller's own
+live screenshots. A 404 for a classmate's, for one already removed and for one
+that never existed, the same answer and for the same reason as the read's. The
+client fires it and does not wait: the thumbnail leaves either way, and an
+upload whose delete failed is one the sweep takes.
+
+**The sweep, hourly.** `services/tutor_screenshot_sweeper.py` forgets uploads
+**no turn ever carried**. `used_at` is what tells them apart — a turn stamps it
+on every screenshot it sends (`mark_used`) — so a row still NULL after
+`UNUSED_GRACE_HOURS` (24, generous because a composer can sit open) was never
+sent. The read is the partial index the table was created with
+(`tutor_screenshots_unused_idx`).
+
+The object is deleted **before** the row is marked, deliberately: a row marked
+deleted whose object survived is a leak nothing can find again, since the sweep
+only ever looks at live rows, while an object deleted first leaves a row that
+reads as gone, which is what it was about to be. A storage failure therefore
+leaves the row live for the next pass.
+
+One pass an hour per process, behind the `screenshot_sweep` flag (read at the
+start of every pass, so switching it off stops the next one without a deploy;
+`SAPLING_FLAG_SCREENSHOT_SWEEP=off` is the kill switch) and one replica at a
+time (a `pg_lease` lease). It is never started under pytest or outside real
+model mode, and a pass never raises.
+
+What it can reach is bounded on purpose. A screenshot a student actually sent
+is part of a transcript and is deleted by the account wipe, never by this.
+
 ## Budgets
 
 The upload is a model route: its own hourly abuse budget

@@ -19,7 +19,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { ATTACHED_SCREENSHOTS_MAX } from "@/lib/inputLimits";
-import { uploadScreenshot } from "@/lib/api/loop";
+import { deleteScreenshot, uploadScreenshot } from "@/lib/api/loop";
 import { ImageLightbox, LIGHTBOX_TRIGGER, useLightbox } from "../ui/ImageLightbox";
 import { Icon } from "../Icon";
 
@@ -77,11 +77,22 @@ export function useScreenshots(userId: string) {
     });
   }, [userId]);
 
+  // Removing a thumbnail also forgets the upload behind it. The upload is
+  // eager, so by the time a student changes their mind the bytes are already
+  // stored: a local-only Remove left them there until the orphan sweep. The
+  // request is fire-and-forget — the thumbnail goes either way, and an upload
+  // whose delete failed is one the sweep takes.
   const remove = useCallback((key: string) => setShots((cur) => {
-    cur.filter((s) => s.key === key).forEach((s) => URL.revokeObjectURL(s.preview));
+    cur.filter((s) => s.key === key).forEach((s) => {
+      URL.revokeObjectURL(s.preview);
+      if (s.id && userId) void deleteScreenshot(userId, s.id);
+    });
     return cur.filter((s) => s.key !== key);
-  }), []);
+  }), [userId]);
 
+  // `clear` is the SEND path, not a removal: the message carries these ids,
+  // so the uploads must stay. (A composer abandoned without sending is the
+  // sweep's business — the ids are gone from the page by then.)
   const clear = useCallback(() => setShots((cur) => {
     cur.forEach((s) => URL.revokeObjectURL(s.preview));
     return [];

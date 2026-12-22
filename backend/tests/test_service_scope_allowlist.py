@@ -249,6 +249,12 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/tutor_screenshots.py", "mark_used", "service_scope"):
         "stamps used_at on the caller's own screenshots, which the turn just read as theirs; "
         "tutor_screenshots is service-only",
+    ("services/tutor_screenshots.py", "_forget", "service_scope"):
+        "marks deleted_at on rows the caller already proved are theirs (the composer's Remove, "
+        "through one_screenshot) or that the sweep owns; tutor_screenshots is service-only",
+    ("services/tutor_screenshots.py", "sweep_unused", "runs_as_service"):
+        "the orphan sweep runs for no student at all: it reads every uploader's rows that no "
+        "turn ever carried, so there is no user scope it could run under",
     ("services/plans/store.py", "set_session_started", "service_scope"):
         "sessions.plan_id is server-only; the tutor session was just opened for the plan's owner",
     ("services/plans/store.py", "release_session_start", "service_scope"):

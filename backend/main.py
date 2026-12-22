@@ -107,6 +107,10 @@ from services.check_item_service import shutdown_draft_pool
 from services.index_sweeper import start_sweeper, stop_sweeper
 from services.spend_alerts import start_spend_alerts, stop_spend_alerts
 from services.account_purge_sweeper import start_purge_sweeper, stop_purge_sweeper
+from services.tutor_screenshot_sweeper import (
+    start_screenshot_sweeper,
+    stop_screenshot_sweeper,
+)
 from services.local_seed_watcher import (
     start_watcher as start_local_seed_watcher,
     stop_watcher as stop_local_seed_watcher,
@@ -300,6 +304,12 @@ async def _start(stack: AsyncExitStack) -> None:
     # Not started under pytest or outside real model mode.
     start_purge_sweeper()
     stack.push_async_callback(stop_purge_sweeper)
+    # The composer's eager upload leaves a row and an object behind whenever a
+    # student pastes a screenshot and does not send it; this forgets those
+    # (services/tutor_screenshot_sweeper.py). Flag-gated and leased, like the
+    # sweeps above, and it can only reach uploads no turn ever carried.
+    start_screenshot_sweeper()
+    stack.push_async_callback(stop_screenshot_sweeper)
     # #715: on a developer's LOCAL stack only, copy the rich sample dataset
     # onto each Google account that signs in. Not started anywhere else.
     start_local_seed_watcher()

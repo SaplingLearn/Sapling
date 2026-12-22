@@ -45,6 +45,23 @@ async def upload_screenshot(user_id: str, file: UploadFile, request: Request) ->
     return {"id": shot.id, "width": shot.width, "height": shot.height}
 
 
+async def delete_screenshot(user_id: str, image_id: str, request: Request) -> dict:
+    """Forget one of the student's own screenshots — the composer's Remove.
+
+    Without this the Remove was local only: the thumbnail left the composer
+    and the row and its object stayed, which the orphan sweep would eventually
+    take but only `tutor_screenshots.UNUSED_GRACE_HOURS` later. A student who
+    removes a picture means it now.
+
+    A 404 for anyone else's and for one already gone, the same answer and for
+    the same reason as the read's. No model runs, so no budget; the gate's
+    rate limit is the bound.
+    """
+    await _agate(user_id, request)
+    await asyncio.to_thread(tutor_screenshots.delete, user_id, image_id)
+    return {"ok": True}
+
+
 async def read_screenshot(user_id: str, image_id: str, request: Request) -> Response:
     """One of the student's own screenshots, as its bytes.
 

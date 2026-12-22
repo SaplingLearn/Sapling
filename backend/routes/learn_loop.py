@@ -241,6 +241,14 @@ async def read_screenshot(request: Request, image_id: str, user_id: str = Query(
     return await loop_service.read_screenshot(user_id, image_id, request)
 
 
+# The composer's Remove. Runs no model, so it carries no budget; it deletes
+# only the caller's own screenshot, so it needs no more than the gate.
+@router.delete("/screenshot/{image_id}")
+@same_doc(loop_service.delete_screenshot)
+async def delete_screenshot(request: Request, image_id: str, user_id: str = Query(...)):
+    return await loop_service.delete_screenshot(user_id, image_id, request)
+
+
 # crisis support: a crisis answer leaves the item posed and ungraded (no claim, no evidence)
 @router.post(
     "/check/answer",

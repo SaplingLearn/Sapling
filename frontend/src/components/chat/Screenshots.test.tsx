@@ -13,13 +13,16 @@ import { ATTACHED_SCREENSHOTS_MAX } from "@/lib/inputLimits";
 import { imageFilesOf } from "./Screenshots";
 
 const uploadScreenshot = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api/loop", () => ({ uploadScreenshot }));
+const deleteScreenshot = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api/loop", () => ({ uploadScreenshot, deleteScreenshot }));
 vi.mock("./MarkdownChat", () => ({ MarkdownChat: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 
 afterEach(cleanup);
 
 beforeEach(() => {
   uploadScreenshot.mockReset();
+  deleteScreenshot.mockReset();
+  deleteScreenshot.mockResolvedValue(undefined);
   let n = 0;
   uploadScreenshot.mockImplementation(async () => ({ id: `shot${++n}`, width: 800, height: 600 }));
   // jsdom has no object URLs
@@ -103,6 +106,8 @@ describe("sending", () => {
     fireEvent.click(screen.getByTestId("tutor-send"));
     expect(onSend).toHaveBeenCalledWith("what did I get wrong?", [], ["shot1"]);
     expect(screen.queryByTestId("tutor-screenshots")).toBeNull();
+    // sending is not removing: the message carries these ids, so the uploads stay
+    expect(deleteScreenshot).not.toHaveBeenCalled();
   });
 
   it("waits for an upload rather than sending a message without its picture", async () => {
@@ -158,6 +163,26 @@ describe("the cap", () => {
     fireEvent.click(screen.getByLabelText("Remove screenshot 1"));
     expect(screen.queryByTestId("tutor-screenshots")).toBeNull();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview");
+  });
+
+  it("forgets the upload behind the thumbnail it removes", async () => {
+    // The upload is eager, so by the time a student changes their mind the
+    // bytes are already stored: a local-only Remove left them there until the
+    // orphan sweep came for them a day later.
+    const { field } = panel();
+    paste(field, [png()]);
+    await screen.findByTestId("tutor-screenshot-shot1");
+    fireEvent.click(screen.getByLabelText("Remove screenshot 1"));
+    expect(deleteScreenshot).toHaveBeenCalledWith("u1", "shot1");
+  });
+
+  it("removes a thumbnail that never uploaded without calling the route", async () => {
+    uploadScreenshot.mockRejectedValueOnce(new Error("nope"));
+    const { field } = panel();
+    paste(field, [png()]);
+    await screen.findByText("Couldn't attach");
+    fireEvent.click(screen.getByLabelText("Remove screenshot 1"));
+    expect(deleteScreenshot).not.toHaveBeenCalled();
   });
 });
 
