@@ -16,8 +16,21 @@ import { NO_FORMATS, readFormats, type Formats } from "@/components/notes/toolba
 
 export interface NoteEditor {
   formats: Formats;
+  /** Whether the last selection inside the editor was a highlighted range
+   *  rather than a collapsed caret. Recomputed on every `selectionchange`,
+   *  same as `formats`, so the toolbar can follow it live. */
+  hasSelection: boolean;
   /** Run a command, restoring the selection the toolbar stole first. */
   exec: (cmd: string, value?: string) => void;
+  /**
+   * Apply a block style, but only to a highlighted selection. Picking a
+   * style with the caret merely resting in a line used to rewrite that
+   * whole line, which the owner does not want: nothing is highlighted,
+   * nothing should change (owner, 2026-12-22). It reads `lastRange`, the
+   * same saved range `exec` restores from, because a toolbar click can
+   * collapse or move the live selection before this runs.
+   */
+  formatBlock: (block: string) => void;
   /** Insert markup at the caret, replacing an empty paragraph if that is where we are. */
   insertHTML: (html: string) => void;
   insertCode: () => void;
@@ -44,6 +57,7 @@ export interface NoteEditorInput {
 export function useNoteEditor(input: NoteEditorInput): NoteEditor {
   const { editorRef, onChange, afterInsert, readOnly } = input;
   const [formats, setFormats] = React.useState<Formats>(NO_FORMATS);
+  const [hasSelection, setHasSelection] = React.useState(false);
   const lastRange = React.useRef<Range | null>(null);
   const changeRef = useLatest(onChange);
   const afterRef = useLatest(afterInsert);
@@ -54,6 +68,7 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
     if (!ed || !sel || !sel.rangeCount) return;
     if (!ed.contains(sel.anchorNode)) return;
     lastRange.current = sel.getRangeAt(0).cloneRange();
+    setHasSelection(!lastRange.current.collapsed);
     const next = readFormats();
     setFormats(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   }, [editorRef]);
@@ -84,6 +99,19 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
     changeRef.current();
     sync();
   }, [readOnly, restore, sync, changeRef]);
+
+  /**
+   * A style pick applies only when the saved range is a real selection, not
+   * a collapsed caret. `lastRange` is read rather than the live selection
+   * because the click that reaches this handler can already have moved or
+   * collapsed it, the same hazard `restore()` exists for elsewhere.
+   */
+  const formatBlock = React.useCallback((block: string) => {
+    if (readOnly) return;
+    const range = lastRange.current;
+    if (!range || range.collapsed) return;
+    exec("formatBlock", block);
+  }, [readOnly, exec]);
 
   const selectedText = React.useCallback(() => {
     const sel = window.getSelection();
@@ -160,7 +188,7 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
   }, [readOnly, exec]);
 
   return {
-    formats, exec, insertHTML, insertCode, applyLink, removeLink, restore, selectedText, sync,
-    lastRange,
+    formats, hasSelection, exec, formatBlock, insertHTML, insertCode, applyLink, removeLink,
+    restore, selectedText, sync, lastRange,
   };
 }

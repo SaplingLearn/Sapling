@@ -27,6 +27,10 @@ export type ToolbarMenu = "style" | "insert" | null;
 
 export interface NotesToolbarProps {
   formats: Formats;
+  /** Whether the current selection is a highlighted range. The style
+   *  control only acts on one of these (see `setBlockStyle`), so this is
+   *  also what the control renders inert against. */
+  hasSelection: boolean;
   /** Clov's panel is open, so the column — and the bar across it — is
    *  440px narrower. It changes the bar's metrics, never its contents. */
   clovOpen: boolean;
@@ -98,7 +102,7 @@ function useNarrowWindow(): boolean {
 
 export function NotesToolbar(props: NotesToolbarProps) {
   const {
-    formats, clovOpen, barRef, menu, onMenu, menuClosing,
+    formats, hasSelection, clovOpen, barRef, menu, onMenu, menuClosing,
     exec, insertHTML,
     insertCode, insertLink, insertEquation, insertBlock, insertGraph, setBlockStyle,
   } = props;
@@ -153,17 +157,28 @@ export function NotesToolbar(props: NotesToolbarProps) {
 
         <div className="relative">
           <button
-            className={cn("sapHoverWarmer", "flex items-center gap-2.5 pt-0 pr-2.5 pb-0 pl-3 [transition:min-width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms] border-0 rounded-[9px] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-medium cursor-pointer", menu === "style" ? "[background:#F0ECE3]" : "[background:transparent]")}
-            onMouseDown={e => { e.preventDefault(); onMenu(menu === "style" ? null : "style"); }}
+            className={cn("sapHoverWarmer", "flex items-center gap-2.5 pt-0 pr-2.5 pb-0 pl-3 [transition:min-width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms] border-0 rounded-[9px] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-medium", menu === "style" ? "[background:#F0ECE3]" : "[background:transparent]", hasSelection ? "text-ink-800 cursor-pointer" : "text-text-muted cursor-default")}
+            onMouseDown={e => {
+              e.preventDefault();
+              // A style only ever applies to a highlighted selection (see
+              // `setBlockStyle`/`formatBlock`), so with nothing highlighted
+              // there is nothing the menu could do: it stays closed rather
+              // than opening on a list of choices that would all no-op.
+              if (!hasSelection) return;
+              onMenu(menu === "style" ? null : "style");
+            }}
             aria-haspopup="listbox"
             aria-expanded={menu === "style"}
-            title="Text style"
+            aria-disabled={!hasSelection}
+            title={hasSelection ? "Text style" : "Select text to change its style"}
+            data-testid="notes-style-trigger"
             style={{ minWidth: m.styleMinWidth, height: m.button }}
           >
             {/* The style control always names the style it is on — it is the
                 one tool whose value you cannot read off the bar otherwise.
                 With Clov open it shortens ("Heading 1" → "H1") rather than
-                going mute.
+                going mute. That holds even while inert: a collapsed caret
+                still reports what line it is in, it just cannot change it.
                 It used to be `justify-between` across a FIXED width, so the
                 label stayed left and the chevron stayed right with whatever
                 was left over stretched between them — large for a short
@@ -176,7 +191,7 @@ export function NotesToolbar(props: NotesToolbarProps) {
             <span className="whitespace-nowrap">{styleLabel(style, narrow)}</span>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
               <path
-                d="M3 4.5L6 7.5 9 4.5" fill="none" stroke="#6F6857" strokeWidth="1.5"
+                d="M3 4.5L6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.5"
                 strokeLinecap="round" strokeLinejoin="round"
               />
             </svg>

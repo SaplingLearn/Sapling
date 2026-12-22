@@ -448,6 +448,7 @@ export function Notes({ documentId }: { documentId: string }) {
                 <div className="max-w-260 my-0 mx-auto flex justify-center">
                   <NotesToolbar
                     formats={editor.formats}
+                    hasSelection={editor.hasSelection}
                     clovOpen={clovOpen}
                     barRef={barRef}
                   menu={menus.toolbar}
@@ -465,7 +466,7 @@ export function Notes({ documentId }: { documentId: string }) {
                   }}
                   insertBlock={editor.insertHTML}
                   insertGraph={kind => editor.insertHTML(graphs.html(kind))}
-                  setBlockStyle={block => editor.exec("formatBlock", block)}
+                  setBlockStyle={editor.formatBlock}
                   />
                 </div>
               </div>

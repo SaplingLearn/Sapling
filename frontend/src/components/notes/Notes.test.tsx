@@ -247,6 +247,93 @@ describe("Notes: a table", () => {
   });
 });
 
+/**
+ * The style control reads the editor's own selection, not the click event:
+ * jsdom gives us a real Selection/Range, so a collapsed caret and a real
+ * highlighted range can both be built directly, exactly as a student's mouse
+ * or keyboard would leave them. `document.execCommand` does not exist in
+ * jsdom (CLAUDE.md), so these pin the DECISION whether formatBlock runs, not
+ * the markup it would produce in a real browser.
+ */
+/** jsdom defines no `execCommand` at all (CLAUDE.md), so there is nothing
+ *  for `vi.spyOn` to wrap until a stub is installed first. */
+function spyOnExecCommand() {
+  if (!("execCommand" in document)) {
+    (document as unknown as { execCommand: () => boolean }).execCommand = () => true;
+  }
+  return vi.spyOn(document, "execCommand").mockReturnValue(true);
+}
+
+function placeCaret(node: Node, start: number, end = start) {
+  const sel = window.getSelection()!;
+  const range = document.createRange();
+  range.setStart(node, start);
+  range.setEnd(node, end);
+  sel.removeAllRanges();
+  sel.addRange(range);
+  act(() => { document.dispatchEvent(new Event("selectionchange")); });
+}
+
+describe("Notes: paragraph style needs a selection", () => {
+  it("leaves the document alone with a collapsed caret, and says so", async () => {
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    await waitFor(() => expect(editor.innerHTML).toContain("Overview"));
+    const execSpy = spyOnExecCommand();
+
+    const p = editor.querySelector("p")!.firstChild!;
+    placeCaret(p, 3); // a bare caret inside "What a determinant measures."
+
+    const trigger = screen.getByTestId("notes-style-trigger");
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-disabled", "true"));
+    expect(trigger.title).toBe("Select text to change its style");
+
+    // Nothing highlighted: the menu does not even open, so there is no item
+    // to silently fail on.
+    fireEvent.mouseDown(trigger);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(execSpy).not.toHaveBeenCalled();
+  });
+
+  // The label still reporting the caret's own style while inert is pinned in
+  // NotesToolbar.test.tsx, fed `formats` directly: `readFormats()`'s block
+  // detection goes through `document.queryCommandValue`, which jsdom does
+  // not implement, so a real contenteditable here cannot exercise it.
+
+  it("applies a style to a highlighted selection, and only that", async () => {
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    await waitFor(() => expect(editor.innerHTML).toContain("Overview"));
+    const execSpy = spyOnExecCommand();
+
+    const p = editor.querySelector("p")!.firstChild as Text;
+    placeCaret(p, 0, p.length); // the whole paragraph highlighted
+
+    const trigger = screen.getByTestId("notes-style-trigger");
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-disabled", "false"));
+
+    fireEvent.mouseDown(trigger);
+    const h1 = await screen.findByRole("option", { name: "Heading 1" });
+    fireEvent.mouseDown(h1);
+
+    expect(execSpy).toHaveBeenCalledWith("formatBlock", false, "<h1>");
+  });
+
+  it("goes inert again once the selection collapses, and the label follows", async () => {
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    await waitFor(() => expect(editor.innerHTML).toContain("Overview"));
+
+    const p = editor.querySelector("p")!.firstChild as Text;
+    placeCaret(p, 0, p.length);
+    const trigger = screen.getByTestId("notes-style-trigger");
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-disabled", "false"));
+
+    placeCaret(p, 4); // click elsewhere collapses it
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-disabled", "true"));
+  });
+});
+
 describe("Notes: regenerate", () => {
   it("asks before replacing the student's work", async () => {
     renderNotes();
