@@ -11,9 +11,9 @@ over `documents.extracted_text` through the sanctioned agent seam and stores the
 answer, which makes every later re-index deterministic instead of needing
 another model pass.
 
-Documents with no `extracted_text` (it is persisted inside the indexer, not in
-`_persist_document` — see #482) get `personal_notes`: nothing can be read, so
-nothing can be judged shareable.
+Documents with no readable `extracted_text` (uploads store it at insert only
+since #482) get `personal_notes`: nothing can be read, so nothing can be judged
+shareable.
 
 **Withdrawal is a DELETE, not a visibility flip, and that is the whole design.**
 A flip looked sufficient and is not, for two reasons that both bite:
@@ -32,7 +32,8 @@ re-creates the content under the PRIVATE id namespace, where it belongs and
 where the resync cannot reach it. So:
 
     python scripts/backfill_document_shareability.py --apply    # this script
-    python scripts/backfill_document_chunks.py --apply          # then re-index
+    python scripts/backfill_document_index_status.py --apply    # mark what now has no chunks `pending`
+    python scripts/backfill_document_chunks.py                  # then re-index (it reads only unfinished rows)
 
 Chunks are located by re-deriving their content-addressed ids from the
 document's own text, NOT by `doc_id`. `doc_id` is last-writer-wins on a deduped
@@ -49,8 +50,11 @@ Dry-run by default. Run from backend/:
     python scripts/backfill_document_shareability.py --apply
 
 Reads .env; for staging/prod run under `dotenv -f .env.staging run -- ...`.
-Needs a REAL GEMINI_API_KEY and SAPLING_MODEL_MODE unset/real — the classifier
-is a live model call. Note that backend/.env.production's key is a placeholder.
+Needs a real ANTHROPIC_API_KEY and SAPLING_MODEL_MODE unset/real: the
+`classifier` slot runs on Claude (ADR 0030; agents/_providers.py), and the dry
+run makes the same live call per document as --apply. No GEMINI_API_KEY: this
+script embeds nothing (the re-index after it does). Both modes read the
+encrypted text, so ENCRYPTION_KEY must be the target's own; --apply checks it.
 
 Needs the #482 migration too: it stores `shareability_confidence` beside each
 answer, the pair the live upload stores, so a later re-index reproduces the
@@ -297,7 +301,8 @@ def main() -> None:
         print(
             "\nNow re-index, so the withdrawn content comes back under the "
             "PRIVATE id namespace:\n"
-            "    python scripts/backfill_document_chunks.py --apply"
+            "    python scripts/backfill_document_index_status.py --apply\n"
+            "    python scripts/backfill_document_chunks.py"
         )
 
 
