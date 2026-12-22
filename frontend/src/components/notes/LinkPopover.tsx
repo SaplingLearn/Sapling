@@ -117,7 +117,7 @@ function LinkPanel({ anchor, onApply, onRemove, onCancel }: LinkPopoverProps & {
         onClick={submit}
         disabled={!url.trim()}
         data-testid="notes-link-apply"
-        className="sapHoverForest h-8.5 py-0 px-3 border-0 rounded-[9px] bg-brand-forest text-sidenav-fg [font-family:inherit] text-base font-bold cursor-pointer disabled:opacity-40 disabled:cursor-default"
+        className="sapHoverForest h-8.5 py-0 px-3 border-0 rounded-[9px] bg-brand-forest text-sidenav-fg [font-family:inherit] text-base font-bold cursor-pointer disabled:bg-bg-subtle disabled:text-ink-400 disabled:cursor-default"
       >{editing ? "Update" : "Add"}</button>
       {editing && (
         <button

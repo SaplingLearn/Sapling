@@ -206,7 +206,12 @@ textarea::placeholder { color: #8A8372; }
    merely inert: WCAG 2.1 AA asks for more than a colour cue, and `disabled`
    is announced by assistive technology on its own, so the opacity/cursor
    below is the sighted half of that, not the only half. */
-[data-notes] .sbtn:disabled { opacity: 0.45; cursor: not-allowed; }
+/* Muted with colour, never with opacity: an opacity fades the label and
+   its border together, and the house rule pins a disabled control to
+   --ink-400 on --bg-subtle (owner, 2026-12-06; src/styles/disabled.test.ts).
+   A table that is down to its last row or column disables the delete
+   controls rather than hiding them, so the student can see the limit. */
+[data-notes] .sbtn:disabled { border-color: var(--border); background: var(--bg-subtle); color: var(--ink-400); cursor: not-allowed; }
 [data-notes] ul.check { list-style: none; padding-left: 0; } [data-notes] ul.check li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; padding-left: 0; }
 [data-notes] ul.check li > .box { flex-shrink: 0; width: 20px; height: 20px; margin-top: 4px; box-sizing: border-box; border: 1.5px solid #8A8372; border-radius: 5px; display: grid; place-items: center; cursor: pointer; color: transparent; font-size: 13px; font-family: var(--font-sans); font-weight: 800; user-select: none; }
 [data-notes] ul.check li[data-done="1"] > .box { background: #4E8A3A; border-color: #4E8A3A; color: #FFFFFF; } [data-notes] ul.check li[data-done="1"] > span:last-child { color: #8A8372; text-decoration: line-through; }
