@@ -116,7 +116,8 @@ Two tests police imports, and they are the reason the layout above holds:
 Some modules are pure by construction but are not in `PURE_MODULES`: the
 check-item core (`backend/learning/checks.py`), the answer guard
 (`backend/learning/answer_guard.py`), the turn shape
-(`backend/learning/turn_shape.py`), the served scan
+(`backend/learning/turn_shape.py`; its math helper
+`backend/learning/turn_math.py` is listed), the served scan
 (`backend/learning/served_scan.py`), turn activity
 (`backend/learning/turn_activity.py`) and the earnest-revise reader
 (`backend/learning/earnest_revise.py`). Their docstrings say they are pure;
@@ -154,7 +155,8 @@ but not yet alone. The layer decides how much help a turn may give.
 | `backend/learning/gates.py` | pure (listed) | Genuine attempt (standard and strict), rung unlock, the H6 gate, the hint offer. The only policy code that reads student text, through fixed phrase lists. |
 | `backend/learning/ladder.py` | pure (listed) | The rungs H0–H6, their intent text, the check pose and deterministic help content. |
 | `backend/learning/leak.py` | pure (listed) | Deterministic answer-leak detector (n-gram, final answer, stem rules) and the served path's span check (`leak_spans`). Every reader judges the text as written, as it renders and its math spans as math (`leak_views`, `tex_plain`, A173); the other views only add hits: the reading as written is the detector before A173, exactly. It masks nothing in place: the unused stripper was removed (A142). |
-| `backend/learning/turn_shape.py` | pure | The tutor's structured turn (`LoopTurnOut`, `LoopTurnOutV2`), its limits and rendering. |
+| `backend/learning/turn_shape.py` | pure | The tutor's structured turn (`LoopTurnOut`, `LoopTurnOutV2`), its limits and rendering. The turn's math is LaTeX on every turn (A174). |
+| `backend/learning/turn_math.py` | pure (listed) | Math markup in a tutor turn (A174): the `$…$` / `$$…$$` spans, which are atomic for the sentence splitter, the streamed prefix and the leak cut, and the repair of LaTeX backslashes the JSON parse ate. |
 | `backend/learning/probe.py` | pure (listed) | The adaptive diagnostic: next item, stop rules, novice floor, summaries. |
 | `backend/learning/planner.py` | pure (listed) | Outer fringe, goal scope, the session plan. |
 | `backend/learning/arms.py` | pure (listed) | Within-student trial arms: concept → variant. |

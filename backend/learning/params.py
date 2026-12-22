@@ -534,8 +534,8 @@ TURN_KEY_IDEA_MAX_SENTENCES = 1
 # the remainder, STEP_MAX_SENTENCES − key idea − question
 TURN_BODY_MAX_SENTENCES_BY_RUNG = {0: 1, 1: 1, 2: 2, 3: 2}
 # † highest rung model text may write before the answer is released: H5
-# (H6, the full solution, only once released; turn_shape.validate_turn also
-# holds math to plain text below H6 — owner decision A38 06(r))
+# (H6, the full solution, only once released). Math is LaTeX on every rung
+# since spec §13 A174; A38 06(r)'s plain-text rule below H6 is superseded.
 TURN_MODEL_CEILING_UNRELEASED = 5
 # † first rung at which model text may carry an example of its own — H4, the
 # isomorph worked example (spec §3.3); below it turn_shape.validate_turn retries
