@@ -31,8 +31,8 @@ import { sendInComposer, startTopicSession } from "./support/tutor";
 /** Must match backend/agents/function_handlers_e2e.py::E2E_SCREENSHOT_NOTE */
 const E2E_SCREENSHOT_NOTE =
   "[e2e-function-model] Deterministic screenshot record: a worked gradient " +
-  'descent problem. The page reads "Compute the update for w after one step ' +
-  'with learning rate 0.1", and the student has written the update rule ' +
+  "descent problem. The page reads \"Compute the update for w after one step " +
+  "with learning rate 0.1\", and the student has written the update rule " +
   "under it, with the final line circled.";
 
 /** A 2x2 PNG, the smallest real one: the server re-encodes it anyway. */

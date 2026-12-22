@@ -260,6 +260,13 @@ def _route_turn(model):
         agent=_loop_agent(),
         deps=deps,
         assembled="hi",
+        # The continuation re-runs `prompt`, not `assembled`: with screenshots
+        # attached the two differ (the image blocks ride ahead of the text),
+        # and re-running without them would answer a different question than
+        # the student asked. Equal here — this turn carries none — and
+        # `image_tokens` is what the rescue adds to its own ceiling for them.
+        prompt="hi",
+        image_tokens=0,
         run_kwargs={"deps": deps, "model": model, "usage_limits": LOOP_LIMITS},
         plan=MagicMock(),
         pre_events=lambda: [],
