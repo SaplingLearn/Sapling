@@ -8,10 +8,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { humanizeError } from '@/lib/errorMessage';
 import { SCRAMBLE } from '@/lib/landing/content';
+import { IS_TEST_MODE } from '@/lib/testMode';
+import { prefersReducedMotion } from './anim';
 
 /** How long the intro overlay holds before the hero takes over. */
 const INTRO_MS = 1900;
 const SCRAMBLE_TICK_MS = 30;
+
+/**
+ * No motion: the reader asked for less, or this is a browser-test build. Read
+ * on every tick, not once: either interval then parks on its last frame when
+ * the preference changes while it runs.
+ */
+const still = () => IS_TEST_MODE || prefersReducedMotion();
 
 /** One text slot scrambling into place during the intro cascade. */
 export interface ScrambleStep {
@@ -72,10 +81,14 @@ export function useLanding(props: LandingProps) {
     const intervals: ReturnType<typeof setInterval>[] = [];
 
     const scramble = (set: (v: string) => void, final: string, duration: number) => {
+      if (still()) {
+        set(final);
+        return;
+      }
       const start = Date.now();
       const iv = setInterval(() => {
         const progress = (Date.now() - start) / duration;
-        if (progress >= 1) {
+        if (progress >= 1 || still()) {
           set(final);
           clearInterval(iv);
           return;
@@ -121,9 +134,13 @@ export function useLanding(props: LandingProps) {
   // the unevenness is what makes it read as real work rather than a timer.
   useEffect(() => {
     if (!loadCounter) return;
+    if (still()) {
+      setLoadPct(100);
+      return;
+    }
     const iv = setInterval(() => {
       setLoadPct((p) => {
-        if (p >= 100) { clearInterval(iv); return 100; }
+        if (p >= 100 || still()) { clearInterval(iv); return 100; }
         return Math.min(100, p + Math.ceil(Math.random() * 9) + 3);
       });
     }, 62);
