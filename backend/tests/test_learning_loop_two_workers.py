@@ -1,6 +1,6 @@
 """#117: a learning-loop session survives more than one worker.
 
-With `stateless_tutor_sessions` on, no learning-loop state may live only in
+No learning-loop state may live only in
 one process's memory: a loop session started on one worker is answered,
 materialised, closed or refused by any other, and a failed turn's timing
 anchor is read by every worker. Each test runs its requests on two simulated
@@ -40,8 +40,6 @@ UID, OTHER = "u1", "u-other"
 #: Every module-level map the learning loop (and the pending-session store it
 #: rides) keeps across requests. A worker's request sees only its own.
 _PROCESS_MAPS = (
-    (ts, "PENDING_SESSIONS"),
-    (ts, "_DISCARDED"),
     (services.loop.history, "_BRIEF_FAILED"),
     (services.loop.posttest, "_DUE_CACHE"),
 )
@@ -79,9 +77,8 @@ class Worker:
 
 
 @pytest.fixture
-def db(monkeypatch):
-    """The shared pending store (flag on), with `session.started` captured."""
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "on")
+def db(monkeypatch, tutor_store_db):
+    """The shared pending store, with `session.started` captured."""
     fake = _FakeDB()
 
     async def arpc(fn, p, **k):
@@ -293,10 +290,9 @@ def test_a_never_answered_loop_session_closes_on_the_other_worker(monkeypatch, d
     assert db.rows["messages"] == []
 
 
-def test_a_claim_has_one_winner():
+def test_a_claim_has_one_winner(tutor_store_db):
     fake = _FakeDB()
     with (
-        patch.dict("os.environ", {"SAPLING_FLAG_STATELESS_TUTOR_SESSIONS": "on"}),
         patch("services.tutor_sessions.table", side_effect=fake.table),
         patch("services.tutor_sessions.rpc", side_effect=fake.rpc),
     ):
@@ -308,7 +304,6 @@ def test_a_claim_has_one_winner():
             "p_session_id": "s-claim", "p_user_id": UID, "p_ttl_seconds": ts.PENDING_TTL_SECONDS,
             "p_tombstone_ttl_seconds": ts.DISCARD_TOMBSTONE_TTL_SECONDS, "p_created_at": None,
         }) == [{"outcome": "ended"}], "a claimed session is never materialised after: it reads as ended"
-    assert "s-claim" not in ts.PENDING_SESSIONS
 
 
 # ── a failed turn's timing anchor ────────────────────────────────────────────
@@ -393,22 +388,3 @@ def test_the_failure_anchor_only_moves_forward_and_fences_a_newer_turn():
 # ── flag off: the in-memory store, as before ─────────────────────────────────
 
 
-def test_flag_off_keeps_the_loop_session_in_the_starting_workers_memory(
-    gate_on, seams, db, monkeypatch
-):
-    """The flag is the multi-worker switch: off, a loop session is pending in the
-    starting worker's memory and the table is never touched (one worker is the
-    supported shape then, as before #117)."""
-    from services.loop.opener import quiz_ask_state
-
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "off")
-    a = Worker()
-    opener, _ = routes._json_agent("Key idea: the base case. Which input stops it?")
-    with a.serving():
-        r, _ = _opener("/api/learn/loop/start-session", agent=opener)
-        sid = r.json()["session_id"]
-        assert tutor_pending._consume_pending(sid, UID) is True
-    assert r.status_code == 200
-    assert db.rpcs == [] and "tutor_pending_sessions" not in db.touched
-    assert db.rows["sessions"][0]["loop_state"] == quiz_ask_state("node-1")  # K39
-    assert a.held() == {}, "materialised: the memory entry is gone"

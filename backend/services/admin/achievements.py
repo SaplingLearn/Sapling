@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import uuid
 from datetime import datetime, timezone
 
 from db.connection import table
@@ -93,6 +94,16 @@ def update_achievement(achievement_id: str, body: dict, actor: str):
 
 
 def upload_icon(achievement_id: str, body: AchievementIconBody, actor: str):
+    # AUD-P5-04: the id becomes the Storage object's name in a PUBLIC bucket
+    # (an upsert), so it is checked BEFORE anything is written: a UUID (the
+    # column's type), naming a row that exists. A made-up id used to store
+    # the object and only then fail on the row update.
+    try:
+        achievement_id = str(uuid.UUID(achievement_id))
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise NotFound("Achievement not found") from exc
+    if not table("achievements").select("id", filters={"id": f"eq.{achievement_id}"}):
+        raise NotFound("Achievement not found")
     try:
         file_bytes = base64.b64decode(body.file_base64, validate=True)
     except Exception as exc:

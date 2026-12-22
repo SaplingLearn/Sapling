@@ -1,8 +1,8 @@
-"""Every service-role opt-out under the `db_user_scope` flag, with its reason (#115).
+"""Every service-role opt-out, with its reason (#115).
 
-docs/security/rls-step2-plan.md §4.4: once the flag is past ``off`` a request's
-PostgREST calls run as the student, and each place that deliberately keeps the
-service role (``@runs_as_service``, ``with service_scope()``, a
+docs/security/rls-step2-plan.md §4.4: a request's PostgREST calls run as the
+student (db/scope.py; the only mode since Trov #199), and each place that
+deliberately keeps the service role (``@runs_as_service``, ``with service_scope()``, a
 ``service_route`` / ``admin_service_route`` dependency on an endpoint or a
 router mount, or a direct ``service_route(request)`` call that marks one
 request conditionally) bypasses RLS. ``learning/`` (the loop's stores) is
@@ -35,8 +35,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("main.py", "/api/admin/documents admin_documents_router", "admin_service_route"):
         "stuck-index listing + forced re-index (index_* lease, shared chunks)",
     ("main.py", "/api/admin/email admin_email_router", "admin_service_route"): "email_* tables are service-only",
-    ("main.py", "/api/admin/jobs admin_jobs_router", "admin_service_route"):
-        "#116 queue depth + dead letters (jobs is service-only)",
     ("main.py", "/api/admin/passkeys admin_passkeys_router", "admin_service_route"):
         "Admin → Passkeys: every admin's passkeys (admin_passkeys is service-only)",
     ("main.py", "/api/auth/passkeys auth_passkeys_router", "service_route"):
@@ -167,6 +165,11 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("learning/evidence_transaction.py", "void_pending", "runs_as_service"): "the evidence transaction RPCs are service_role-only (A148)",
     ("learning/evidence_transaction.py", "commit_void_transaction", "runs_as_service"): "the evidence transaction RPCs are service_role-only (A148)",
     ("learning/learner_state.py", "read_states", "runs_as_service"): "learner_state is service-only (A148)",
+    ("learning/review.py", "_scheduled_concept_count", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
+    ("learning/review.py", "item_for_check", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
+    ("learning/review.py", "_due_concepts", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
+    ("learning/review.py", "_next_due_for_concept", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
+    ("learning/review.py", "item", "runs_as_service"): "check_items is a service-only course asset (A148); the quiz's results block (quiz_learning._servable_due_count) builds Study's due queue as the student",
     ("learning/prequestion_store.py", "store_answer", "runs_as_service"): "learning_prequestions is service-only (A148)",
     ("learning/prequestion_store.py", "stored_answer", "runs_as_service"): "learning_prequestions is service-only (A148)",
     ("learning/prequestion_store.py", "releases", "runs_as_service"): "learning_prequestions is service-only (A148)",
@@ -239,8 +242,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "sessions.close_json/close_phase are server-only; filter: id + user_id + close_json null",
     ("learning/learner_brief.py", "store_brief", "service_scope"):
         "sessions.loop_brief is server-only; filter: id + user_id",
-    ("services/tutor/pending.py", "_consume_pending", "service_scope"):
-        "materialises the caller's pending session (owner checked) with its server-only loop_state; ON CONFLICT DO NOTHING",
     ("services/tutor/messages.py", "save_message_sync", "service_scope"):
         "messages.activity_json is server-only; only a loop turn's reply carries it, on a session its handler checked",
     ("services/plans/store.py", "set_session_started", "service_scope"):
@@ -300,12 +301,12 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/auth_guard.py", "_checker", "service_scope"): "require_role: authorization read of user_roles",
     ("services/chunk_visibility.py", "record_contributors", "runs_as_service"): "course_chunk_contributors ledger",
     ("services/chunk_visibility.py", "record_sources", "runs_as_service"): "course_chunk_sources ledger",
+    ("services/chunk_visibility.py", "shared_in_reader_school", "runs_as_service"):
+        "chunks_for_ids' school rule (chunk_in_reader_school in code): the source ledger and other students' documents, ids and school ids only",
     ("services/chunk_visibility.py", "resync_user_chunk_visibility", "runs_as_service"):
         "rewrites shared course_chunks visibility",
     ("services/chunk_visibility.py", "withdraw_document_chunks", "runs_as_service"):
         "rewrites shared course_chunks + ledgers",
-    ("services/jobs.py", "enqueue", "runs_as_service"):
-        "#116 job queue: jobs + enqueue_job are service-only; enqueued from request paths (refresh_course_context)",
     ("services/course_context_service.py", "_read_course_context", "runs_as_service"):
         "class aggregate behind a shared per-process cache",
     ("services/course_context_service.py", "update_course_context", "runs_as_service"):
@@ -314,20 +315,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "owns documents.index_* lease + shared course_chunks",
     ("services/document_indexing.py", "requeue_document", "runs_as_service"):
         "Trash restore resets documents.index_* (not granted to authenticated); caller checked ownership",
-    ("services/document_jobs.py", "stage_upload", "runs_as_service"):
-        "#116 document_uploads is service-only (bucket E): staged upload bytes",
-    ("services/document_jobs.py", "enqueue_process", "runs_as_service"):
-        "#116 jobs + document_uploads are service-only",
-    ("services/document_jobs.py", "take_back", "runs_as_service"): "#116 document_uploads stage swap",
-    ("services/document_jobs.py", "read_status", "runs_as_service"): "#116 document_uploads progress poll",
-    ("services/document_jobs.py", "read_result", "runs_as_service"): "#116 document_uploads outcome",
-    ("services/document_jobs.py", "job_status", "runs_as_service"): "#116 jobs is service-only",
-    ("services/document_jobs.py", "fail_if_running", "runs_as_service"):
-        "#116 document_uploads: record a dead-lettered job",
-    ("services/document_jobs.py", "clear_result", "runs_as_service"):
-        "#116 document_uploads: drop a delivered outcome",
-    ("services/document_jobs.py", "finish_inline", "runs_as_service"):
-        "#116 document_uploads: record an inline run's outcome",
     ("services/documents/library.py", "_restore_without_request_id", "runs_as_service"):
         "Trash restore that collides on documents_user_request_key clears documents.request_id "
         "(not granted to authenticated); caller checked ownership",
@@ -339,19 +326,19 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "#1087 uploaded originals: document_blobs / document_blob_blocks are service-only, and the "
         "upload's text reuse reads classmates' documents rows by blob_sha256 in the uploader's "
         "school (only the text of byte-identical files, re-sealed for the uploader's own row)",
-    ("services/documents_read.py", "saved_document", "runs_as_service"):
-        "#116 reads back the uploader's own row the worker saved (select * incl. index columns)",
-    ("services/email_service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",
-    ("services/email_service.py", "notification_opt_out_hashes", "runs_as_service"): "every user's opt-out",
-    ("services/email_service.py", "send_email", "runs_as_service"): "email_sends + the suppression tables",
-    ("services/email_service.py", "suppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
-    ("services/email_service.py", "suppressions_for", "runs_as_service"): "a batch's read of the suppression tables",
-    ("services/email_service.py", "unsuppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
+    ("services/mail/service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",
+    ("services/mail/service.py", "notification_opt_out_hashes", "runs_as_service"): "every user's opt-out",
+    ("services/mail/service.py", "send_email", "runs_as_service"): "email_sends + the suppression tables",
+    ("services/mail/service.py", "suppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
+    ("services/mail/service.py", "suppressions_for", "runs_as_service"): "a batch's read of the suppression tables",
+    ("services/mail/service.py", "unsuppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
     ("services/events_service.py", "_flush_batch", "runs_as_service"): "events/llm_usage are service-only",
     ("services/events_service.py", "_flush_rows_individually", "runs_as_service"): "events/llm_usage",
     ("services/events_service.py", "_insert_late", "runs_as_service"): "events/llm_usage",
-    ("services/feature_flags.py", "_user_roles", "service_scope"): "flag store (decides db_user_scope itself)",
-    ("services/feature_flags.py", "read_config", "service_scope"): "flag store (decides db_user_scope itself)",
+    ("services/feature_flags.py", "_user_roles", "service_scope"):
+        "flag store (service-only, read before identity is settled)",
+    ("services/feature_flags.py", "read_config", "service_scope"):
+        "flag store (service-only, read before identity is settled)",
     ("services/feature_flags.py", "_read_version", "service_scope"):
         "#117 flag store's version row (cross-replica cache bust)",
     ("services/graph_service.py", "ensure_user_exists", "runs_as_service"): "inserts a users row",
@@ -381,19 +368,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "L5: upsert of the caller's own credentials row",
     ("services/gradescope/credentials.py", "delete_creds", "runs_as_service"):
         "L5: the caller disconnects their own Gradescope account",
-    ("services/gradescope/jobs.py", "stage_sync", "runs_as_service"):
-        "#116 gradescope_syncs is service-only (bucket E): staged sync",
-    ("services/gradescope/jobs.py", "enqueue_sync", "runs_as_service"):
-        "#116 jobs + gradescope_syncs are service-only",
-    ("services/gradescope/jobs.py", "take_back", "runs_as_service"): "#116 gradescope_syncs stage swap",
-    ("services/gradescope/jobs.py", "read_status", "runs_as_service"): "#116 gradescope_syncs outcome poll",
-    ("services/gradescope/jobs.py", "job_status", "runs_as_service"): "#116 jobs is service-only",
-    ("services/gradescope/jobs.py", "fail_if_running", "runs_as_service"):
-        "#116 gradescope_syncs: record a dead-lettered job",
-    ("services/gradescope/jobs.py", "finish_inline", "runs_as_service"):
-        "#116 gradescope_syncs: an inline run records its outcome",
-    ("services/gradescope/jobs.py", "latest_sync", "runs_as_service"):
-        "#116 gradescope_syncs: the status route's read (filtered to the caller)",
     ("services/legal.py", "record_acceptances", "service_scope"):
         "legal_acceptances is service-only (bucket E): the Terms/Privacy versions accepted at onboarding",
     ("services/ai_plans/limits.py", "daily_limit_usd", "runs_as_service"):
@@ -401,24 +375,28 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/llm_budget.py", "read_status", "runs_as_service"):
         "#119 ai_tiers / user_ai_plans / llm_usage are service-only (bucket E)",
     ("services/profile/deletion.py", "delete_account", "service_scope"): "users.deleted_at: account state",
+    ("services/profile/full_export.py", "_page", "runs_as_service"):
+        "the student's own data export (require_self): many exported tables are service-only "
+        "(learning loop, plans, quiz v2); every read is filtered to the student's id or their "
+        "own parent rows' ids, and each row's owner is re-checked",
     ("services/profiles.py", "get_display_name", "runs_as_service"): "other users' names",
     ("services/profiles.py", "get_display_names", "runs_as_service"): "other users' names",
     ("services/profiles.py", "live_user_ids", "runs_as_service"):
         "other users' account state (deleted_at) for cross-user lists",
     ("services/request_limits.py", "_claim_db", "service_scope"):
-        "#117 stateless_rate_limit: rate_limit_hits + claim_rate_limit() are service-only",
+        "#117 rate limiter: rate_limit_hits + claim_rate_limit() are service-only",
     ("services/request_limits.py", "_aclaim_db", "service_scope"):
-        "#117 stateless_rate_limit: the async twin of _claim_db",
+        "#117 rate limiter: the async twin of _claim_db",
     ("services/request_limits.py", "_refund_db", "service_scope"):
-        "#117 stateless_rate_limit: deletes the call's own rate_limit_hits row",
+        "#117 rate limiter: deletes the call's own rate_limit_hits row",
     ("services/pg_lease.py", "_claim_db", "service_scope"):
-        "#117 stateless_locks: app_leases + claim_lease() are service-only",
+        "#117 pg_lease: app_leases + claim_lease() are service-only",
     ("services/pg_lease.py", "_renew_db", "service_scope"):
-        "#117 stateless_locks: renew_lease() extends the caller's own lease",
+        "#117 pg_lease: renew_lease() extends the caller's own lease",
     ("services/auth/handoff.py", "_consume_jti", "service_scope"):
         "sec2 M2: auth_handoff_consumptions + consume_auth_handoff() are service-only",
     ("services/pg_lease.py", "_release_db", "service_scope"):
-        "#117 stateless_locks: release_lease() drops the caller's own lease",
+        "#117 pg_lease: release_lease() drops the caller's own lease",
     ("services/tutor_sessions.py", "_store_row", "runs_as_service"):
         "#117 stateless_tutor_sessions: tutor_pending_sessions is service-only (bucket E)",
     ("services/tutor_sessions.py", "_astore_row", "runs_as_service"):
@@ -444,6 +422,16 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "M6 per-uploader cap: uploader ids of rows already retrieved for this reader, never text",
     ("services/rag_service.py", "_own_chunk_ids", "runs_as_service"):
         "own_only retrieval: uploader / contributor ids of rows already retrieved for this reader, never text",
+    # The scope="documents" read (study guides, quiz v2, tutor attachments):
+    # its three reads name what a student's token cannot (course_chunk_sources,
+    # `embedding`, `visibility`/`uploader_id`), so as the student it failed
+    # every time and the generators silently lost their passages.
+    ("services/rag_service.py", "_ledger_rows", "runs_as_service"):
+        "course_chunk_sources is service-only: chunk ids of documents the caller proved are the reader's own",
+    ("services/rag_service.py", "_chunk_embeddings", "runs_as_service"):
+        "embedding is not the student's column: vectors of those chunks, ranked in code, never text",
+    ("services/rag_service.py", "chunks_for_ids", "runs_as_service"):
+        "the #629 visibility rule for the ONE named reader, applied in code (shared, uploaded or contributed)",
     ("services/social_cache_service.py", "get_cached_summary", "runs_as_service"): "room_summaries cache",
     ("services/social_cache_service.py", "invalidate", "runs_as_service"): "room_summaries cache",
     ("services/social_cache_service.py", "save_summary", "runs_as_service"): "room_summaries cache",
@@ -455,10 +443,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/quiz_v2/profiles.py", "profiles_for", "runs_as_service"):
         "chunk_profiles is service-only; the planner reads it for every student",
     ("services/quiz_v2/profiles.py", "save", "runs_as_service"):
-        "the profile job is the table's only writer",
+        "the chunk profiler is the table's only writer",
     ("services/quiz_v2/profiles.py", "unprofiled", "runs_as_service"):
         "the backfill's work list, over the same service-only table",
-    ("services/quiz_v2_profile_jobs.py", "profile_chunk", "runs_as_service"):
+    ("services/quiz_v2_chunk_profiles.py", "profile_chunk", "runs_as_service"):
         "reads any uploader's chunk to describe it; nothing is served from here",
     # Quiz v2 §3.1-3.4: the four quiz v2 tables are service-only (bucket E),
     # like quiz_attempts. Every read here filters on the owner's user_id (or
@@ -577,7 +565,7 @@ def test_every_service_role_opt_out_is_listed_with_a_reason():
     unlisted = sorted(found - set(ALLOWLIST))
     stale = sorted(set(ALLOWLIST) - found)
     assert not unlisted, (
-        "new service-role opt-out(s) under db_user_scope; add each to ALLOWLIST with a "
+        "new service-role opt-out(s); add each to ALLOWLIST with a "
         f"one-line reason (they bypass RLS): {unlisted}"
     )
     assert not stale, f"ALLOWLIST names opt-outs that no longer exist; remove them: {stale}"

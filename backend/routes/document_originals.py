@@ -1,9 +1,8 @@
 """
 backend/routes/document_originals.py
 
-``GET /api/documents/doc/{document_id}/original`` (#1087, flag
-``document_originals``): a student's own uploaded file, decrypted by the
-backend and handed back after the ownership check. Mounted at the documents
+``GET /api/documents/doc/{document_id}/original`` (#1087): a student's own
+uploaded file, decrypted by the backend and handed back after the ownership check. Mounted at the documents
 prefix beside routes/documents.py (which is at its 600-line cap). The body
 and every rule (404 for any "no", the 503, the headers) are
 services/documents/original_access.py.

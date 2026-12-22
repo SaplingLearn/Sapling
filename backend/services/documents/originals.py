@@ -23,9 +23,10 @@ code already off the event loop, the queued worker and sweepers):
 
 Rules
 -----
-* Flag: ``document_originals`` (per user, client-visible, default off). Off,
-  ``store_original`` returns None before hashing or touching anything, so
-  upload behaviour and stored data are exactly as before.
+* On wherever an object store is configured (:func:`enabled`; the
+  ``document_originals`` rollout flag graduated, Trov ticket 199). With no
+  store, ``store_original`` returns None before hashing or touching
+  anything, so upload behaviour and stored data are exactly as before.
 * Scope: a document's school is ``documents.offering_id`` ->
   ``course_offerings.course_id`` -> ``courses.school_id``. A course with no
   school gets the one scope ``"none"`` (``NO_SCHOOL_SCOPE``): schoolless
@@ -57,8 +58,8 @@ Rules
 * The blocklist is global (a takedown holds in every school). ``store_original``
   never stores blocked bytes; the upload refuses them (services/documents/
   intake.py raises OriginalBlocked, answered 451).
-* ``store_original`` NEVER raises: flag off, store not configured, blocked,
-  or any failure (flag store, database, R2, encryption) is None, logged.
+* ``store_original`` NEVER raises: store not configured, blocked, or any
+  failure (database, R2, encryption) is None, logged.
   ``read_original`` / ``delete_original`` / ``is_blocked`` raise on a
   database or store failure so a caller (download route, sweeper, takedown)
   can tell "absent" from "could not tell".
@@ -85,7 +86,6 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
-FLAG_KEY = "document_originals"
 NO_SCHOOL_SCOPE = "none"
 OBJECT_KEY = "originals/{school_scope}/{sha256}"
 
@@ -122,17 +122,10 @@ def _svc(call: Callable[[], T]) -> T:
         return call()
 
 
-def flag_on_for(user_id: str | None) -> bool:
-    """`document_originals` for this user. Any failure reads as off."""
-    if not user_id:
-        return False
-    try:
-        from services.feature_flags import flag_on
-
-        return flag_on(FLAG_KEY, user_id)
-    except Exception:  # noqa: BLE001  (an unreadable flag store reads as off, logged)
-        logger.warning("document_originals flag unreadable; treating as off", exc_info=True)
-        return False
+def enabled() -> bool:
+    """Whether originals are kept at all: an object store is configured
+    (the four ORIGINALS_R2_* variables, services/blob_store.py). No I/O."""
+    return blob_store.configured()
 
 
 # ── School scope ────────────────────────────────────────────────────────────
@@ -231,17 +224,17 @@ def put_original(*, school_id: str | None, sha256: str, data: bytes, mime_type: 
 def store_original_sync(*, user_id: str, school_id: str | None, data: bytes,
                         mime_type: str) -> str | None:
     """Keep this upload's original. The sha256 once the school holds it;
-    None when the flag is off for the user, no store is configured, the bytes
-    are blocklisted, or anything fails. Never raises."""
+    None when no store is configured, the bytes are blocklisted, or anything
+    fails. Never raises."""
     try:
-        if not flag_on_for(user_id) or not blob_store.configured():
+        if not enabled():
             return None
         digest = sha256_hex(data)
         if is_blocked_sync(digest):
             logger.info("document originals: refusing to store a blocklisted file")
             return None
         return put_original(school_id=school_id, sha256=digest, data=data, mime_type=mime_type)
-    except Exception:  # noqa: BLE001  (never fails the upload: logged, then the flag-off answer)
+    except Exception:  # noqa: BLE001  (never fails the upload: logged, then the no-store answer)
         logger.warning("document originals: could not store an upload's original", exc_info=True)
         return None
 

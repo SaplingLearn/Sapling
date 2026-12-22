@@ -2,7 +2,7 @@
 //
 // Builds public/email/header.jpg and public/og.png using the original logo.
 // The email header is the image every Sapling email opens with
-// (backend/services/email_templates.py): the landing page hero, frozen.
+// (backend/services/mail/templates.py): the landing page hero, frozen.
 //
 //   - the pale #F2F4F0 ground and the point cloud from
 //     src/components/landing-v5/Hero.tsx (same palette, cluster centres,

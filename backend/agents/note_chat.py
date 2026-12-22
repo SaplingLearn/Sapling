@@ -31,7 +31,7 @@ from agents.deps import SaplingDeps
 from agents.tools.chat_context import search_course_materials_tool
 from agents.tools.graph import apply_graph_update_tool
 from agents.tools.note_context import read_active_note_tool
-from services.crisis_support_copy import MODEL_SAFETY_PROMPT
+from services.crisis.support_copy import MODEL_SAFETY_PROMPT
 from services.prompt_safety import INJECTION_GUARD_PROMPT
 
 

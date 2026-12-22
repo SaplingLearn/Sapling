@@ -2,8 +2,7 @@
 
 Coordinates classification, summary, concept extraction, and (when
 applicable) syllabus extraction, then merges results into the user's
-course graph via `_step_apply_graph`, a durable step that calls
-`apply_concepts_to_graph`.
+course graph via `_step_apply_graph`, which calls `apply_concepts_to_graph`.
 
 Spec §13 A118: concepts are extracted with the prerequisite variant (and the
 course's existing concepts as context), then `_step_apply_prereqs` writes the
@@ -18,9 +17,8 @@ Concurrency model:
   asyncio.gather.
 - Classification runs first because it gates whether syllabus
   extraction runs at all.
-- The graph update runs as durable steps (`_step_apply_graph`, then
-  `_step_apply_prereqs`) after workers complete, so a
-  DBOS resume does not re-run the merge.
+- The graph update (`_step_apply_graph`, then `_step_apply_prereqs`) runs
+  after the workers complete.
 
 Failure contract (ADR 0024 — this pipeline is the ONLY upload pipeline;
 ADR 0001's legacy fallback was retired in #151b):
@@ -38,25 +36,11 @@ One pipeline (#835): `run_document_agents` is the ONLY sequence of agent
 calls an upload makes. It yields a `PipelineStep` at each phase boundary
 (classify, classified, extracted, merged, done) so each caller reports
 progress its own way: the streaming route turns the steps into SSE events
-(services/document_pipeline.py::step_events), the `document.process` worker
-records them as stages on the upload row (services/document_jobs.py), and
+(services/document_pipeline.py::step_events), and
 `process_document` (the `/upload/sync` path) just waits for `done`.
 
-Internal API: the `_step_*` functions defined below are wrapped with
-@durable_step and are called ONLY by `run_document_agents`. Inside the
-@durable_workflow-decorated `process_document` they are real durable steps;
-from the streaming route and the worker (no workflow) they run as plain
-calls, which is what those paths always did. For the
-pinned dbos==2.28.0, calling a `_step_*` outside a workflow context is
-NOT undefined: `dbos/_core.py::decorate_step`'s wrapper checks
-`ctx.is_workflow()` and, when there's no ambient workflow context, falls
-straight through to `return func(*args, **kwargs)` — the plain function
-runs for real, synchronously, with no DBOS registry lookup and no error
-(verified at `dbos/_core.py:2126-2152`). That's well-defined but still
-wrong to rely on here: the call would execute but get NONE of DBOS's
-checkpoint/resume behavior, silently losing durability for that call.
-Don't import them from routes or other modules; call only from
-`run_document_agents`.
+Internal API: the `_step_*` functions below are called ONLY by
+`run_document_agents`. Don't import them from routes or other modules.
 """
 
 from __future__ import annotations
@@ -83,7 +67,6 @@ from agents.tools.graph import apply_concepts_to_graph
 from agents.usage import record_agent_usage
 from services.concept_dedupe import MAX_NEW_CONCEPTS_PER_DOCUMENT, course_concept_names_all, plan_concepts
 from services.concept_prereqs import course_concept_names, write_document_prerequisites
-from services.durable import is_durable, workflow as durable_workflow, step as durable_step
 from services.prompt_safety import wrap_document_input
 
 
@@ -148,13 +131,8 @@ class PipelineStep:
 #: attempt stops (services/documents/persistence.py::DocumentSave).
 BeforeMerge = Callable[["DocumentProcessingResult"], Awaitable[None]]
 
-#: How `/upload/sync` hands its step to `process_document`. A ContextVar and
-#: not an argument because a durable workflow checkpoints its arguments, and a
-#: callable is not one. It is ignored when DBOS is active (`is_durable`): there
-#: the workflow id already makes two attempts of a request one run and one
-#: merge, and a step that raised inside the workflow would be recorded as that
-#: request's outcome and replayed to every retry. The caller saves afterwards,
-#: as it always did.
+#: How `/upload/sync` hands its step to `process_document`: a ContextVar, so
+#: `process_document` keeps its (text, deps) signature.
 _BEFORE_MERGE: ContextVar[BeforeMerge | None] = ContextVar(
     "sapling_document_before_merge", default=None)
 
@@ -171,17 +149,11 @@ def merge_gate(before_merge: BeforeMerge) -> Iterator[None]:
         _BEFORE_MERGE.reset(token)
 
 
-# Each agent run is wrapped as a durable step so DBOS (when enabled) can
-# resume the workflow at the last completed worker on a worker-crash retry,
-# instead of re-running every agent from scratch. When DBOS is disabled
-# (the default), `durable_step` is a no-op and these are plain async funcs.
-#
 # Every worker sees the document inside the untrusted-content envelope
 # (`wrap_document_input`): the text is the uploader's, and the classifier's
 # answer feeds whether it is shared with the class. The steps take the raw
-# text so the DBOS checkpoint args are unchanged.
+# text.
 
-@durable_step
 async def _step_classify(text: str, deps: SaplingDeps) -> DocumentClassification:
     result = record_agent_usage(
         await classifier_agent.run(wrap_document_input(text), deps=deps, usage_limits=WORKER_LIMITS),
@@ -190,7 +162,6 @@ async def _step_classify(text: str, deps: SaplingDeps) -> DocumentClassification
     return result.output
 
 
-@durable_step
 async def _step_summary(text: str, deps: SaplingDeps) -> Summary:
     result = record_agent_usage(
         await summary_agent.run(wrap_document_input(text), deps=deps, usage_limits=WORKER_LIMITS),
@@ -199,13 +170,11 @@ async def _step_summary(text: str, deps: SaplingDeps) -> Summary:
     return result.output
 
 
-@durable_step
 async def _step_concepts(
     text: str, deps: SaplingDeps,
 ) -> BaseConceptList:
     # A118: the course's concepts ride in the message as possible prerequisite
-    # endpoints — read inside the step, so a DBOS resume replays the
-    # checkpointed output instead of re-reading.
+    # endpoints, read inside the step.
     # Module-global names, looked up per call (see _step_apply_graph on why
     # that matters).
     existing = await asyncio.to_thread(course_concept_names, deps.user_id, deps.course_id)
@@ -220,7 +189,6 @@ async def _step_concepts(
     return result.output
 
 
-@durable_step
 async def _step_syllabus(text: str, deps: SaplingDeps) -> SyllabusAssignments:
     result = record_agent_usage(
         await syllabus_extraction_agent.run(wrap_document_input(text), deps=deps, usage_limits=WORKER_LIMITS),
@@ -229,14 +197,12 @@ async def _step_syllabus(text: str, deps: SaplingDeps) -> SyllabusAssignments:
     return result.output
 
 
-@durable_step
 async def _step_cap_report(
     user_id: str, course_id: str | None, concept_names: list[str],
 ) -> ConceptsCapped | None:
     """Whether the merge will leave new concepts out (the per-upload cap,
     services/concept_dedupe.py), for the student's note. Read before the
-    merge, and durable, so a resume replays it instead of reading a graph the
-    merge already grew."""
+    merge, so it does not read a graph the merge already grew."""
     def plan():
         existing = course_concept_names_all(user_id, course_id)
         return plan_concepts(concept_names, existing, limit=MAX_NEW_CONCEPTS_PER_DOCUMENT).capped()
@@ -244,43 +210,28 @@ async def _step_cap_report(
     return ConceptsCapped(**capped) if capped else None
 
 
-@durable_step
 async def _step_apply_graph(
     user_id: str, course_id: str | None, concept_names: list[str],
 ) -> int:
-    """Merge extracted concepts into the graph as a durable step, so a
-    DBOS resume does not re-run the merge (it's the pipeline's one
+    """Merge extracted concepts into the graph (the pipeline's one
     real-Supabase side effect besides persistence, which happens outside
     process_document entirely — see routes/documents.py).
 
-    Calls `apply_concepts_to_graph` by its bare (module-global) name
-    rather than binding it to a local/default-arg at decoration time —
-    that matters because a plain global reference inside a function body
-    is looked up fresh from the function's `__globals__` (this module's
-    namespace) on EVERY call, not captured once when the function is
-    defined. That is what lets tests/test_dbos_resume.py's
-    `document_module.apply_concepts_to_graph = AsyncMock(...)`
-    monkeypatch take effect here: it reassigns the SAME name in this
-    module's namespace that this call resolves at call time. (A default
-    argument like `apply_fn=apply_concepts_to_graph` would instead freeze
-    in the ORIGINAL function object at decoration time and silently not
-    observe the monkeypatch.) The streaming route and the worker reach
-    this same step through `run_document_agents`, outside any workflow, so
-    for them it is a plain (non-durable) call — ADR 0011's streaming-route
-    asymmetry, unchanged.
+    Calls `apply_concepts_to_graph` by its bare (module-global) name, looked
+    up on every call, so a test that reassigns
+    `document_module.apply_concepts_to_graph` is seen here.
     """
     return await apply_concepts_to_graph(user_id, course_id, concept_names)
 
 
-@durable_step
 async def _step_apply_prereqs(
     user_id: str, course_id: str | None, concepts: BaseConceptList,
 ) -> int:
     """A118: write the extraction's prerequisite relations as edges, AFTER the
     node merge (`_step_apply_graph`) so the concepts are in scope. Reached
     after the merge (`run_document_agents`); best-effort inside
-    `write_document_prerequisites` (never raises). Durable for the same reason
-    as the merge; called by its module-global name, so a test can stub it."""
+    `write_document_prerequisites` (never raises). Called by its
+    module-global name, so a test can stub it."""
     return await asyncio.to_thread(write_document_prerequisites, user_id, course_id, concepts)
 
 
@@ -339,20 +290,13 @@ async def run_document_agents(
     ))
 
 
-@durable_workflow
 async def process_document(text: str, deps: SaplingDeps) -> DocumentProcessingResult:
     """`run_document_agents` to its end, for `/upload/sync`.
 
     The graph merge has no orchestrator agent — no decisions to make beyond
-    passing the already-extracted concept names through — but IS a
-    checkpointed step (`_step_apply_graph`) so a DBOS resume of this
-    workflow doesn't repeat the merge.
-
-    Wrapped in `@durable_workflow` from services.durable: a no-op when
-    DBOS_ENABLED is unset (the default), a real DBOS workflow when the
-    operator opts in. See ADR 0011 for the activation procedure.
+    passing the already-extracted concept names through.
     """
-    before_merge = None if is_durable() else _BEFORE_MERGE.get()
+    before_merge = _BEFORE_MERGE.get()
     steps = run_document_agents(text, deps, before_merge=before_merge)
     try:
         async for step in steps:

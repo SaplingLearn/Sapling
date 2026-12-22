@@ -121,7 +121,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
   const treeHidden = isNavHidden("/tree");
   const quizHidden = isNavHidden("/quiz");
   const [items, setItems] = React.useState<UploadItem[]>([]);
-  // The rights notice (flag `document_originals`): asked once per account,
+  // The rights notice: asked once per account,
   // before the first upload; re-read each time the modal opens.
   const rights = useUploadRights(userId, open);
   const [dragging, setDragging] = React.useState(false);
@@ -593,6 +593,8 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
                   <StatusBadge status={item.status} />
                   <button
                     data-testid={`upload-modal-file-remove-${idx}`}
+                    aria-label={`Remove ${item.file.name}`}
+                    title="Remove"
                     className="btn btn--ghost btn--sm"
                     disabled={item.status === "uploading"}
                     onClick={() => {
@@ -701,11 +703,9 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
           </div>
         </div>
 
-        {rights.show && (
-          <div className="px-5 pb-3">
-            <UploadRightsNotice rights={rights} testid="upload-modal-rights" />
-          </div>
-        )}
+        <div className="px-5 pb-3">
+          <UploadRightsNotice rights={rights} testid="upload-modal-rights" />
+        </div>
 
         <div className="flex justify-between items-center py-3 px-5 border-t border-t-border">
           <div className="text-sm text-text-muted">

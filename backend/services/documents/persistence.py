@@ -241,7 +241,7 @@ def _persist_document(
     that raised after its row was written (`_written_despite`) returns as a
     save does.
 
-    The insert runs as the service role whatever `db_user_scope` says: the
+    The insert runs as the service role, not as the student: the
     row carries what the server decided about the document (`shareability`,
     its confidence, the share screen's `share_block_reason`, its place in the
     indexing queue), and those columns are not the student's to write
@@ -482,8 +482,9 @@ class DocumentSave:
         return self.doc_id, self.row
 
     async def ensure_saved(self, result: DocumentProcessingResult) -> None:
-        """Save now if the pipeline never asked (`process_document` under
-        DBOS runs without the caller's step). Raises as `before_merge` does."""
+        """Save now if the pipeline never asked (a backstop: every pipeline
+        run awaits `before_merge` before its merge). Raises as `before_merge`
+        does."""
         if self.doc_id is None:
             await self.before_merge(result)
 

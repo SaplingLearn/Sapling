@@ -22,10 +22,9 @@ from agents._providers import model_mode
 from db.connection import pg_quote_value, rpc, table
 from db.scope import runs_as_service
 from services import embedding_cache
-from services.chunk_visibility import SHARED, record_contributors
+from services.chunk_visibility import SHARED, record_contributors, shared_in_reader_school
 from services.encryption import bind, decrypt_if_present, encrypt_if_present
 from services.events_service import log_event
-from services.feature_flags import flag_on
 from services.rag_context import (  # noqa: F401  (re-export: callers and tests import these from here)
     RAG_CONTEXT_ATTRIBUTION,
     RAG_CONTEXT_SOURCE,
@@ -608,8 +607,6 @@ def cap_per_uploader(
     return out
 
 
-#: Flag: serve the reader's own term first (services/feature_flags.py).
-TERM_PREFERENCE_FLAG = "rag_term_preference"
 #: The affinity read is an extra round trip on every retrieval, so it is
 #: bounded well under the client default; past it the order stays as ranked.
 TERM_AFFINITY_TIMEOUT_S = 2.0
@@ -656,17 +653,15 @@ def prefer_reader_term(rows: list[dict], *, reader_id: str | None) -> list[dict]
     row is still returned, and the caller's cap and top-k decide what is
     served.
 
-    Off (the `rag_term_preference` flag, or no reader) this returns ``rows``
-    untouched and makes no call. Any failure, the flag read included, logs one
-    WARNING per outage and returns ``rows`` untouched: retrieval never fails
-    or reorders on a guess because of it.
+    With no reader this returns ``rows`` untouched and makes no call (the
+    `rag_term_preference` rollout flag graduated, Trov ticket 199). Any
+    failure logs one WARNING per outage and returns ``rows`` untouched:
+    retrieval never fails or reorders on a guess because of it.
     """
     global _term_affinity_down_until
     if not reader_id or len(rows) < 2:
         return rows
     try:
-        if not flag_on(TERM_PREFERENCE_FLAG, reader_id):
-            return rows
         if time.monotonic() < _term_affinity_down_until:
             return rows
         ids = [r["id"] for r in rows if isinstance(r.get("id"), str) and r["id"]]
@@ -759,9 +754,8 @@ def retrieve_chunks_detailed(
         if owner is not None:
             mine = _own_chunk_ids([r["id"] for r in kept if r.get("id")], owner)
             kept = [r for r in kept if r.get("id") in mine]
-        # Own term first (flag `rag_term_preference`), BEFORE the cap and the
-        # top-k cut, so another term's rows only fill the slots the reader's
-        # own term leaves. Off: no call, same order.
+        # Own term first, BEFORE the cap and the top-k cut, so another term's
+        # rows only fill the slots the reader's own term leaves.
         kept = prefer_reader_term(kept, reader_id=user_id)
         kept = cap_per_uploader(kept, reader_id=user_id, k=k)
         # The single decrypt boundary for retrieval (#484). Every consumer —
@@ -835,11 +829,14 @@ def _own_chunk_ids(chunk_ids: list[str], user_id: str) -> set[str]:
     return uploaded | contributed
 
 
+@runs_as_service  # the visibility rule for the ONE named reader is applied here, in code: visibility/uploader_id are not the student's columns
 def chunks_for_ids(chunk_ids: list[str], *, user_id: str) -> list[dict]:
     """Resolve check-item `source_chunk_ids` for ONE named reader (spec
     A17/A18, invariant 29) — the by-id twin of `match_course_chunks`' #629
-    visibility rule: a row comes back only when it is shared, or `user_id`
-    uploaded it, or `user_id` is a recorded contributor. A chunk an opt-out
+    visibility rule: a row comes back only when `user_id` uploaded it or is a
+    recorded contributor, or it is shared AND passes the school rule
+    (`chunk_visibility.shared_in_reader_school`, the policy's
+    `chunk_in_reader_school`: this read runs as service). A chunk an opt-out
     has since made private to someone else is simply absent, so a stale id
     can never leak a classmate's text. `user_id` is required: every caller
     serves one student (no shared-only default, unlike retrieve_chunks).
@@ -852,25 +849,19 @@ def chunks_for_ids(chunk_ids: list[str], *, user_id: str) -> list[dict]:
     if not ids:
         return []
     in_ids = f"in.({','.join(pg_quote_value(c) for c in ids)})"
-    rows = (
-        table(_CHUNKS_TABLE).select(
-            "id,course_id,chunk_text,visibility,uploader_id", filters={"id": in_ids}
-        )
-        or []
-    )
-    closed = [
-        r["id"] for r in rows if r.get("visibility") != SHARED and r.get("uploader_id") != user_id
-    ]
+    rows = table(_CHUNKS_TABLE).select(
+        "id,course_id,chunk_text,visibility,uploader_id", filters={"id": in_ids}
+    ) or []
+    others = {r["id"]: r.get("visibility") == SHARED for r in rows if r.get("uploader_id") != user_id}
+    schooled = shared_in_reader_school([c for c, shared in others.items() if shared], user_id)
+    closed = [c for c in others if c not in schooled]
     contributed: set[str] = set()
     if closed:
         in_closed = f"in.({','.join(pg_quote_value(c) for c in closed)})"
-        contributed = {
-            r["chunk_id"]
-            for r in table("course_chunk_contributors").select(
-                "chunk_id", filters={"chunk_id": in_closed, "user_id": f"eq.{user_id}"}
-            )
-            or []
-        }
+        hits = table("course_chunk_contributors").select(
+            "chunk_id", filters={"chunk_id": in_closed, "user_id": f"eq.{user_id}"}
+        ) or []
+        contributed = {r["chunk_id"] for r in hits}
     visible = {
         r["id"]: {
             "id": r["id"],
@@ -878,7 +869,7 @@ def chunks_for_ids(chunk_ids: list[str], *, user_id: str) -> list[dict]:
             "chunk_text": decrypt_if_present(r.get("chunk_text"), bind=bind(_CHUNKS_TABLE, "chunk_text", r)),
         }
         for r in rows
-        if r.get("visibility") == SHARED or r.get("uploader_id") == user_id or r["id"] in contributed
+        if r["id"] in schooled or r.get("uploader_id") == user_id or r["id"] in contributed
     }
     return [visible[c] for c in ids if c in visible]
 
@@ -890,6 +881,7 @@ _DOCUMENT_SCAN_MAX = 400
 _ID_READ_BATCH = 100
 
 
+@runs_as_service  # course_chunk_sources is service-only: ids only, for documents the caller proved are the reader's own
 def _ledger_rows(document_ids: list[str], limit: int, *, order: str | None = None) -> dict[str, str]:
     in_docs = f"in.({','.join(pg_quote_value(d) for d in document_ids)})"
     rows = table("course_chunk_sources").select(
@@ -921,6 +913,7 @@ def _document_chunk_ids(document_ids: list[str]) -> dict[str, str]:
     return out
 
 
+@runs_as_service  # embedding is not the student's column: vectors only, ranked here, never text
 def _chunk_embeddings(chunk_ids: list[str]) -> dict[str, list[float]]:
     out: dict[str, list[float]] = {}
     for i in range(0, len(chunk_ids), _ID_READ_BATCH):
@@ -1091,20 +1084,20 @@ class _EmbedPass(NamedTuple):
 def _embedding_cache_active() -> bool:
     """Whether this indexing pass reads and writes `embedding_cache` (#1087).
 
-    Only where a real embed call could happen at all (real model mode, key
-    set: `query_embedding_enabled`) AND flag `embedding_cache` (global) is on.
-    Function mode (#439) never consults the cache, not even the flag: a cache
+    Wherever a real embed call could happen at all (real model mode, key set:
+    `query_embedding_enabled`; the `embedding_cache` rollout flag graduated,
+    Trov ticket 199). Function mode (#439) never consults the cache: a cache
     hit there would index rows that mode has never indexed, so the E2E lanes
     keep exactly today's "not indexed, embedding disabled" outcome."""
-    return query_embedding_enabled() and flag_on("embedding_cache", None)
+    return query_embedding_enabled()
 
 
 def _embed_records(records: list[dict], doc_id: str, *, cache_writes: bool = False) -> _EmbedPass:
     """Embed the records in place.
 
-    With flag `embedding_cache` on (real mode only), the cached vectors are
-    filled in first and only the misses are embedded; `cache_writes` then
-    stores what was embedded. Off, every record is embedded, as before."""
+    In real mode the cached vectors are filled in first and only the misses
+    are embedded; `cache_writes` then stores what was embedded. Elsewhere
+    every record is embedded (or refused by the #439 seam)."""
     if not _embedding_cache_active():
         return _embed_batches(records, doc_id)
     return embedding_cache.embed_through_cache(

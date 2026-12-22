@@ -25,14 +25,9 @@ KEY_DISPUTED = "key_disputed"  # an independent solve gave a different answer
 KEY_UNSOLVED = "key_unsolved"  # an independent solve found the passages do not settle one
 KEY_AUDIT_WRONG = "key_audit_wrong"  # a human audit verdict: the key is wrong
 KEY_AUDIT_AMBIGUOUS = "key_audit_ambiguous"  # a human audit verdict: more than one answer fits
-#: Trov #174, behind the default-off `check_item_corroborated_keys` flag: the
-#: solve agreed, but the passages the key rests on came from fewer than two
-#: independent course-material documents, so agreement proves only that the
-#: key matches ONE upload. Held until staff approve it.
-KEY_UNCORROBORATED = "key_uncorroborated"
 #: Every key-hold code, in the order they are stored (after the A113 and A119 codes).
 KEY_HOLD_FLAGS = (
-    KEY_DISPUTED, KEY_UNSOLVED, KEY_AUDIT_WRONG, KEY_AUDIT_AMBIGUOUS, KEY_UNCORROBORATED,
+    KEY_DISPUTED, KEY_UNSOLVED, KEY_AUDIT_WRONG, KEY_AUDIT_AMBIGUOUS,
 )
 
 

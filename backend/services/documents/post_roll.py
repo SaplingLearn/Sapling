@@ -3,8 +3,8 @@ backend/services/documents/post_roll.py
 
 An upload's best-effort side effects after the document is saved (#118,
 moved from routes/documents.py): the course-context refresh, the
-achievement check, the ordered index-then-draft check-item chain (PKG-04, `_index_then_check_items`; the
-`check_items.document` job's body is `_index_then_draft`) — and the SSE
+achievement check, the ordered index-then-draft check-item chain (PKG-04,
+`_index_then_check_items` over `_index_then_draft`) — and the SSE
 route's fire-and-forget post-roll tasks with their shutdown drain.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ import asyncio
 import logging
 
 from agents._providers import model_mode
-from services import check_item_jobs, jobs
+from services import check_item_drafting
 from services.achievement_service import check_achievements
 from services.check_item_service import (
     DRAFTING_FAILED,
@@ -30,9 +30,10 @@ logger = logging.getLogger(__name__)
 
 
 def _refresh_course_context(offering_id: str, user_id: str) -> None:
-    """Post-upload class-aggregate refresh: inline, or a queued job when the
-    `jobs_queue` flag is on for the uploader (#116)."""
-    refresh_course_context(offering_id, user_id=user_id)
+    """Post-upload class-aggregate refresh (a background task). `user_id`, the
+    uploader, is part of the task the upload routes schedule; the refresh
+    itself is the offering's."""
+    refresh_course_context(offering_id)
 
 
 def _check_upload_achievements(user_id: str) -> None:
@@ -72,48 +73,37 @@ def _index_then_check_items(
     rule reads their visibility), so the two run in ORDER inside one post-roll
     task.
 
-    #116: with `jobs_queue` on for the uploader the whole chain moves to the
-    worker as ONE `check_items.document` job (services/check_item_jobs.py),
-    which runs `_index_then_draft` there: the same two steps in the same
-    order. Off — or when the enqueue fails — it runs here, as before #116.
-
     A128: the document's drafting status is `pending` from the first line —
     indexing included, since the student waits on both — until the drafting
     run records how it ended (`generate_for_document`); a queue that refuses
     the run records `failed`."""
     mark_drafting(doc_id, DRAFTING_PENDING)
-    if check_item_jobs.enqueue_for_document(doc_id, user_id=user_id, course_id=course_id):
-        return
     _index_then_draft(doc_id, user_id, course_id, concept_names)
 
 
 def _index_then_draft(
     doc_id: str, user_id: str, course_id: str, concept_names: list[str]
 ) -> None:
-    """The chain `_index_then_check_items` hands off (inline, or as the
-    `check_items.document` job's body on the worker).
+    """The chain `_index_then_check_items` runs (and draft on enable,
+    services/check_item_drafting.py).
 
     Indexing runs here. The drafting — minutes of Flex calls — is QUEUED on
     check_item_service's own bounded pool in real mode, so it never holds the
     shared worker thread this runs on (the loop's default executor for the
     SSE route, Starlette's request threadpool for /upload/sync). In function
     mode the route runs this inline and the drafting runs here too, so the
-    upload returns with its items (the E2E lane). Inside a job handler (#116)
-    the drafting runs here as well: the worker IS the background, the job's
-    lease and heartbeat cover the run, and the worker has no shutdown hook to
-    drop a pool's queue.
+    upload returns with its items (the E2E lane).
 
     Each step is logged, never raised: an indexing failure leaves the document
     unindexed (the sweeper re-drives it) and drafting then falls back to its
     extracted text (A128: its items are stored `unsourced`); a drafting
-    failure must not fail the upload that runs this inline in function mode,
-    nor the job that runs it on the worker."""
+    failure must not fail the upload that runs this inline in function mode."""
     try:
         index_document(doc_id)
     except Exception:
         logger.exception("Indexing doc %s before check items failed", doc_id)
-    here = model_mode() == "function" or jobs.current_job() is not None
-    if not check_item_jobs.within_generation_budget(user_id):
+    here = model_mode() == "function"
+    if not check_item_drafting.within_generation_budget(user_id):
         # Z20: drafting is minutes of model calls billed to the uploader. Past
         # their generation budget (or with it unreadable) none start; the
         # mark goes back to "never drafted", so draft on enable claims the

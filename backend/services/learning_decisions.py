@@ -88,7 +88,7 @@ from learning.answer_guard import Refusal
 from learning.checks import RubricItem, WrongReason
 from learning.evidence import GraderBackend
 from services import ai_budget, events_service
-from services.log_privacy import safe_exception_text
+from services.observability.log_privacy import safe_exception_text
 from services.typesafe_client import DEFAULT_MODEL as _JEV_PINNED_MODEL
 
 logger = logging.getLogger("sapling.decisions")

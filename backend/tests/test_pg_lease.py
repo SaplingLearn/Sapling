@@ -1,12 +1,10 @@
-"""Cross-replica leases behind `stateless_locks` (#117 wave 3).
+"""Cross-replica leases (#117 wave 3; the `stateless_locks` flag graduated, Trov 199).
 
 Hermetic: `claim_lease()` / `renew_lease()` / `release_lease()` are faked at the rpc seam by a
 small stateful model of the SQL (the SQL itself is pinned against real
 Postgres in tests/integration/test_app_leases_db.py). Pinned here:
 
-* off (default): no DB call; every lease is granted (the caller's in-process
-  lock is the whole guard, as before);
-* on: one bounded rpc per claim, as service role; a held lease is released by
+* one bounded rpc per claim, as service role; a held lease is released by
   the same holder on exit, renewed while the body runs; another holder's live
   lease yields False (after polling up to wait_s); a renewal never recreates
   a released lease, and exit waits for an in-flight renewal before releasing;
@@ -27,8 +25,6 @@ import pytest
 import db.connection as dbconn
 from db import scope as db_scope
 from services import pg_lease
-
-FLAG_ENV = "SAPLING_FLAG_STATELESS_LOCKS"
 
 
 class FakeLeases:
@@ -78,9 +74,8 @@ class FakeLeases:
 
 
 @pytest.fixture(autouse=True)
-def _reset(monkeypatch):
+def _reset(pg_lease_db):
     pg_lease.reset_db_state()
-    monkeypatch.delenv(FLAG_ENV, raising=False)
     yield
     pg_lease.reset_db_state()
 
@@ -90,11 +85,6 @@ def fake(monkeypatch):
     f = FakeLeases()
     monkeypatch.setattr(dbconn, "rpc", f.rpc)
     return f
-
-
-@pytest.fixture
-def on(monkeypatch):
-    monkeypatch.setenv(FLAG_ENV, "on")
 
 
 def _fake_clock(monkeypatch, on_sleep=None):
@@ -112,20 +102,10 @@ def _fake_clock(monkeypatch, on_sleep=None):
     return clock
 
 
-# ── flag off ────────────────────────────────────────────────────────────────
+# ── the lease store ─────────────────────────────────────────────────────────
 
 
-def test_off_grants_every_lease_and_touches_no_db(fake):
-    with pg_lease.lease("k", 30) as a, pg_lease.lease("k", 30) as b:
-        assert a is True and b is True
-    assert pg_lease.consume_once("n", 60) is None
-    assert fake.calls == []
-
-
-# ── flag on ─────────────────────────────────────────────────────────────────
-
-
-def test_on_claims_as_service_with_a_bounded_timeout_and_releases(fake, on):
+def test_on_claims_as_service_with_a_bounded_timeout_and_releases(fake):
     with pg_lease.lease("k", 30, renew=False) as held:
         assert held is True
         assert "k" in fake.rows
@@ -137,7 +117,7 @@ def test_on_claims_as_service_with_a_bounded_timeout_and_releases(fake, on):
     assert csvc and rsvc and cto == pg_lease.CLAIM_TIMEOUT_S
 
 
-def test_a_live_lease_elsewhere_yields_false_and_is_not_released(fake, on):
+def test_a_live_lease_elsewhere_yields_false_and_is_not_released(fake):
     fake.rows["k"] = ("other", time.monotonic() + 60)
     with pg_lease.lease("k", 30) as held:
         assert held is False
@@ -145,14 +125,14 @@ def test_a_live_lease_elsewhere_yields_false_and_is_not_released(fake, on):
     assert fake.names() == ["claim_lease"]
 
 
-def test_the_body_exception_still_releases(fake, on):
+def test_the_body_exception_still_releases(fake):
     with pytest.raises(RuntimeError):
         with pg_lease.lease("k", 30, renew=False):
             raise RuntimeError("boom")
     assert fake.rows == {}
 
 
-def test_a_waiter_polls_until_the_holder_lets_go(fake, on, monkeypatch):
+def test_a_waiter_polls_until_the_holder_lets_go(fake, monkeypatch):
     fake.rows["k"] = ("other", time.monotonic() + 60)
 
     def _other_finishes(n):
@@ -166,7 +146,7 @@ def test_a_waiter_polls_until_the_holder_lets_go(fake, on, monkeypatch):
     assert fake.names() == ["claim_lease"] * 3 + ["release_lease"]
 
 
-def test_a_waiter_gives_up_after_wait_s(fake, on, monkeypatch):
+def test_a_waiter_gives_up_after_wait_s(fake, monkeypatch):
     fake.rows["k"] = ("other", time.monotonic() + 60)
     _fake_clock(monkeypatch)
     with pg_lease.lease("k", 30, wait_s=2, poll_s=0.5, renew=False) as held:
@@ -174,7 +154,7 @@ def test_a_waiter_gives_up_after_wait_s(fake, on, monkeypatch):
     assert fake.names() == ["claim_lease"] * 5  # t=0, .5, 1, 1.5, 2
 
 
-def test_the_lease_is_renewed_while_the_body_runs(fake, on, monkeypatch):
+def test_the_lease_is_renewed_while_the_body_runs(fake, monkeypatch):
     monkeypatch.setattr(pg_lease, "RENEW_MIN_S", 0.01)
     with pg_lease.lease("k", 0.03) as held:  # renews every ~0.01 s
         assert held is True
@@ -187,7 +167,7 @@ def test_the_lease_is_renewed_while_the_body_runs(fake, on, monkeypatch):
     assert fake.names()[-1] == "release_lease"
 
 
-def test_a_renewal_never_recreates_a_released_lease(fake, on):
+def test_a_renewal_never_recreates_a_released_lease(fake):
     """The renewal is UPDATE-only: one that lands after the release (or after
     another holder took an expired lease over) brings nothing back."""
     with pg_lease.lease("k", 30, renew=False):
@@ -200,7 +180,7 @@ def test_a_renewal_never_recreates_a_released_lease(fake, on):
     assert fake.rows["k"][0] == "other"
 
 
-def test_exit_waits_for_an_in_flight_renewal_before_releasing(fake, on, monkeypatch):
+def test_exit_waits_for_an_in_flight_renewal_before_releasing(fake, monkeypatch):
     """A renewal still running when the body ends used to race the release
     and could recreate the lease after it was deleted (an AccountBusy for up
     to the TTL). The exit now joins the renewer first: the release is last."""
@@ -225,7 +205,7 @@ def test_exit_waits_for_an_in_flight_renewal_before_releasing(fake, on, monkeypa
     assert "k" not in fake.rows
 
 
-def test_ttl_is_clamped_to_what_the_sql_accepts(fake, on):
+def test_ttl_is_clamped_to_what_the_sql_accepts(fake):
     pg_lease.consume_once("a", 0.2)
     pg_lease.consume_once("b", 10**9)
     assert [c[1]["p_ttl_sec"] for c in fake.calls] == [1, pg_lease.MAX_TTL_S]
@@ -234,7 +214,7 @@ def test_ttl_is_clamped_to_what_the_sql_accepts(fake, on):
 # ── failure → in-process layer ──────────────────────────────────────────────
 
 
-def test_a_db_failure_grants_and_skips_the_db_for_the_window(fake, on, caplog):
+def test_a_db_failure_grants_and_skips_the_db_for_the_window(fake, caplog):
     fake.error = RuntimeError("PGRST202")
     with caplog.at_level(logging.WARNING, logger="sapling.pg_lease"):
         with pg_lease.lease("k", 30) as held:
@@ -247,7 +227,7 @@ def test_a_db_failure_grants_and_skips_the_db_for_the_window(fake, on, caplog):
     assert len(warnings) == 1
 
 
-def test_the_next_answer_rearms_the_warning(fake, on, caplog, monkeypatch):
+def test_the_next_answer_rearms_the_warning(fake, caplog, monkeypatch):
     fake.error = RuntimeError("down")
     pg_lease.consume_once("a", 60)
     monkeypatch.setattr(pg_lease, "_db_down_until", 0.0)  # the window passed
@@ -263,7 +243,7 @@ def test_the_next_answer_rearms_the_warning(fake, on, caplog, monkeypatch):
 
 
 @pytest.mark.parametrize("answer", [None, "yes", {"a": 1, "b": 2}, []])
-def test_an_unexpected_answer_counts_as_a_failure(fake, on, answer):
+def test_an_unexpected_answer_counts_as_a_failure(fake, answer):
     fake.answer_override = answer if answer is not None else {"x": None}
     assert pg_lease.consume_once("n", 60) is None
     assert pg_lease._db_down()
@@ -272,7 +252,7 @@ def test_an_unexpected_answer_counts_as_a_failure(fake, on, answer):
 @pytest.mark.parametrize("answer,expected", [
     ([True], True), ([{"claim_lease": True}], True), ({"claim_lease": False}, False),
 ])
-def test_row_shaped_answers_are_accepted(fake, on, answer, expected):
+def test_row_shaped_answers_are_accepted(fake, answer, expected):
     fake.answer_override = answer
     assert pg_lease.consume_once("n", 60) is expected
 
@@ -280,7 +260,7 @@ def test_row_shaped_answers_are_accepted(fake, on, answer, expected):
 # ── consume_once ────────────────────────────────────────────────────────────
 
 
-def test_consume_once_is_first_wins_and_never_released(fake, on):
+def test_consume_once_is_first_wins_and_never_released(fake):
     assert pg_lease.consume_once("n", 60) is True
     assert pg_lease.consume_once("n", 60) is False
     assert "release_lease" not in fake.names()
@@ -297,7 +277,7 @@ def test_hashed_key_hides_its_parts():
 # ── the callers ─────────────────────────────────────────────────────────────
 
 
-def test_account_op_is_refused_while_another_replica_holds_it(fake, on):
+def test_account_op_is_refused_while_another_replica_holds_it(fake):
     from services import account_ops_lock as lk
 
     fake.rows["account_op:u1"] = ("other-replica", time.monotonic() + 60)
@@ -310,7 +290,7 @@ def test_account_op_is_refused_while_another_replica_holds_it(fake, on):
     assert "account_op:u2" not in fake.rows
 
 
-def test_account_op_fails_open_when_the_store_is_down(fake, on):
+def test_account_op_fails_open_when_the_store_is_down(fake):
     from services import account_ops_lock as lk
 
     fake.error = RuntimeError("down")
@@ -319,7 +299,7 @@ def test_account_op_fails_open_when_the_store_is_down(fake, on):
     assert not lk.is_busy("u1")
 
 
-def test_oauth_nonce_replay_on_another_replica_is_refused(fake, on):
+def test_oauth_nonce_replay_on_another_replica_is_refused(fake):
     from routes import auth
     from services.auth import oauth_state
 
@@ -333,13 +313,3 @@ def test_oauth_nonce_replay_on_another_replica_is_refused(fake, on):
     # A fresh nonce goes through once, then is a replay in-process.
     assert auth._consume_oauth_nonce("fresh") is True
     assert auth._consume_oauth_nonce("fresh") is False
-
-
-def test_oauth_nonce_flag_off_is_the_in_process_set(fake):
-    from routes import auth
-    from services.auth import oauth_state
-
-    oauth_state.clear_consumed_oauth_nonces()
-    assert auth._consume_oauth_nonce("n1") is True
-    assert auth._consume_oauth_nonce("n1") is False
-    assert fake.calls == []

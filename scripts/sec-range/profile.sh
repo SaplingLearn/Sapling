@@ -5,7 +5,7 @@
 # one the caller already exported, so a single run can flip any of them.
 #
 # The default lane relaxes the stack for test throughput (raised rate limits,
-# no worker, the hardening flags at their "off" default). The range does the
+# the hardening flags at their "off" default). The range does the
 # opposite: it runs the hardened configuration, the one attacks should be
 # measured against, with production's rate limits (e2e-up skips its raises
 # under this profile).
@@ -18,22 +18,16 @@ if [ "$SAPLING_MODEL_MODE" = "function" ]; then
   export SAPLING_FUNCTION_HANDLERS="${SAPLING_FUNCTION_HANDLERS:-agents.function_handlers_e2e}"
 fi
 
-# The job worker runs beside the backend, so the queued upload/index/sync
-# paths are the ones under attack (jobs_queue is on below).
-export E2E_WORKER="${E2E_WORKER:-1}"
-
 # The hardening flags, through their generic env override (SAPLING_FLAG_<KEY>,
 # services/feature_flags.py), on the side production is converging on.
-# db_user_scope=enforce runs every request's PostgREST calls as the student,
-# so RLS is part of what an attack has to get past.
+# (Every request's PostgREST calls run as the student in every profile since
+# Trov #199, so RLS is part of what an attack has to get past.)
 sec_flag() {
   local var="SAPLING_FLAG_$1"
   export "$var=${!var:-$2}"
   echo "  ℹ $var=${!var}"
 }
-echo "▶ sec profile: hardened flags, production rate limits, job worker on"
-sec_flag JOBS_QUEUE on
-sec_flag DB_USER_SCOPE enforce
+echo "▶ sec profile: hardened flags, production rate limits"
 sec_flag ASYNC_DB_CLIENT on
 sec_flag STATELESS_RATE_LIMIT on
 sec_flag STATELESS_LOCKS on

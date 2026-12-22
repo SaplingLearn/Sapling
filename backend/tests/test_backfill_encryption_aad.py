@@ -7,7 +7,7 @@ import pytest
 
 from db import backfill_encryption_aad as bf
 from services import encryption as enc
-from services.encryption import bind, decrypt_if_present, encrypt, encrypt_bytes
+from services.encryption import bind, decrypt_if_present, encrypt
 
 
 def _v1(plain: str) -> str:
@@ -175,22 +175,17 @@ def test_plaintext_and_moved_values_are_reported_not_touched(db, capsys):
     assert "legacy plaintext" not in out and "alice" not in out
 
 
-def test_composite_keys_redirected_cells_json_and_bytes(db):
+def test_composite_keys_and_redirected_cells(db):
     db.tables["quiz_responses"] = [
         {"id": "r1", "attempt_id": "att", "question_index": 2, "answer_text": _v1('{"text":"42"}')}]
     db.tables["tutor_pending_sessions"] = [{"session_id": "s1", "assistant_reply": _v1("hi there")}]
-    db.tables["document_uploads"] = [{"id": "u1", "file_data": encrypt_bytes(b"%PDF", v2=False),
-                                      "result": None}]
-    assert _run("--apply", "--table", "quiz_responses", "--table", "tutor_pending_sessions",
-                "--table", "document_uploads") == 0
+    assert _run("--apply", "--table", "quiz_responses", "--table", "tutor_pending_sessions") == 0
     r = db.tables["quiz_responses"][0]
     assert enc.decrypt_json_column(
         r["answer_text"], bind=bind("quiz_responses", "answer_text", r)) == {"text": "42"}
     # Sealed for the messages row materialize_tutor_session copies it into.
     p = db.tables["tutor_pending_sessions"][0]
     assert decrypt_if_present(p["assistant_reply"], bind=bind("messages", "content", "s1")) == "hi there"
-    u = db.tables["document_uploads"][0]
-    assert enc.decrypt_bytes(u["file_data"], bind=bind("document_uploads", "file_data", "u1")) == b"%PDF"
 
 
 def test_start_after_resumes_one_column_and_max_rows_caps(db):

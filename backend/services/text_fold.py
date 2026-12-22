@@ -2,7 +2,7 @@
 
 Two pure, regex-based screens read student-written text for meaning:
 `services/share_screen.py` (does an upload talk to an AI?) and
-`services/crisis_detection.py` (does a message say the student may be in
+`services/crisis/detection.py` (does a message say the student may be in
 danger?). Both are defeated by the same cheap tricks, so they share the same
 folds:
 

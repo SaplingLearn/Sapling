@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from services.email_shape import MAX_EMAIL_LEN, is_email_shape
+from services.mail.shape import MAX_EMAIL_LEN, is_email_shape
 
 _ONE_MB = 1_000_000
 
@@ -91,7 +91,7 @@ def test_allowlist_bodies_keep_their_shape_rules():
 
 
 def test_email_service_scrub_is_linear():
-    from services.email_service import _EMAILISH
+    from services.mail.service import _EMAILISH
 
     text = "x" * 200_000
     t0 = time.perf_counter()

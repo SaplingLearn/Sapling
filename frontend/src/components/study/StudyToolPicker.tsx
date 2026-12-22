@@ -99,6 +99,36 @@ export function cardsWithReviews(review: ReviewEntry | undefined, status: string
   };
 }
 
+/** "Review now". It goes when the last review due is answered, usually while
+ *  it holds the focus (the review modal hands focus back to it on close, then
+ *  the count refreshes to 0): on its way out it says so through `onFocusLost`,
+ *  so the card can hand the focus on (CLAUDE.md: a control its own action
+ *  removes hands focus on). A layout effect's cleanup runs before React
+ *  removes the button, so the focus can still be read there. */
+function ReviewNow({ label, testId, onClick, onFocusLost }: {
+  label: string;
+  testId: string;
+  onClick: () => void;
+  onFocusLost: () => void;
+}) {
+  const ref = React.useRef<HTMLButtonElement>(null);
+  const lost = React.useRef(onFocusLost);
+  React.useLayoutEffect(() => { lost.current = onFocusLost; });
+  React.useLayoutEffect(() => {
+    const node = ref.current;
+    return () => {
+      if (node && node.ownerDocument.activeElement === node) lost.current();
+    };
+  }, []);
+  return (
+    <Button ref={ref} variant="link" data-testid={testId} aria-haspopup="dialog"
+      className="ml-auto h-auto shrink-0 p-0 text-sm font-semibold text-accent"
+      onClick={e => { e.stopPropagation(); onClick(); }}>
+      {label}
+    </Button>
+  );
+}
+
 function ToolCard({ tool, status, page, checked, onPick, onKeyDown, onNavigate, cardRef }: {
   tool: AnyToolSetup;
   status: string | undefined;
@@ -110,6 +140,17 @@ function ToolCard({ tool, status, page, checked, onPick, onKeyDown, onNavigate, 
   cardRef: (el: HTMLButtonElement | null) => void;
 }) {
   const statusId = React.useId();
+  // Review now went while focused: the focus moves to what took its place
+  // (the card's own page, "All sets"), else to the card's radio.
+  const slot = React.useRef<HTMLDivElement>(null);
+  const radio = React.useRef<HTMLButtonElement | null>(null);
+  const handOff = React.useRef(false);
+  const linkKind = page ? ("href" in page ? "page" : "review") : "none";
+  React.useLayoutEffect(() => {
+    if (!handOff.current) return;
+    handOff.current = false;
+    (slot.current?.querySelector<HTMLElement>("a[href], button") ?? radio.current)?.focus();
+  }, [linkKind]);
   return (
     // The card is not the control: it also holds the tool's own page, and a
     // link cannot sit inside a button (axe nested-interactive). The radio is
@@ -121,7 +162,7 @@ function ToolCard({ tool, status, page, checked, onPick, onKeyDown, onNavigate, 
     <div onClick={onPick}
       className={cn("flex min-w-0 cursor-pointer flex-col gap-1 rounded-lg border px-3.5 py-2.5 text-text shadow-sm transition-colors duration-(--dur-fast)", CARD_FOCUS,
         checked ? "border-accent bg-sap-50 ring-1 ring-accent ring-inset" : "border-border bg-bg-panel hover:border-border-strong hover:bg-white")}>
-      <button ref={cardRef} type="button" role="radio" aria-checked={checked} tabIndex={checked ? 0 : -1}
+      <button ref={el => { radio.current = el; cardRef(el); }} type="button" role="radio" aria-checked={checked} tabIndex={checked ? 0 : -1}
         aria-describedby={status ? statusId : undefined} data-testid={`study-tool-${tool.id}`} onKeyDown={onKeyDown}
         className="flex min-w-0 cursor-pointer flex-col items-stretch gap-1 text-left text-text outline-none">
         {/* The glyph on the title's line, not above it, so the four cards and
@@ -140,7 +181,7 @@ function ToolCard({ tool, status, page, checked, onPick, onKeyDown, onNavigate, 
         // One line: a long status ("75 cards · 4 concepts need cards") is cut
         // short rather than wrapping, or every tile in the grid grows a row.
         // mt-auto: a card the bento makes taller keeps this line at its foot.
-        <div className="mt-auto flex items-baseline justify-between gap-3 text-sm">
+        <div ref={slot} className="mt-auto flex items-baseline justify-between gap-3 text-sm">
           {status && <span id={statusId} className="min-w-0 truncate text-text-dim" title={status} data-testid={`study-tool-status-${tool.id}`}>{status}</span>}
           {page && "href" in page && (
             <HandoffLink variant="plain" href={page.href} testId={`study-tool-home-${tool.id}`} className="ml-auto shrink-0 font-semibold"
@@ -149,11 +190,8 @@ function ToolCard({ tool, status, page, checked, onPick, onKeyDown, onNavigate, 
             </HandoffLink>
           )}
           {page && "onClick" in page && (
-            <Button variant="link" data-testid={page.testId} aria-haspopup="dialog"
-              className="ml-auto h-auto shrink-0 p-0 text-sm font-semibold text-accent"
-              onClick={e => { e.stopPropagation(); page.onClick(); }}>
-              {page.label}
-            </Button>
+            <ReviewNow label={page.label} testId={page.testId} onClick={page.onClick}
+              onFocusLost={() => { handOff.current = true; }} />
           )}
         </div>
       )}
