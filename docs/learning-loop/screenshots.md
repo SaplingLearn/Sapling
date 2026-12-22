@@ -226,9 +226,19 @@ upload whose delete failed is one the sweep takes.
 **The sweep, hourly.** `services/tutor_screenshot_sweeper.py` forgets uploads
 **no turn ever carried**. `used_at` is what tells them apart — a turn stamps it
 on every screenshot it sends (`mark_used`) — so a row still NULL after
-`UNUSED_GRACE_HOURS` (24, generous because a composer can sit open) was never
-sent. The read is the partial index the table was created with
-(`tutor_screenshots_unused_idx`).
+`UNUSED_GRACE_HOURS` (72) was never sent. The read is the partial index the
+table was created with (`tutor_screenshots_unused_idx`).
+
+Three days rather than one, because of what a premature sweep costs. A turn
+naming an id that is not a live row is refused **whole**, 404, before
+anything runs — so sweeping a picture out from under a composer loses the
+student the message they typed with it, not just the thumbnail. That
+refusal is deliberate and stays: an id that is not the student's own has to
+be indistinguishable from one that never existed, and a swept row cannot be
+let through without softening that. Widening the window is the fix that
+costs nothing instead: a composer left open over a weekend is now outside
+it, which was the only way the case was ever reachable, and the orphans sit
+for two more days.
 
 The object is deleted **before** the row is marked, deliberately: a row marked
 deleted whose object survived is a leak nothing can find again, since the sweep
@@ -263,7 +273,20 @@ never raises and never 404s — the caller is deleting a session, not asking
 about one screenshot, so a stale id in an old message is skipped rather
 than refused. The account wipe still takes anything these three miss.
 
-All three go through `_forget`, in `_FORGET_BATCH` chunks. That bound is
+**An operator, on report.** And one lever that is not the student's.
+`POST /api/admin/accounts/{id}/screenshots` (`forget_all`) deletes every
+screenshot one student has, sent or not. Until it existed the only thing that
+reached these at all was `wipe`, which takes their whole body of work with
+it, so a reported picture had no proportionate answer.
+
+Whole-account rather than per-image, deliberately: acting on one picture
+means first *looking* at a student's pictures, which would need a listing
+route and an operator reading someone's coursework. This reads nothing — it
+never fetches a byte, only deletes. It carries the wipe's whole ceremony
+(`require_admin_recent`, a literal `confirm`, the per-account lock, both
+audit trails with a count and no content) and none of its reach.
+
+All four go through `_forget`, in `_FORGET_BATCH` chunks. That bound is
 `account_wipe._BATCH`'s, for its reason: a uuid quotes to 38 characters, so
 a whole `SWEEP_BATCH` in one `in.(…)` would be a ~20 KB PATCH URL, past the
 8 KB header buffer every proxy in front of PostgREST defaults to. That

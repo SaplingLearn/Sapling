@@ -82,7 +82,7 @@ from agents.screenshot_note import (
     screenshot_note_agent,
 )
 from agents.usage import record_agent_usage
-from db.connection import pg_quote_value, table
+from db.connection import page_all, pg_quote_value, table
 from db.scope import runs_as_service, service_scope
 from services import ai_budget, storage_service
 from services.encryption import bind, decrypt_if_present, encrypt_if_present
@@ -559,10 +559,18 @@ def one_screenshot(user_id: str, image_id: str) -> Screenshot:
 # bytes go, and the row reads as gone.
 
 #: How long an upload no turn has carried is kept before the sweep takes it.
-#: Generous on purpose: `used_at` is stamped when a turn carries the image, so
-#: anything shorter could take a picture out of a composer a student has been
-#: typing in. A day is far past any session.
-UNUSED_GRACE_HOURS = 24
+#: Generous on purpose, and then more so. `used_at` is stamped when a turn
+#: carries the image, so anything shorter could take a picture out of a
+#: composer a student has been typing in — and the cost of that is not a
+#: missing thumbnail. `attached_screenshots` refuses the WHOLE turn, 404, if
+#: any id is not a live row, so a swept attachment loses the student the
+#: message they typed with it. (Deliberately: an id that is not the
+#: student's own must be indistinguishable from one that does not exist, and
+#: a swept row cannot be let through without softening that.) Three days
+#: rather than one puts a composer left open over a weekend outside it,
+#: which is the only way it was ever reachable. The orphans cost storage for
+#: two more days and nothing else.
+UNUSED_GRACE_HOURS = 72
 
 #: Most screenshots one sweep pass forgets. A pass runs hourly, so this is a
 #: ceiling on one pass's work, not on what is eventually swept.
@@ -652,6 +660,37 @@ def forget_many(user_id: str, image_ids: Iterable[str]) -> int:
     rows = [
         (r["id"], r.get("storage_path") or "")
         for r in _own_screenshots(user_id, ids, "id,storage_path") if r.get("id")
+    ]
+    return _forget(rows)
+
+
+@runs_as_service
+def forget_all(user_id: str) -> int:
+    """Forget EVERY live screenshot this student has, sent or not, and return
+    how many. The admin lever behind `POST /api/admin/accounts/{id}/screenshots`.
+
+    Its reason is that there was nothing between "do nothing" and wiping the
+    account. A student uploads arbitrary pictures; if one is reported, an
+    operator needs to be able to act on it without taking the student's whole
+    body of work with it, and `wipe_account_data` was the only thing that
+    reached these at all.
+
+    Whole-account rather than per-image, deliberately. Acting on one picture
+    means first LOOKING at a student's pictures, which is a listing route and
+    an operator reading someone's coursework; this needs neither. It is also
+    why there is no read here: the bytes are never fetched, only deleted.
+
+    Pages rather than taking a batch: this is a deliberate operator action on
+    one account, so it finishes the account rather than leaving a remainder
+    for an hourly job that would never pick it up (these rows are stamped
+    `used_at`, so the sweep does not see them).
+    """
+    rows = [
+        (r["id"], r.get("storage_path") or "")
+        for r in page_all(
+            table("tutor_screenshots"), "id,storage_path",
+            filters={"user_id": f"eq.{user_id}", "deleted_at": "is.null"}, order="id",
+        ) if r.get("id")
     ]
     return _forget(rows)
 

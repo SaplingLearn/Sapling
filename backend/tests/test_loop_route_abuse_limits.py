@@ -30,6 +30,13 @@ EXPECTED = {
     **{("POST", p): abuse_limits.LOOP_ACTION for p in (
         "/rating", "/report", "/posttest/start", "/chat/check/skip",
     )},
+    # The composer's screenshots. The upload runs a vision model to write
+    # the image's record, so it has its own hourly budget; the read and the
+    # remove run none, but each still pulls real work through a worker (a
+    # whole image, an indexed read) and shares one budget for it.
+    ("POST", "/screenshot"): abuse_limits.TUTOR_SCREENSHOT_UPLOAD,
+    ("GET", "/screenshot/{image_id}"): abuse_limits.TUTOR_SCREENSHOT_READ,
+    ("DELETE", "/screenshot/{image_id}"): abuse_limits.TUTOR_SCREENSHOT_READ,
 }
 
 #: Routes without a dependency: the handler charges its budget inline, after
@@ -56,10 +63,13 @@ UNCHARGED = {
 }
 
 
+#: GET, POST and DELETE. DELETE was outside the audit until the composer's
+#: Remove arrived: a route that deletes rows and storage objects is exactly
+#: one that should be named here, charged or exempt.
 def _routes():
     for r in learn_loop.router.routes:
         for method in getattr(r, "methods", ()):
-            if method in ("GET", "POST"):
+            if method in ("GET", "POST", "DELETE"):
                 yield (method, r.path), r
 
 

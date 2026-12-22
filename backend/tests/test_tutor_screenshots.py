@@ -879,3 +879,27 @@ def test_a_partial_batch_is_just_an_info_line(monkeypatch, caplog):
     with caplog.at_level(logging.WARNING, logger=sweeper.logger.name):
         assert sweeper.run_pass() == 3
     assert caplog.text == ""
+
+
+def test_forgetting_all_of_one_students_takes_sent_and_unsent(forgettable, monkeypatch):
+    """The admin lever. Everything of theirs goes — a sent screenshot is not
+    spared, which is the whole point of having something short of a wipe —
+    and nobody else's is touched."""
+    monkeypatch.setattr(
+        tutor_screenshots, "page_all",
+        lambda handle, columns, *, filters, order: handle.select(columns, filters=filters),
+    )
+    assert tutor_screenshots.forget_all("u1") == 3  # orphan + fresh + sent
+    assert sorted(forgettable.deleted_objects) == [
+        "u1/fresh.webp", "u1/orphan.webp", "u1/sent.webp",
+    ]
+    assert forgettable.live == ["theirs"]
+
+
+def test_forgetting_all_of_a_student_with_none_touches_nothing(forgettable, monkeypatch):
+    monkeypatch.setattr(
+        tutor_screenshots, "page_all",
+        lambda handle, columns, *, filters, order: handle.select(columns, filters=filters),
+    )
+    assert tutor_screenshots.forget_all("u_nobody") == 0
+    assert forgettable.deleted_objects == [] and forgettable.writes == []

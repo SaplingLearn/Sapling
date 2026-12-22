@@ -38,7 +38,7 @@ def state(monkeypatch):
     app.include_router(admin_accounts.router, prefix=BASE)
     st = types.SimpleNamespace(
         client=TestClient(app),
-        audits=[], events=[], seeds=[], wipes=[],
+        audits=[], events=[], seeds=[], wipes=[], forgotten=[],
         users={USER},
     )
 
@@ -62,6 +62,12 @@ def state(monkeypatch):
         return {"notes": 2, "documents": 1}
 
     monkeypatch.setattr(admin_accounts, "wipe_account_data", wipe_account_data)
+
+    def forget_all(user_id):
+        st.forgotten.append(user_id)
+        return 7
+
+    monkeypatch.setattr(admin_accounts.tutor_screenshots, "forget_all", forget_all)
     monkeypatch.setattr(admin_accounts, "summarize_account", lambda uid: (
         {**SUMMARY, "exists": True} if uid in st.users else {**SUMMARY, "exists": False}
     ))
@@ -82,6 +88,7 @@ def _deny(request):
     ("get", f"{BASE}/meta", None),
     ("post", f"{BASE}/{USER}/seed", {"major": PACK.key, "confirm": "SEED"}),
     ("post", f"{BASE}/{USER}/wipe", {"confirm": "WIPE"}),
+    ("post", f"{BASE}/{USER}/screenshots", {"confirm": "FORGET"}),
     ("get", f"{BASE}/{USER}/summary", None),
 ])
 def test_every_endpoint_is_admin_only(state, monkeypatch, method, path, body):
@@ -90,6 +97,7 @@ def test_every_endpoint_is_admin_only(state, monkeypatch, method, path, body):
     kw = {"json": body} if body is not None else {}
     assert getattr(state.client, method)(path, **kw).status_code == 403
     assert state.seeds == [] and state.wipes == [] and state.audits == []
+    assert state.forgotten == []
 
 
 # ── /meta ────────────────────────────────────────────────────────────────────
@@ -351,3 +359,60 @@ def test_summary_unknown_or_soft_deleted_is_404(state):
 def test_summary_is_not_refused_while_an_operation_runs(state):
     with account_op(USER):
         assert state.client.get(f"{BASE}/{USER}/summary").status_code == 200
+
+
+# ── screenshots ─────────────────────────────────────────────
+#
+# The one lever between "do nothing" and `wipe` for a reported picture. It
+# takes every ceremony the wipe does, because it is destructive in the same
+# way, and none of the reach: the student's coursework stays.
+
+
+def test_forgetting_screenshots_runs_and_audits(state):
+    r = state.client.post(f"{BASE}/{USER}/screenshots", json={"confirm": "FORGET"})
+    assert r.status_code == 200 and r.json() == {"forgotten": 7}
+    assert state.forgotten == [USER]
+    assert state.wipes == [], "the student's work is not touched"
+    [audit] = state.audits
+    assert audit["action"] == "account.screenshots_forget" and audit["target_id"] == USER
+    assert audit["payload"] == {"outcome": "ok", "forgotten": 7}
+    [(event_type, kw)] = state.events
+    assert event_type == "account.screenshots_forget" and kw["category"] == "audit"
+    assert kw["payload"] == {"target_user_id": USER, "outcome": "ok", "forgotten": 7}
+
+
+@pytest.mark.parametrize("body", [{"confirm": "WIPE"}, {"confirm": "forget"}, {}])
+def test_forgetting_screenshots_requires_the_literal_confirm(state, body):
+    r = state.client.post(f"{BASE}/{USER}/screenshots", json=body)
+    assert r.status_code == 400
+    assert state.forgotten == []
+
+
+def test_forgetting_screenshots_for_an_unknown_user_is_404(state):
+    r = state.client.post(f"{BASE}/user_nobody/screenshots", json={"confirm": "FORGET"})
+    assert r.status_code == 404
+    assert state.forgotten == []
+
+
+def test_forgetting_screenshots_while_busy_is_409(state):
+    """The same per-account lock as seed and wipe: a forget must not
+    interleave with a copy writing rows that name these ids."""
+    with account_op(USER):
+        r = state.client.post(f"{BASE}/{USER}/screenshots", json={"confirm": "FORGET"})
+    assert r.status_code == 409
+    assert state.forgotten == [] and state.audits == []
+
+
+def test_a_failed_forget_is_audited_and_releases_the_lock(state, monkeypatch):
+    def boom(user_id):
+        raise RuntimeError("storage is down")
+
+    monkeypatch.setattr(admin_accounts.tutor_screenshots, "forget_all", boom)
+    with pytest.raises(RuntimeError):
+        state.client.post(f"{BASE}/{USER}/screenshots", json={"confirm": "FORGET"})
+    [audit] = state.audits
+    assert audit["action"] == "account.screenshots_forget"
+    assert audit["payload"] == {"outcome": "failed", "reason": "error"}
+    # a part-done run forgot fewer than it could; a re-run has to be able to
+    # finish it
+    assert not is_busy(USER)

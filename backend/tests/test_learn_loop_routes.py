@@ -1640,6 +1640,10 @@ def test_loop_continuation_is_tool_less_budget_checked_and_capped():
         # The continuation re-runs the turn's own prompt, which carries the
         # student's screenshots when they attached any (`_LoopTurn.prompt`).
         prompt="PREFIX\n\nhi",
+        # ...and what those images cost on every request of the re-run, which
+        # the rescue's own ceiling has to hold. 0 here: the cases below are a
+        # turn with no screenshots, then one with them.
+        image_tokens=0,
         render=render_turn,  # the turn's served render (fix round 2: the H2 hint question)
         run_kwargs={
             "deps": SimpleNamespace(user_id="u1"),
@@ -1684,6 +1688,22 @@ def test_loop_continuation_is_tool_less_budget_checked_and_capped():
         assert asyncio.run(_loop_continuation_text(turn, [])) == render_turn(_out("finished"))
         assert seen["prompt"] == "PREFIX\n\nhi" and seen["run"]["message_history"] == ["H"]
         assert seen["run"]["usage_limits"] is LOOP_LIMITS
+        # A turn carrying screenshots re-sends every image block on the rescue's
+        # request too, so the rescue's ceiling gets the room the run's did
+        # (`_continuation_limits`). Without it, rescuing a turn with four images
+        # trips UsageLimitExceeded on the images alone and the student gets
+        # nothing at all.
+        turn.image_tokens = 3279  # one image at MAX_EDGE square
+        order.clear()
+        assert asyncio.run(_loop_continuation_text(turn, failed)) == render_turn(_out("finished"))
+        raised = seen["run"]["usage_limits"]
+        assert raised is not CONTINUATION_LIMITS
+        assert raised.total_tokens_limit == (
+            CONTINUATION_LIMITS.total_tokens_limit + 3279 * CONTINUATION_LIMITS.request_limit
+        )
+        assert raised.request_limit == CONTINUATION_LIMITS.request_limit
+        turn.image_tokens = 0
+
         budget.check.side_effect = None
         budget.check.return_value = HARD
         order.clear()

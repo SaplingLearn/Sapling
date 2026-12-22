@@ -199,6 +199,22 @@ TUTOR_SCREENSHOT_UPLOAD = abuse_limit(
     "tutor-screenshot", limit=60, window_sec=_HOUR,
     detail="You've attached a lot of screenshots this hour.",
 )
+#: Serving one back, and forgetting one: GET and DELETE /screenshot/{id}.
+#: Neither runs a model and neither can reach another student's row, so this
+#: is not about exposure — it is that a read pulls a whole image through a
+#: worker (the bytes come from storage, not a signed URL) and a delete that
+#: 404s still costs an indexed read. Shared between the two because they
+#: cost the same and a student doing one is not doing the other.
+#:
+#: Sized for a cold cache, not a steady state: a transcript paints every
+#: screenshot it carried, so opening several old sessions on a new device
+#: is a legitimate burst of hundreds. 1200 an hour is far past that and
+#: still far under a loop, and the upload budget above (60/hour) already
+#: bounds how many a student can have to read.
+TUTOR_SCREENSHOT_READ = abuse_limit(
+    "tutor-screenshot-read", limit=1200, window_sec=_HOUR,
+    detail="We're getting a lot of requests from this account.",
+)
 
 # ── Username availability (routes/profile.py; session-authenticated) ────────
 

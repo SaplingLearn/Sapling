@@ -31,6 +31,7 @@ from services.account_seed import seeder
 from services.account_summary import summarize_account
 from services.account_wipe import AccountWipeIncomplete, wipe_account_data
 from services.admin_audit import log_admin_action
+from services import tutor_screenshots
 from services.auth_guard import get_session_user_id, require_admin, require_admin_recent
 from services.events_service import log_event
 
@@ -51,6 +52,10 @@ class SeedAccountBody(BaseModel):
 
 
 class WipeAccountBody(BaseModel):
+    confirm: Optional[str] = None
+
+
+class ForgetScreenshotsBody(BaseModel):
     confirm: Optional[str] = None
 
 
@@ -206,3 +211,50 @@ def wipe_account(user_id: str, body: WipeAccountBody, request: Request):
     )
     logger.info("account wipe: user=%s by=%s rows=%d", user_id, actor, sum(wiped.values()))
     return {"wiped": wiped}
+
+
+@router.post("/{user_id}/screenshots")
+def forget_screenshots(user_id: str, body: ForgetScreenshotsBody, request: Request):
+    """Delete every screenshot this student has attached to a tutor message.
+
+    The one thing between "do nothing" and `wipe`. A student can upload
+    arbitrary pictures, and until this there was no way to act on a reported
+    one without also destroying their coursework. Narrower than a wipe in
+    what it touches and no wider in who may run it.
+
+    It never reads the bytes and there is no route that lists them: an
+    operator acting on a report does not have to look through a student's
+    photographs of their own work to do it. The transcripts stay and simply
+    show no pictures, which is what a deleted screenshot already looks like
+    (`tutor_screenshots.message_screenshots`).
+
+    Audited like the other two, with a count and no content. Takes the same
+    per-account lock, so it cannot interleave with a seed, a wipe or a copy.
+    """
+    require_admin_recent(request)
+    actor = get_session_user_id(request)
+    _require_confirm(body.confirm, "FORGET")
+    _require_user(user_id)
+
+    action = "account.screenshots_forget"
+    try:
+        with account_op(user_id):
+            try:
+                forgotten = tutor_screenshots.forget_all(user_id)
+            except Exception:
+                # The object goes before its row, so a part-done run has
+                # forgotten fewer than it could and a re-run finishes it.
+                _audit_failure(actor, action, user_id, "error")
+                raise
+    except AccountBusy:
+        raise HTTPException(status_code=409, detail=_BUSY) from None
+
+    payload = {"outcome": "ok", "forgotten": forgotten}
+    log_admin_action(
+        actor_id=actor, action=action, target_type="user",
+        target_id=user_id, payload=payload,
+    )
+    log_event(action, category="audit", user_id=actor,
+              payload={"target_user_id": user_id, **payload})
+    logger.info("account screenshots: user=%s by=%s forgotten=%d", user_id, actor, forgotten)
+    return {"forgotten": forgotten}
