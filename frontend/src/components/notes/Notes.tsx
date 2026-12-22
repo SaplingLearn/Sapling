@@ -475,7 +475,16 @@ export function Notes({ documentId }: { documentId: string }) {
               ref={scrollRef}
               data-edscroll=""
               onScroll={selection.hide}
-              className="flex-1 min-h-0 overflow-y-auto"
+              // The toolbar's row sits above this scroller, outside it, so it
+              // centres on the full column width. This scroller's own
+              // scrollbar eats into ITS width from the right only, which
+              // used to pull the centred text a few px left of the toolbar
+              // the moment a document grew past one screen. `stable
+              // both-edges` reserves the same gutter on the left too,
+              // whether or not a scrollbar is actually showing, so the
+              // content's centre always matches the toolbar's and never
+              // jumps when a short document grows into a long one.
+              className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges]"
             >
               {/* With the bar's row above it the header is already cleared;
                   finalized there is no bar, so the document clears it. */}
