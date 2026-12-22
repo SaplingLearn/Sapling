@@ -51,7 +51,8 @@ from typing import NamedTuple
 # ── math spans ───────────────────────────────────────────────────────────────
 
 _DOLLARS = re.compile(r"\$+")
-_BLANK_LINE = re.compile(r"\n[ \t]*\n")
+#: Two line endings with blanks between; a CRLF is ONE ending (as in tex_spans).
+_BLANK_LINE = re.compile(r"(?:\r\n|\r(?!\n)|\n)[ \t]*(?:\r\n|\r(?!\n)|\n)")
 #: What a masked span is filled with: a private-use character, so it is no
 #: sentence punctuation, no whitespace, no letter and no dollar.
 MATH_FILLER = ""
@@ -164,14 +165,13 @@ def _eaten_word(m: re.Match) -> str | None:
 
 
 def _keeps_lines(span: str) -> bool:
-    """Whether a display span's newline before e, u or i is a real line break
-    (so `_LINE_START_WORDS` are left alone in it). No when anything else in the
+    """Whether a span's newline before e, u or i is a real line break (so
+    `_LINE_START_WORDS` are left alone in it). No when anything else in the
     span was eaten: its writer did not double. Otherwise yes when a backslash
     survived in it (its writer did double) or when it is laid out over lines
-    (a newline that starts no control word). A one-line block with neither —
-    `$$E = h<LF>u$$` — was `\\nu`."""
-    if not span.startswith("$$"):
-        return False  # an inline span holds no line break
+    (a newline that starts no control word). A one-line span with neither —
+    `$$E = h<LF>u$$`, `$h<LF>u$` — was `\\nu`. (A span the model opened with
+    `\\(` or `\\[` never gets here undecided: `dollar_delimiters`.)"""
     lines = False
     for m in _ANY_EATEN.finditer(span):
         if m.group() in "\x08\x0c":
@@ -221,6 +221,24 @@ _PAIR_OR_PAREN = re.compile(r"\\\\|\\[()\[\]]")
 _AS_DOLLARS = {"\\(": "$", "\\)": "$", "\\[": "$$", "\\]": "$$"}
 
 
+#: A newline before a one-letter variable e, u or i.
+_LINE_START = re.compile(r"\n(?=[eui](?![A-Za-z]))")
+
+
+def _settle_lines(content: str) -> str:
+    """The content of a span its writer opened with `\\(` or `\\[`. That
+    delimiter is itself a doubled backslash (once, it is not valid JSON), so a
+    newline before e, u or i is a line break, not an eaten `\\nu`. It becomes a
+    space, which typesets the same and says so once the delimiters are gone.
+    Not when something else in the span was eaten: that writer doubled some."""
+    for m in _ANY_EATEN.finditer(content):
+        word = _EATEN.match(content, m.start())
+        spelled = _eaten_word(word) if word else None
+        if m.group() in "\x08\x0c" or (spelled and spelled not in _LINE_START_WORDS):
+            return content
+    return _LINE_START.sub(" ", content)
+
+
 def dollar_delimiters(text: str) -> str:
     """`text` with `\\(…\\)` rewritten to `$…$` and `\\[…\\]` to `$$…$$` (a
     one-line `$$…$$` is display math to the frontend). One left-to-right pass,
@@ -235,13 +253,17 @@ def dollar_delimiters(text: str) -> str:
     out: list[str] = []
     at = 0
     last = ""  # the last character written so far
+    opened = False  # inside a span opened with "\\(" or "\\["
     for m in _PAIR_OR_PAREN.finditer(text):
         dollars = _AS_DOLLARS.get(m.group())
         if dollars is None:
             continue  # an escaped backslash
         before = text[at : m.start()]
-        last = before[-1:] or last
         opens = m.group()[1] in "(["
+        if opened and not opens:
+            before = _settle_lines(before)
+        opened = opens
+        last = before[-1:] or last
         if opens and last == "$":
             dollars = " " + dollars
         elif not opens and text[m.end() : m.end() + 1] == "$":
@@ -283,6 +305,15 @@ def definition_commands(text: str) -> list[tuple[int, str]]:
 
 _CONTROL_WORD = re.compile(r"\\[A-Za-z]+")
 _CONTROL_CHAR = re.compile(r"[\x00-\x09\x0b-\x1f]")
+#: A dollar amount written without its backslash: a literal "$5", which the
+#: frontend shows as it is when nothing closes it.
+_AMOUNT = re.compile(r"\$\d[\d,]*(?:\.\d+)?(?![\w^{}\\*+=]|/(?![A-Za-z]{2}))")
+
+
+def _unclosed(text: str) -> bool:
+    """Whether `text` opens a math span it never closes (a price does not)."""
+    at = math_spans(text).open_at
+    return at is not None and not _AMOUNT.match(text, at)
 
 
 def unrendered_math(text: str) -> list[str]:
@@ -290,7 +321,8 @@ def unrendered_math(text: str) -> list[str]:
     ([] = it is): `delimiter` (a `\\(` `\\)` `\\[` `\\]` that `dollar_delimiters`
     should have rewritten: a served turn holds dollar delimiters only),
     `control_char` (a JSON-eaten backslash nobody repaired),
-    `macro_outside_math` (a LaTeX command outside any closed `$` span) and
+    `macro_outside_math` (a LaTeX command outside any closed `$` span),
+    `unclosed` (a `$` or `$$` with no closer that is not a price) and
     `command` (a definition or low-level command, `definition_commands`)."""
     text = text or ""
     problems = []
@@ -300,6 +332,8 @@ def unrendered_math(text: str) -> list[str]:
         problems.append("control_char")
     if _CONTROL_WORD.search(mask_math(text)):
         problems.append("macro_outside_math")
+    if _unclosed(text):
+        problems.append("unclosed")
     if definition_commands(text):
         problems.append("command")
     return problems

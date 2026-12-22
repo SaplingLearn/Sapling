@@ -319,9 +319,47 @@ def test_unrendered_math_names_what_would_not_typeset():
     assert unrendered_math(dollar_delimiters("Use \\(x\\) and \\[y\\] here.")) == []
     assert unrendered_math("Rows $$a \\\\[2pt] b$$ here.") == [], "a row gap is no delimiter"
     assert unrendered_math("Half is \\frac{1}{2}.") == ["macro_outside_math"]
-    assert unrendered_math("Open $\\frac{1}{2} never closes.") == ["macro_outside_math"]
+    assert unrendered_math("Open $\\frac{1}{2} never closes.") == ["macro_outside_math", "unclosed"]
     assert unrendered_math("Eaten $\x0crac{1}{2}$.") == ["control_char"]
     assert unrendered_math("Eaten\ttab.") == ["control_char"]
     assert unrendered_math(r"So $\def\a{6x}\a^{2}$ holds.") == ["command"]
     assert unrendered_math(r"See \href{https://x.test}{this}.") == ["macro_outside_math", "command"]
     assert unrendered_math(r"So $\left( x \right) \le 2$ holds.") == []
+
+
+@pytest.mark.parametrize("text", [
+    "What is $x^{2}?", "A $5x here.", "Take $$x^2", "Is $3/x$ or $3/x?",
+])
+def test_a_math_span_that_never_closes_would_not_typeset(text):
+    assert unrendered_math(text) == ["unclosed"]
+
+
+@pytest.mark.parametrize("text", [
+    "It costs $5.", "It costs $5", "Pay $1,200.50 now.", "At $3/hr.", "\\$5 and $x$.",
+])
+def test_a_price_is_no_unclosed_span(text):
+    assert unrendered_math(text) == []
+
+
+@pytest.mark.parametrize("gap", ["\n\n", "\r\n\r\n", "\r\r", "\r\n \r\n"])
+def test_a_blank_line_ends_an_inline_span_whatever_its_line_endings(gap):
+    text = f"Pay $5.{gap}Then $x$ grows."
+    [span] = math_spans(text).closed
+    assert text[slice(*span)] == "$x$"
+
+
+@pytest.mark.parametrize("text, want", [
+    # the delimiter is a doubled backslash, so the newline is a line break
+    ("\\(x +\nu\\)", "$x + u$"),
+    ("\\[x +\nu\\]", "$$x + u$$"),
+    # something else in the span was eaten: its writer doubled only some
+    ("\\(\x0crac{1}{2}\nu\\)", "$\\frac{1}{2}\\nu$"),
+    # a backslash survived beside it
+    ("$\\alpha + h\nu$", "$\\alpha + h\nu$"),
+    # nothing says otherwise: Planck's h nu
+    ("$h\nu$", "$h\\nu$"),
+])
+def test_a_line_break_before_e_u_or_i_in_inline_math_stays_one(text, want):
+    fixed = repair_escapes(dollar_delimiters(text))
+    assert fixed == want
+    assert repair_escapes(dollar_delimiters(fixed)) == fixed

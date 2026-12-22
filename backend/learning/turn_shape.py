@@ -495,12 +495,24 @@ def _math_atoms(text: str, *, in_context: bool = True) -> list[str]:
 # "2 \cdot x". `_as_shown` reads a text as it renders (tex_plain.plain), with a
 # LaTeX product of a number and a variable folded to the coefficient a plain
 # text writes ("2 \cdot x" is "2x"; a plain "2*x" is left as it always was).
-_TEX_PRODUCT = re.compile(r"(?<=[0-9])\s*\\(?:cdot|times)(?![A-Za-z])\s*(?=[A-Za-z])")
+# Not after an exponent: "e^2 \cdot x" is not "e^2x".
+_TEX_PRODUCT = re.compile(r"(?<=[0-9])(?<!\^[0-9])\s*\\(?:cdot|times)(?![A-Za-z])\s*(?=[A-Za-z])")
 # What one spelling of an expression adds that another leaves out: grouping
 # ("e^(2x)" for "e^{2x}"), an explicit product, a delimiter, and the gap a
 # plain text leaves after a fraction ("1/2 x^2" for "\frac{1}{2}x^{2}").
 _GROUPING = re.compile(r"[(){}*$]")
 _NUMBER_GAP = re.compile(r"(?<=[0-9])[ \t]+(?=[A-Za-z])")
+# Where an exponent ends and a factor (or the next word) begins. Marked before
+# the grouping goes, or "e^2*x" and "e^(2x)" would both read "e^2x".
+_AFTER_EXPONENT = re.compile(
+    r"(\^(?:\([^()]*\)|\{[^{}]*\}|-?[A-Za-z0-9.]+))(?:[ \t]*\*[ \t]*|[ \t]+)(?=[A-Za-z0-9(])"
+)
+
+
+def _squash(shown: str) -> str:
+    """`shown` with what only spells an expression removed, each exponent's
+    end kept."""
+    return _NUMBER_GAP.sub("", _GROUPING.sub("", _AFTER_EXPONENT.sub(r"\1·", shown)))
 
 
 def _as_shown(text: str) -> str:
@@ -539,7 +551,7 @@ def invented_math(
     given.update(_math_atoms(shown, in_context=False))
     own = [a for a in _math_atoms(_as_shown(text)) if a not in given]
     if own and has_tex(text):
-        squashed = _NUMBER_GAP.sub("", _GROUPING.sub("", shown))
+        squashed = _squash(shown)
         own = [a for a in own if not _stands_in(a, squashed)]
     return own
 

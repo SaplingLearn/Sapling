@@ -819,3 +819,17 @@ def test_the_tutors_own_earlier_turns_are_given_text():
     given = _given_text(history)
     assert "3x^2" in given and "teach me" in given and "why?" in given
     assert "7x^6" not in given
+
+
+@pytest.mark.parametrize("source", [
+    "Differentiate e^2*x.", "Differentiate e^2 x.", "Differentiate e^(2)*x.",
+    r"Differentiate $e^{2} \cdot x$.", r"Differentiate $e^2 \cdot x$.",
+])
+def test_a_factor_after_an_exponent_is_not_in_the_exponent(source):
+    """e^2*x and e^{2x} are different expressions (A174)."""
+    assert _own(source=source, body="Differentiate $e^{2x}$ first.") == ["e^2x"]
+
+
+@pytest.mark.parametrize("source", ["Differentiate e^(2x).", "e^(2x) grows", "$e^{2x}$ grows"])
+def test_the_same_exponent_under_another_grouping_is_given(source):
+    assert _own(source=source, body="Differentiate $e^{2x}$ first.") == []
