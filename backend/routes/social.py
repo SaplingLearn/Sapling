@@ -33,25 +33,6 @@ from services.social import (
     rooms,
 )
 
-# Moved to services/social/ (#118); re-exported so imports and patches of the
-# old names on this module keep working.
-from services.social.directory import _listable_user_filters, _visible_profile_ids  # noqa: F401  (re-export, #118)
-from services.social.friends import (  # noqa: F401  (re-export, #118)
-    DECLINE_COOLDOWN,
-    _are_friends,
-    _decline_cooldown_ends,
-    _load_request,
-    _request_status,
-    _resolve_pending,
-)
-from services.social.messages import _message_in_room  # noqa: F401  (re-export, #118)
-from services.social.rooms import (  # noqa: F401  (re-export, #118)
-    _is_banned,
-    _live_members,
-    _require_member,
-    _touch_room,
-)
-
 logger = logging.getLogger(__name__)
 
 router = APIRouter()

@@ -1,7 +1,9 @@
 """Feature flags (#620, ADR 0029): declared in code, configured in the DB.
 
-A flag is a registry entry here (key, variants, description, client_visible).
-Its CONFIGURATION — default, percentage rollout, user/role rules — lives in
+A flag is a REGISTRY entry (key, variants, description, client_visible, and
+its lifecycle: kind, owner, remove_by), declared in
+services/feature_flag_registry.py and re-exported here; this module resolves
+them. Its CONFIGURATION — default, percentage rollout, user/role rules — lives in
 `feature_flags` / `feature_flag_targets` and is edited from /admin.
 
 Resolution, first match wins (see `explain`): env override → fail-closed →
@@ -41,7 +43,6 @@ import hashlib
 import logging
 import math
 import os
-import re
 import threading
 import time
 from dataclasses import dataclass
@@ -52,310 +53,24 @@ from fastapi import HTTPException, Request
 
 from db.connection import page_all, table
 from db.scope import service_scope
+from services.feature_flag_registry import (  # the declarations; re-exported here
+    FLAG_KINDS as FLAG_KINDS,
+    FLAG_OWNERS as FLAG_OWNERS,
+    NAV_FEATURES as NAV_FEATURES,
+    REGISTRY as REGISTRY,
+    UNDATED_REMOVE_BY as UNDATED_REMOVE_BY,
+    FlagDef as FlagDef,
+    _registry as _registry,
+)
 
 logger = logging.getLogger("sapling.feature_flags")
 
 T = TypeVar("T")
 
 
-@dataclass(frozen=True)
-class FlagDef:
-    key: str
-    variants: tuple[str, ...]  # variants[0] is the OFF variant (fail-closed answer)
-    description: str
-    client_visible: bool
-
-
-#: Main-nav features an admin can hide (sidebar + top nav, and the route
-#: redirects to /dashboard). "on" HIDES, so the fail-closed "off" leaves the
-#: feature visible. Frontend twin: frontend/src/lib/navFeatures.ts. The API
-#: side is NAV_FEATURE_API at the bottom of this module (#771).
-NAV_FEATURES: tuple[tuple[str, str], ...] = (
-    ("tutor", "Tutor"), ("quiz", "Quiz"), ("study", "Study"),
-    ("library", "Library"), ("calendar", "Calendar"),
-    ("social", "Social"), ("achievements", "Achievements"),
-    ("grades", "Grades"), ("notetaker", "Notetaker"),
-    ("course_planner", "Course Planner"),
-)
-
-#: Features that are no longer their own nav row but keep a hide flag: Quiz
-#: is a tab under Study since #753 (frontend twin: NESTED_NAV_FEATURES).
-_NESTED_NAV_DESCRIPTIONS: dict[str, str] = {
-    "quiz": "Hide Quiz (a tab under Study); its pages redirect to /dashboard.",
-}
-
-def _registry(*defs: FlagDef) -> dict[str, FlagDef]:
-    """The registry, keyed by flag key. A key declared twice raises: a dict
-    comprehension would keep the LAST copy silently, so an edit to the first
-    (its description, its variants) would never take effect."""
-    out: dict[str, FlagDef] = {}
-    for flag in defs:
-        if flag.key in out:
-            raise ValueError(f"feature flag {flag.key!r} is declared twice in REGISTRY")
-        out[flag.key] = flag
-    return out
-
-
 STEPS = ("env_override", "fail_closed", "user", "role", "rollout", "default")
 
 
-REGISTRY: dict[str, FlagDef] = _registry(
-    *(FlagDef(f"hide_{slug}", ("off", "on"),
-              _NESTED_NAV_DESCRIPTIONS.get(
-                  slug, f"Hide {label} from the nav; its pages redirect to /dashboard."),
-              True)
-      for slug, label in NAV_FEATURES),
-    # #672 (ADR 0027): which decision-seam backends the observe-only tutor
-    # router runs for a student. Server-only: the router acts on nothing, so
-    # the client has no use for it. SAPLING_FLAG_DECISION_ROUTER is its env
-    # kill switch like any flag's; under SAPLING_MODEL_MODE=function an on
-    # variant runs the scripted backend (`decisions.router_backends`).
-    FlagDef("decision_router", ("off", "jev", "jev_shadow"),
-            "Tutor turn router on the Jev decision seam (ADR 0027). jev_shadow "
-            "also runs flash-lite to measure agreement.", False),
-    # #677 (ADR 0028): PostHog product analytics, end to end — the backend
-    # worker drops every capture for a student it resolves "off" for, and the
-    # frontend (#675) never starts posthog-js. The #620 migration seeds it
-    # "on", so analytics stays on wherever it already was.
-    FlagDef("product_analytics", ("off", "on"),
-            "PostHog product analytics, frontend + backend (ADR 0028).", True),
-    # The site-wide "What's clicking?" pulse (frontend/src/components/FeedbackFlow.tsx,
-    # mounted in ShellFrame): a 1-5 rating, chips and a note, asked two minutes
-    # into a page when lib/feedbackPacing.ts allows. Off: it never opens on its
-    # own (the ?testFeedback=global test hook still shows it). The end-of-session
-    # "How was that session?" prompt is not behind it.
-    FlagDef("feedback_pulse", ("off", "on"),
-            "The site-wide \"What's clicking?\" feedback pulse: a 1-5 rating, "
-            "chips and a note, asked two minutes into a page (paced and cooled "
-            "down by lib/feedbackPacing.ts). Off: it never opens on its own; the "
-            "end-of-session prompt is unaffected.", True),
-    # The guided onboarding. Setup (frontend/src/components/onboarding: flow.ts,
-    # useGuidedFlow.ts) leaves out its two explainer screens; then, on the
-    # dashboard, a new student's "Getting started" card
-    # (components/dashboard/GettingStarted.tsx) takes today's plan's place
-    # until closed, and each of its steps opens its page with a short tour
-    # (components/tour). Settings > Preferences can bring the card back.
-    # Frontend only; no API reads it. Off: all of it as before.
-    FlagDef("guided_onboarding", ("off", "on"),
-            "The guided onboarding: setup without its two explainer screens, "
-            "then a Getting started card on a new student's dashboard whose "
-            "steps open their pages with a short tour. "
-            "Off: the classic flow and today's plan.", True),
-    # docs/safety/crisis-support.md: the crisis-support path. On: a student
-    # message that states suicidal ideation, self-harm or acute danger gets
-    # the fixed resources card INSTEAD of a model turn, on every surface
-    # services/crisis_support.py lists. Server-only: the client renders the
-    # card whenever a response carries one. SHIPS OFF until the owner has
-    # reviewed the copy (services/crisis_support_copy.py).
-    FlagDef("crisis_support", ("off", "on"),
-            "Crisis-support path: a student message stating suicidal ideation, "
-            "self-harm or acute danger gets a fixed card with crisis resources "
-            "(988, Crisis Text Line, campus counseling, 911) instead of a model "
-            "turn, on every tutor, learning-loop, notes and flashcard AI surface. "
-            "Keep OFF until the owner has reviewed the copy in "
-            "services/crisis_support_copy.py (checklist: "
-            "docs/safety/crisis-support.md).", False),
-    # #119: cross-provider LLM fallback (agents/_providers.py). Resolved
-    # GLOBALLY (user_id=None — the model layer never sees a student), so only
-    # the stored default and SAPLING_FLAG_LLM_FALLBACK (the kill switch)
-    # apply; per-user/role rules and rollouts are ignored. Server-only.
-    FlagDef("llm_fallback", ("off", "on"),
-            "When an agent's LLM provider is down (retries exhausted or its "
-            "circuit breaker open), retry the call on the other provider's "
-            "model. Global: per-user rules and rollouts do not apply.", False),
-    # #119: per-user daily AI spend budget in USD (services/llm_budget.py),
-    # checked at the model chokepoint before an agent run starts. Per user, so
-    # role rules and rollouts apply. Limits come from the student's AI plan
-    # (ai_tiers + user_ai_plans, edited at /api/admin/llm). Server-only.
-    # Kill switch: SAPLING_FLAG_LLM_BUDGET=off.
-    FlagDef("llm_budget", ("off", "on"),
-            "Refuse new AI runs (429) for a student who has spent today's AI "
-            "limit in USD (their AI plan: Free / Plus / Pro tier, or a per-user "
-            "override).", False),
-    # #119: the forced provider-outage drill (agents/_resilience.py,
-    # docs/ops/llm-outage-drill.md): every request to the named provider(s)
-    # fails with a retryable 503 before it is sent. Resolved GLOBALLY
-    # (user_id=None) like llm_fallback; server-only. Usually armed for one
-    # deploy with SAPLING_FLAG_LLM_OUTAGE_DRILL=anthropic. Refused in
-    # APP_ENV=production unless SAPLING_LLM_FORCE_OUTAGE_ALLOW_PRODUCTION=yes.
-    # A flag-store outage fails closed to "off", so it can never arm a drill.
-    FlagDef("llm_outage_drill", ("off", "anthropic", "google", "both"),
-            "Outage drill: fail every LLM request to the chosen provider(s) with "
-            "a retryable 503 (exercises retries, the breaker and llm_fallback). "
-            "Global. Refused in production without "
-            "SAPLING_LLM_FORCE_OUTAGE_ALLOW_PRODUCTION=yes.", False),
-    # #116: move background work onto the Postgres job queue. Server-only.
-    # Resolved for the student whose action triggered the work. It covers
-    # course-context aggregation (course_context_service.
-    # refresh_course_context), the upload's first indexing attempt
-    # (document_indexing.schedule_document_index), the upload pipeline
-    # itself (services/document_jobs.py) and the upload's index-then-draft
-    # check-item chain (services/check_item_jobs.py).
-    # On WITHOUT a running `python -m
-    # worker`, aggregation and indexing only queue (class aggregates go stale;
-    # the index sweeper still recovers unindexed documents in production) and
-    # uploads wait PICKUP_GRACE_SECONDS, then run inline. Hence default off.
-    FlagDef("jobs_queue", ("off", "on"),
-            "Run course-context aggregation, document indexing, the upload "
-            "pipeline (extraction + document agents) and the Gradescope sync on "
-            "the job queue instead of in the request. Needs a running `python -m "
-            "worker`; without one aggregation and indexing only queue, and "
-            "uploads and Gradescope syncs fall back to inline after a short "
-            "wait.", False),
-    # #115 (RLS step 2, docs/security/rls-step2-plan.md §4.4): whether a
-    # request's PostgREST calls run as the student (a backend-minted JWT, RLS
-    # applies) instead of the service role. shadow = service answers, a
-    # sampled share of reads is re-run as the student and divergence logged
-    # (db.rls_shadow_divergence); enforce = the student's token, fail closed.
-    # Per user, so per-user/role rules and rollouts work ("admins on enforce").
-    # Resolved once per request, as service (db/scope.py). Server-only. Kill
-    # switch: SAPLING_FLAG_DB_USER_SCOPE=off. NB the ADR 0029 fail-closed
-    # answer ("off") is the LESS secure side for this flag: a flag-store
-    # outage downgrades everyone to service role (accepted during rollout;
-    # graduate the flag once prod has run enforce at 100%).
-    FlagDef("db_user_scope", ("off", "shadow", "enforce"),
-            "Run each request's database calls as the student (RLS) instead of "
-            "the service role. shadow compares a sample of reads; enforce "
-            "applies RLS and fails closed.", False),
-    # #115 RLS step 2e: RETIRED IN CODE, kept registered for ONE release.
-    # Nothing in this release reads it: GET /api/auth/realtime-token and
-    # Social.tsx always use the backend-minted Realtime token, the only path
-    # 20261109073255_room_messages_rls_enable.sql leaves. It stays registered
-    # and client-visible only so a browser still running the PREVIOUS bundle
-    # (which reads `realtime_rls` from GET /api/flags and, when it is not
-    # "on", subscribes with the anon key that RLS now blocks) keeps live
-    # chat until it reloads. Staging and prod carry a stored default of "on";
-    # variants[0] stays "off" per ADR 0029, so a fresh local/CI database
-    # resolves it "off", which is harmless there: those stacks build the
-    # frontend from the same commit, so no old bundle exists to read it. Do
-    # NOT set SAPLING_FLAG_REALTIME_RLS=off: it would only push old bundles
-    # onto the dead anon path. Delete this entry, its kill switch in
-    # .railway/railway.ts and its stored feature_flags/feature_flag_targets
-    # rows together in the follow-up, once every client is on the new bundle.
-    FlagDef("realtime_rls", ("off", "on"),
-            "RETIRED: read only by frontend bundles older than the RLS step 2e "
-            "graduation. Keep it on until it is deleted; new code ignores it.",
-            True),
-    # #117 (docs/design/async-db-client.md §3): whether the `a*` twins of
-    # table()'s verbs use the native httpx.AsyncClient ("on") or run the sync
-    # verb on a worker thread ("off": today's client and limiter, reached from
-    # an async def without blocking the loop). Per user; resolved once per
-    # request and memoized beside db_user_scope. Server-only. Kill switch:
-    # SAPLING_FLAG_ASYNC_DB_CLIENT=off. Graduate after one release at 100%.
-    FlagDef("async_db_client", ("off", "on"),
-            "Serve async handlers' database calls from the native async HTTP "
-            "client instead of a worker thread.", False),
-    # #117 (design §5): the per-key rate limiter as a Postgres counter
-    # (`claim_rate_limit()` SQL function) instead of per-process memory, so
-    # two replicas share one budget. Resolved GLOBALLY (user_id=None): the
-    # limiter keys are not always a user. Off = today's in-memory limiter; a
-    # failing DB call falls back to it. Server-only.
-    FlagDef("stateless_rate_limit", ("off", "on"),
-            "Keep rate-limit counters in Postgres so every replica shares one "
-            "budget. Global: per-user rules and rollouts do not apply.", False),
-    # #117 wave 3: the per-process locks (admin account operations,
-    # consumed OAuth nonces) also take a Postgres lease
-    # (`claim_lease()`, services/pg_lease.py), so they hold across replicas.
-    # Resolved GLOBALLY. Off = today's in-process locks only; on keeps them as
-    # the first layer, and a failing DB falls back to them. Server-only.
-    FlagDef("stateless_locks", ("off", "on"),
-            "Back the per-process locks with Postgres leases so they hold "
-            "across replicas. Global: per-user rules and rollouts do not apply.", False),
-    # #117: lazy tutor sessions (pending between start-session and the first
-    # turn) and their end/delete tombstones in the service-only
-    # `tutor_pending_sessions` table instead of process memory, so a session
-    # started on one replica can be continued, ended or deleted on another.
-    # Resolved GLOBALLY (user_id=None). Off = today's in-memory store; a
-    # session started under one setting finishes there only if it is
-    # continued on the same side (flipping it strands the other side's
-    # pending greetings: their first turn answers 404). Server-only.
-    FlagDef("stateless_tutor_sessions", ("off", "on"),
-            "Keep not-yet-started tutor sessions in Postgres so every replica "
-            "can continue, end or delete them. Global: per-user rules and "
-            "rollouts do not apply.", False),
-    # Hourly ops alert emails to admins (services/spend_alerts.py): today's AI
-    # spend over budget, per-student spend outliers, and spikes in
-    # auth.permission_denied / error.5xx. Resolved GLOBALLY (user_id=None).
-    # Seeded "on" by 20261114192656_spend_alerts_flag.sql; switching it off
-    # (or SAPLING_FLAG_SPEND_ALERTS=off) is the kill switch. Server-only.
-    FlagDef("spend_alerts", ("off", "on"),
-            "Email admins (at most once a day per alert) when today's AI spend "
-            "or one student's spend passes its threshold, or permission-denied "
-            "/ 5xx events spike. Global: per-user rules and rollouts do not "
-            "apply.", False),
-    # Owner decision 2026-11-14: the daily job that hard-deletes the personal
-    # data of an account its student deleted more than 30 days ago
-    # (services/account_purge_sweeper.py -> services/account_purge.py).
-    # Resolved GLOBALLY (user_id=None) at the start of every pass, so turning
-    # it off stops the next pass without a restart. Off = deleted accounts
-    # stay hidden soft deletes (credentials are still removed at the delete
-    # itself, and the daily pass still removes any a failed delete left).
-    # Server-only. Kill switch: SAPLING_FLAG_ACCOUNT_PURGE=off.
-    FlagDef("account_purge", ("off", "on"),
-            "Daily job: permanently erase the personal data of accounts their "
-            "student deleted more than 30 days ago. Irreversible. Global: "
-            "per-user rules and rollouts do not apply.", False),
-    # The daily pass's leftover-credential sweep
-    # (services/account_purge_sweeper.py::sweep_leftover_credentials): deletes
-    # the OAuth / Gradescope credential rows a soft-deleted account still
-    # holds and revokes its Google tokens. Independent of account_purge (the
-    # credentials were due at the delete itself). Resolved GLOBALLY at the
-    # start of every sweep. Seeded "on" by
-    # 20261115005314_credential_sweep_flag.sql; switching it off (or
-    # SAPLING_FLAG_CREDENTIAL_SWEEP=off) is the kill switch. Server-only.
-    FlagDef("credential_sweep", ("off", "on"),
-            "Daily job: remove (and revoke at Google) the credentials a deleted "
-            "account still holds after its delete could not remove them. "
-            "Global: per-user rules and rollouts do not apply.", False),
-    # #685: the daily pass's PostHog erasure reconciliation
-    # (services/account_purge_sweeper.py::reconcile_posthog_erasures): re-issues
-    # the person `bulk_delete` for every account soft-deleted in the last few
-    # days, since ingestion lag or an SDK retry backoff can outlast the two
-    # passes the delete itself runs. Independent of account_purge and of
-    # product_analytics (erasure is never gated by the capture switch or the
-    # project token). Resolved GLOBALLY at the start of every pass. Seeded "on"
-    # by 20261206120500_posthog_erasure_sweep_flag.sql; switching it off (or
-    # SAPLING_FLAG_POSTHOG_ERASURE_SWEEP=off) is the kill switch. Server-only.
-    FlagDef("posthog_erasure_sweep", ("off", "on"),
-            "Daily job: re-issue the PostHog person delete for recently deleted "
-            "accounts, so an erasure PostHog ingestion lag undid does not go "
-            "unnoticed. Global: per-user rules and rollouts do not apply.", False),
-    # docs/design/open-access-gate.md: the waitlist requirement. On = it is
-    # lifted: anyone who signs in (any email domain) gets in, stamped
-    # `users.open_access_at` and linked on the waitlist UNAPPROVED, so closing
-    # the gate again puts them back on the waitlist; nobody's approval is
-    # touched either way (access is computed, services/open_access.py).
-    # Accounts an admin removed stay out. "off" (the fail-closed answer) is the
-    # gated side. Resolved GLOBALLY (user_id=None): a new person has no id at
-    # sign-in, so per-user rules and rollouts do not apply. Client-visible:
-    # the landing page offers "Sign up" instead of "Join the waitlist" while
-    # it is on. Kill switch: SAPLING_FLAG_OPEN_ACCESS=off.
-    # Quiz v2 has no flag: it is the quiz (owner, 2026-12-08). The
-    # `feature_flags` row 20261206200000_quiz_v2_flag.sql seeded is left
-    # behind by that decision and nothing reads it.
-    FlagDef("open_access", ("off", "on"),
-            "Open access: lift the waitlist requirement, so anyone who signs in "
-            "gets in. They are added to the waitlist unapproved and go back to "
-            "waiting when this is turned off; approvals are untouched and "
-            "removed accounts stay out. Global: per-user rules and rollouts do "
-            "not apply.", True),
-    # A class's shared RAG pool is keyed on the bare course code, so it spans
-    # every term the course has run. On: after the similarity floor,
-    # services/rag_service.py asks `chunk_term_affinity()`
-    # (20261203094242_chunk_term_affinity.sql) how each candidate relates to
-    # the reader's own term and serves the reader's term, their own material
-    # and catalog text first; other terms' rows only fill what is left. A
-    # preference, never a filter: `match_course_chunks` still decides what a
-    # reader may see, and a failed affinity read leaves the order as it was.
-    # Per user (resolved for the reader), so role rules and rollouts apply.
-    # Off = one RPC per retrieval, exactly as before. Server-only. Kill
-    # switch: SAPLING_FLAG_RAG_TERM_PREFERENCE=off.
-    FlagDef("rag_term_preference", ("off", "on"),
-            "Tutor and quiz retrieval prefer course material from the "
-            "student's own term: chunks sourced only from another term of the "
-            "same course rank after same-term, own and catalog chunks. Nothing "
-            "is hidden.", False),
-)
 
 
 @dataclass(frozen=True)
@@ -708,9 +423,8 @@ def read_config(*, timeout: float | None = None,
     page of each, spend one budget, each read is granted no more than what is
     left of it, and no read is started once it is spent
     (:class:`StoreDeadlineExceeded`). The admin path passes none."""
-    # Service role (#115): the flag store is service-only, it is read before
-    # a request's identity is settled, and `db_user_scope` itself is decided
-    # from it — a scoped read would recurse into its own answer.
+    # Service role (#115): the flag store is service-only and it is read
+    # before a request's identity is settled.
     # The `table("…")` calls stay inline and literal: the schema-drift
     # inventory resolves a `page_all(table("x"), …)` site by reading that
     # first argument, and anything wrapped around it is a hole in the check.
@@ -1089,154 +803,14 @@ def require_flag(key: str):
     return _dependency
 
 
-#: The backend half of the ``hide_<feature>`` flags (#771): the API routers a
-#: hidden feature's pages use, mounted in main.py with
-#: ``require_feature_visible``. A hidden feature used to stay fully callable —
-#: the flags were enforced only by the frontend nav. Each router is listed
-#: under the ONE flag that hides it; ``exempt`` names the (method, path regex)
-#: pairs another visible surface still calls, so hiding one feature never
-#: breaks another. A ``hide_*`` flag absent here is deliberately not enforced
-#: on the API (``NAV_FEATURES_NOT_ENFORCED`` says why).
-NAV_FEATURE_API: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
-    "hide_quiz": {
-        # Tree and the Study hub show the student's recent attempts.
-        "/api/quiz": (("GET", r"/attempts"),),
-        # Quiz v2's own router (docs/design/quiz-v2.md §7). Mounted
-        # separately from /api/quiz so Phase 4 can move it to that prefix
-        # without changing what hide_quiz covers.
-        "/api/quiz/v2": (
-            # The Study hub's "Resume quiz" card. It lives on a surface Quiz
-            # does not own, and a student who hid Quiz still has a half-done
-            # session they should be able to finish — hiding the nav row is
-            # not the same as discarding their work.
-            ("GET", r"/resume"),
-        ),
-    },
-    # /api/study is the Study hub's own (daily goal + minutes).
-    "hide_study": {"/api/flashcards": (), "/api/study-guide": (), "/api/study": ()},
-    "hide_calendar": {
-        "/api/calendar": (
-            # The dashboard's upcoming-deadlines card.
-            ("GET", r"/upcoming/[^/]+"),
-            # The Study hub's exam tabs and deadlines, and the Flashcards
-            # page's exam tags.
-            ("GET", r"/all/[^/]+"),
-            # The Study hub's "+ Add Exam or Deadline".
-            ("POST", r"/save"),
-            # The Study hub's Exams and Deadlines editor (edit, remove).
-            ("PATCH", r"/assignments/[^/]+"),
-            ("DELETE", r"/assignments/[^/]+"),
-        ),
-    },
-    "hide_social": {
-        # Friends are on every profile page (ProfileView), not just Social.
-        "/api/social": (("*", r"/friends(/.*)?"),),
-    },
-    "hide_achievements": {
-        # The quiz results screen shows the XP/streak delta.
-        "/api/gamification": (("GET", r"/me"),),
-    },
-    # /api/gradescope stays: Settings > Connected accounts manages it.
-    "hide_grades": {"/api/gradebook": ()},
-    "hide_notetaker": {"/api/notes": ()},
-}
-
-NAV_FEATURES_NOT_ENFORCED: dict[str, str] = {
-    "hide_tutor": "the quiz Ask panel streams through the tutor's chat/session "
-                  "endpoints and the dashboard lists sessions; the learning "
-                  "loop's /api/learn/loop also serves quiz-ask sessions, Study's "
-                  "daily review and the delayed post-test (hide_study gates "
-                  "Study's paths of it: NAV_FEATURE_PATHS)",
-    "hide_library": "/api/documents backs the shared upload modal (Calendar) and "
-                    "Study's document list",
-    "hide_course_planner": "the page is static; it calls no API",
-}
-
-
-#: #866 Z37: paths of a router SHARED by several surfaces that only a hidden
-#: feature's page calls — the opposite of an exemption list. Study's daily
-#: review (DueQueue) and retention check (RetentionCheck) run on
-#: /api/learn/loop, which the Tutor, the quiz Ask panel and the Dashboard also
-#: call, so hide_study 404s just these. Left visible on purpose: /review/summary
-#: (the Tutor's due pill), /review/active (the loop probe every page runs) and
-#: /posttest/due (the Dashboard card and the nav badge read it; whether those
-#: should also hide under hide_study is the frontend's F5 call).
-NAV_FEATURE_PATHS: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
-    "hide_study": {
-        "/api/learn/loop": (
-            ("GET", r"/review/next"),
-            ("POST", r"/review/answer"),
-            ("POST", r"/posttest/(start|answer|shown)"),
-        ),
-    },
-}
-
-
-def require_feature_paths_visible(flag: str, prefix: str):
-    """Router dependency for NAV_FEATURE_PATHS: 404 on the listed paths when
-    the ``hide_<feature>`` flag hides the feature for the session user;
-    every other path of the router is untouched."""
-    gated = tuple(
-        (method, re.compile(re.escape(prefix) + pattern + r"/?$"))
-        for method, pattern in NAV_FEATURE_PATHS[flag][prefix]
-    )
-
-    def _dependency(request: Request) -> None:
-        path = request.url.path
-        if not any((m == "*" or m == request.method) and rx.match(path) for m, rx in gated):
-            return  # not a gated path: no read of any kind
-        from services.auth_guard import get_session_user_id
-        try:
-            uid = get_session_user_id(request)
-        except HTTPException:
-            uid = None
-        if flag_variant(flag, uid) == "on":
-            raise HTTPException(status_code=404, detail="Not found")
-    return _dependency
-
-
-def nav_feature_path_gate(prefix: str) -> list:
-    """``include_router(dependencies=...)`` for a shared router: the
-    ``require_feature_paths_visible`` gate of every flag that lists paths of
-    ``prefix`` in NAV_FEATURE_PATHS."""
-    from fastapi import Depends
-
-    return [
-        Depends(require_feature_paths_visible(flag, prefix))
-        for flag, routers in NAV_FEATURE_PATHS.items()
-        if prefix in routers
-    ]
-
-
-def require_feature_visible(flag: str, prefix: str):
-    """Router dependency for a ``hide_<feature>`` flag: 404 when the flag hides
-    the feature for the session user, except on the ``NAV_FEATURE_API``
-    exemptions for ``prefix``. Fail-closed "off" (an unreadable store) means
-    visible, exactly as the nav reads it."""
-    exempt = tuple(
-        (method, re.compile(re.escape(prefix) + pattern + r"/?$"))
-        for method, pattern in NAV_FEATURE_API[flag][prefix]
-    )
-
-    def _dependency(request: Request) -> None:
-        path = request.url.path
-        if any((m == "*" or m == request.method) and rx.match(path) for m, rx in exempt):
-            return
-        from services.auth_guard import get_session_user_id
-        try:
-            uid = get_session_user_id(request)
-        except HTTPException:
-            uid = None
-        if flag_variant(flag, uid) == "on":
-            raise HTTPException(status_code=404, detail="Not found")
-    return _dependency
-
-
-def nav_feature_gate(prefix: str) -> list:
-    """``include_router(dependencies=...)`` for the router mounted at
-    ``prefix``: the ``require_feature_visible`` gate of the ``hide_*`` flag
-    that lists it in NAV_FEATURE_API."""
-    from fastapi import Depends
-
-    flag = next(f for f, routers in NAV_FEATURE_API.items() if prefix in routers)
-    return [Depends(require_feature_visible(flag, prefix))]
+#: The ``hide_<feature>`` API gates (#771) live in services/nav_feature_gates.py;
+#: re-exported here, where main.py and the tests import them.
+from services.nav_feature_gates import (  # noqa: E402,F401  (re-export)
+    NAV_FEATURE_API,
+    NAV_FEATURE_PATHS,
+    NAV_FEATURES_NOT_ENFORCED,
+    nav_feature_gate,
+    nav_feature_path_gate,
+    require_feature_paths_visible,
+    require_feature_visible,
+)

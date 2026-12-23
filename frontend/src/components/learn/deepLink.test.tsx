@@ -6,8 +6,8 @@
  */
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { hasDeepLink, readDeepLink, useCourseLink, useMilestoneLink } from "./deepLink";
-import { tutorCourseHref } from "@/lib/returnTarget";
+import { hasDeepLink, readDeepLink, useCourseLink, useMilestoneLink, useNewPlanLink } from "./deepLink";
+import { tutorCourseHref, tutorNewPlanHref } from "@/lib/returnTarget";
 
 const params = (q: string) => new URLSearchParams(q);
 
@@ -53,5 +53,22 @@ describe("deep links", () => {
     const home = vi.fn();
     renderHook(() => useCourseLink(readDeepLink(params("course=cs")), [{ course_id: "cs" }], home));
     expect(home).not.toHaveBeenCalled();
+  });
+
+  it("opens New plan for a course (`view=new-plan`), once, when the course is theirs; not the course page", () => {
+    const show = vi.fn();
+    const page = vi.fn();
+    const d = readDeepLink(params(tutorNewPlanHref("cs").split("?")[1]));
+    expect([d.course, d.view, hasDeepLink(d)]).toEqual(["cs", "new-plan", true]);
+    const { rerender } = renderHook(({ courses }) => {
+      useNewPlanLink(d, courses, show);
+      useCourseLink(d, courses, page);
+    }, { initialProps: { courses: null as { course_id: string }[] | null } });
+    expect(show).not.toHaveBeenCalled();
+    rerender({ courses: [{ course_id: "cs" }] });
+    rerender({ courses: [{ course_id: "cs" }, { course_id: "ma" }] });
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledWith("cs");
+    expect(page).not.toHaveBeenCalled();
   });
 });

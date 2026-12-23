@@ -17,8 +17,7 @@ This walks the AST of every `routes/*.py` module (and of every module of the
 * ``rpc(...)`` or ``page_all(...)``, bare or as an attribute
   (``connection.rpc(...)``),
 * the sync rate limiter, ``check_rate_limit(...)`` / ``claim_rate_limit(...)``
-  (bare or as an attribute): with ``stateless_rate_limit`` on it is a
-  PostgREST call (use ``acheck_rate_limit`` / ``aclaim_rate_limit``),
+  (bare or as an attribute): it is a PostgREST call (use ``acheck_rate_limit`` / ``aclaim_rate_limit``),
 * a sync function that (transitively) makes one of those calls: one of the same
   module, or one a scanned module imports from another scanned module
   (``from services.<pkg>.<mod> import name`` / ``from .mod import name``, or
@@ -57,7 +56,7 @@ DOMAIN_PACKAGES = tuple(
     BACKEND / "services" / name
     for name in (
         "admin", "ai_plans", "auth", "documents", "flashcards", "gradebook",
-        "gradescope", "grounding", "journal", "loop", "profile", "quiz", "social", "study",
+        "gradescope", "grounding", "journal", "loop", "mcp", "profile", "quiz", "social", "study",
         "study_guides", "tutor", "tutor_artifacts",
     )
 )
@@ -70,7 +69,7 @@ LEARNING = BACKEND / "learning"
 
 SYNC_VERBS = frozenset({"select", "select_with_count", "insert", "update", "upsert", "delete"})
 DB_FUNCS = frozenset({"rpc", "page_all"})
-#: services/request_limits' sync limiter: a DB call under `stateless_rate_limit`.
+#: services/request_limits' sync limiter: a DB call.
 LIMITER_FUNCS = frozenset({"check_rate_limit", "claim_rate_limit"})
 
 #: (routes file, async function, what it calls inline) -> why it is tolerated.

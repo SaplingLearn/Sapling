@@ -13,7 +13,7 @@ Runtime half of design §4.2, end to end: nothing here patches a route's
 The five handlers the design measured: ``quiz.generate_quiz``,
 ``admin_documents.reindex``, ``careers.apply``,
 ``gradescope.save_credentials_via_bu_sso``, ``profile.upload_user_avatar``;
-plus ``extract`` (its limiter becomes a DB call under ``stateless_rate_limit``).
+plus ``extract`` (its limiter is a DB call).
 ``careers.apply`` and ``profile.upload_user_avatar`` awaited nothing but their
 hops, so they are plain ``def`` handlers now (one threadpool hop, by FastAPI);
 the rest hop with ``run_in_threadpool`` -- one pool, AnyIO's 40-token limiter.
@@ -137,7 +137,7 @@ def test_profile_upload_user_avatar(wire, monkeypatch):
 
 
 def test_gradescope_bu_sso(wire):
-    from services import gradescope_service as gs
+    from services.gradescope import client as gs
 
     cookies = {"_gradescope_session": "s", "signed_token": "t"}
     with (
@@ -204,10 +204,9 @@ def test_quiz_generate_practise_missed_reads_off_the_loop(wire):
     assert wire.to("GET", "quiz_responses") == [False]
 
 
-def test_extract_rate_limit_runs_off_the_loop(wire, monkeypatch):
-    """With `stateless_rate_limit` on, the OCR limiter is an rpc; it must not
-    run on the loop (the session check beside it can read the account too)."""
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_RATE_LIMIT", "on")
+def test_extract_rate_limit_runs_off_the_loop(wire, monkeypatch, rate_limit_db):
+    """The OCR limiter is an rpc; it must not run on the loop (the session
+    check beside it can read the account too)."""
     wire.rows[("POST", "claim_rate_limit")] = [{"hit_id": 7, "retry_after": None}]
     r = client.post("/api/extract/image", files={"file": ("a.gif", b"GIF8", "image/gif")})
     assert r.status_code == 400  # unsupported type: after the limiter ran
@@ -229,9 +228,7 @@ def test_the_fixture_would_catch_a_regression(wire, monkeypatch):
 # ── The first router read converted end to end (design §4.1, wave 2) ───────
 
 
-@pytest.mark.parametrize("async_mode", ["off", "on"])
-def test_quiz_list_attempts_on_the_async_seam(wire, monkeypatch, async_mode):
-    monkeypatch.setenv("SAPLING_FLAG_ASYNC_DB_CLIENT", async_mode)
+def test_quiz_list_attempts_on_the_async_seam(wire, monkeypatch):
     wire.rows[("GET", "quiz_attempts")] = [{
         "id": "q1", "concept_node_id": "node1", "difficulty": "easy", "score": 1,
         "total": 2, "mastery_before": 0.5, "mastery_after": 0.6,
@@ -253,13 +250,9 @@ def test_quiz_list_attempts_on_the_async_seam(wire, monkeypatch, async_mode):
     assert attempt["p_delta"] == 0.1
 
     reads = {("GET", "quiz_attempts"), ("GET", "graph_nodes"), ("GET", "quiz_responses")}
-    if async_mode == "on":
-        # The three handler reads went native, from the loop; only the sweep
-        # (a sync service: its own reads + the conditional PATCH) used the
-        # sync client, on a worker thread.
-        assert reads <= set(wire.native)
-        assert {(m, n) for m, n, _ in wire.calls} <= reads | {("PATCH", "quiz_attempts")}
-        assert ("GET", "graph_nodes") not in {(m, n) for m, n, _ in wire.calls}
-    else:
-        assert wire.native == []
-        assert reads <= {(m, n) for m, n, _ in wire.calls}
+    # The three handler reads went native, from the loop; only the sweep
+    # (a sync service: its own reads + the conditional PATCH) used the sync
+    # client, on a worker thread.
+    assert reads <= set(wire.native)
+    assert {(m, n) for m, n, _ in wire.calls} <= reads | {("PATCH", "quiz_attempts")}
+    assert ("GET", "graph_nodes") not in {(m, n) for m, n, _ in wire.calls}

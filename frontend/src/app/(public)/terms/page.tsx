@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import { CompanionShell } from "@/components/companion/CompanionShell";
 import { LegalDocumentPage } from "@/components/legal/LegalDocumentPage";
 import { TERMS } from "@/lib/legal/documents";
@@ -12,12 +13,12 @@ import { TERMS } from "@/lib/legal/documents";
  * the pair a reader compares side by side keep the same shape.
  */
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Terms of Service",
   description:
     "The terms that govern your use of Sapling's AI study tools.",
-  alternates: { canonical: "/terms" },
-};
+  path: "/terms",
+});
 
 export default function TermsPage() {
   return (

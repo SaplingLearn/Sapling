@@ -38,7 +38,8 @@ def _populated(name, cols, filters):
     if name == "graph_nodes" and "mastery_tier" in filters:
         return [{"user_id": "u1"}] * 2
     counts = {"sessions": 3, "documents": 2, "quiz_attempts": 4, "room_members": 6,
-              "flashcards": 6, "room_messages": 8, "graph_nodes": 9, "friendships": 1}
+              "flashcards": 6, "room_messages": 8, "graph_nodes": 9, "friendships": 1,
+              "study_guides": 2, "notes": 5}
     return [{"user_id": "u1"}] * counts.get(name, 0)
 
 
@@ -98,6 +99,9 @@ DIRECT = {
         ("rooms", "id", {"created_by": "eq.u1"}),
         ("room_messages", "room_id", _U),
     ]),
+    # The achievements redesign.
+    "study_guides_saved": (2, 0, [("study_guides", "user_id", {**_U, "saved_at": "not.is.null"})]),
+    "notes_created": (5, 0, [("notes", "user_id", _U)]),
     "unknown_type": (0, 0, []),
     "": (0, 0, []),
 }
@@ -107,7 +111,7 @@ EMPTY_READS = {
     "owned_room_members": [("rooms", "id", {"created_by": "eq.u1"})],
 }
 
-# trigger_type -> (helper name, positional args after user_id)
+# trigger_type -> (helper name, positional args after user_id[, keyword args])
 DELEGATED = {
     "session_minutes": ("_session_stat", ("session_minutes",)),
     "session_before_hour": ("_session_stat", ("session_before_hour",)),
@@ -115,6 +119,13 @@ DELEGATED = {
     "xp_in_day": ("_best_day_xp", ()),
     "goal_streak": ("_goal_streak", ()),
     "course_grade_a": ("_course_grade_a_count", ()),
+    "quiz_perfect_score": ("_stat_quiz_perfect_scores", ()),
+    "calendar_items_added": ("_stat_assignments", (), {"graded": False}),
+    "grades_logged": ("_stat_assignments", (), {"graded": True}),
+    "session_sunday_night": ("_session_stat", ("session_sunday_night",)),
+    "return_after_days": ("_stat_return_after_days", ()),
+    "streak_rebuilt": ("_stat_streak_rebuilt", ()),
+    "seasonal_study_days": ("_stat_finals_study_days", ()),
 }
 
 
@@ -132,11 +143,11 @@ def test_direct_stat_empty(trigger_type):
 
 @pytest.mark.parametrize("trigger_type", sorted(DELEGATED))
 def test_delegated_stat(trigger_type):
-    helper, extra = DELEGATED[trigger_type]
+    helper, extra, *kw = DELEGATED[trigger_type]
     with patch(f"services.achievement_service.{helper}", return_value=41) as h:
         value, reads = _run(trigger_type, _populated)
     assert value == 41
-    h.assert_called_once_with("u1", *extra)
+    h.assert_called_once_with("u1", *extra, **(kw[0] if kw else {}))
     assert reads == []
 
 
@@ -162,6 +173,7 @@ NAMED_READERS = {
     **{t: "_count_rows" for t in (
         "session_count", "documents_uploaded", "rooms_joined", "flashcards_created",
         "post_count", "concepts_mastered", "graph_nodes_count", "friends_count",
+        "study_guides_saved", "notes_created",
     )},
 }
 

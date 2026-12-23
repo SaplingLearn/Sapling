@@ -169,7 +169,7 @@ def _submit_with(factory, apply_mock, *, help_floors=None, help_fail=False):
 
 def _hashes():
     from tests.test_quiz_scoring_e import LOOP_QUESTIONS
-    from services.quiz_identity import question_hash
+    from services.quiz.identity import question_hash
 
     return [
         LOOP_QUESTIONS[0]["question_hash"],
@@ -410,7 +410,7 @@ def test_recorded_written_grades_keep_conservative_evidence_and_guards(
     including an incorrect answer later retried with the correct key."""
     from learning.evidence import Evidence, is_strong_channel
     from services.encryption import bind, decrypt_json_column
-    from services.quiz_identity import question_hash
+    from services.quiz.identity import question_hash
 
     qh = question_hash(f"Written {kind} example?", [])
     question = {

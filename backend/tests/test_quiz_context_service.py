@@ -1,4 +1,4 @@
-"""Unit tests for services/quiz_context_service.py.
+"""Unit tests for services/quiz/context.py.
 
 Pins the encryption boundary (context_json is ciphertext at rest, plaintext
 in the return shape) and the Finding-2 read-boundary guard: get_quiz_context

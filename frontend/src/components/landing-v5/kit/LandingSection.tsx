@@ -103,6 +103,11 @@ export function LandingSection({
             // line lower than the frame's top edge, level with its contents.
             split && 'lg:pt-2',
             layout === 'piece-left' && 'lg:order-2',
+            // The copy alone runs its column's whole width. Left to its own
+            // words the group was as wide as the statement, so on a window
+            // narrower than the words (under about 300 px) the statement
+            // ran past the column instead of being fitted to it.
+            layout === 'text' && 'w-full',
           )}
         >
           <h2 id={`${id}-title`} ref={fitOneLine} className={cn(DISPLAY_STEP[step], part(ENTER.statement))}>

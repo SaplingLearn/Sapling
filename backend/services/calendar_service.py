@@ -74,7 +74,8 @@ def load_existing_assignment_keys(enrollment_ids) -> set[tuple[str, str, str]]:
     }
 
 
-def save_new_assignments(user_id: str, assignments: list[dict], *, source: str = "manual") -> dict:
+def save_new_assignments(user_id: str, assignments: list[dict], *, source: str = "manual",
+                         provenance: dict | None = None) -> dict:
     """Insert assignments on the enrollment-keyed schema and say what was left
     out: ``{"saved_count", "skipped_count", "skipped": [{"title", "due_date",
     "reason"}]}``, skips in request order.
@@ -92,7 +93,12 @@ def save_new_assignments(user_id: str, assignments: list[dict], *, source: str =
     in two courses is two assignments, and the user-wide key dropped the
     second without a word. Skipped as ``duplicate``.
 
-    A row with no title or no due date is dropped uncounted, as before."""
+    A row with no title or no due date is dropped uncounted, as before.
+
+    ``provenance`` (the Sapling MCP's add_deadline only, written as the
+    service role: trg_assignments_mcp_provenance stores a student-token
+    insert as the app's) is stamped on every row, and the answer then also
+    names the new rows' ``ids``, in order."""
     from services.academics import enrollment_id_for
     dated = []
     for a in assignments:
@@ -120,7 +126,7 @@ def save_new_assignments(user_id: str, assignments: list[dict], *, source: str =
             continue
         existing_keys.add(key)
         new_id = str(uuid.uuid4())
-        rows.append({
+        row = {
             "id": new_id,
             "enrollment_id": enrollment_id,
             "title": title,
@@ -132,7 +138,12 @@ def save_new_assignments(user_id: str, assignments: list[dict], *, source: str =
             # #126: encrypt at write, bound to the row (finding M13).
             "notes": encrypt_if_present(a.get("notes"), bind=bind("assignments", "notes", new_id)),
             "source": source,
-        })
+        }
+        if provenance:
+            row["origin"] = provenance["origin"]
+            row["mcp_connection_id"] = provenance["mcp_connection_id"]
+            row["review_state"] = provenance["review_state"]
+        rows.append(row)
     not_enrolled = sorted(c for c, e in enrollment_of.items() if not e)
     if not_enrolled:
         logger.info(
@@ -141,7 +152,12 @@ def save_new_assignments(user_id: str, assignments: list[dict], *, source: str =
         )
     if rows:
         table("assignments").insert(rows)
-    return {"saved_count": len(rows), "skipped_count": len(skipped), "skipped": skipped}
+        from services.achievement_service import check_achievements_safe
+        check_achievements_safe(user_id, "calendar_items_added")
+    result = {"saved_count": len(rows), "skipped_count": len(skipped), "skipped": skipped}
+    if provenance is not None:
+        result["ids"] = [r["id"] for r in rows]
+    return result
 
 
 def insert_new_assignments(user_id: str, assignments: list[dict], *, source: str = "manual") -> int:

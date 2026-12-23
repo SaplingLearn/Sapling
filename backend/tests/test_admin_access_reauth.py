@@ -3,7 +3,7 @@
 Removing a user's access, approving or revoking allowlist addresses, setting
 a student's AI plan or a tier's AI limit (a `0` limit means no AI work at
 all) and deleting a role (it revokes the role from every holder and drops its flag rules) used to
-need only `require_admin`, the 12-hour window. They now use
+need only `require_admin`, the 3-day window. They now use
 `require_admin_recent`, the same 30-minute window as `/roles/assign` and
 `/roles/revoke`: an older admin session gets 401 `reauth_required`, which the
 admin UI's `fetchJSON` turns into the "sign in again" banner.
@@ -82,7 +82,7 @@ def _call(client, method, path, body, age_s):
 
 @pytest.mark.parametrize(("method", "path", "body", "handler"), ROUTES)
 def test_a_session_past_the_step_up_window_must_reauthenticate(client, method, path, body, handler):
-    """35 minutes old: fine for `require_admin` (12 h), too old for these."""
+    """35 minutes old: fine for `require_admin` (3 days), too old for these."""
     resp = _call(client, method, path, body, WINDOW + 5 * 60)
     assert resp.status_code == 401, (handler, resp.text)
     assert resp.json()["detail"]["code"] == "reauth_required"

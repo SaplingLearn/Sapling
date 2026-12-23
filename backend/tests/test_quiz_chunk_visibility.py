@@ -20,7 +20,7 @@ pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop", "unplanned_generation
 
 
 def _material(user_id="user_1", chunks=(), catalog=""):
-    from routes.quiz import _course_material
+    from services.quiz.grounding import _course_material
 
     with (
         patch_quiz("_resolve_bu_code") as mock_resolve,
@@ -31,7 +31,7 @@ def _material(user_id="user_1", chunks=(), catalog=""):
         ) as mock_retrieve,
         patch_quiz("table", return_value=fake_table()) as mock_table,
     ):
-        from routes.quiz import BuCodeLookup
+        from services.quiz.grounding import BuCodeLookup
 
         mock_resolve.return_value = BuCodeLookup(code="CAS CS 330", failed=False)
         mock_table.return_value.select_with_count.return_value = ([], 0)

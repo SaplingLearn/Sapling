@@ -1,7 +1,7 @@
 """The per-subject budgets on routes that cost money or reach other people.
 
 Each is a sliding window in ``services/request_limits.py`` (the same limiter,
-and the same ``stateless_rate_limit`` flag, as quiz generation, study guides,
+and the same Postgres store, as quiz generation, study guides,
 flashcards, OCR, Gradescope and the topic checklist), charged by
 ``enforce_abuse_limit`` / ``aenforce_abuse_limit`` AFTER the caller is
 authenticated and answered past the budget with a 429, ``Retry-After`` and a
@@ -239,4 +239,45 @@ NEWSLETTER_SUBSCRIBE_SHARED = abuse_limit(
 JOURNAL_READ_SHARED = abuse_limit(
     "journal-read-shared", limit=3000, window_sec=_MINUTE,
     detail="We're getting a lot of requests right now.",
+)
+
+# ── Promo cards (/card, routes/promo_card.py) ───────────────────────────────
+# A launch QR scan opens the page and previews the card once; a claim is one
+# per account and card. Codes are 96-bit random, so these only stop floods.
+CARD_PREVIEW = abuse_limit(
+    "card-preview", limit=60, window_sec=_MINUTE,
+    detail="That's a lot of card checks from this connection.",
+)
+CARD_PREVIEW_SHARED = abuse_limit(
+    "card-preview-shared", limit=1200, window_sec=_MINUTE,
+    detail="We're getting a lot of card scans right now.",
+)
+CARD_CLAIM = abuse_limit(
+    "card-claim", limit=20, window_sec=_MINUTE,
+    detail="You're claiming cards faster than we can check them.",
+)
+
+# ── Sapling MCP (services/mcp/, Trov #163/#164) ─────────────────────────────
+#: Every request a connection makes to /mcp, keyed by the CONNECTION (not the
+#: student): one runaway agent loop cannot spend another connection's budget.
+#: An agent working through a long task calls a tool every second or two.
+MCP_CALL = abuse_limit(
+    "mcp-call", limit=120, window_sec=_MINUTE,
+    detail="Claude is calling Sapling faster than we can answer.",
+)
+#: The consent page's Allow / Deny, per student.
+MCP_CONSENT = abuse_limit(
+    "mcp-consent", limit=30, window_sec=10 * _MINUTE,
+    detail="That's a lot of connection attempts in a short time.",
+)
+#: The public OAuth endpoints (no session yet). Claude's servers call them
+#: from Anthropic's published egress range, so one address is MANY students:
+#: these are flood ceilings, not per-person budgets.
+MCP_OAUTH_PUBLIC = abuse_limit(
+    "mcp-oauth", limit=600, window_sec=_MINUTE,
+    detail="Too many sign-in requests from this connection.",
+)
+MCP_OAUTH_PUBLIC_SHARED = abuse_limit(
+    "mcp-oauth-shared", limit=3000, window_sec=_MINUTE,
+    detail="We're getting a lot of sign-in requests right now.",
 )

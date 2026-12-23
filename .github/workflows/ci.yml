@@ -2,14 +2,16 @@ name: CI
 
 # Closes the #162 gap: nothing ran the test suites / typecheck / lint on PRs.
 # This gates every PR and push to main on the backend lint, type and import
-# ratchets and the pytest suite. The frontend gate is frontend.yml.
+# ratchets and the pytest suite. Pushes to production (the merge commit
+# `make promote` lands) run it too, so that commit carries a CI status.
+# The frontend gate is frontend.yml.
 #
 # No `paths` filter, unlike frontend.yml: the backend tests also read files
 # outside backend/ (frontend sources they keep in step with, docs, CLAUDE.md,
 # this workflow), so a PR that touches nothing in backend/ can still fail them.
 on:
   push:
-    branches: [main]
+    branches: [main, production]
   pull_request:
 
 # Least privilege: the GITHUB_TOKEN is read-only unless a job
@@ -51,7 +53,7 @@ jobs:
           cache-dependency-path: backend/scripts/pyright/package-lock.json
       # The OCR stack (torch / docling / transformers) is multi-GB and pulls
       # models at runtime; those integration tests are excluded from the fast
-      # gate below and covered by the manual evals workflow. Everything else
+      # gate below and covered by ocr-tests.yml (manual and weekly). Everything else
       # (routes, services, agents, auth, encryption, graph, quiz, …) runs here.
       # Install from the hash-pinned lockfile for reproducible, auditable builds
       # (#163) — requirements.lock is the fast (non-OCR) resolved set.
@@ -74,7 +76,7 @@ jobs:
       - name: Lint (ruff bug-finding rules — per-file count ratchet)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: python scripts/lint_ratchet.py
-      # #118: import boundaries (backend/.importlinter) — routes/worker ->
+      # #118: import boundaries (backend/.importlinter) — routes ->
       # services/agents/models -> db layering, and domain packages reaching each
       # other only through the package __init__. Known exceptions are listed
       # with their reason in the config; a new violation fails here.
@@ -102,8 +104,9 @@ jobs:
           SUPABASE_URL: https://dummy.supabase.co
           SUPABASE_SERVICE_KEY: dummy-service-key
           SESSION_SECRET: dummy-session-secret
-        # Only the OCR integration tests are excluded (heavy deps, run via the
-        # manual evals workflow). The earlier #210 quarantine of
+        # Only the OCR test files are excluded: they need the OCR stack the
+        # lock leaves out, and ocr-tests.yml runs them (manually and weekly,
+        # Trov ticket 186). The earlier #210 quarantine of
         # test_documents_routes + the graph self-edges test is gone — they're
         # hermetic now (shared db-client mock in conftest) and gate normally.
         #
@@ -113,8 +116,9 @@ jobs:
         # neighbours, which meant the engine-gating, cache-key and cost-ceiling
         # tests never gated a PR. Verified green on the locked (non-OCR) set.
         # The other three genuinely need what the lockfile excludes:
-        # transformers (test_extraction_backends), docling
-        # (test_docling_integration), live network (test_ocr_pipeline).
+        # torch + transformers (test_extraction_backends' GOT-OCR tests),
+        # docling (test_docling_integration). test_ocr_pipeline's live tests
+        # are opt-in (RUN_LIVE_OCR_PIPELINE=1) and skip in ocr-tests.yml too.
         run: |
           python -m pytest tests/ -q \
             --ignore=tests/evals \

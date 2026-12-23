@@ -64,22 +64,12 @@
       "count": 2
     }
   },
-  "src/components/TopNav.test.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    }
-  },
   "src/components/companion/Lightbox.tsx": {
     "no-restricted-syntax": {
       "count": 4
     }
   },
   "src/components/companion/ZoomableShot.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/components/flashcards/home/Decks.tsx": {
     "no-restricted-syntax": {
       "count": 1
     }
@@ -167,7 +157,7 @@
   },
   "src/components/screens/Dashboard.tsx": {
     "no-restricted-syntax": {
-      "count": 11
+      "count": 7
     }
   },
   "src/components/screens/Gradebook/Course.tsx": {
@@ -196,7 +186,7 @@
       "count": 1
     }
   },
-  "src/components/study/RoadmapTile.tsx": {
+  "src/components/study/ConceptRow.tsx": {
     "no-restricted-syntax": {
       "count": 1
     }
@@ -248,11 +238,6 @@
   },
   "src/lib/reauth.ts": {
     "@next/next/no-location-assign-relative-destination": {
-      "count": 1
-    }
-  },
-  "src/lib/useLayoutPref.ts": {
-    "react-hooks/set-state-in-effect": {
       "count": 1
     }
   }

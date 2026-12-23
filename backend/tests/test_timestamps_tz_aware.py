@@ -40,7 +40,7 @@ def _do_social_cache_write():
 
 
 def _do_learn_message_write():
-    from routes.learn import save_message_sync
+    from services.tutor.messages import save_message_sync
     save_message_sync("sess-1", "user", "hello")
 
 
@@ -84,7 +84,7 @@ def test_elapsed_minutes_handles_aware_and_legacy_naive_started_at():
     PostgREST reads come back tz-aware — the old `utcnow() - fromisoformat(...)`
     raised TypeError on them and silently reported 0 minutes. Legacy naive
     strings are UTC by construction and must keep working too."""
-    from routes.learn import _elapsed_minutes
+    from services.tutor_sessions import elapsed_minutes as _elapsed_minutes
 
     half_hour_ago = datetime.now(timezone.utc) - timedelta(minutes=30)
     assert _elapsed_minutes(half_hour_ago.isoformat()) == 30

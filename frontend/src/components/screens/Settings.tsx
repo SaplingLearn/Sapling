@@ -20,6 +20,10 @@ import { DeleteAccountDialog } from "../settings/DeleteAccountDialog";
 import { QuizV2PrefsSection } from "./QuizV2PrefsSection";
 import { AiPlanSection } from "../settings/AiPlanSection";
 import { SectionHeader } from "../settings/SectionHeader";
+import { SchoolField } from "../settings/SchoolField";
+import { DeveloperReseedCard } from "../settings/DeveloperReseedCard";
+import { NO_LISTED_SCHOOL_ERROR, visibilityHelp, visibilityOptions } from "../settings/visibility";
+import { useListedSchool } from "@/lib/useOwnSchoolName";
 import { useUser } from "@/context/UserContext";
 import { useFlag } from "@/context/FlagsContext";
 import { showGettingStartedAgain } from "../dashboard/GettingStarted";
@@ -33,7 +37,6 @@ import {
   exportData,
 } from "@/lib/api";
 import type { UserSettings, UserProfile } from "@/lib/types";
-import { useLayoutPref, type LayoutPref } from "@/lib/useLayoutPref";
 import { useLatestRequest } from "@/lib/useLatestRequest";
 import { readAccountSettings } from "@/lib/accountSettings";
 import { chooseAnalytics } from "@/lib/analytics";
@@ -43,7 +46,7 @@ import {
   usernameMessageText,
   type UsernameState,
 } from "./settingsUsername";
-import { humanizeError } from "@/lib/errorMessage";
+import { errorCodeOf, humanizeError } from "@/lib/errorMessage";
 import { sentenceCase } from "@/lib/sentenceCase";
 import { cn } from "@/lib/cn";
 
@@ -51,14 +54,20 @@ export function Settings() {
   const toast = useToast();
   const { userId, userName, avatarUrl, userReady, signOut, setAvatarUrl, refreshProfile } = useUser();
   const [tab, setTab] = React.useState<SettingsTab>("profile");
-  // `/settings?tab=data` opens on that section: the section list on
-  // /settings/connections links back here this way.
+  // The open section lives in the address (`/settings?tab=data`). The section
+  // list on /settings/connections links back here this way.
   React.useEffect(() => {
     const wanted = new URLSearchParams(window.location.search).get("tab");
     if (isSettingsTab(wanted)) setTab(wanted);
   }, []);
+  const selectTab = (next: SettingsTab) => {
+    setTab(next);
+    window.history.replaceState(null, "", next === "profile" ? "/settings" : `/settings?tab=${next}`);
+  };
   const [settings, setSettings] = React.useState<UserSettings | null>(null);
-  const [layoutPref, setLayoutPref] = useLayoutPref();
+  // "Only people at your school" needs a course from a school Sapling lists
+  // (not a typed name): known to be missing = not offered.
+  const noListedSchool = useListedSchool(userId) === false;
   // Per-field in-flight saves (#769): a count per settings key, so the
   // "saving…" chip stays up until the LAST overlapping save settles (one
   // shared boolean was cleared by whichever finished first) and a field's own
@@ -85,6 +94,14 @@ export function Settings() {
   const [previewOpen, setPreviewOpen] = React.useState(false);
   const [preview, setPreview] = React.useState<UserProfile | null>(null);
   const [usernameDraft, setUsernameDraft] = React.useState<string>("");
+  // The typed school (school_name) and the one the profile shows from courses.
+  // `editable`: the student named their own school at onboarding ("My school
+  // isn't listed"); only they get the field (a BU student typing "Boston
+  // University" would lose the catalog). Set at load and kept for the visit,
+  // so clearing it here does not pull the field away mid-edit.
+  const [school, setSchool] = React.useState<{ typed: string | null; fromCourses: string | null; editable: boolean }>(
+    { typed: null, fromCourses: null, editable: false },
+  );
   const [usernameState, setUsernameState] = React.useState<UsernameState>({ status: "idle" });
   const usernameTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -113,6 +130,12 @@ export function Settings() {
           website: s.website || profile?.website || null,
         };
         setSettings(seeded);
+        const typed = profile?.school_name ?? null;
+        setSchool({
+          typed,
+          fromCourses: profile?.school && profile.school !== typed ? profile.school : null,
+          editable: !!typed,
+        });
         confirmedRef.current = { ...seeded };
         setUsernameDraft(seeded.username || "");
         if (seeded.accent_color) {
@@ -147,7 +170,9 @@ export function Settings() {
           if (revert.accent_color) document.documentElement.style.setProperty("--accent", revert.accent_color);
           else document.documentElement.style.removeProperty("--accent");
         }
-        toast.error("Couldn't save that setting, so it's been changed back. Please try again.");
+        toast.error(errorCodeOf(err) === "no_listed_school"
+          ? NO_LISTED_SCHOOL_ERROR
+          : "Couldn't save that setting, so it's been changed back. Please try again.");
       }
     } finally {
       trackSaving(keys, -1);
@@ -345,7 +370,7 @@ export function Settings() {
           than pushing the screen taller than `<main>`. The section list is on
           the left; on a phone it becomes a scrolling row above the form. */}
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
-        <SettingsNav active={tab} onSelect={setTab} onSignOut={handleSignOut} />
+        <SettingsNav active={tab} onSelect={selectTab} onSignOut={handleSignOut} />
         <div className="flex-1 min-w-0 py-6 px-5 md:px-8 overflow-y-auto">
           {!settings && !OWN_DATA_TABS.has(tab) && <SettingsSkeleton />}
           {tab === "profile" && settings && (
@@ -449,6 +474,16 @@ export function Settings() {
                 );
               })}
 
+              <SchoolField
+                userId={userId}
+                editable={school.editable}
+                initial={school.typed}
+                fromCourses={school.fromCourses}
+                className={FIELD}
+                onSaving={delta => trackSaving(["school_name"], delta)}
+                onSaved={typed => setSchool(prev => ({ ...prev, typed }))}
+              />
+
               {/* A phone shows the section list as a scrolling row, where a
                   Sign out at its end would be easy to miss. */}
               <div className="md:hidden mt-6 pt-5 border-t border-t-border">
@@ -466,20 +501,7 @@ export function Settings() {
           {tab === "preferences" && settings && (
             <div className="max-w-150">
               <SectionHeader title="Preferences" lead="How Sapling looks, and who can find you." />
-              <SettingRow id="settings-layout-label" label="Layout" help="Small screens always use the top bar." first>
-                <Toggle
-                  size="sm"
-                  labelledBy="settings-layout-label"
-                  testid="settings-layout"
-                  value={layoutPref}
-                  onChange={(v) => setLayoutPref(v as LayoutPref)}
-                  options={[
-                    { value: "sidebar", label: "Sidebar" },
-                    { value: "topnav", label: "Top bar" },
-                  ]}
-                />
-              </SettingRow>
-              <SettingRow id="settings-font-size-label" label="Text size">
+              <SettingRow id="settings-font-size-label" label="Text size" first>
                 <Toggle
                   size="sm"
                   labelledBy="settings-font-size-label"
@@ -527,7 +549,7 @@ export function Settings() {
               <SettingRow
                 id="settings-visibility-label"
                 label="Profile visibility"
-                help={visibilityHelp(settings.profile_visibility)}
+                help={visibilityHelp(settings.profile_visibility, noListedSchool)}
               >
                 <Toggle
                   size="sm"
@@ -535,7 +557,7 @@ export function Settings() {
                   testid="settings-visibility"
                   value={settings.profile_visibility ?? "public"}
                   onChange={(v) => patch({ profile_visibility: v })}
-                  options={VISIBILITIES.map(o => ({ value: o, label: sentenceCase(o) }))}
+                  options={visibilityOptions(noListedSchool, settings.profile_visibility).map(o => ({ value: o, label: sentenceCase(o) }))}
                 />
               </SettingRow>
               <GettingStartedSetting />
@@ -588,6 +610,8 @@ export function Settings() {
                 saving={analyticsSaving}
               />
 
+              <DeveloperReseedCard />
+
               <div className="mt-7 pt-6 border-t border-t-border">
                 <h3 className="text-md font-semibold m-0 mb-1">Delete account</h3>
                 <div className="text-sm text-text-dim mb-3">
@@ -624,15 +648,6 @@ const DEFAULT_ACCENT = ACCENT_SWATCHES[0];
 // The server's bound on a name (backend `DISPLAY_NAME_MAX`).
 const DISPLAY_NAME_MAX = 161;
 const FONT_SIZES = ["small", "medium", "large"] as const;
-const VISIBILITIES = ["public", "school", "private"] as const;
-/** What each visibility choice means, said under the row for the one picked. */
-const VISIBILITY_HELP: Record<string, string> = {
-  public: "Anyone on Sapling can find you and open your profile.",
-  school: "Only people at your school can find you and open your profile.",
-  private: "You are left out of the directory and of matching.",
-};
-
-const visibilityHelp = (value: string | null | undefined) => VISIBILITY_HELP[value ?? "public"] ?? VISIBILITY_HELP.public;
 
 /** The tabs that load their own data, not the settings row: no page
  *  skeleton while that row loads. */

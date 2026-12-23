@@ -13,9 +13,11 @@ import { GLYPH_BUTTON } from "./glyphButton";
 
 export const SHOW_SIDEBAR = "Show sidebar";
 
-export function SidebarReopen({ onClick, inBar = false }: { onClick: () => void; inBar?: boolean }) {
+/** `testId`: the Study sidebar's reopen (study/shell/StudyFrame.tsx) is the
+ *  same control under its own E2E anchor. */
+export function SidebarReopen({ onClick, inBar = false, testId = "tutor-sidebar-show" }: { onClick: () => void; inBar?: boolean; testId?: string }) {
   return (
-    <button type="button" data-testid="tutor-sidebar-show" data-placement={inBar ? "bar" : "corner"} onClick={onClick} aria-label={SHOW_SIDEBAR} title={SHOW_SIDEBAR}
+    <button type="button" data-testid={testId} data-placement={inBar ? "bar" : "corner"} onClick={onClick} aria-label={SHOW_SIDEBAR} title={SHOW_SIDEBAR}
       className={cn(GLYPH_BUTTON, "size-7.5", !inBar && "absolute top-4 left-3 z-30 bg-bg")}>
       <SidebarGlyph />
     </button>

@@ -65,14 +65,13 @@ test.describe("Tutor plans", () => {
       await page.getByTestId("plan-empty-new").click();
       await expect(page.getByTestId("new-plan")).toBeVisible();
       await expect(page.getByTestId("new-plan-targets").getByRole("radio", { checked: true })).toContainText("Midterm 2");
-      // the syllabus links no topic to the new exam: nothing is picked, and it
-      // says so (owner, 2026-12-06: it used to pick the whole course)
-      await expect(page.getByTestId("new-plan-unlinked")).toHaveText(
-        "Your syllabus doesn't list topics for Midterm 2 yet. Pick the concepts it covers.",
-      );
-      await expect(page.getByTestId("new-plan-pick-one")).toHaveText("Pick at least one concept");
-      await expect(page.getByTestId("new-plan-create-start")).toBeDisabled();
-      await page.getByTestId("new-plan-select-all").click();
+      // no outline names the new exam, so the calendar does: the first exam
+      // covers every concept added by its day, all picked, with no "pick them"
+      // note (owner, 2026-12-11, reversing 2026-12-06's empty pick; 368e876d1)
+      await expect(page.getByTestId("new-plan-clear-all")).toBeVisible();
+      await expect(page.getByTestId("new-plan-select-all")).toHaveCount(0);
+      for (const id of ["new-plan-unlinked", "new-plan-pick-one"]) await expect(page.getByTestId(id)).toHaveCount(0);
+      await expect(page.getByTestId("new-plan-create-start")).toBeEnabled();
       await expect(page.getByTestId("new-plan-session-1")).toBeVisible();
       // the practice exam is last; no session shows a length (none is timed)
       const exam = page.getByTestId("new-plan-session-4");
@@ -90,9 +89,15 @@ test.describe("Tutor plans", () => {
       const sessionId = await phase.getAttribute("data-session-id");
       await expect(page.getByTestId("tutor-messages")).not.toBeEmpty();
 
-      const plans = await queryRaw(`SELECT id, status, target_title FROM plans WHERE user_id = $1`, [USER_LOOP]);
+      const plans = await queryRaw(`SELECT id, status, target_title, concept_ids FROM plans WHERE user_id = $1`, [USER_LOOP]);
       expect(plans).toHaveLength(1);
       expect(plans[0]).toMatchObject({ status: "active", target_title: "Midterm 2" });
+      // the exam's pre-pick is the plan: every concept of the course the student has
+      const nodes = await queryRaw(
+        `SELECT id FROM graph_nodes WHERE user_id = $1 AND course_id = $2 AND mastery_tier IS DISTINCT FROM 'subject_root'`,
+        [USER_LOOP, COURSE],
+      );
+      expect([...(plans[0].concept_ids as string[])].sort()).toEqual(nodes.map((n) => n.id as string).sort());
       const rows = await queryRaw(
         `SELECT idx, session_id FROM plan_sessions WHERE plan_id = $1 ORDER BY idx`, [plans[0].id],
       );

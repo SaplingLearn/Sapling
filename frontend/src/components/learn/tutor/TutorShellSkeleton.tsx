@@ -13,6 +13,7 @@ import { TUTOR_GUTTER } from "./gutter";
 import { SECTION_LABEL } from "./sectionLabel";
 import t from "./tutor.module.css";
 import k from "./TutorShellSkeleton.module.css";
+import { useToolArrival } from "@/lib/toolArrival";
 
 const NBSP = " ";
 
@@ -30,8 +31,10 @@ const NBSP = " ";
  * server-rendered loading.tsx is right before any JS.
  */
 export function TutorShellSkeleton() {
+  // The Study hub's hand-off arrives here first (lib/toolArrival.ts).
+  const arrival = useToolArrival();
   return (
-    <FullHeightScreen className={ls.screen}>
+    <FullHeightScreen className={cn(ls.screen, arrival.className)} style={arrival.style}>
       <div
         className={cn(t.shell, k.shell)}
         role="status"

@@ -6,7 +6,7 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from db.connection import table
 from models import SubmitFeedbackBody, SubmitIssueReportBody
 from services.auth_guard import get_session_user_id, guard_off_loop
-from services import storage_service
+from services import issue_reports, storage_service
 from services.encryption import bind, encrypt_if_present
 from services import abuse_limits
 from services.request_limits import aenforce_abuse_limit, enforce_abuse_limit, read_within_limit
@@ -80,18 +80,13 @@ def submit_issue_report(body: SubmitIssueReportBody, request: Request):
     if any(p.split("/", 1)[0] != user_id for p in body.screenshot_urls):
         raise HTTPException(status_code=422, detail=FOREIGN_SCREENSHOT_DETAIL)
     enforce_abuse_limit(abuse_limits.ISSUE_REPORT_SUBMIT, user_id)
-    # 0026_ops: issue_reports.id is now a TEXT PK (was SERIAL); user_id now has
-    # a real FK to users(id). Hand-build the text PK per repo convention.
-    report_id = str(uuid.uuid4())
-    table("issue_reports").insert({
-        "id": report_id,
-        "user_id": user_id,
-        "topic": encrypt_if_present(body.topic, bind=bind("issue_reports", "topic", report_id)),
-        "description": encrypt_if_present(
-            body.description, bind=bind("issue_reports", "description", report_id),
-        ),
-        "screenshot_urls": body.screenshot_urls,
-    })
+    # services/issue_reports.py is the one writer (the MCP report_bug tool
+    # inserts through it too): a hand-built TEXT PK (0026_ops), the 🔒 topic
+    # and description sealed for their cells, issue_report.submitted.
+    issue_reports.submit(
+        user_id, topic=body.topic, description=body.description,
+        screenshot_urls=body.screenshot_urls,
+    )
     return {"ok": True}
 
 

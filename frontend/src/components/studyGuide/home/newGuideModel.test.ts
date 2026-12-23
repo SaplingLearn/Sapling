@@ -14,7 +14,11 @@ import {
   canGenerate,
   findScope,
   inListOrder,
+  pickOf,
+  pickedIds,
   scopeKey,
+  targetScope,
+  scopeName,
   scopeNote,
   suggestedIds,
   toggleId,
@@ -67,11 +71,17 @@ describe("scopes", () => {
     expect(findScope([], "")).toBeNull();
   });
 
-  it("notes what a scope is, and its due date when it has one", () => {
-    expect(scopeNote(COURSE)).toBe("Whole course");
-    expect(scopeNote(EXAM)).toBe("Exam · due Sat, Nov 21");
-    expect(scopeNote(LAB)).toBe("Assignment · due Wed, Nov 18");
+  it("notes what a scope is, and its date when it has one (never \"due\")", () => {
+    expect(scopeNote(COURSE)).toBe("Everything so far");
+    expect(scopeNote(EXAM)).toBe("Exam · Sat, Nov 21");
+    expect(scopeNote(LAB)).toBe("Assignment · Wed, Nov 18");
     expect(scopeNote({ ...EXAM, due_date: "soon" })).toBe("Exam");
+  });
+
+  it("names a scope in a sentence", () => {
+    expect(scopeName(COURSE)).toBe("the whole course");
+    expect(scopeName(null)).toBe("the whole course");
+    expect(scopeName(EXAM)).toBe(EXAM.title);
   });
 });
 
@@ -156,5 +166,42 @@ describe("the request", () => {
       semester: null, scope_kind: "course", scope_id: null,
     });
     expect(buildRequest(form({ scope: null }))).toMatchObject({ scope_kind: "course", scope_id: null });
+  });
+});
+
+describe("the target scope", () => {
+  const scopes = [COURSE, EXAM, LAB];
+  it("is the first scope when none is asked for, the course for null, the asked one by id", () => {
+    expect(targetScope(scopes, undefined)).toBe(COURSE);
+    expect(targetScope([EXAM, COURSE], null)).toBe(COURSE);
+    expect(targetScope(scopes, "a1")).toBe(LAB);
+  });
+
+  it("is the whole course when the asked exam is not one of the class's", () => {
+    expect(targetScope(scopes, "gone")).toBe(COURSE);
+    expect(targetScope([EXAM], "gone")).toBeNull();
+  });
+});
+
+describe("the materials pick", () => {
+  const list = many(3);
+  it("selects the suggestion, everything, or the hand pick made for this scope", () => {
+    expect(pickedIds(null, EXAM, list)).toEqual(["d2"]);
+    expect(pickedIds({ mode: "suggested" }, EXAM, list)).toEqual(["d2"]);
+    expect(pickedIds({ mode: "all" }, EXAM, list)).toEqual(["d1", "d2", "d3"]);
+    expect(pickedIds({ mode: "custom", scope: "exam:e1", ids: ["d3", "d1"] }, EXAM, list)).toEqual(["d1", "d3"]);
+  });
+
+  it("a hand pick for another scope, or of materials all gone, is the suggestion", () => {
+    expect(pickedIds({ mode: "custom", scope: "assignment:a1", ids: ["d3"] }, EXAM, list)).toEqual(["d2"]);
+    expect(pickedIds({ mode: "custom", scope: "exam:e1", ids: ["gone"] }, EXAM, list)).toEqual(["d2"]);
+    expect(pickedIds({ mode: "custom", scope: "course", ids: ["d3"] }, null, list)).toEqual(["d3"]);
+  });
+
+  it("names a selection by the pick it is, the suggestion first", () => {
+    expect(pickOf(["d2"], EXAM, list)).toEqual({ mode: "suggested" });
+    expect(pickOf(["d3", "d1", "d2"], EXAM, list)).toEqual({ mode: "all" });
+    expect(pickOf(["d3", "d1"], EXAM, list)).toEqual({ mode: "custom", scope: "exam:e1", ids: ["d1", "d3"] });
+    expect(pickOf(["d1", "d2", "d3"], { ...COURSE, suggested_material_ids: ["d1", "d2", "d3"] }, list)).toEqual({ mode: "suggested" });
   });
 });

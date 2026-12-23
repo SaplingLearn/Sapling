@@ -1,7 +1,7 @@
 {
   "category": "other",
-  "confidence": 0.8,
+  "confidence": 0.7,
   "is_syllabus": false,
-  "rationale": "The document is a scoring rubric with point weights per criterion and grade cutoffs, which is an assignment-grading tool rather than a course schedule or overall grading policy. It contains no student answers, so it is instructor-produced course material.",
+  "rationale": "The document is a point-based essay grading rubric with criteria and grade cutoffs, which fits none of the seven categories well. It has no schedule or topics, so it is not a syllabus, and it reads as instructor-authored grading material.",
   "shareability": "course_material"
 }

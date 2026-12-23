@@ -132,6 +132,13 @@ export function courseLabel(c: EnrolledCourse): string {
   return c.course_code || c.course_name;
 }
 
+/** "MATH210 · Linear Algebra", or the name alone for a course with no code
+ *  (one the student typed): never "Name · Name". */
+export function courseLabelWithName(c: EnrolledCourse): string {
+  const label = courseLabel(c);
+  return label === c.course_name ? label : `${label} · ${c.course_name}`;
+}
+
 export interface FilterInput {
   docs: Doc[];
   loc: Loc;

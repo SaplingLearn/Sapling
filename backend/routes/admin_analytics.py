@@ -31,18 +31,13 @@ from services.admin.errors import Unprocessable
 from services.auth_guard import require_admin
 from services.llm_pricing import COST_SCALE
 
-# The response models, range scan and day bucketing moved to
-# services/admin/analytics/ (#118); re-exported so imports and patches of the
-# old names on this module keep working.
-from services.admin.analytics.models import (  # noqa: F401  (re-export, #118)
-    _NULL_COST,
+# The response models, range scan and day bucketing live in
+# services/admin/analytics/ (#118).
+from services.admin.analytics.models import (
     Bucket,
-    CostDayPoint,
     CostPerActiveUser,
     CostRow,
     CostTotals,
-    CostWeek,
-    DayCount,
     DbScopeGroup,
     DbScopeReport,
     DbScopeWindow,
@@ -56,19 +51,8 @@ from services.admin.analytics.models import (  # noqa: F401  (re-export, #118)
     UsageSummary,
     UserUsage,
 )
-from services.admin.analytics.scan import (  # noqa: F401  (re-export, #118)
-    _NOT_SYSTEM,
-    _PAGE,
-    _SCAN_CAP,
-    _as_float,
-    _as_int,
-    _scan_range,
-)
-from services.admin.analytics.series import (  # noqa: F401  (re-export, #118)
-    _bucket_date,
-    _cost_series,
-    _count_series,
-)
+from services.admin.analytics.scan import _NOT_SYSTEM, _as_float, _as_int, _scan_range
+from services.admin.analytics.series import _cost_series, _count_series
 
 logger = logging.getLogger("sapling.admin_analytics")
 
@@ -364,17 +348,15 @@ def learning_loop_kpis(
     return _learning_loop.learning_loop_report(from_iso, to_iso)
 
 
-# ── db_user_scope rollout report (#115) ──────────────────────────────────────
+# ── RLS refusal report (#115) ────────────────────────────────────────────────
 #
-# docs/security/db-user-scope-rollout.md: the "read the report" step of the
-# shadow -> enforce ladder. Two views of the same signal: `top` groups the
-# db.* events every worker wrote to the `events` table over the window (the
-# cross-worker, survives-a-deploy view), and `process` is THIS worker's
-# in-process tally since boot (db/scope_report.py), which also carries what
-# the events cannot: shadow-read coverage and the inventory of writes shadow
-# could not verify.
+# docs/security/db-user-scope-rollout.md: every request runs as the student,
+# and this is where its refusals show up. Two views of the same signal: `top`
+# groups the db.* events every worker wrote to the `events` table over the
+# window (the cross-worker, survives-a-deploy view), and `process` is THIS
+# worker's in-process tally since boot (db/scope_report.py).
 
-_DB_SCOPE_EVENTS = ("db.rls_shadow_divergence", "db.unscoped_query", "db.rls_denied")
+_DB_SCOPE_EVENTS = ("db.unscoped_query", "db.rls_denied")
 
 #: One GROUP BY in Postgres (migration 20261109023455); grouping/merging in
 #: services/admin/analytics/db_scope.py. Until the migration is applied (or if the call
@@ -393,7 +375,7 @@ def db_scope_report(
     hours: int = Query(24, ge=1, le=_DB_SCOPE_MAX_HOURS),
     limit: int = Query(50, ge=1, le=500),
 ) -> DbScopeReport:
-    """Top `db_user_scope` divergences by route + table over the last `hours`
+    """Top RLS refusals by route + table over the last `hours`
     (at most a week), plus this worker's in-process tally. Ids, counts and
     codes only. One SQL GROUP BY; before its migration, a scan of at most
     `_DB_SCOPE_SCAN_CAP` events, newest first."""

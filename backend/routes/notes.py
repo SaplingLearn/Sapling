@@ -14,7 +14,7 @@ import logging
 from collections.abc import Iterable
 
 from fastapi import APIRouter, HTTPException, Request
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
@@ -24,11 +24,12 @@ from agents.deps import SaplingDeps
 from agents.note_chat import integrity_run_args, note_chat_agent
 from agents.note_concepts import note_concepts_agent
 from agents.note_summary import note_summary_agent
-from agents.tools.graph import apply_concepts_to_graph
+from agents.tools.graph import merge_concepts_to_graph
 from agents.usage import record_agent_usage
 from db.connection import pg_quote_value, table
 from models import CHAT_MESSAGE_MAX, Id
-from services import crisis_support, events_service, integrity_guard
+from services import events_service, integrity_guard
+from services.crisis import support as crisis_support
 from services.note_guard import note_chat_texts, note_texts, open_note_guard
 from services.academics import (
     course_offering_ids, offering_course_id, require_course_enrollment, resolve_offering,
@@ -38,6 +39,7 @@ from services.auth_guard import get_session_user_id, require_self, guard_off_loo
 from services import abuse_limits
 from services.request_limits import aenforce_abuse_limit
 from services.notes_service import (
+    NOTE_BODY_MAX, NOTE_TAG_MAX, NOTE_TAGS_MAX, NOTE_TITLE_MAX,
     create_note, delete_note, get_note, link_concept, link_prechecked_concepts, list_linked_concepts,
     list_notes, save_summary, tutor_topic, unlink_concept, update_note,
 )
@@ -126,12 +128,7 @@ def _course_offering_ids(user_id: str, course_id: str) -> list[str]:
     return ids if ids is not None else user_offering_ids_for_course(user_id, course_id)
 
 
-#: Note bounds (the notetaker's inputs carry the same maxLength). A note body is
-#: plain text; 200k characters is a ~100-page set of lecture notes.
-NOTE_TITLE_MAX = 300
-NOTE_BODY_MAX = 200_000
-NOTE_TAG_MAX = 64
-NOTE_TAGS_MAX = 50
+# Note bounds: services/notes_service.py (the MCP tools validate against them too).
 NoteTag = Annotated[str, Field(max_length=NOTE_TAG_MAX)]
 
 
@@ -149,6 +146,7 @@ class UpdateNoteBody(BaseModel):
     body: str | None = Field(default=None, max_length=NOTE_BODY_MAX)
     tags: list[NoteTag] | None = Field(default=None, max_length=NOTE_TAGS_MAX)
     course_id: Id | None = None
+    review_state: Literal["kept"] | None = None  # Keep on a note Claude made
 
 
 @router.get("/user/{user_id}")
@@ -265,13 +263,7 @@ async def read(note_id: str, request: Request, user_id: str):
 @router.patch("/{note_id}")
 async def patch(note_id: str, body: UpdateNoteBody, request: Request):
     await guard_off_loop(require_self, body.user_id, request)
-    patch_dict: dict = {}
-    if body.title is not None:
-        patch_dict["title"] = body.title
-    if body.body is not None:
-        patch_dict["body"] = body.body
-    if body.tags is not None:
-        patch_dict["tags"] = body.tags
+    patch_dict: dict = body.model_dump(include={"title", "body", "tags", "review_state"}, exclude_none=True)
     if body.course_id is not None:
         # RE-HOME path: moving a note onto another abstract course passes the
         # same #115 gate as create (404 unless enrolled) and files it under
@@ -379,11 +371,11 @@ def _note_user_prompt(note: dict) -> str:
     untrusted envelope, the title gets delimiter neutralization. Assembly-
     boundary only — the note row keeps its raw text.
     """
-    from services.prompt_safety import neutralize_delimiters, wrap_untrusted
+    from services.prompt_safety import neutralize_delimiters, note_body_source, wrap_untrusted
 
     title = neutralize_delimiters(note.get("title") or "(untitled)")
     body_text = wrap_untrusted(
-        note.get("body") or "", source="student note body"
+        note.get("body") or "", source=note_body_source(note)  # labels a note Claude saved
     ) or "(empty)"
     return f"Title: {title}\n\nBody:\n{body_text}"
 
@@ -467,13 +459,13 @@ async def extract_concepts(
         keep = await asyncio.to_thread(guard.screen_each, names, own=guard.own_text)
         withheld = keep.count(False)
         names = [n for n, ok in zip(names, keep, strict=True) if ok]
-        await apply_concepts_to_graph(user_id=body.user_id, course_id=course_id, concept_names=names)
-        nodes = await _lookup_concept_nodes_by_name(user_id=body.user_id, course_id=course_id, names=names)
+        merged = await merge_concepts_to_graph(user_id=body.user_id, course_id=course_id, concept_names=names)
+        nodes = await _lookup_concept_nodes_by_name(user_id=body.user_id, course_id=course_id, names=merged.names)
         # Both sides are already proven the student's: get_note above is
         # user-scoped and the lookup filters graph_nodes by user_id, so one bulk
         # idempotent write replaces link_concept's per-node re-checks.
         linked = await link_prechecked_concepts(note_id=note_id, node_ids=[n["id"] for n in nodes])
-        return {"concepts": names, "linked": linked, **({"withheld": withheld} if withheld else {})}
+        return {"concepts": merged.names, "linked": linked, **({"withheld": withheld} if withheld else {}), **merged.note()}
 
     return await crisis_support.alongside(screen, action())
 

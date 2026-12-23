@@ -1,7 +1,7 @@
 {
   "category": "assignment",
-  "confidence": 0.9,
+  "confidence": 0.93,
   "is_syllabus": false,
-  "rationale": "The document is a numbered homework handout (Devoir 4) with exercises and a due date, with no student answers filled in. As a blank assignment handout it is course material.",
+  "rationale": "Numbered exercise prompts with a due date and individual-work instruction form a homework handout; no answers are filled in, so it is a blank assignment handout written by the course.",
   "shareability": "course_material"
 }

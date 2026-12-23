@@ -37,6 +37,7 @@ import { useLibraryKeys } from "./useLibraryKeys";
 import { useLibraryScope } from "./useLibraryScope";
 import { useLibraryUi } from "./useLibraryUi";
 import { useLibraryUpload } from "./useLibraryUpload";
+import { filesFromDrop } from "@/lib/upload/folderFiles";
 import { useRowProps } from "./useRowProps";
 
 export function Library() {
@@ -97,8 +98,9 @@ export function Library() {
     () => toast.info("Syllabus processed — new assignments will appear on the calendar."),
     [toast],
   );
+  const notifySkipped = React.useCallback((m: string) => toast.info(m), [toast]);
   const upload = useLibraryUpload({
-    userId, data, courses,
+    userId, data, courses, notifySkipped,
     scopeCourseId: scope.scopeCourseId,
     openFolderId: scope.openFolder?.id ?? null,
     goTo: ui.setLoc,
@@ -158,10 +160,12 @@ export function Library() {
         data-sap-surface=""
         onDragOver={e => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
         onDrop={e => {
-          const files = [...(e.dataTransfer.files || [])];
-          if (!files.length) return;
+          if (!e.dataTransfer.types.includes("Files")) return;
           e.preventDefault();
-          upload.pickFiles(files);
+          // A dropped folder is opened up into its files (lib/upload/folderFiles).
+          void filesFromDrop(e.dataTransfer).then(drop => {
+            if (drop.files.length || drop.unreadable || drop.truncated) upload.pickFiles(drop.files, drop);
+          });
         }}
         onScroll={() => { if (ui.docMenu) ui.closeAllMenus(); }}
         className="relative flex-1 min-w-0 grid grid-cols-[minmax(0,_1fr)] grid-rows-[auto_auto] [align-content:start] overflow-y-auto overflow-x-hidden pt-0 pr-16 pb-0 pl-14 box-border bg-ink-0 text-ink-800 text-[15px] leading-[1.45] [-webkit-font-smoothing:antialiased]"
@@ -333,8 +337,7 @@ export function Library() {
                 ui.closeAllMenus();
                 ui.startEdit(menuDoc.id, "doc", titleOf(menuDoc));
               }}
-              // The uploaded file is not kept after processing, so there is no
-              // original to hand back — the notes page is what can be exported.
+              // The exports live on the notes page, so this opens it.
               onDownload={() => { ui.closeAllMenus(); openDoc(menuDoc.id); }}
               onMoveCourse={id => { ui.closeAllMenus(); act.moveToCourse([menuDoc.id], id); }}
               onMoveFolder={id => { ui.closeAllMenus(); act.moveToFolder([menuDoc.id], id); }}
@@ -348,6 +351,7 @@ export function Library() {
 
         {upload.dialog && (
           <UploadWhereModal
+            userId={userId}
             rows={upload.queue.rows}
             courses={courses}
             folders={data.folders}

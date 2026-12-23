@@ -97,7 +97,7 @@ def test_sweep_marks_only_stale_unfinished_attempts(db_conn):
     import uuid
 
     from db.connection import table
-    from routes.quiz import _sweep_abandoned
+    from services.quiz.attempts import _sweep_abandoned
     from services.quiz.config import QUIZ_ATTEMPT_ABANDON_TTL_HOURS
 
     node_id = _node_id(db_conn)

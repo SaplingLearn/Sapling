@@ -4,7 +4,7 @@
 
 Pinned here: the prompt block is byte-for-byte the block the quiz built when
 it ran its own retrieval (catalog first, then the retrieved chunks minus any
-that repeat the catalog, in rank order), and every `CourseMaterial` field the
+that repeat the catalog, in rank order; since Trov #182 labelled by kind), and every `CourseMaterial` field the
 E5 provenance and E8 diagnostics read comes out as before.
 """
 from __future__ import annotations
@@ -22,11 +22,8 @@ from services.quiz.grounding import (
     CourseRow,
     _course_material,
 )
-from services.rag_service import (
-    RAG_CONTEXT_ATTRIBUTION,
-    RAG_CONTEXT_SOURCE,
-    Retrieval,
-)
+from services.rag_context import KIND_HEADERS, KIND_SOURCES, RAG_LABELLED_ATTRIBUTION
+from services.rag_service import Retrieval
 
 CATALOG = "Course: CAS CS 330 - Algorithms\nPrerequisites: CAS CS 112."
 ROWS = [
@@ -40,16 +37,20 @@ ROWS = [
     {"chunk_text": "Bellman equations.", "similarity": 0.705},
 ]
 
-#: The block the quiz's own retrieval produced for CATALOG + ROWS, spelled out.
+#: The block the quiz's own retrieval produced for CATALOG + ROWS, spelled out,
+#: with the passages labelled by kind (Trov #182 item 5 / F7). These rows carry
+#: no provenance columns, so the base reads each as not course material and
+#: the label says so: a classmate's upload, not the course's own material.
 EXPECTED_BLOCK = (
     "COURSE CATALOG (official BU course data):\n\n" + CATALOG + "\n\n"
     "RETRIEVED COURSE CONTEXT (semantically relevant to this question):\n"
-    + RAG_CONTEXT_ATTRIBUTION + "\n"
+    + RAG_LABELLED_ATTRIBUTION + "\n"
+    + KIND_HEADERS["class_upload"] + "\n"
     + wrap_untrusted(
         "[1] (relevance 0.91)\nDynamic programming stores subproblem answers.\n\n"
         "[2] (relevance 0.80)\nMemoization is top-down DP.\n\n"
         "[3] (relevance 0.70)\nBellman equations.",
-        source=RAG_CONTEXT_SOURCE,
+        source=KIND_SOURCES["class_upload"],
     )
 )
 
@@ -93,11 +94,15 @@ def test_the_block_is_byte_identical_to_the_quizs_own_retrieval(index):
     assert m.has_catalog is True
     assert m.bu_code == "CAS CS 330"
     assert (m.course_chunks, m.retrieval_failed, m.resolution_failed) == (None, False, False)
+    # Trov #175: each passage carries its kind. These rows carry none of
+    # `match_course_chunks`' provenance columns, so none is course material,
+    # and the questions written from them would be practice.
     assert m.passages == (
-        {"id": "c1", "text": "Dynamic programming stores subproblem answers."},
-        {"id": "c2", "text": "Memoization is top-down DP."},
-        {"id": None, "text": "Bellman equations."},
+        {"id": "c1", "text": "Dynamic programming stores subproblem answers.", "source_kind": "class_upload"},
+        {"id": "c2", "text": "Memoization is top-down DP.", "source_kind": "class_upload"},
+        {"id": None, "text": "Bellman equations.", "source_kind": "class_upload"},
     )
+    assert m.key_source == "not_course_material"
     # The quiz's profile, for the student taking it, on the pre-read row:
     # no `courses` read, and no coverage count when chunks came back.
     assert (seen["query"], seen["course_id"], seen["k"], seen["user_id"]) == (

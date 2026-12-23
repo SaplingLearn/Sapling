@@ -6,7 +6,7 @@ Quiz generation: the agent run (`_quiz_via_agent`), its error contract
 handler body.
 
 Function bodies are verbatim from the route; names (leading
-underscores included) are unchanged, and routes/quiz.py re-exports them.
+underscores included) are unchanged.
 """
 import asyncio
 import logging
@@ -32,7 +32,7 @@ from agents.usage import record_agent_usage, served_model_name
 from db.connection import table
 from models import GenerateQuizBody
 from services import events_service
-from services.log_privacy import safe_exception_text
+from services.observability.log_privacy import safe_exception_text
 from services.prompt_safety import neutralize_delimiters
 from services.auth_guard import guard_off_loop, require_self
 from services.llm_budget import LLMBudgetExceeded
@@ -624,6 +624,10 @@ class _QuestionCollector:
             # a catalog-only course record every question as ungrounded.
             "rag_grounded": material.rag_grounded,
             "catalog": material.has_catalog,
+            # Trov #175: what the keys were written from. Only course
+            # material (or the catalog) counts toward mastery; submit's
+            # `_lint_gate` reads this and keeps the rest as practice.
+            "key_source": material.key_source,
         }
 
     def absorb(self, quiz: Quiz, model: str) -> None:
@@ -730,7 +734,7 @@ async def _top_up(
             # is a handled degradation, not a bug (same rule the
             # quiz_context seam skip follows).
             # safe_exception_text: a validation failure's text quotes
-            # the model output (services/log_privacy.py).
+            # the model output (services/observability/log_privacy.py).
             logger.warning(
                 "quiz: top-up run failed (%s: %s); serving what we have",
                 type(e).__name__, safe_exception_text(e),

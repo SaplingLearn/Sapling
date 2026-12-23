@@ -179,12 +179,12 @@ def test_redirect_token_ttl_default_is_short():
 
 
 def test_redirect_token_ttl_override_is_clamped():
-    import routes.auth as auth
+    from services.auth import oauth_state
     # A misconfigured/hostile env override cannot lengthen the URL-borne
     # handoff token beyond the 600s ceiling, and cannot drop below the 30s floor.
-    assert auth._clamp_redirect_ttl(86400) == 600
-    assert auth._clamp_redirect_ttl(5) == 30
-    assert auth._clamp_redirect_ttl(300) == 300
+    assert oauth_state._clamp_redirect_ttl(86400) == 600
+    assert oauth_state._clamp_redirect_ttl(5) == 30
+    assert oauth_state._clamp_redirect_ttl(300) == 300
 
 
 @pytest.mark.parametrize("raw", ["abc", "", "   ", "300s", "1e3", None])
@@ -195,8 +195,8 @@ def test_malformed_redirect_ttl_override_falls_back_instead_of_crashing(raw):
     env var would raise ValueError and stop the app from booting. Empty-string is
     the realistic case: declaring the var in Railway/Wrangler without a value.
     """
-    import routes.auth as auth
-    assert auth._parse_redirect_ttl(raw) == 300
+    from services.auth import oauth_state
+    assert oauth_state._parse_redirect_ttl(raw) == 300
 
 
 @pytest.mark.parametrize(
@@ -204,12 +204,12 @@ def test_malformed_redirect_ttl_override_falls_back_instead_of_crashing(raw):
     [("60", 60), ("86400", 600), ("5", 30), (" 300 ", 300)],
 )
 def test_wellformed_redirect_ttl_override_is_parsed_and_clamped(raw, expected):
-    import routes.auth as auth
-    assert auth._parse_redirect_ttl(raw) == expected
+    from services.auth import oauth_state
+    assert oauth_state._parse_redirect_ttl(raw) == expected
 
 
 def test_malformed_redirect_ttl_override_warns(caplog):
-    import routes.auth as auth
+    from services.auth import oauth_state
     with caplog.at_level("WARNING", logger="services.auth.oauth_state"):
-        auth._parse_redirect_ttl("abc")
+        oauth_state._parse_redirect_ttl("abc")
     assert "SAPLING_AUTH_REDIRECT_TOKEN_TTL" in caplog.text

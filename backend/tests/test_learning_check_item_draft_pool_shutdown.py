@@ -73,16 +73,15 @@ def test_the_app_lifespan_shuts_the_pool_down():
         down.assert_called_once_with()
 
 
-def test_the_pool_is_shut_down_before_the_event_drain_and_dbos():
+def test_the_pool_is_shut_down_before_the_event_drain():
     """A38 fix round (m8): drafting still running would log usage and events after
-    events_service stopped, and a failing shutdown_dbos (or stop_sweeper) must not skip
-    dropping the queue — so the pool goes first."""
+    events_service stopped, and a failing stop_sweeper must not skip dropping the
+    queue — so the pool goes first."""
     from fastapi.testclient import TestClient
 
     order: list[str] = []
     with (
         patch("main.shutdown_draft_pool", side_effect=lambda: order.append("pool")),
-        patch("main.shutdown_dbos", side_effect=lambda: order.append("dbos")),
         patch("main.start_sweeper"),
         patch("main.stop_sweeper", new=AsyncMock(side_effect=lambda: order.append("sweeper"))),
         patch("main.ensure_bucket_exists", new=AsyncMock()),
@@ -96,17 +95,14 @@ def test_the_pool_is_shut_down_before_the_event_drain_and_dbos():
         with TestClient(app):
             pass
     assert order[0] == "pool", order
-    # #771: DBOS is destroyed BEFORE the events worker stops (its workflows log
-    # events); the pool still goes first of all.
-    assert order.index("pool") < order.index("dbos") < order.index("events"), order
+    assert order.index("pool") < order.index("sweeper") < order.index("events"), order
 
 
-def test_a_failing_dbos_shutdown_never_skips_the_pool():
+def test_a_failing_sweeper_stop_never_skips_the_pool():
     from fastapi.testclient import TestClient
 
     with (
         patch("main.shutdown_draft_pool") as down,
-        patch("main.shutdown_dbos", side_effect=RuntimeError("dbos")),
         patch("main.start_sweeper"),
         patch("main.stop_sweeper", new=AsyncMock(side_effect=RuntimeError("sweeper"))),
         patch("main.ensure_bucket_exists", new=AsyncMock()),

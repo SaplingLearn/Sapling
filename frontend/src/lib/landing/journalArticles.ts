@@ -25,7 +25,9 @@
 export type ArticleBlock =
   | { t: 'h2'; text: string }
   | { t: 'p'; text: string }
-  | { t: 'ul'; items: string[] };
+  | { t: 'ul'; items: string[] }
+  /** An image in the body: a site path, what it shows, and an optional line under it. */
+  | { t: 'img'; src: string; alt: string; caption?: string };
 
 /** Motif illustrations live in components/journal/ArticleArt.tsx. */
 export type ArtMotif = 'graph' | 'spacing' | 'teachback' | 'syllabus' | 'canopy' | 'loop' | 'guide' | 'vault' | 'approach' | 'context' | 'waitlist';
@@ -70,9 +72,16 @@ export function dateLabel(publishedAt: string): string {
   return `${day} ${MONTHS[Number(month) - 1]} ${year}`;
 }
 
+/** What a block says in words. An image says its caption; its alt text is not prose. */
+function blockText(block: ArticleBlock): string {
+  if (block.t === 'ul') return block.items.join(' ');
+  if (block.t === 'img') return block.caption ?? '';
+  return block.text;
+}
+
 /** Every block flattened to prose — read-time input, and what /news searches. */
 export function articleText(body: ArticleBlock[]): string {
-  return body.map((block) => (block.t === 'ul' ? block.items.join(' ') : block.text)).join(' ');
+  return body.map(blockText).filter(Boolean).join(' ');
 }
 
 const WORDS_PER_MINUTE = 200;

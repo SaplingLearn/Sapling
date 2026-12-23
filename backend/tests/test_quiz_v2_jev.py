@@ -98,6 +98,7 @@ def jev_on(monkeypatch, events):
     """Real mode, Jev buildable, a budget with room."""
     monkeypatch.delenv("SAPLING_MODEL_MODE", raising=False)
     monkeypatch.setattr(decisions, "JEV_ENABLED", True)
+    monkeypatch.setenv(_jev.API_KEY_ENV, "ts-test-key")
     monkeypatch.setattr(ai_budget, "check", lambda *a, **k: SimpleNamespace(level="ok"))
     return events
 
@@ -157,6 +158,26 @@ def test_function_mode_never_reaches_jev(monkeypatch, events):
 
 def test_real_mode_with_jev_enabled_serves_it(monkeypatch, jev_on):
     assert asyncio.run(jev.serving("user_42")) is True
+
+
+def test_no_key_is_claude_with_no_fallback_events(monkeypatch, jev_on):
+    """Prod, 2026-12-11..13: no TYPESAFE_API_KEY, so every grade and gate
+    emitted decision.fallback{jev_absent} (category error) and tripped the
+    error-rate alert. A missing key is not a per-call failure."""
+    monkeypatch.delenv(_jev.API_KEY_ENV, raising=False)
+    assert asyncio.run(jev.serving("user_42")) is False
+    fake = script(monkeypatch, all_criteria({}))
+    claude = AsyncMock(return_value=grader_result())
+    with patch("agents.grader.grade", claude):
+        verdict = grade()
+    assert fake.calls == [] and claude.await_count == 1
+    assert verdict.backend == "claude"
+    assert fallbacks(jev_on) == []
+
+
+def test_a_blank_key_counts_as_no_key(monkeypatch, jev_on):
+    monkeypatch.setenv(_jev.API_KEY_ENV, "   ")
+    assert asyncio.run(jev.serving("user_42")) is False
 
 
 # ── grading ─────────────────────────────────────────────────────────────────

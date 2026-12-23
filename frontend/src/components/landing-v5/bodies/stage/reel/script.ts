@@ -87,6 +87,29 @@ export const BEATS: readonly Beat[] = [
 
 export const REEL_LENGTH = BEATS.reduce((sum, b) => sum + b.move + b.hold, 0);
 
+/**
+ * The first beat's wait for the greeting, on a picture that follows the
+ * pointer (a phone's frame, ./camera). That picture leaves the greeting as
+ * the first beat ends, and the greeting takes about a second to type
+ * itself: longer than that beat rests, so it was left mid-word. There the
+ * reel's clock stops `read` seconds before the beat's end until the
+ * greeting is whole (the time left to read it), and for no longer than
+ * `wait` seconds in all: a greeting that never reports must not stall the
+ * reel.
+ */
+export const GREETING = { read: 0.35, wait: 3 } as const;
+
+/** When the clock stops for the greeting (seconds into the reel). */
+export const HOME_UNTIL = BEATS[0].move + BEATS[0].hold - GREETING.read;
+
+/** The reel's clock `dt` seconds on from `time`, and how long it has now
+ *  waited for the greeting (`waited` so far; `typed` once it is whole). */
+export function clockAfter(time: number, dt: number, greeting: { typed: boolean; waited: number }): { time: number; waited: number } {
+  const next = time + dt;
+  const waits = !greeting.typed && greeting.waited < GREETING.wait && time <= HOME_UNTIL && next > HOME_UNTIL;
+  return waits ? { time: HOME_UNTIL, waited: greeting.waited + dt } : { time: next, waited: greeting.waited };
+}
+
 /** When each beat sets off (seconds into the reel). */
 const STARTS = BEATS.reduce<number[]>((at, b, i) => [...at, i === 0 ? 0 : at[i - 1] + BEATS[i - 1].move + BEATS[i - 1].hold], []);
 

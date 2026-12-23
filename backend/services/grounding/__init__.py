@@ -60,7 +60,7 @@ Adding a profile
    ``services.grounding.gathering.report_empty_result*``. A feature's own
    tests should rather patch the feature's thin wrappers.
 """
-from services.grounding import profiles
+from services.grounding import profiles, provenance
 from services.grounding.bundle import (
     ConceptSkill,
     Diagnostics,
@@ -129,6 +129,7 @@ __all__ = [
     "mistakes",
     "offering_ids_for",
     "profiles",
+    "provenance",
     "read_documents",
     "read_learner",
     "read_passages",

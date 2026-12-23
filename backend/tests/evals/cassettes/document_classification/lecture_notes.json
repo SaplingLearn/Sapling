@@ -1,7 +1,7 @@
 {
   "category": "lecture_notes",
-  "confidence": 0.9,
+  "confidence": 0.8,
   "is_syllabus": false,
-  "rationale": "Titled 'Lecture 7' with a recap of backpropagation content, typical of instructor or student lecture notes. No schedule, grading policy, or student answers are present.",
+  "rationale": "Titled 'Lecture 7: Backpropagation' with a recall-style explanation of the chain rule, typical of instructor lecture notes. No schedule, deliverables, or grading policy present, and no first-person student signals, though the authorship is inferred from the format.",
   "shareability": "course_material"
 }

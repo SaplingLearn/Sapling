@@ -139,12 +139,30 @@ export function ConceptChip({ name, color }: { name: string; color?: string | nu
   );
 }
 
+/** Whose material a `material` item came from, when it has no title
+ *  (Trov #172, F7). Never "Your material" for the course's slides or a
+ *  classmate's upload: only the student's own notes or work are theirs. */
+const MATERIAL_LABEL: Record<string, string> = {
+  course_material: "Course material",
+  catalog: "Course syllabus",
+  your_notes: "Your notes",
+  your_work: "Your work",
+  class_upload: "Class material",
+};
+
 /** Where a question came from, in words. */
 export function sourceLabel(
   kind: "material" | "catalog" | "general",
   docTitle?: string | null,
   locator?: string | null,
+  materialKind?: string | null,
 ): string {
-  if (kind === "material") return [docTitle, locator].filter(Boolean).join(", ") || "Your material";
+  if (kind === "material") {
+    const named = [docTitle, locator].filter(Boolean).join(", ");
+    if (named) return named;
+    // An item written before its material's kind was recorded keeps the old
+    // wording rather than guessing whose it was.
+    return (materialKind && MATERIAL_LABEL[materialKind]) || "Your material";
+  }
   return kind === "catalog" ? "Course syllabus" : "General practice";
 }

@@ -31,6 +31,13 @@ export const SENTENCE = 'm-0 text-[length:clamp(16px,_1.25vw,_19px)] leading-[1.
 /** A section's one short label: sentence case, no tracked capitals. */
 export const LABEL = 'm-0 font-sans text-lg font-semibold leading-[1.3] text-brand-forest';
 
+/** A text link's target on a touch screen: it reaches 12 px past the words
+ *  above and below (44 px and more for one line of type), as an overlay, so
+ *  the line keeps its height and nothing moves. The stage's own links do
+ *  the same at every pointer (graphFoot LINK). */
+export const TOUCH_LINK =
+  "relative [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:inset-x-[-8px] [@media(pointer:coarse)]:after:inset-y-[-12px] [@media(pointer:coarse)]:after:content-['']";
+
 /** Side gutter (the nav's and the hero's) and the page's measure. */
 export const WRAP = 'mx-auto w-full max-w-[1400px] px-[max(4.2vw,_22px)]';
 /** The air above and below a section. */

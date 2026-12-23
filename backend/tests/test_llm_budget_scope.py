@@ -1,12 +1,10 @@
 """#119 / PR #838 review: WHO the per-user LLM budget sees and WHEN it decides.
 
 * attribution — `log_llm_usage` rows with no named user belong to the acting
-  user (the request's session user, or the job's `acting_for` user), so the
-  upload pipeline, concept scans and vision OCR count toward the budget; the
-  PostHog actor fallback stays request-only;
-* the job worker — the upload and Gradescope job handlers run as the job's
-  user for exactly the handler's duration, and a budget refusal there ends
-  the upload with its own code (the stream's budget event, /upload/sync's 429);
+  user (the request's session user, or the `acting_for` user of work run for
+  a student off the request), so the upload pipeline, concept scans and
+  vision OCR count toward the budget; the PostHog actor fallback stays
+  request-only;
 * vision OCR — a refusal mid-document propagates (no `continue`) and never
   writes the shared OCR cache;
 * one decision per unit of work — continuations (learn.py's textless-turn
@@ -22,7 +20,7 @@ import pickle
 import threading
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from pydantic_ai import Agent
@@ -129,7 +127,7 @@ def test_a_named_user_wins_and_no_actor_stays_anonymous(usage_sink):
 def test_posthog_actor_fallback_stays_request_only():
     """acting_for attributes usage rows; it must NOT turn every personless
     PostHog capture in a job into one attributed to the job's student."""
-    from services import posthog_client
+    from services.observability import posthog_client
 
     with request_context.acting_for("user_job"):
         assert request_context.current_session_user() is None
@@ -163,134 +161,12 @@ def test_acting_for_reaches_threads_and_nested_loops():
     assert seen == ["user_job"]
 
 
-# ── the job worker ───────────────────────────────────────────────────────
+# ── work run for a user (acting_for) ───────────────────────────────────────
 
 
-def _queued_row(**over):
-    return {"id": "up1", "user_id": "user_job", "request_id": "rid", "stage": "queued",
-            "file_data": "enc", "file_name": "a.pdf", "content_type": "application/pdf",
-            "course_id": "c1", "offering_id": "o1", **over}
-
-
-def test_the_upload_job_runs_as_its_user_and_clears_it(monkeypatch):
-    from services import document_jobs as dj
-
-    seen = []
-    t = MagicMock()
-    t.return_value.select.return_value = [_queued_row()]
-    monkeypatch.setattr(dj, "table", t)  # the stage swaps report a won row
-    monkeypatch.setattr(dj, "_process", lambda row, run: seen.append(
-        request_context.current_acting_user()))
-    dj._run_document_process_job({"upload_id": "up1"})
-    assert seen == ["user_job"]
-    assert request_context.current_acting_user() is None
-
-    def boom(row, run):
-        raise RuntimeError("worker crash")
-
-    monkeypatch.setattr(dj, "_process", boom)
-    with pytest.raises(RuntimeError):
-        dj._run_document_process_job({"upload_id": "up1"})
-    assert request_context.current_acting_user() is None
-
-
-def test_the_gradescope_job_runs_as_its_user_and_clears_it(monkeypatch):
-    from services import gradescope_jobs as gj
-
-    seen, updates = [], []
-    t = MagicMock()
-    t.return_value.select.return_value = [{
-        "id": "s1", "user_id": "user_gs", "enrollment_id": "e1", "link_id": None,
-        "gradescope_course_id": "g1", "stage": "queued",
-    }]
-    t.return_value.update.side_effect = lambda data, **k: updates.append(data) or [{"id": "s1"}]
-    monkeypatch.setattr(gj, "table", t)
-
-    def outcome(row):
-        seen.append(request_context.current_acting_user())
-        return SimpleNamespace(row_fields=lambda: {"stage": "done"}, error_code=None)
-
-    monkeypatch.setattr(gj, "_worker_outcome", outcome)
-    gj._run_gradescope_sync_job({"sync_id": "s1"})
-    assert seen == ["user_gs"]
-    assert updates[-1] == {"stage": "done"}
-    assert request_context.current_acting_user() is None
-
-
-@pytest.fixture
-def pipeline(monkeypatch):
-    """`document_jobs._process` with its helpers stubbed; `.failed` records
-    the codes it finishes with."""
-    from services import document_jobs as dj
-
-    docs = SimpleNamespace(
-        _existing_doc_by_request_id=lambda uid, rid: None,
-        extract_text_from_file=lambda b, n, c: "x" * 500,
-        _has_usable_text=lambda text: True,
-    )
-    failed = []
-    monkeypatch.setattr(dj, "_routes", lambda: docs)
-    monkeypatch.setattr(dj, "decrypt_bytes", lambda raw, **_: b"%PDF")
-    t = MagicMock()  # the run's fenced stage writes report a won row
-    monkeypatch.setattr(dj, "table", t)
-    monkeypatch.setattr(dj, "_finish_failed", lambda run, code: failed.append(code))
-    run = dj._Run(upload_id="up1", owner="w1#1", stage=dj.EXTRACTING)
-    return SimpleNamespace(dj=dj, docs=docs, failed=failed, run=run)
-
-
-def test_a_budget_refusal_in_the_job_agents_records_its_own_code(pipeline, monkeypatch):
-    import agents._run as run_mod
-
-    def refused(coro):
-        coro.close()
-        raise _exc()
-
-    monkeypatch.setattr(run_mod, "run_agent_sync", refused)
-    pipeline.dj._process(_queued_row(), pipeline.run)
-    assert pipeline.failed == [pipeline.dj.ERR_BUDGET]
-
-
-def test_a_budget_refusal_in_the_job_ocr_records_its_own_code(pipeline):
-    def refused(*a):
-        raise _exc()
-
-    pipeline.docs.extract_text_from_file = refused
-    pipeline.dj._process(_queued_row(), pipeline.run)
-    assert pipeline.failed == [pipeline.dj.ERR_BUDGET]
-
-
-def test_the_queued_stream_ends_in_the_budget_event(monkeypatch):
-    from services import document_jobs as dj
-
-    monkeypatch.setattr(dj, "read_status",
-                        lambda uid: {"stage": "failed", "error_code": dj.ERR_BUDGET, "progress": {}})
-
-    async def collect():
-        return [ev async for ev in dj.stream_events("up1", request_id="rid", outcome=dj.Watch())]
-
-    err, done = asyncio.run(collect())
-    assert err.type == "error" and "today's limit" in err.message
-    assert err.data["code"] == "LLM_BUDGET_EXCEEDED" and err.data["request_id"] == "rid"
-    assert err.data["reset_at"] == llm_budget.next_reset().isoformat()
-    assert done.type == "status" and done.step == "done"
-
-
-def test_queued_upload_sync_answers_the_budget_429(monkeypatch):
-    from services import document_jobs as dj
-
-    monkeypatch.setattr(dj, "stage_and_enqueue", lambda **kw: "up1")
-
-    async def finished(upload_id, **kw):
-        return dj.Watch(kind=dj.FAILED, row={"error_code": dj.ERR_BUDGET})
-
-    monkeypatch.setattr(dj, "wait_for_upload", finished)
-    with pytest.raises(LLMBudgetExceeded) as exc:
-        asyncio.run(dj.sync_via_queue(user_id="u1"))
-    assert exc.value.status_code == 429
-
-
-def test_the_budget_applies_to_job_work(budget):
-    """acting_for budgets the job's model calls like a request's."""
+def test_the_budget_applies_to_work_run_for_a_user(budget):
+    """acting_for (draft on enable's runs, services/check_item_drafting.py)
+    budgets the model calls like a request's."""
     budget.value = _over()
     fn, calls = _counting()
     with request_context.acting_for(USER), pytest.raises(LLMBudgetExceeded):

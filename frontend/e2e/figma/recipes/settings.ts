@@ -72,7 +72,7 @@ async function pinTimers(page: Page, delays: number[]): Promise<void> {
 
 /**
  * Swallow every leave/blur event from here on, so a JS hover/focus state
- * (nav hover wash, TopNav dropdown, Tooltip, chart crosshair) survives the
+ * (nav hover wash, Tooltip, chart crosshair) survives the
  * harness parking the mouse at (0,0) and blurring focus.
  */
 async function freezePointer(page: Page): Promise<void> {
@@ -459,7 +459,7 @@ const CONNECTIONS: RecipeBook = {
       await mockJson(page, GS, { has_credentials: true, auth_mode: "password", last_synced_at: "2026-03-10T14:20:00Z" });
       await page.goto("/settings/connections");
       await text(page, /Session saved · password/i);
-      await text(page, /Last sync ·/);
+      await text(page, /Synced /);
     },
   },
   "connections/connected-sso": {
@@ -509,10 +509,10 @@ async function mockUsers(page: Page, users: unknown[] = USERS): Promise<void> {
   await mockJson(page, "/api/admin/users", { users, total: users.length, page: 1, page_size: 50 }, { method: "GET" });
 }
 
+/** Open one console section (the console's home is cards; a section is `?section=`). */
 async function adminTab(page: Page, tab: string): Promise<void> {
-  await page.goto("/admin");
-  await visible(page, `admin-tab-${tab}`);
-  if (tab !== "users") await page.getByTestId(`admin-tab-${tab}`).click();
+  await page.goto(`/admin?section=${tab}`);
+  await visible(page, `admin-section-${tab}`);
 }
 
 const day = (i: number) => new Date(Date.UTC(2026, 0, 10) + i * 86_400_000).toISOString();
@@ -599,8 +599,8 @@ const FLAGS = [
       : [],
   })),
   {
-    key: "decision_router", description: "Tutor turn router on the Jev decision seam (ADR 0027). jev_shadow also runs flash-lite to measure agreement.",
-    variants: ["off", "jev", "jev_shadow"], client_visible: false, default_variant: "off", rollout_percent: 10, rollout_variant: "jev_shadow",
+    key: "llm_outage_drill", description: "Outage drill: fail one provider's model requests so the fallback path is exercised.",
+    variants: ["off", "anthropic", "google", "both"], client_visible: false, default_variant: "off", rollout_percent: 10, rollout_variant: "google",
     updated_at: "2026-03-02T12:00:00Z", updated_by: "rich-user-admin", updated_by_name: "Ada Admin", targets: [],
   },
   {
@@ -617,11 +617,11 @@ async function flagsTab(page: Page, flags: unknown[] | "hold" = FLAGS): Promise<
 }
 
 const ACHIEVEMENTS = [
-  { id: "fx-ach-first-steps", name: "First Steps", slug: "first-steps", description: "Finish your first tutor session.", icon: "🌱", category: "milestone", rarity: "common", is_secret: false, xp_reward: 25, icon_url: null, sort_order: 1, status: "live" },
-  { id: "fx-ach-streak-7", name: "Week of Growth", slug: "streak-7", description: "Study seven days in a row.", icon: "🔥", category: "activity", rarity: "uncommon", is_secret: false, xp_reward: 75, icon_url: null, sort_order: 2, status: "live" },
-  { id: "fx-ach-study-buddy", name: "Study Buddy", slug: "study-buddy", description: "Join a study room with a classmate.", icon: "🤝", category: "social", rarity: "rare", is_secret: false, xp_reward: 100, icon_url: null, sort_order: 3, status: "live" },
-  { id: "fx-ach-night-owl", name: "Night Owl", slug: "night-owl", description: "Finish a quiz after midnight.", icon: "🦉", category: "special", rarity: "epic", is_secret: true, xp_reward: 150, icon_url: null, sort_order: 4, status: "live" },
-  { id: "fx-ach-canopy", name: "Full Canopy", slug: "full-canopy", description: "Master every concept in a course.", icon: "🌳", category: "milestone", rarity: "legendary", is_secret: false, xp_reward: 500, icon_url: null, sort_order: 5, status: "draft" },
+  { id: "fx-ach-first-steps", name: "First Steps", slug: "first-steps", description: "Finish your first tutor session.", icon: "🌱", category: "mastery", rarity: "common", is_secret: false, xp_reward: 25, icon_url: null, sort_order: 1, status: "live" },
+  { id: "fx-ach-streak-7", name: "Week of Growth", slug: "streak-7", description: "Study seven days in a row.", icon: "🔥", category: "habits", rarity: "uncommon", is_secret: false, xp_reward: 75, icon_url: null, sort_order: 2, status: "live" },
+  { id: "fx-ach-study-buddy", name: "Study Buddy", slug: "study-buddy", description: "Join a study room with a classmate.", icon: "🤝", category: "community", rarity: "rare", is_secret: false, xp_reward: 100, icon_url: null, sort_order: 3, status: "live" },
+  { id: "fx-ach-night-owl", name: "Night Owl", slug: "night-owl", description: "Finish a quiz after midnight.", icon: "🦉", category: "rare", rarity: "epic", is_secret: true, xp_reward: 150, icon_url: null, sort_order: 4, status: "live" },
+  { id: "fx-ach-canopy", name: "Full Canopy", slug: "full-canopy", description: "Master every concept in a course.", icon: "🌳", category: "mastery", rarity: "legendary", is_secret: false, xp_reward: 500, icon_url: null, sort_order: 5, status: "draft" },
 ];
 
 async function achievementsTab(page: Page, items: unknown[] = ACHIEVEMENTS): Promise<void> {
@@ -1019,9 +1019,9 @@ const ADMIN_BOOK: RecipeBook = {
     persona: "admin",
     run: async (page) => {
       await flagsTab(page);
-      await visible(page, "flag-row-decision_router");
-      await page.getByTestId("flag-row-decision_router").scrollIntoViewIfNeeded();
-      await expect(page.getByTestId("flag-toggle-decision_router")).toHaveCount(0);
+      await visible(page, "flag-row-llm_outage_drill");
+      await page.getByTestId("flag-row-llm_outage_drill").scrollIntoViewIfNeeded();
+      await expect(page.getByTestId("flag-toggle-llm_outage_drill")).toHaveCount(0);
     },
   },
   "admin/flags-confirm-dialog": {
@@ -1054,11 +1054,11 @@ const ADMIN_BOOK: RecipeBook = {
   "admin/flags-panel-invalid": {
     persona: "admin",
     run: async (page) => {
-      await flagsTab(page, FLAGS.map((f) => (f.key === "decision_router" ? { ...f, rollout_percent: 0, rollout_variant: null } : f)));
-      await page.getByTestId("flag-open-decision_router").click();
-      await page.getByTestId("flag-rollout-preset-decision_router-10").click();
-      await expect(page.getByTestId("flag-save-scope-decision_router")).toHaveText("Pick which setting the rollout serves.");
-      await expect(page.getByTestId("flag-save-decision_router")).toBeDisabled();
+      await flagsTab(page, FLAGS.map((f) => (f.key === "llm_outage_drill" ? { ...f, rollout_percent: 0, rollout_variant: null } : f)));
+      await page.getByTestId("flag-open-llm_outage_drill").click();
+      await page.getByTestId("flag-rollout-preset-llm_outage_drill-10").click();
+      await expect(page.getByTestId("flag-save-scope-llm_outage_drill")).toHaveText("Pick which setting the rollout serves.");
+      await expect(page.getByTestId("flag-save-llm_outage_drill")).toBeDisabled();
     },
   },
   "admin/flags-panel-overrides": {
@@ -1587,7 +1587,7 @@ const PRESHELL: RecipeBook = {
       await mockJson(page, "/api/auth/local-seed", { state: "pending" });
       await page.goto("/setting-up");
       await visible(page, "setup-gate");
-      await text(page, "Setting up your sample data…");
+      await text(page, "Waiting to start");
     },
   },
   "setting-up/failed": {
@@ -1675,26 +1675,6 @@ const CHROME: RecipeBook = {
       await freezePointer(page);
     },
   },
-  "shell/topnav-desktop": {
-    run: async (page) => {
-      await storage(page, { sapling_layout: "topnav" });
-      await page.goto("/dashboard");
-      await visible(page, "app-shell");
-      await expect(page.getByRole("button", { name: "Learn", exact: true })).toBeVisible({ timeout: T });
-    },
-  },
-  "shell/topnav-group-open": {
-    run: async (page) => {
-      await storage(page, { sapling_layout: "topnav" });
-      await page.goto("/dashboard");
-      await visible(page, "app-shell");
-      const trigger = page.getByRole("button", { name: "Learn", exact: true });
-      await trigger.hover();
-      await expect(trigger).toHaveAttribute("aria-expanded", "true", { timeout: T });
-      await freezePointer(page);
-      await expect(page.getByRole("link", { name: /Tutor/ }).first()).toBeVisible();
-    },
-  },
   "shell/role-student": {
     run: async (page) => {
       await dashboard(page);
@@ -1763,16 +1743,6 @@ const CHROME: RecipeBook = {
         .setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
       await text(page, "notes.pdf isn't an image");
       await text(page, "Report an issue");
-    },
-  },
-  "modal/feedback-global": {
-    run: async (page) => {
-      await page.goto("/dashboard?testFeedback=global");
-      await visible(page, "app-shell");
-      // FeedbackFlow opens after its fixed 45s delay (the override skips the
-      // pacing — cooldowns, one per session — never the delay; /dashboard holds
-      // no learning activity that would defer it).
-      await expect(page.getByText("What's clicking?")).toBeVisible({ timeout: 70_000 });
     },
   },
   "modal/session-feedback-step-0": sessionStep(0),

@@ -29,7 +29,6 @@ vi.mock("@/context/UserContext", () => ({
   }),
 }));
 
-vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => ["sidebar", vi.fn()] }));
 vi.mock("@/lib/useScrollLock", () => ({ useScrollLock: () => {} }));
 
 const toast = vi.hoisted(() => ({
@@ -59,10 +58,17 @@ vi.mock("@/lib/api", () => ({
   fetchCosmeticsCatalog: vi.fn(),
   equipCosmetic: vi.fn(),
   exportData: vi.fn(),
+  // Settings → Data → Developer: only a local backend answers (404 elsewhere).
+  getLocalSeedSources: vi.fn(async () => { throw Object.assign(new Error("Not Found"), { status: 404 }); }),
+  getLocalSeedStatus: vi.fn(async () => ({ state: "ready" })),
+  startLocalSeed: vi.fn(),
 }));
 
 import { Settings } from "./Settings";
-import { fetchSettings, fetchPublicProfile, updateSettings, updateProfile, checkUsername } from "@/lib/api";
+import {
+  fetchSettings, fetchPublicProfile, updateSettings, updateProfile, checkUsername, getLocalSeedSources,
+} from "@/lib/api";
+import { resetOwnSchoolNameCache } from "@/lib/useOwnSchoolName";
 
 function settings(overrides: Partial<UserSettings> = {}): UserSettings {
   return {
@@ -107,6 +113,9 @@ function profile(overrides: Partial<UserProfile> = {}): UserProfile {
 
 beforeEach(() => {
   window.localStorage.clear();
+  resetOwnSchoolNameCache();
+  // The open section lives in the address now; start every test on Profile.
+  window.history.replaceState(null, "", "/settings");
 });
 
 afterEach(() => {
@@ -191,6 +200,29 @@ function deferredPatch() {
   });
   return { promise, resolve, reject };
 }
+
+describe("Settings → Profile: School", () => {
+  it("has no editable school for a student who never typed one", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue(settings());
+    vi.mocked(fetchPublicProfile).mockResolvedValue(profile({ school: "Boston University", school_name: null }));
+    render(<Settings />);
+    expect(await screen.findByDisplayValue("Rich Active")).toBeInTheDocument();
+    expect(screen.queryByTestId("settings-school-name")).toBeNull();
+  });
+
+  it("lets a student who typed their school change or clear it, and keeps the field after clearing", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue(settings());
+    vi.mocked(fetchPublicProfile).mockResolvedValue(profile({ school: "Tufts", school_name: "Tufts" }));
+    vi.mocked(updateProfile).mockResolvedValue({ updated: true });
+    render(<Settings />);
+    const field = (await screen.findByTestId("settings-school-name")) as HTMLInputElement;
+    expect(field.value).toBe("Tufts");
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(updateProfile).toHaveBeenCalledWith("u1", { school_name: null }));
+    expect(screen.getByTestId("settings-school-name")).toBeInTheDocument();
+  });
+});
 
 describe("Settings → Data: product analytics opt-out", () => {
   beforeEach(() => {
@@ -524,5 +556,33 @@ describe("Settings — labels and the current tab (spec §13 A135)", () => {
     fireEvent.click(screen.getByTestId("settings-tab-data"));
     expect(screen.getByTestId("settings-tab-data")).toHaveAttribute("aria-current", "page");
     expect(screen.getByTestId("settings-tab-profile")).not.toHaveAttribute("aria-current");
+  });
+});
+
+describe("Settings — Data → Developer (local backend only)", () => {
+  async function openData() {
+    vi.mocked(fetchSettings).mockResolvedValue(settings());
+    vi.mocked(fetchPublicProfile).mockResolvedValue(profile());
+    render(<Settings />);
+    await screen.findByRole("textbox", { name: "Display name" });
+    fireEvent.click(screen.getByTestId("settings-tab-data"));
+    await screen.findByTestId("settings-delete-open");
+  }
+
+  it("has no Developer card where the local-seed sources 404", async () => {
+    await openData();
+    await waitFor(() => expect(getLocalSeedSources).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByTestId("settings-developer")).toBeNull();
+  });
+
+  it("shows the Developer card, before Delete account, on a local backend", async () => {
+    vi.mocked(getLocalSeedSources).mockResolvedValueOnce({
+      sources: [{ key: "local_demo", kind: "demo", label: "Sapling demo", courses: [], contents: {}, local_only: true }],
+    });
+    await openData();
+    const card = await screen.findByTestId("settings-developer");
+    expect(card).toHaveTextContent("Developer");
+    expect(card.compareDocumentPosition(screen.getByTestId("settings-delete-open")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

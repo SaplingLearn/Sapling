@@ -1,5 +1,5 @@
 """The crisis-support path on every student-facing AI surface
-(services/crisis_support.py; docs/safety/crisis-support.md).
+(services/crisis/support.py; docs/safety/crisis-support.md).
 
 For each surface, with the `crisis_support` flag ON a crisis message gets the
 fixed card and the route does nothing else: zero model calls, zero database
@@ -37,11 +37,14 @@ from pydantic_ai import Agent
 
 import db.connection as dbconn
 from main import app
-from services import ai_budget, crisis_support, events_service, llm_budget, posthog_client
-from services import crisis_support_copy as crisis_copy
+from services import ai_budget, events_service, llm_budget
+from services.crisis import support as crisis_support
+from services.observability import posthog_client
+from services.crisis import support_copy as crisis_copy
 from services.feature_flags import REGISTRY
-from services.tutor_sessions import PENDING_SESSIONS
+from tests.tutor_pending_fake import PENDING_SESSIONS
 from tests.split_patches import setattr_loop
+from services.concept_dedupe import ConceptPlan
 
 client = TestClient(app)
 
@@ -64,6 +67,7 @@ class Case:
     note_field: str | None = None  # notes routes: the note field the text goes in
     #: flashcard generate: the topic is one of the student's own graph concepts
     graph_concept: bool = False
+    method: str = "post"
 
     @property
     def blocks(self) -> bool:
@@ -221,6 +225,16 @@ CASES: list[Case] = [
     # ...one that is (the page's one-concept-per-call Start) is course material
     Case("flashcard_generate", "/api/flashcards/generate", _topic,
          "services.flashcards.generation.generate", graph_concept=True),
+    # /api/graph/* — a typed course's text (the tutor and checklist read it)
+    Case("course_description", "/api/graph/u1/courses/custom",
+         lambda t: {"course_code": "", "course_name": "Chem", "description": t},
+         "routes.graph.enforce_abuse_limit", neutral={"course_id": None, "already_existed": False}),
+    Case("course_description", "/api/graph/u1/courses/custom",
+         lambda t: {"course_code": "", "course_name": t},
+         "routes.graph.enforce_abuse_limit", neutral={"course_id": None, "already_existed": False}),
+    Case("course_description", "/api/graph/u1/courses/c1/custom",
+         lambda t: {"description": t}, "routes.graph.enforce_abuse_limit",
+         neutral={"course_id": None}, method="patch"),
 ]
 IDS = [c.id for c in CASES]
 BLOCKING = [c for c in CASES if c.blocks]
@@ -301,7 +315,7 @@ def _post(case: Case, text: str):
         patch("routes.notes.get_note", AsyncMock(return_value=_note(case, text))),
         patch("services.flashcards.concept_topic._graph_concept_names", return_value=concepts),
     ):
-        return client.post(case.path, json=case.body(text)), mock
+        return getattr(client, case.method)(case.path, json=case.body(text)), mock
 
 
 def _sse_events(text: str) -> list[tuple[str, dict]]:
@@ -462,7 +476,7 @@ def test_an_imported_deck_is_cleaned_up_whatever_it_says(flag, model_calls, sink
 def test_an_unauthenticated_cleanup_is_refused_before_any_card_is_read(flag, monkeypatch):
     """Auth comes first: a stranger's 10,000-card deck costs no screening."""
     from routes import flashcards as flashcard_routes
-    from services import crisis_detection
+    from services.crisis import detection as crisis_detection
 
     flag("on")
     detect = MagicMock(side_effect=AssertionError("screened before auth"))
@@ -604,7 +618,7 @@ def note_actions():
         patch("routes.notes.note_concepts_agent.run", mocks["concepts"]),
         patch("routes.notes.note_chat_agent.run", mocks["chat"]),
         patch("routes.notes.save_summary", mocks["save_summary"]),
-        patch("routes.notes.apply_concepts_to_graph", AsyncMock(return_value=None)),
+        patch("routes.notes.merge_concepts_to_graph", AsyncMock(return_value=ConceptPlan(names=["Hash tables"], found=1, kept=1, similar=0, limit=6))),
         patch("routes.notes._lookup_concept_nodes_by_name",
               AsyncMock(return_value=[{"id": "g1", "concept_name": "Hash tables"}])),
         patch("routes.notes.link_prechecked_concepts", AsyncMock(return_value=1)),
@@ -1621,7 +1635,7 @@ def _post_real(case: Case, text: str):
     """POST the case down its real path (no sentinel). Only the student's note
     is stood in (a database row)."""
     with patch("routes.notes.get_note", AsyncMock(return_value=_note(case, text))):
-        return client.post(case.path, json=case.body(text))
+        return getattr(client, case.method)(case.path, json=case.body(text))
 
 
 @pytest.mark.parametrize("case", RATE_LIMITED, ids=[c.id for c in RATE_LIMITED])
@@ -1838,17 +1852,26 @@ def test_an_inline_loop_screen_precedes_every_inline_limiter(path, screen_call, 
         assert source.index(screen_call) < source.index(limiter), (path, limiter)
 
 
-def _covered_routes():
-    """(full path, route) for every covered POST route, read off each module's
-    own router (an included router is one app.routes entry)."""
-    from routes import flashcards, learn, notes
+def _route_path(path: str) -> str:
+    """A Case's concrete path as its route declares it."""
+    path = path.replace("/n1/", "/{note_id}/")
+    if path.startswith("/api/graph/u1/"):
+        path = "/api/graph/{user_id}/" + path.removeprefix("/api/graph/u1/")
+        path = path.replace("/courses/c1/", "/courses/{course_id}/")
+    return path
 
-    covered = {c.path.replace("/n1/", "/{note_id}/") for c in CASES if not c.loop}
+
+def _covered_routes():
+    """(full path, route) for every covered POST (or PATCH) route, read off
+    each module's own router (an included router is one app.routes entry)."""
+    from routes import flashcards, graph, learn, notes
+
+    covered = {_route_path(c.path) for c in CASES if not c.loop}
     for prefix, router in (("/api/learn", learn.router), ("/api/notes", notes.router),
-                           ("/api/flashcards", flashcards.router)):
+                           ("/api/flashcards", flashcards.router), ("/api/graph", graph.router)):
         for route in router.routes:
             full = prefix + route.path
-            if "POST" in getattr(route, "methods", set()) and full in covered:
+            if {"POST", "PATCH"} & getattr(route, "methods", set()) and full in covered:
                 yield full, route
 
 
@@ -1858,7 +1881,7 @@ _LIMITER_CALL = re.compile(r"\b\w*(?:limit|budget|quota|throttle)\w*\s*\(", re.I
 
 def test_every_covered_route_is_found():
     assert {path for path, _ in _covered_routes()} == {
-        c.path.replace("/n1/", "/{note_id}/") for c in CASES if not c.loop
+        _route_path(c.path) for c in CASES if not c.loop
     }
 
 
@@ -1968,7 +1991,7 @@ def _text_routes():
 
 
 def test_no_student_text_reaches_a_model_unscreened():
-    covered = {c.path.replace("/n1/", "/{note_id}/") for c in CASES}
+    covered = {_route_path(c.path) for c in CASES}
     unscreened, untested, seen = [], [], set()
     for key, route, fields in _text_routes():
         seen.add(key)
@@ -2289,7 +2312,7 @@ def test_function_mode_the_scripted_model_is_never_called_on_a_crisis_message(mo
             patch("routes.notes.get_note", AsyncMock(return_value=_note(None, CRISIS) | {"body": CRISIS})),
         ):
             for case in BLOCKING:
-                r = client.post(case.path, json=case.body(CRISIS))
+                r = getattr(client, case.method)(case.path, json=case.body(CRISIS))
                 assert r.status_code == 200 and "crisis_support" in r.text, case.path
             assert calls == [], "the scripted model must never run on a crisis message"
     finally:

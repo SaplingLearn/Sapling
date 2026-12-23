@@ -987,9 +987,9 @@ class TestCalendarDayArithmetic:
 
 
 def test_the_prompt_budget_benchmark_measures_the_real_signal_block():
-    """#592 review C8, H4 half. `docs/quiz-prompt-budget.md` publishes token
-    counts from `scripts/bench_quiz_prompt_budget.py`; a hand-copied version
-    of this block there would price a sentence the prompt does not contain."""
+    """#592 review C8, H4 half. `scripts/bench_quiz_prompt_budget.py` prints
+    token counts for this block; a hand-copied version of it there would
+    price a sentence the prompt does not contain."""
     from scripts.bench_quiz_prompt_budget import signals_line
 
     line = signals_line()

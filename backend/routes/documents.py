@@ -17,8 +17,7 @@ import uuid
 #
 # This is the lightweight version of ADR 0010's two-phase upload — it
 # moves OCR off the synchronous request path WITHOUT requiring a queue
-# or a separate worker tier. Crash recovery still depends on DBOS
-# (services/durable.py) being enabled.
+# or a separate worker tier.
 #
 # Default off until validated under production load. Flip via env var:
 #   OCR_ASYNC_ENABLED=true
@@ -45,10 +44,8 @@ from services import abuse_limits
 from services.request_limits import aenforce_abuse_limit, enforce_abuse_limit, read_within_limit
 from services.upload_validation import DOCX, PDF, PPTX, XLSX, extension_of, matching_type, too_large_detail
 from models import ScanConceptsBody, UpdateDocumentBody
-from services.durable import workflow_id
-from services import document_jobs
 from services.llm_budget import LLMBudgetExceeded
-from services.documents.errors import ConceptScanFailed
+from services.documents.errors import ConceptScanFailed, MoveUnavailable
 # The upload's persistence, post-roll side effects, concept scan and SSE event
 # stream live in services/documents/ (#118); every moved name stays importable
 # (and patchable, via tests/split_patches.py) here.
@@ -89,18 +86,17 @@ from services.documents.post_roll import (  # noqa: F401  (re-export, #118)
     hold_task,
 )
 from services.documents.scan import (  # noqa: F401  (re-export, #118)
-    _course_label,
-    scan_for_document,
-    _extend_concepts,
-    _extend_via_agent,
-    _scan_concepts_for_course,
-    _scan_user_message,
+    _course_label, scan_for_document, _extend_concepts, _extend_via_agent,
+    _scan_concepts_for_course, _scan_user_message,
 )
 from services.documents.library import (  # noqa: F401  (re-export, #118)
     _courses_for_offerings, hard_delete_document, list_trashed_documents,
-    list_user_documents, restore_document, soft_delete_document, update_document_row,
+    list_user_documents, read_owned_document, restore_document, soft_delete_document,
+    update_document_row,
 )
-from services.documents import blank, folders as folders_service, library_api, notes_api
+from services.documents import (
+    blank, folders as folders_service, library_api, notes_api, take_original,
+)
 from services.documents.page_count import page_count_of
 from services.documents.stream import abandon_upload, spawn_upload_post_roll, upload_event_stream
 
@@ -157,12 +153,7 @@ async def _session_or_self(user_id: str | None, request: Request) -> str:
 
 async def _require_owned_document(document_id: str, user_id: str) -> None:
     """404 unless the document is this user's and not soft-deleted."""
-    docs = await table("documents").aselect(
-        "id",
-        filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}", "deleted_at": "is.null"},
-        limit=1,
-    )
-    if not docs:
+    if await read_owned_document(document_id, user_id) is None:
         raise HTTPException(status_code=404, detail="Document not found.")
 
 
@@ -203,17 +194,20 @@ async def update_document(document_id: str, request: Request, body: UpdateDocume
     """Update the mutable fields on a document: its category, its name, the
     course it belongs to, and the folder it is filed in.
 
-    A body that asks for nothing is a bad request whoever sent it, so it is
-    refused before the ownership read. The model bounds every field, so an
-    overlong one is a 422 before this runs at all; `model_fields_set` keeps the
-    difference between "sent as null" (clear it) and "absent" (leave it).
+    A body that asks for nothing is a bad request whoever sent it, refused
+    before the ownership read; the model bounds every field (422).
+    `model_fields_set` tells "sent as null" (clear it) from "absent" (leave it).
+    A course move that cannot withdraw its old chunks is a 503, nothing written.
     """
     sent = {k: getattr(body, k) for k in body.model_fields_set}
     updates = library_api.validate_fields(sent)
     user_id = await _session_or_self(body.user_id, request)
     await _require_owned_document(document_id, user_id)
     updates.update(await library_api.resolve_filing(user_id, sent))
-    return await update_document_row(document_id, user_id, updates)
+    try:
+        return await update_document_row(document_id, user_id, updates)
+    except MoveUnavailable as e:  # nothing was written: the old chunks go first
+        raise HTTPException(status_code=503, detail=e.detail) from None
 
 
 def _upload_request_id(request: Request) -> str:
@@ -263,17 +257,12 @@ async def _process_and_save(
     The document is saved inside the pipeline, before its graph merge
     (`merge_gate` + `DocumentSave`). Raises what the pipeline or the save
     raised when nothing was saved; once the row exists it returns, whatever
-    the merge did.
-
-    The DBOS workflow id is scoped to user_id + request_id, not request_id
-    alone: X-Request-ID is client-supplied, so an unscoped id would let one
-    user's replay attach to another user's in-flight/completed workflow
-    (state poisoning). No-op (nullcontext) when DBOS is off."""
+    the merge did."""
     try:
-        with workflow_id(f"doc:{save.user_id}:{save.request_id}"), merge_gate(save.before_merge):
+        with merge_gate(save.before_merge):
             result = await process_document(text, deps)
-        # A pipeline that ran without the gate (DBOS active: its workflow id
-        # is what makes two attempts one merge) is saved here, after it.
+        # Saved by the gate already; this covers a pipeline that never
+        # reached it.
         await save.ensure_saved(result)
     except Exception:
         if save.doc_id is None or save.result is None:
@@ -310,7 +299,6 @@ def _replay_response(saved: dict) -> dict:
 
 
 @router.post("/upload/sync")
-@document_jobs.records_inline_outcome  # #116: a queued upload taken back records its outcome
 async def upload_document_sync(
     background_tasks: BackgroundTasks,
     request: Request,
@@ -346,10 +334,8 @@ async def upload_document_sync(
 
     filename, file_bytes, content_type = await _read_upload(file)
 
-    # #116: with `jobs_queue` on for the uploader, extraction runs on the
-    # worker (document_jobs); off, it runs here exactly as before.
-    queued = await asyncio.to_thread(document_jobs.should_queue, user_id, len(file_bytes))
-    extracted_text = None if queued else await asyncio.to_thread(  # #117: OCR off the loop
+    original = await take_original(user_id, offering_id, file_bytes, content_type)  # #1087 (451)
+    extracted_text = original.text or await asyncio.to_thread(  # #117
         _extract_text_or_422, file_bytes, filename, content_type,
     )
 
@@ -366,25 +352,9 @@ async def upload_document_sync(
         payload={
             "course_id": course_id,
             "offering_id": offering_id,
-            "char_count": len(extracted_text) if extracted_text is not None else None,
+            "char_count": len(extracted_text),
         },
     )
-
-    if queued:
-        # Same JSON / HTTP errors as below, computed by the worker. None: the
-        # queue could not take it (enqueue failed, no worker picked it up),
-        # so it runs here after all.
-        response = await document_jobs.sync_via_queue(
-            user_id=user_id, offering_id=offering_id, course_id=course_id,
-            request_id=request_id, filename=filename,
-            content_type=content_type, file_bytes=file_bytes,
-        )
-        if response is not None:
-            return response
-    if extracted_text is None:  # queued, and the queue handed it back
-        extracted_text = await asyncio.to_thread(
-            _extract_text_or_422, file_bytes, filename, content_type,
-        )
 
     deps = SaplingDeps(
         user_id=user_id,
@@ -404,7 +374,7 @@ async def upload_document_sync(
     # the top would have been; a client that goes away after the save began
     # does not take the merge and the syllabus save with it (`abandon_upload`).
     save = DocumentSave(
-        user_id=user_id, offering_id=offering_id, filename=filename,
+        user_id=user_id, offering_id=offering_id, filename=filename, blob_sha256=original.sha256,
         request_id=request_id, course_id=course_id, extracted_text=extracted_text,
         page_count=lambda: page_count_of(file_bytes, filename, file.content_type or ""),
     )
@@ -505,27 +475,21 @@ async def upload_document(
     # progress:extracting_text event while OCR runs in a thread. Default
     # behavior is unchanged (synchronous extraction before stream opens)
     # so existing tests and clients keep working.
-    # #116: `jobs_queue` on for the uploader moves extraction and the agents
-    # to the worker; the stream below watches the job instead. If the queue
-    # cannot take it, the in-stream extraction (Phase 0) runs it here.
-    # A replayed upload (same X-Request-ID, already saved) never queues.
-    queued = False if existing else await asyncio.to_thread(
-        document_jobs.should_queue, user_id, len(file_bytes))
-    extracted_text: str | None = (
-        None if OCR_ASYNC_ENABLED or existing or queued
+    original = await take_original(user_id, offering_id, file_bytes, content_type, skip=bool(existing))
+    extracted_text: str | None = original.text or (
+        None if OCR_ASYNC_ENABLED or existing
         else await asyncio.to_thread(  # #117: OCR off the event loop
             _extract_text_or_422, file_bytes, filename, content_type,
         )
     )
 
     return EventSourceResponse(
-        # #116: a queued upload this request took back records its outcome.
-        document_jobs.record_inline_outcome(upload_event_stream(
+        upload_event_stream(
             existing=existing, user_id=user_id, course_id=course_id,
             offering_id=offering_id, request_id=request_id, filename=filename,
             content_type=content_type, file_bytes=file_bytes, deps=deps,
-            queued=queued, extracted_text=extracted_text,
-        )),
+            extracted_text=extracted_text, blob_sha256=original.sha256,
+        ),
         headers={"Cache-Control": SSE_CACHE_CONTROL},
     )
 

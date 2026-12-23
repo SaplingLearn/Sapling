@@ -28,11 +28,13 @@ from db.connection import is_missing_relation, table
 logger = logging.getLogger("sapling.learning.schema_check")
 
 #: The wave-4 schema (migrations 20261108184825 teach prompts, 20261108185101 +
-#: 20261108205812 varied practice): table → the columns the code names.
+#: 20261108205812 varied practice; 20261215094918 added the quiz's
+#: `surface_type`/`part_index`, which every graded quiz v2 answer writes):
+#: table → the columns the code names.
 WAVE4_SCHEMA: dict[str, str] = {
     "learning_prequestions": "id,question_hash,format,difficulty,answered_at",
     "learning_self_explanations": "id,juncture,status,reply_chars",
-    "node_mastery_events": "id,multi_concept",
+    "node_mastery_events": "id,multi_concept,surface_type,part_index",
     "check_items": "id,surface_representation,surface_context,apex_key,component_keys",
 }
 #: Postgres' undefined_column and PostgREST's "column not in the schema cache".

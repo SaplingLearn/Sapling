@@ -13,10 +13,6 @@ import {
   cardsInCourse,
   cardsLabel,
   columnCheck,
-  deckFact,
-  masteryCounts,
-  masteryLegend,
-  peekNames,
   describeNote,
   findOnMap,
   namesOnMap,
@@ -39,7 +35,6 @@ import {
   resolveSet,
   saveState,
   setLimitNote,
-  setMeta,
   shuffled,
   summarize,
   type Card,
@@ -153,7 +148,6 @@ describe("due", () => {
   it("hides every due count when due dates are not tracked", () => {
     const index = indexOf(CARDS, CONCEPTS, false);
     expect(countsFor(index, "Variables")).toEqual({ cards: 2, due: 0 });
-    expect(setMeta(set(), index)).toBe("2 concepts · 3 cards");
   });
 
   it("labels a tile", () => {
@@ -266,11 +260,6 @@ describe("saved sets", () => {
   it("drops only a blank or invalid name", () => {
     expect(resolveSet(["Variables", "  ", "", 7, null, "x".repeat(121)], columns)).toEqual({ names: ["Variables"], custom: [], dropped: 5 });
     expect(resolveSet(["x".repeat(120)], columns).dropped).toBe(0);
-  });
-
-  it("describes a set on the shelf", () => {
-    expect(setMeta(set(), indexOf(CARDS))).toBe("2 concepts · 3 cards · 2 due");
-    expect(setMeta(set({ concepts: ["Sorting"] }), indexOf(CARDS))).toBe("1 concept · 0 cards");
   });
 });
 
@@ -483,58 +472,5 @@ describe("homeModel", () => {
     const model = homeModel({ ...input, cards: CARDS.map(c => ({ ...c, due_at: null })) });
     expect(model.index.showDue).toBe(false);
     expect(model.dueCards).toEqual([]);
-  });
-});
-
-describe("what a deck says about itself", () => {
-  const exam = (iso: string) => ({ id: "e1", title: "Midterm 2", iso });
-  const today = new Date(2026, 10, 12);
-
-  it("peeks at up to three names that fit the line, and counts the rest", () => {
-    expect(peekNames(["Loops", "Arrays", "Trees", "Graphs", "Heaps"])).toEqual({ shown: ["Loops", "Arrays", "Trees"], more: 2 });
-    expect(peekNames(["Loops", "Arrays"])).toEqual({ shown: ["Loops", "Arrays"], more: 0 });
-    expect(peekNames([])).toEqual({ shown: [], more: 0 });
-  });
-
-  it("shows fewer chips when the names are long, never a cut one", () => {
-    // 19 + 18 characters is over the line's 36: one chip, the rest counted.
-    expect(peekNames(["Pointers and Memory", "Arrays and Strings", "Structs"])).toEqual({ shown: ["Pointers and Memory"], more: 2 });
-    // 9 + 12 fits, a third of 17 does not.
-    expect(peekNames(["Recursion", "Control Flow", "Sorting and merging", "Trees"])).toEqual({ shown: ["Recursion", "Control Flow"], more: 2 });
-    // The first is always shown, however long (the stylesheet shortens it).
-    const long = "A very long concept name that will not fit";
-    expect(peekNames([long, "B"])).toEqual({ shown: [long], more: 1 });
-  });
-
-  it("counts a name once, and takes the limits it is given", () => {
-    expect(peekNames(["Loops", "loops ", "Trees"])).toEqual({ shown: ["Loops", "Trees"], more: 0 });
-    expect(peekNames(["A", "B", "C"], 2)).toEqual({ shown: ["A", "B"], more: 1 });
-    expect(peekNames(["Loops", "Trees"], 3, 6)).toEqual({ shown: ["Loops"], more: 1 });
-  });
-
-  it("counts a deck's concepts by mastery; not started and unknown ones only add to the total", () => {
-    expect(masteryCounts(["Variables", "recursion", "Sorting", "Graphs", "Variables "], CONCEPTS)).toEqual({ mastered: 1, learning: 0, struggling: 1, total: 4 });
-    expect(masteryCounts([], CONCEPTS)).toEqual({ mastered: 0, learning: 0, struggling: 0, total: 0 });
-    const learning = [...CONCEPTS, concept("n4", "Pointers", "progress")];
-    expect(masteryCounts(["Pointers"], learning)).toEqual({ mastered: 0, learning: 1, struggling: 0, total: 1 });
-  });
-
-  it("lists only the groups that have something in them", () => {
-    expect(masteryLegend({ mastered: 3, learning: 0, struggling: 1, total: 6 })).toEqual([{ kind: "mastered", count: 3 }, { kind: "struggling", count: 1 }]);
-    expect(masteryLegend({ mastered: 0, learning: 0, struggling: 0, total: 4 })).toEqual([]);
-  });
-
-  it("the foot fact is the linked exam's countdown when it is still ahead", () => {
-    expect(deckFact({ exam: exam("2026-11-21"), today, missing: 2 })).toEqual({ text: "Exam in 9 days", urgent: false });
-    expect(deckFact({ exam: exam("2026-11-19"), today, missing: 0 })).toEqual({ text: "Exam in 7 days", urgent: true });
-    expect(deckFact({ exam: exam("2026-11-13"), today, missing: 0 })).toEqual({ text: "Exam tomorrow", urgent: true });
-    expect(deckFact({ exam: exam("2026-11-12"), today, missing: 0 })).toEqual({ text: "Exam today", urgent: true });
-  });
-
-  it("else the concepts that have no cards yet, else nothing", () => {
-    expect(deckFact({ exam: exam("2026-11-01"), today, missing: 2 })).toEqual({ text: "2 concepts need cards", urgent: false });
-    expect(deckFact({ exam: null, today, missing: 1 })).toEqual({ text: "1 concept needs cards", urgent: false });
-    expect(deckFact({ exam: null, today, missing: 0 })).toBeNull();
-    expect(deckFact({ exam: exam("2026-11-01"), today, missing: 0 })).toBeNull();
   });
 });

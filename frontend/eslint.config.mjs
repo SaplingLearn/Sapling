@@ -220,10 +220,16 @@ const eslintConfig = [
       "src/components/onboarding/ConsentSheet.tsx",
       "src/components/onboarding/chrome.tsx",
       "src/components/DocumentUploadModal.tsx",
+      // The upload rights notice both upload surfaces render (#1087). New file, no backlog.
+      "src/components/upload/UploadRightsNotice.tsx",
       "src/components/TopicChecklistPanel.tsx",
       "src/components/chat/ChatPanel.tsx",
       // The crisis-support card (docs/safety/crisis-support.md). New file, no backlog.
       "src/components/safety/CrisisSupportCard.tsx",
+      // Connecting Claude (Trov #168, #169): Settings, consent, Notes review. New files, no backlog.
+      "src/components/mcp/*.tsx",
+      // The shared card for every account on /settings/connections. New files, no backlog.
+      "src/components/connections/*.tsx",
       // The quiz the Tutor embeds (#537). Its screens carry every
       // answer/submit/exit control the Playwright journeys drive; the three
       // `ui/` primitives are listed because those controls render INSIDE
@@ -365,6 +371,12 @@ const eslintConfig = [
       // New files, no baselined backlog.
       "src/components/screens/admin/AllowlistTab.tsx",
       "src/components/screens/admin/EmailBroadcasts.tsx",
+      // The admin console's home (a card per admin surface) and the link back to it.
+      "src/components/screens/admin/AdminHome.tsx",
+      // Admin "Journal" tab (the /news articles). New files, no baselined backlog.
+      "src/components/screens/admin/JournalTab.tsx",
+      "src/components/screens/admin/JournalEditorDialog.tsx",
+      "src/components/screens/admin/JournalBlocksEditor.tsx",
       // Study hub + Flashcards (#870): the two files whose one <button> a
       // journey clicks by testid (a roadmap tile's "..." menu, the tool
       // headers' way back). No baselined backlog. The surfaces' other files

@@ -291,7 +291,7 @@ class TestDeletedAccountsAreDropped:
         assert body["outgoing"] == []
 
     def test_room_members_drop_deleted_accounts(self):
-        from routes.social import _live_members
+        from services.social.rooms import _live_members
         with patch_social("live_user_ids", return_value={"u1", "u3"}):
             assert _live_members(
                 [{"user_id": "u1"}, {"user_id": "gone"}, {"user_id": "u3"}]

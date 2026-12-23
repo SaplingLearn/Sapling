@@ -127,6 +127,9 @@ def _indexer_row(**kw):
         "shareability_confidence": 0.9,
         "extracted_text": encrypt_if_present("some extracted text"),
         "summary": None, "deleted_at": None,
+        # documents.source (20261212223706_mcp_connect.sql): NOT NULL DEFAULT
+        # 'app', so every row the indexer's `*` read returns carries it.
+        "source": "app",
     }
     if "confidence" in kw:
         row["shareability_confidence"] = kw.pop("confidence")
@@ -193,7 +196,9 @@ class TestRouteWiring:
         assert decide.call_args.args == ("user-1",)
         kwargs = dict(decide.call_args.kwargs)
         screen = kwargs.pop("screen")
-        assert kwargs == {"shareability": "completed_work", "confidence": 0.42}
+        # The row's provenance (documents.source) reaches the decision too.
+        assert kwargs == {"shareability": "completed_work", "confidence": 0.42,
+                          "private_course": False, "source": "app"}
         # The share screen always reaches the decision (services/share_screen.py).
         assert screen is not None
 

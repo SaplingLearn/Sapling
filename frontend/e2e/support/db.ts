@@ -17,6 +17,7 @@
  * E2E_DB_URL wiped whatever it pointed at.
  */
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -105,6 +106,8 @@ const TRUNCATE_DENYLIST = [
   "course_offerings",
   "growth_stages",
   "xp_rules",
+  "ai_tiers",
+  "journal_articles",
 ];
 
 // One DO block = one statement: enumerate the mutable public tables and
@@ -245,6 +248,67 @@ export async function setUserFlag(key: string, userId: string, variant: string):
   });
 }
 
+/**
+ * Set a flag's DEFAULT variant for everyone (a global flag such as
+ * `open_access`, where per-user rules do not apply), straight in
+ * `feature_flags`. The stack's flag cache TTL is 0, so the next request reads
+ * it. Cleanup is the per-test reset (it truncates `feature_flags`).
+ */
+export async function setFlagDefault(key: string, variant: string): Promise<void> {
+  await withDb((client) =>
+    client.query(
+      `INSERT INTO feature_flags (key, default_variant) VALUES ($1, $2)
+       ON CONFLICT (key) DO UPDATE SET default_variant = EXCLUDED.default_variant`,
+      [key, variant],
+    ),
+  );
+}
+
+/**
+ * A launch promo card (/card, backend services/promo_cards) for `code`, as
+ * `scripts/create_promo_card.py` / Admin → Promos make one: only the code's
+ * sha256 is stored. `code` "launch-card" is the bare /card link. Cleanup is
+ * the per-test reset.
+ */
+export async function createPromoCard(
+  code: string,
+  opts: { tier?: string; premiumSlots?: number; premiumClaimed?: number; active?: boolean } = {},
+): Promise<void> {
+  const codeHash = createHash("sha256").update(code).digest("hex");
+  await withDb((client) =>
+    client.query(
+      `INSERT INTO promo_cards (code_hash, label, tier, premium_slots, premium_claimed, active)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [codeHash, `E2E ${code}`, opts.tier ?? "pro", opts.premiumSlots ?? 100,
+       opts.premiumClaimed ?? 0, opts.active ?? true],
+    ),
+  );
+}
+
+/**
+ * An onboarded Google account in one of the waitlist gate's states
+ * (backend services/open_access.py): `approved` (an admin's yes),
+ * `open_gate` (came in through the open gate: `open_access_at` set, not
+ * approved, so it has access only while `open_access` is on) or `removed`
+ * (neither: an admin took its access away). A fresh id per call, because the
+ * backend caches an account's access state for 30 s per process. Cleanup is
+ * the per-test reset.
+ */
+export async function insertAccountInGateState(
+  googleId: string,
+  state: "approved" | "open_gate" | "removed",
+): Promise<string> {
+  const userId = `user_${googleId}`;
+  await withDb((client) =>
+    client.query(
+      `INSERT INTO users (id, google_id, is_approved, onboarding_completed, open_access_at)
+       VALUES ($1, $2, $3, true, $4)`,
+      [userId, googleId, state === "approved", state === "open_gate" ? new Date().toISOString() : null],
+    ),
+  );
+  return userId;
+}
+
 /** Spec §13 A138's journey assets: for each seeded loop concept, three
  *  `mc_reason` check items (`rich-check-<slug>-mc-pq1` d1, `-pq2` d1, `-pq3`
  *  d2; options A–D, B correct) written by the canonical Python helper
@@ -321,6 +385,31 @@ export async function queryRaw(
   params: unknown[] = [],
 ): Promise<Record<string, unknown>[]> {
   return withDb(async (client) => (await client.query(sql, params)).rows);
+}
+
+/**
+ * Mark a student's stored quiz v2 items as verified and keyed from course
+ * material.
+ *
+ * Only a verified item whose key was written from course material is
+ * evidence (Trov #175, `services/quiz_v2/evidence.py::exclusions`). The
+ * function-mode stack has no retrieval, so the scripted writer's items are
+ * stored `gate: practice`, `key_source: ungrounded`, and rightly move
+ * nothing. A journey that covers the path a student is on
+ * (answer, evidence, mastery line) stores what a real generation over the
+ * course's material stores, here, after the items exist and before the
+ * answer.
+ */
+export async function markQuizV2ItemsCourseMaterial(userId: string): Promise<void> {
+  await withDb(async (client) => {
+    await client.query(
+      "update quiz_v2_items i set generation_meta = "
+      + "coalesce(i.generation_meta, '{}'::jsonb) "
+      + "|| '{\"key_source\": \"course_material\", \"gate\": \"verified\"}'::jsonb "
+      + "from quiz_v2_sessions s where s.id = i.session_id and s.user_id = $1",
+      [userId],
+    );
+  });
 }
 
 

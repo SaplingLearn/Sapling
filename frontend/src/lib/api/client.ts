@@ -1,5 +1,5 @@
 import { ApiError, apiErrorOf, errorFieldsFrom, parseErrorBody } from '@/lib/apiError';
-import { isReauthRequired, notifyReauthRequired, REAUTH_REQUIRED } from '@/lib/reauth';
+import { notifyReauthRequired, reauthWindowOf, stepUpCodeOf } from '@/lib/reauth';
 import { invalidateForWrite } from '@/lib/readCacheRules';
 
 // The shared request plumbing every api/<domain> module calls: the base URL,
@@ -35,6 +35,11 @@ function isSessionAuthenticated(path: string): boolean {
   return !path.startsWith('/api/auth/pending/');
 }
 
+/** Coded 401s that are a feature's own answer, not a lapsed session: the
+ * calendar's "no Google grant" (`services/calendar_credentials.py`) answers
+ * 401 for historical reasons, and must not send the student to sign in again. */
+const NOT_A_SESSION_401_CODES = new Set(['calendar_not_connected']);
+
 function notifySessionExpired(): void {
   for (const listener of [...sessionExpiredListeners]) {
     try {
@@ -45,7 +50,8 @@ function notifySessionExpired(): void {
   }
 }
 
-// Admin step-up 401s (`reauth_required`) go to lib/reauth.ts, not to the
+// Admin step-up 401s (`reauth_required`, `passkey_required`,
+// `passkey_setup_required`) go to lib/reauth.ts, not to the
 // session-expired listeners above: the session is alive, it is just too old
 // for an admin route.
 
@@ -64,11 +70,15 @@ export async function fetchJSON<T>(path: string, options?: RequestInit): Promise
   if (!res.ok) {
     const err = await res.text();
     const body = parseErrorBody(err);
-    if (res.status === 401 && isReauthRequired(body)) {
-      notifyReauthRequired();
-      throw new ApiError(err, res.status, { ...errorFieldsFrom(body), code: REAUTH_REQUIRED, body });
+    const stepUp = res.status === 401 ? stepUpCodeOf(body) : null;
+    if (stepUp) {
+      notifyReauthRequired({ code: stepUp, maxAgeSeconds: reauthWindowOf(body), method: options?.method ?? 'GET' });
+      throw new ApiError(err, res.status, { ...errorFieldsFrom(body), code: stepUp, body });
     }
-    if (res.status === 401 && isSessionAuthenticated(path)) notifySessionExpired();
+    if (res.status === 401 && isSessionAuthenticated(path)
+        && !NOT_A_SESSION_401_CODES.has(errorFieldsFrom(body).code ?? '')) {
+      notifySessionExpired();
+    }
     throw apiErrorOf(res, err);
   }
   // A write drops the cached reads it made stale (lib/readCacheRules.ts).

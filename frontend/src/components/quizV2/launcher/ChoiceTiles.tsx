@@ -47,8 +47,10 @@ export interface ChoiceTilesProps {
   optionTestid?: (key: string) => string;
   /** `row`: one option per row, the picture beside the words (a narrow
    *  column). `tiles` (default): side by side, wrapping. `compact`: side by
-   *  side, small, never wrapping (the length). */
-  layout?: "tiles" | "row" | "compact";
+   *  side, small, never wrapping (the length). `stack`: side by side, the
+   *  picture over the words, the line under them allowed to wrap (the Study
+   *  hub's quiz setup). */
+  layout?: "tiles" | "row" | "compact" | "stack";
   className?: string;
 }
 
@@ -56,6 +58,7 @@ const GRID = {
   tiles: "grid-cols-[repeat(auto-fit,minmax(--spacing(44),1fr))]",
   row: "grid-cols-1",
   compact: "auto-cols-fr grid-flow-col",
+  stack: "grid-cols-[repeat(auto-fit,minmax(--spacing(36),1fr))]",
 } as const;
 
 export function ChoiceTiles({
@@ -111,6 +114,7 @@ export function ChoiceTiles({
               layout === "tiles" && "flex-row items-center gap-3 px-3 py-2.5",
               layout === "row" && "flex-row items-center px-2.5 py-2",
               layout === "compact" && "flex-col items-center justify-center px-2 py-2 text-center",
+              layout === "stack" && "flex-col items-start gap-1 px-3 py-2.5",
               on ? "border-brand-forest bg-sap-50" : "border-border bg-bg-panel hover:border-border-strong hover:bg-bg-soft",
             )}
             data-testid={optionTestid(o.key)}
@@ -122,6 +126,8 @@ export function ChoiceTiles({
                   "flex shrink-0 items-center justify-center rounded-sm transition-colors",
                   layout === "row" ? "size-7" : "size-9",
                   on ? "bg-brand-forest text-white" : "bg-bg-soft text-text-dim",
+                  // Stacked, the picture is a plain glyph over the words.
+                  layout === "stack" && "size-4.5 bg-transparent text-brand-forest",
                 )}
               >
                 <Icon size={16} strokeWidth={2} />
@@ -136,7 +142,17 @@ export function ChoiceTiles({
               >
                 {o.label}
               </span>
-              {o.sub && <span className={cn("truncate text-text-muted", layout === "tiles" ? "text-sm" : "text-xs")}>{o.sub}</span>}
+              {o.sub && (
+                <span
+                  className={cn(
+                    "text-text-muted",
+                    layout === "stack" ? "text-sm leading-snug" : "truncate",
+                    layout === "tiles" ? "text-sm" : layout !== "stack" && "text-xs",
+                  )}
+                >
+                  {o.sub}
+                </span>
+              )}
             </span>
           </button>
         );

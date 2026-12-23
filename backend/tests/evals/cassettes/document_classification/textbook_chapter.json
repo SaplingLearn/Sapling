@@ -1,7 +1,7 @@
 {
   "category": "reading",
-  "confidence": 0.85,
+  "confidence": 0.8,
   "is_syllabus": false,
-  "rationale": "Textbook-style chapter exposition defining recurrence relations with a worked example and no schedule, grading, or personal annotations. Looks like assigned reading from the course.",
+  "rationale": "Textbook-style chapter opening on recurrence relations with formal definitions and a canonical example, with no first-person notes or graded content. Authored-looking expository text suggests course-assigned reading rather than personal notes.",
   "shareability": "course_material"
 }

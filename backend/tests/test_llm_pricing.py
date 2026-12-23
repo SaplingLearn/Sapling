@@ -174,7 +174,7 @@ def test_every_default_task_model_is_priced():
     (which bypass `_DEFAULTS`). It checks CONFIGURED names only: a served
     `model_version` that differs from the configured id is not covered here."""
     from agents._providers import _DEFAULTS
-    from routes.quiz import _PREF_MODEL_NAMES as quiz_prefs
+    from services.quiz.generation import _PREF_MODEL_NAMES as quiz_prefs
 
     configured = {*_DEFAULTS.values(), *quiz_prefs.values()}
     unpriced = sorted(m for m in configured if m not in llm_pricing.MODEL_PRICING)

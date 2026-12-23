@@ -41,6 +41,7 @@ CS112_NODES = [_node(f"n{i}", name, created) for i, (name, created) in enumerate
     ("Hash Tables", "2026-11-02"), ("Heaps and Priority Queues", "2026-11-07"),
 ])]
 ID = {n["concept_name"]: n["id"] for n in CS112_NODES}
+ID_INDEX = {n["concept_name"]: i for i, n in enumerate(CS112_NODES)}
 CS112_ITEMS = [
     _item("ps5", "Problem Set 5: ArrayList Implementation", "2026-10-09", "homework"),
     _item("mid1", "Midterm 1", "2026-10-22"),
@@ -74,14 +75,22 @@ def _old_exact_name_links(outline: TopicOutline, nodes: list[dict]) -> dict[str,
     return out
 
 
-def test_cs112_stored_outline_links_by_title_and_guesses_no_exam():
+def test_cs112_stored_outline_links_by_title_and_the_exams_by_calendar():
     stored = _outline(*({"name": n, "parent": p} for n, p in CS112_TOPICS))
     assert _old_exact_name_links(stored, CS112_NODES) == {}
     # The stored outline lists no exam and its evidence has no syllabus (the
-    # exams are bare titles), so nothing grounds a link for them: they stay
-    # unlinked for the student to pick. The problem sets name their concept.
+    # exams are bare titles). The problem sets name their concept; the exams
+    # fall to the calendar: Midterm 1 what was added by its day, Midterm 2
+    # what was added since Midterm 1, the final the whole course (owner,
+    # 2026-12-11: a bare "Final Exam" selecting nothing was the bug).
     links = assessment_concepts(stored, CS112_NODES, CS112_ITEMS)
-    assert links == {"ps6": [ID["Linked Lists"]], "ps7": [ID["Binary Search Trees"]]}
+    order = [n["id"] for n in CS112_NODES]
+    assert links == {
+        "ps6": [ID["Linked Lists"]], "ps7": [ID["Binary Search Trees"]],
+        "mid1": order[:ID_INDEX["Binary Search Trees"]],
+        "mid2": order[ID_INDEX["Binary Search Trees"]:],
+        "final": order,
+    }
 
 
 def test_cs112_regenerated_outline_links_exams_through_ids_and_units():
@@ -189,14 +198,47 @@ def test_a_title_names_its_concepts_and_the_outlines_topics():
     assert assessment_concepts(outline, nodes, items) == {"ps8": ["a"], "ps9": ["a", "b"]}
 
 
-def test_an_item_nothing_names_is_not_guessed():
-    # No outline link and no concept in the title: no estimate (by date or
-    # otherwise) stands in for the syllabus; the student picks (owner, 2026-12-06).
+def test_an_assignment_nothing_names_is_not_guessed():
+    # No outline link and no concept in the title: an assignment (not an
+    # exam) gets no estimate by date; the student picks.
     nodes = [_node("a", "Arrays", "2026-09-01"), _node("b", "Loops", "2026-10-01")]
-    items = [_item("m1", "Midterm 1", "2026-10-10"), _item("fin", "Final Exam", "2026-12-15")]
+    items = [_item("hw", "Homework 3", "2026-10-10", "homework"), _item("q", "Quiz 2", "2026-10-12", "other"),
+             _item("draft", "Final draft - essay", "2026-12-01", "other")]
     assert assessment_concepts(None, nodes, items) == {}
-    assert assessment_concepts(_outline({"name": "Loops"}), nodes, items) == {}
     assert assessment_concepts(None, [], items) == {}
+
+
+def test_a_final_covers_the_whole_course():
+    nodes = [_node("a", "Arrays", "2026-09-01"), _node("b", "Loops", "2026-10-01"), _node("c", "Graphs", "2026-12-20")]
+    for title, kind in [("Final Exam", "exam"), ("Finals", "other"), ("CS 112 Final", "exam")]:
+        # Concepts added after the final's day are in too: a final is the course.
+        assert assessment_concepts(None, nodes, [_item("fin", title, "2026-12-15", kind)]) == {"fin": ["a", "b", "c"]}
+
+
+def test_an_exam_covers_what_was_added_since_the_exam_before_it():
+    nodes = [_node("a", "Arrays", "2026-09-01"), _node("b", "Loops", "2026-10-01"),
+             _node("c", "Trees", "2026-10-20"), _node("d", "Graphs", "2026-11-20")]
+    items = [_item("m1", "Midterm 1", "2026-10-10"), _item("hw", "Homework", "2026-10-15", "homework"),
+             _item("m2", "Midterm 2", "2026-11-01")]
+    # Midterm 2: since Midterm 1, up to its day (Graphs comes after). The homework
+    # between them is not an exam, so it does not split the span.
+    assert assessment_concepts(None, nodes, items) == {"m1": ["a", "b"], "m2": ["c"]}
+
+
+def test_an_exam_with_nothing_new_since_the_last_covers_everything_by_its_day():
+    # Everything uploaded at once, before Midterm 1: Midterm 2 is not empty.
+    nodes = [_node("a", "Arrays", "2026-09-01"), _node("b", "Loops", "2026-09-01")]
+    items = [_item("m1", "Midterm 1", "2026-10-10"), _item("m2", "Midterm 2", "2026-11-01")]
+    assert assessment_concepts(None, nodes, items) == {"m1": ["a", "b"], "m2": ["a", "b"]}
+    # An exam with no day and no other link covers nothing (a final still does).
+    assert assessment_concepts(None, nodes, [_item("x", "Midterm", "")]) == {}
+
+
+def test_the_outline_and_the_title_win_over_the_calendar():
+    nodes = [_node("a", "Arrays", "2026-09-01"), _node("b", "Loops", "2026-10-01")]
+    items = [_item("fin", "Final Exam", "2026-12-15"), _item("m1", "Midterm: Loops", "2026-10-10")]
+    links = assessment_concepts(_outline({"name": "Arrays", "assessment_ids": ["fin"]}), nodes, items)
+    assert links == {"fin": ["a"], "m1": ["b"]}
 
 
 # ── The agent: ids validated against the concepts it was given ───────────────

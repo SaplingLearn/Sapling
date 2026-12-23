@@ -11,7 +11,7 @@ auth checks and maps ``services.admin.errors`` to HTTP statuses.
 from __future__ import annotations
 
 from db.connection import table
-from services.encryption import bind, decrypt_if_present
+from services.encryption import bind, decrypt_if_present, decrypt_json_column
 from services.profiles import get_display_names
 
 
@@ -31,7 +31,7 @@ def list_feedback(limit: int = 200):
 
 def list_issue_reports(limit: int = 200):
     rows = table("issue_reports").select(
-        "id,user_id,topic,description,screenshot_urls,created_at",
+        "id,user_id,topic,description,screenshot_urls,created_at,source,details",
         order="created_at.desc",
         limit=max(1, min(int(limit), 500)),
     ) or []
@@ -41,5 +41,12 @@ def list_issue_reports(limit: int = 200):
         r["description"] = decrypt_if_present(
             r.get("description"), bind=bind("issue_reports", "description", r),
         )
+        # A report Claude sent through the MCP (report_bug) carries its
+        # structured fields, 🔒 JSON; an app report has none. Untrusted
+        # student-side input either way: shown, never followed.
+        r["details"] = decrypt_json_column(
+            r.get("details"), bind=bind("issue_reports", "details", r),
+        )
+        r["source"] = r.get("source") or "app"
         r["user_name"] = names.get(r["user_id"], "")
     return {"reports": rows}

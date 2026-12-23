@@ -194,7 +194,7 @@ def key_outcome(
     UNSOLVED, NO_VERDICT or TO_MATCH. A written question's comparison is the
     quiz grader's: `accepted` is whether it accepts the solver's answer,
     `parsed` whether a numeric or symbolic answer parses at all (the caller
-    runs services/quiz_grading on both; pure code cannot)."""
+    runs services/quiz/grading on both; pure code cannot)."""
     if solved is None:
         return item_keys.NO_VERDICT
     if not solved.solvable:

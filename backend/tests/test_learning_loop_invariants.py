@@ -38,8 +38,18 @@ PURE_MODULES = (
     "item_keys.py",  # A124: the blind solve compared with the key (answers in, decisions out)
     "item_audit.py",  # A124: the stratified audit sample and the Wilson key-error rate
     "stem_match.py",  # A125: does a text quote a posed item's stem (texts in, hashes out)
+    "tex_plain.py",  # A173: LaTeX read as the plain math it renders as (text in, text + spans out)
+    "leak_views.py",  # A173: how the leak detector's views read a text and a key (texts in, readings out)
+    "leak_answer.py",  # A34/A173: the leak detector's final-answer rule and its notations (text in, spans out)
+    "leak_option.py",  # A38: the leak detector's option rule (text in, spans out)
+    "leak_served.py",  # A101/A173: the leak detector's served-mode text preparation (texts in, tokens out)
+    "tex_tables.py",  # A173: the tables tex_plain reads (data only)
+    "tex_spans.py",  # A173: a text's math spans, paired as remark-math pairs them (text in, spans out)
     "item_stats.py",  # A131: classical item analysis of the journal (rows in, statistics out)
     "quiz_evidence.py",  # A132: the quiz's stated confidence and lint gate (values in, decisions out)
+    # A165 (quiz v2 §19.2.3): which quiz FORMATS a student is good at,
+    # from the journal's surface_type (rows in, per-format numbers out).
+    "format_profile.py",
     # A169 (quiz v2 §8.4): the mastery number the quiz shows (learner
     # state in, a number out).
     "shown_mastery.py",
@@ -59,6 +69,7 @@ PURE_MODULES = (
     "next_probe_hint.py",  # W2.4: low-trust next-check preference (prose + candidates in, hash out)
     "quiz_gates.py",  # A145/A146: the quiz item gates and misconception rules (answers in, decisions out)
     "quiz_session_mode.py",  # W7.8: Practice vs Exam Twin evidence rules (mode in, decisions out)
+    "turn_math.py",  # A174: a tutor turn's math spans and JSON-escape repair (text in, text out)
 )
 FORBIDDEN_IMPORT_ROOTS = ("agents", "pydantic_ai", "google", "db")
 # spec §8.6: every series AgentTask literal (the test iterates the ones that exist)
@@ -309,6 +320,12 @@ GRAPH_WRITER_SANCTIONED = frozenset({
     # half-written.
     ("graph_edges", "delete", "delete_node"),
     ("graph_nodes", "delete", "delete_node"),
+    # the one-off duplicate-concept merge (scripts/merge_duplicate_concepts.py,
+    # 2026-12-11) moves a duplicate's edges onto the concept it merges into,
+    # just before delete_node(duplicate): topology only, no node, belief or
+    # evidence (a duplicate with evidence of its own is never merged)
+    ("graph_edges", "update", "repoint_node_edges"),
+    ("graph_edges", "delete", "repoint_node_edges"),
     # the per-node colour override: a display column no learning reader reads
     ("graph_nodes", "update", "update_node_color"),
 })
@@ -337,6 +354,7 @@ SANCTIONED_OPS_SCRIPT_GRAPH_USES = frozenset({
     ("scripts/backfill_concept_edges.py", "graph_nodes", None, "main"),
     ("scripts/backfill_concept_edges.py", "graph_edges", "delete", "_rollback"),
     ("scripts/prune_junk_concepts.py", "graph_nodes", None, "main"),
+    ("scripts/merge_duplicate_concepts.py", "graph_nodes", None, "run"),
 })
 METRICS_SCRIPT = "scripts/derive_zpd_metrics.py"
 #: the sync reads and main's async-seam twins (#117, db/async_connection.py)
@@ -2732,8 +2750,6 @@ LEGACY_MASTERY_SYMBOLS = ("mastery_delta", "MASTERY_DELTA_PER", "get_mastery_tie
 INV21_TEST_FILES_NAMING_THE_DORMANT_FUNCTION = frozenset({
     "tests/integration/test_rls_lockdown_db.py",
     "tests/integration/test_rls_policies_db.py",
-    "tests/test_db_scope_report.py",
-    "tests/test_db_user_scope.py",
     # main's schema hardening (#989, L6) revokes the dormant function from
     # `authenticated` and pins that (and its search_path) in these.
     "tests/integration/test_permission_narrowings_db.py",

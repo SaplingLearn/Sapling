@@ -502,3 +502,49 @@ def test_a_gather_carries_retrieval_diagnostics(db, monkeypatch):
     assert [s.id for s in got.sources] == ["d1"]
     assert got.passages == () and got.diagnostics.passages_skipped
     assert not got.diagnostics.passages_failed
+
+
+# ── Trov #172: every passage says where it came from ─────────────────────────
+
+
+def test_course_passages_carry_the_rpcs_provenance_as_a_source_kind(index, monkeypatch):
+    """`match_course_chunks` returns visibility, is_own, is_course_material and
+    source_shareability; the passage turns them into one kind. A row with
+    none of them (a database before the migration) is not course material."""
+    provenance = {
+        "c-theirs": {"is_course_material": True, "is_own": False, "source_shareability": "course_material"},
+        "c-mine": {"is_course_material": False, "is_own": True, "source_shareability": "personal_notes"},
+        "c-both": {},
+    }
+    real = rag_service.rpc
+
+    def rpc(name, params):
+        return [{**row, **provenance[row["id"]]} for row in real(name, params)]
+
+    monkeypatch.setattr(rag_service, "rpc", rpc)
+    got = grounding.read_passages(ME, PassageRead(query="loops", k=5), course_id=COURSE, feature="test")
+    kinds = {p.id: p.source_kind for p in got.passages}
+    assert kinds == {"c-theirs": "course_material", "c-mine": "your_notes", "c-both": "class_upload"}
+    assert [p.id for p in got.passages if p.is_course_material] == ["c-theirs"]
+
+
+def test_document_passages_take_their_documents_kind(db, monkeypatch):
+    """A scope="documents" read is the reader's own documents: each passage
+    takes its document's kind under the share rule."""
+    db.add("documents", id="d-slides", user_id=ME, deleted_at=None, shareability="course_material",
+           shareability_confidence=0.9, share_block_reason=None)
+    db.add("documents", id="d-notes", user_id=ME, deleted_at=None, shareability="personal_notes",
+           shareability_confidence=0.9, share_block_reason=None)
+    monkeypatch.setattr(rag_service, "query_embedding_enabled", lambda: True)
+    monkeypatch.setattr(rag_service, "_embed_query", lambda q: [1.0, 0.0])
+    monkeypatch.setattr(rag_service, "_chunk_embeddings", lambda ids: {"s1": [1.0, 0.0], "n1": [0.9, 0.1]})
+    monkeypatch.setattr(rag_service, "_document_chunk_ids", lambda ids: {"s1": "d-slides", "n1": "d-notes"})
+    monkeypatch.setattr(rag_service, "decrypt_if_present", lambda v, **_: v)
+    for cid in ("s1", "n1"):
+        db.add("course_chunks", id=cid, uploader_id=ME, visibility="private", course_id=BU,
+               chunk_text=f"text of {cid}")
+    read = grounding.profiles.study_guide_passages("loops", ["d-slides", "d-notes"])
+
+    got = grounding.read_passages(ME, read, feature="study_guide")
+
+    assert {p.id: p.source_kind for p in got.passages} == {"s1": "course_material", "n1": "your_notes"}

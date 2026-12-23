@@ -1,5 +1,6 @@
 import { invalidateForWrite } from '@/lib/readCacheRules';
 import { API_URL, fetchJSON } from './client';
+import type { ConceptsCapped } from '@/lib/upload/stages';
 
 // The library: upload (JSON and the SSE pipeline), list, delete, recategorise
 // and the concept scans — backend/routes/documents.py over services/documents/.
@@ -49,6 +50,8 @@ export interface UploadResultData {
   classification?: { category?: string; is_syllabus?: boolean };
   summary?: { abstract?: string };
   concepts?: { concepts?: Array<{ name?: string; description?: string }> };
+  /** Set when the per-upload cap left new concepts out (`cappedNoteOf`). */
+  concepts_capped?: ConceptsCapped | null;
   [key: string]: unknown;
 }
 
@@ -113,6 +116,15 @@ export async function uploadDocumentStream(
   }
   throw new Error('Upload stream ended before the server finished.');
 }
+
+/**
+ * The uploaded file itself (#1087): the bytes with their mime type and a
+ * Content-Disposition filename, for the document's owner only (404 for anyone
+ * else, or when Sapling kept no original). Same-origin like every other call,
+ * so a plain link carries the session cookie.
+ */
+export const documentOriginalUrl = (documentId: string) =>
+  `${API_URL}/api/documents/doc/${encodeURIComponent(documentId)}/original`;
 
 export const updateDocumentCategory = (documentId: string, userId: string, category: string) =>
   fetchJSON<{ id: string; category: string }>(`/api/documents/doc/${documentId}`, {

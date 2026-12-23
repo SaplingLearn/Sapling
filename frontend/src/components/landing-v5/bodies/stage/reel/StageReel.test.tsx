@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PIN_QUERY } from '../usePinnedLoop';
-import { REEL_HOLD, StageReel } from './StageReel';
+import { REEL_FRAME, REEL_HOLD, REEL_PEEK, StageReel } from './StageReel';
 import { driftAt, HOLD_SPEED, stoodUp } from './useReel';
 
 afterEach(cleanup);
@@ -45,6 +45,53 @@ describe('the reel’s hold', () => {
     expect(runway.closest('section')?.id).toBe('dashboard');
     const block = screen.getByTestId('landing-reel-held').parentElement!;
     expect(block.nextElementSibling).toBe(runway);
+  });
+});
+
+describe('the squirrel on the frame’s edge', () => {
+  /** The squirrel's height off the hold, as its class writes it. */
+  const tall = REEL_PEEK.squirrel.match(/^h-\[(clamp\(.+\))\]$/)?.[1];
+
+  it('stands under the sentence, never in it, where the frame is narrow', () => {
+    expect(tall).toBe('clamp(56px,_7.6vw,_116px)');
+    // Under 640 px the squirrel is at its least, 56 px (7.6vw is under
+    // 49 px there): the gap is that and 16 px.
+    expect(classes(REEL_PEEK.gap)).toContain('max-sm:mt-18');
+    expect(56 + 16).toBe(18 * 4);
+    expect(7.6 * 6.4).toBeLessThan(56);
+    // A short window (a phone held sideways): the squirrel's own height and 16 px.
+    expect(classes(REEL_PEEK.gap)).toContain(`[@media(max-height:560px)]:mt-[calc(${tall}_+_16px)]`);
+  });
+
+  it('keeps the page’s own gap on a wide frame, and the hold’s on a holding window', () => {
+    expect(classes(REEL_PEEK.gap)[0]).toBe('mt-[clamp(40px,_7vh,_72px)]');
+    render(<StageReel />);
+    const squirrel = screen.getByTestId('squirrel-dashboard');
+    expect(squirrel).toHaveClass(REEL_PEEK.squirrel);
+    for (const cls of classes(REEL_HOLD.squirrel)) expect(squirrel).toHaveClass(cls);
+    const slot = squirrel.parentElement!.parentElement!;
+    for (const cls of [...classes(REEL_PEEK.gap), ...classes(REEL_HOLD.slot)]) expect(slot).toHaveClass(cls);
+  });
+});
+
+describe('the reel’s frame', () => {
+  it('is a laptop’s 3:2, and stands taller only on a phone held upright, where the picture follows the pointer', () => {
+    expect(classes(REEL_FRAME.shape)).toEqual(['aspect-[3/2]', 'max-sm:portrait:aspect-[3/4]']);
+  });
+
+  it('is never taller than 86% of the window it is read in', () => {
+    // Width limits: 86svh of height at 3:4 is 64.5svh wide, at 3:2 129svh.
+    expect(classes(REEL_FRAME.fits)).toEqual(['max-w-[129svh]', 'max-sm:portrait:max-w-[64.5svh]']);
+    expect(64.5 * (4 / 3)).toBeCloseTo(86);
+    expect(129 * (2 / 3)).toBeCloseTo(86);
+  });
+
+  it('centres the limited frame and leaves the hold’s own width alone', () => {
+    render(<StageReel />);
+    const frame = screen.getByTestId('squirrel-dashboard').parentElement!;
+    expect(frame).toHaveClass('mx-auto');
+    for (const cls of classes(REEL_FRAME.fits)) expect(frame).toHaveClass(cls);
+    for (const cls of classes(REEL_HOLD.frame)) expect(frame).toHaveClass(cls);
   });
 });
 

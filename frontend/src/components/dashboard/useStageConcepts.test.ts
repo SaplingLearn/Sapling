@@ -80,4 +80,19 @@ describe("useStageConcepts", () => {
     expect(result.current.graph.nodes.map((n) => n.id)).toEqual(["a", "b"]);
     expect(result.current.graph.edges).toEqual(EDGES);
   });
+
+  it("draws a course over the cap in part, the open concept always, and searches the whole graph", () => {
+    const many = Array.from({ length: 25 }, (_, i) => node(`n${i}`, `Topic ${i}`));
+    const { result } = renderHook(() => useStageConcepts({ nodes: many, edges: [], focusNodeId: null }));
+    expect(result.current.graph.nodes).toHaveLength(20);
+    expect(result.current.cap).toMatchObject({ total: 25, shown: 20, capable: true, expanded: false });
+    // A search finds a concept the cap hid; opening it keeps it drawn.
+    act(() => result.current.setQuery("Topic 24"));
+    expect(result.current.graph.nodes.map((n) => n.id)).toEqual(["n24"]);
+    act(() => { result.current.setSelected(many[24]); result.current.setQuery(""); });
+    expect(result.current.graph.nodes.map((n) => n.id)).toContain("n24");
+    act(() => result.current.cap.onToggle());
+    expect(result.current.graph.nodes).toHaveLength(25);
+    expect(result.current.cap.expanded).toBe(true);
+  });
 });

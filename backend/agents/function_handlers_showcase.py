@@ -34,7 +34,6 @@ from __future__ import annotations
 
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 
-from agents._decision_fixtures import DECISION_ANSWERS
 from agents._providers import FunctionModelHandler, register_function_handler
 
 
@@ -167,7 +166,8 @@ SHOWCASE_DOC_CONCEPTS = [
 # #630: this module has its OWN classifier handler, and it was missed when the
 # e2e one gained the field — so every showcase upload stored NULL, logged
 # "[RAG] classifier returned no shareability" at WARNING, and indexed private.
-# Lecture notes are the course's material.
+# The showcase's lecture notes stand for the instructor's, which are the
+# course's material (a student's own notes would be personal_notes, Trov #173).
 SHOWCASE_DOC_SHAREABILITY = "course_material"
 
 register_function_handler(
@@ -270,16 +270,10 @@ register_function_handler(
 register_function_handler("note_chat", _note_chat_handler)
 
 
-# ── Typed decision seam / tutor router (#640, ADR 0027) ─────────────────────
+# ── Typed decision seam (#640, ADR 0027) ────────────────────────────────────
 #
-# The showcase lane boots through scripts/e2e-up.sh, which switches the
-# `decision_router` flag on in function mode, so the observe-only tutor router
-# runs on every chat turn of a screenshot session too. Nothing it
-# answers is rendered; it is registered so those turns stay quiet (no handled
-# UnregisteredHandlerError warning per turn). The E2E module's answers, shared
-# through the side-effect-free agents/_decision_fixtures.py (importing the E2E
-# module itself would run its registrations).
+# The flashcard set suggest asks the `decision` agent; in the gallery's
+# function mode it answers no key (every key falls to its safe default), as
+# the E2E module's handler does.
 
-register_function_handler(
-    "decision", _structured_output({"answers": DECISION_ANSWERS})
-)
+register_function_handler("decision", _structured_output({"answers": []}))

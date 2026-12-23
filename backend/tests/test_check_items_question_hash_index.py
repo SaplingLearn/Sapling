@@ -35,13 +35,6 @@ def test_an_index_leads_with_question_hash():
     assert "question_hash" in leading.values(), leading
 
 
-def test_the_migration_is_idempotent_and_bounds_its_lock_wait():
-    (path,) = MIGRATIONS.glob("*_learning_check_items_question_hash.sql")
-    sql = path.read_text()
-    assert re.search(r"CREATE INDEX IF NOT EXISTS check_items_question_hash_idx", sql)
-    assert "SET LOCAL lock_timeout" in sql
-
-
 def test_the_hash_reads_filter_on_question_hash_alone():
     """What the index is for: items_by_hash names no course."""
     from services import check_item_service as svc

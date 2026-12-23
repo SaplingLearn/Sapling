@@ -118,7 +118,7 @@ describe("the chat's card", () => {
         id: "g1", title: "Recursion and what it builds on", course_id: "cs", course_name: "Intro CS", course_code: "CS 101", semester: null,
         scope_kind: "course", scope_label: "Whole course", goal: "exam_prep", depth: "standard", status: "ready", generated_at: null,
         created_at: "2026-12-06T00:00:00Z", saved_at: null, new_materials: 0,
-        bars: [{ title: "Recursion", tier: "unexplored", weight: 60 }, { title: "Loops", tier: "unexplored", weight: 40 }],
+        bars: [{ title: "Recursion", tier: "unexplored", weight: 60, read: false }, { title: "Loops", tier: "unexplored", weight: 40, read: false }],
         counts: { sections: 2, blocks: 6, practice: 2, minutes: 12 },
       },
     };

@@ -1,10 +1,11 @@
-"""The API image boots without the worker-only dependencies (#116, phase 2).
+"""The API image boots without the OCR-stack dependencies (#116, phase 2).
 
 The Dockerfile's `api` target installs requirements.txt under the lock's
 constraints and nothing else: no torch, no Docling, no transformers, no
-Chromium. Only the `worker` (and, until the cut-over, the default `full`)
-target carries those (requirements-worker.txt). This test proves the API
-process does not need them to import or to start serving.
+Chromium. Only the default `full` target carries those
+(requirements-worker.txt). This test proves the API process does not need them
+to import or to start serving (the OCR stack stays an optional, lazily
+imported dependency).
 
 It runs in a fresh interpreter with a `sys.meta_path` blocker installed before
 anything is imported. The blocker refuses:
@@ -18,7 +19,7 @@ anything is imported. The blocker refuses:
     the explicit list below still is.
   * `playwright` explicitly. The wheel is in the lock, but the API image has
     no Chromium, so the API must not need Playwright to boot: BU SSO is the
-    one caller and it imports it lazily (services/gradescope_service.py).
+    one caller and it imports it lazily (services/gradescope/client.py).
 
 A blocked import raises ImportError, the same as a missing package. Code that
 already treats the OCR stack as optional (extraction_backends, gradescope)
@@ -90,11 +91,10 @@ import main  # noqa: E402  the import under test
 from fastapi.testclient import TestClient
 
 # Startup with the network seams stubbed: the bucket bootstrap and the key
-# canary talk to Supabase, the sweeper and DBOS are off-by-config anyway.
+# canary talk to Supabase, the sweeper is off-by-config anyway.
 with patch("main.ensure_bucket_exists", new=AsyncMock()), \
      patch("main.verify_encryption_key"), \
-     patch("main.start_sweeper"), \
-     patch("main.init_dbos"):
+     patch("main.start_sweeper"):
     with TestClient(main.app) as client:
         health = client.get("/api/health")
 

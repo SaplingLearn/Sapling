@@ -15,6 +15,16 @@ _BUDGET_DETAIL = "ai budget reached"  # spec §3.5 hard-level body (A20)
 _CATALOG_HEADER = "COURSE CATALOG INFO (official BU course data):\n\n"
 
 
+#: A course the student typed themselves has no catalog entry; the
+#: description THEY wrote stands in for it, labelled as theirs (services/
+#: custom_courses.py) and inside the untrusted-text envelope.
+_OWN_DESCRIPTION_HEADER = (
+    "COURSE DESCRIPTION (written by the student for a course they added themselves; "
+    "not official catalog data):\n"
+)
+_OWN_DESCRIPTION_LABEL = "the student's own course description"
+
+
 _SOURCE_HEADER = "CHECK ITEM SOURCE PASSAGES (the course text this item was written from):\n"
 
 

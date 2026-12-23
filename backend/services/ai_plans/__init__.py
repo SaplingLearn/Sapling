@@ -35,7 +35,7 @@ from services.ai_plans.limits import (  # noqa: F401
     PlanUnreadable,
     daily_limit_usd,
 )
-from services.ai_plans.plans import LIMIT_MODES, attach_tiers, read_plan, set_plan  # noqa: F401
-from services.ai_plans.spend import top_spenders, user_detail  # noqa: F401
+from services.ai_plans.plans import LIMIT_MODES, attach_tiers, read_plan, set_plan, tier_names  # noqa: F401
+from services.ai_plans.spend import identities, top_spenders, user_detail  # noqa: F401
 from services.ai_plans.student import student_view  # noqa: F401
 from services.ai_plans.tiers import MAX_DAILY_USD, TIER_SLUGS, list_tiers, update_tier  # noqa: F401

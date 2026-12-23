@@ -303,6 +303,16 @@ def test_admin_upsert_round_trips_an_art_style_and_omits_it_when_unset(db, clien
     assert r.json()["article"]["art"] == {"kind": "motif", "motif": "graph"}
 
 
+def test_admin_upsert_round_trips_a_body_image_and_omits_an_unset_caption(db, client):
+    shot = {"t": "img", "src": "/journal/dashboard-2026-02.webp", "alt": "The first dashboard."}
+    captioned = {**shot, "caption": "February 2026."}
+    r = client.put("/api/admin/journal/with-shots",
+                   json=_body(slug="with-shots", published=True, body=[{"t": "p", "text": "Hello."}, shot, captioned]))
+    assert r.status_code == 200, r.text
+    assert db.upserts[-1]["body"] == [{"t": "p", "text": "Hello."}, shot, captioned]
+    assert client.get("/api/journal/with-shots").json()["body"] == [{"t": "p", "text": "Hello."}, shot, captioned]
+
+
 @pytest.mark.parametrize(("name", "over"), [
     ("empty art style", {"art": {"kind": "motif", "motif": "graph", "style": ""}}),
     ("blank art style", {"art": {"kind": "motif", "motif": "graph", "style": "  "}}),
@@ -315,6 +325,14 @@ def test_admin_upsert_round_trips_an_art_style_and_omits_it_when_unset(db, clien
     ("list block with text", {"body": [{"t": "ul", "text": "x"}]}),
     ("empty list", {"body": [{"t": "ul", "items": []}]}),
     ("extra block key", {"body": [{"t": "p", "text": "x", "html": "<b>"}]}),
+    ("image without alt", {"body": [{"t": "img", "src": "/a.webp"}]}),
+    ("image with a blank alt", {"body": [{"t": "img", "src": "/a.webp", "alt": "  "}]}),
+    ("image with a blank caption", {"body": [{"t": "img", "src": "/a.webp", "alt": "x", "caption": " "}]}),
+    ("image without src", {"body": [{"t": "img", "alt": "x"}]}),
+    ("external image url", {"body": [{"t": "img", "src": "https://cdn.example.com/a.png", "alt": "x"}]}),
+    ("protocol-relative image", {"body": [{"t": "img", "src": "//evil.example/a.png", "alt": "x"}]}),
+    ("image src not a path", {"body": [{"t": "img", "src": "javascript:alert(1)", "alt": "x"}]}),
+    ("image with text", {"body": [{"t": "img", "src": "/a.webp", "alt": "x", "text": "y"}]}),
     ("body not a list", {"body": {"t": "p", "text": "x"}}),
     ("bad category", {"cat": "research"}),
     ("external photo url", {"art": {"kind": "photo", "src": "https://cdn.example.com/a.png"}}),

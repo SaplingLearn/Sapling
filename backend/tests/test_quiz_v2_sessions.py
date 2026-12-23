@@ -362,6 +362,20 @@ def test_too_few_surviving_items_is_its_own_code(fake_store):
     assert frames[-1]["retryable"] is False
 
 
+def test_a_build_with_too_few_items_says_why_they_were_dropped(fake_store, monkeypatch):
+    """2026-12-13: failed builds told PostHog only their code, so a whole
+    night of `shape_invalid` drops was visible only on the builds that did
+    become ready. `generation_failed` now carries `ready`'s drop counts."""
+    from services.quiz_v2 import telemetry
+
+    failed: list[dict] = []
+    monkeypatch.setattr(telemetry, "generation_failed", lambda **kw: failed.append(kw))
+    generate(fake_store, write_batch=writer(always_broken=range(5)))
+    assert failed and failed[-1]["code"] == QuizV2ErrorCode.NOT_ENOUGH_ITEMS.value
+    dropped = failed[-1]["dropped"]
+    assert dropped and all(isinstance(v, int) and v > 0 for v in dropped.values())
+
+
 def test_a_dropped_slot_is_rewritten_once(fake_store):
     """§6.5 step 5: the holes, not the tail of the plan."""
     calls = []

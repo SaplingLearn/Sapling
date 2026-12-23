@@ -5,7 +5,7 @@ tuple) include `UnexpectedModelBehavior`, whose text appends the response
 body; some provider messages also embed the model's response part. The model
 answers about a student's answer, so formatting the exception into a WARNING
 put student text in the log store. Each site now logs
-`services.log_privacy.safe_exception_text(exc)`: pydantic-ai's own message,
+`services.observability.log_privacy.safe_exception_text(exc)`: pydantic-ai's own message,
 with the body withheld.
 """
 from __future__ import annotations

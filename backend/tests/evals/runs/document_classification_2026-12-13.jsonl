@@ -1,0 +1,3 @@
+{"dataset": "document_classification", "mode": "record", "raised": false, "scores": {"CategoryEvaluator": 0.818182, "ShareabilityEvaluator": 1.0, "SyllabusFlagEvaluator": 0.969697}}
+{"dataset": "document_classification", "mode": "record", "raised": false, "scores": {"CategoryEvaluator": 0.818182, "ShareabilityEvaluator": 1.0, "SyllabusFlagEvaluator": 0.939394}}
+{"dataset": "document_classification", "mode": "record", "raised": false, "scores": {"CategoryEvaluator": 0.818182, "ShareabilityEvaluator": 1.0, "SyllabusFlagEvaluator": 0.969697}}

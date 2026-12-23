@@ -82,8 +82,7 @@ QUIZ_QUESTION_TYPES = ("multiple_choice", "short_answer", "numeric", "symbolic",
 # PKG-14b (spec §11.2): the flat per-item delta model (#543 E1) is gone. A
 # quiz moves mastery ONLY through graded evidence — one `mc` Evidence per
 # question through services/graph_service.py::apply_graph_update (BKT, spec
-# §3.1) — for every student, kill switch or not. docs/quiz-mastery-model.md
-# records the options #543 weighed.
+# §3.1) — for every student, kill switch or not.
 
 
 # ── Cost + abuse guards (#544 F1/F2) ────────────────────────────────────────

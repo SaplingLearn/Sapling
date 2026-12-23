@@ -13,7 +13,7 @@ name: Frontend
 # document whether a rename is matched by its old path as well as its new one.
 on:
   push:
-    branches: [main]
+    branches: [main, production]
   pull_request:
     paths:
       - "frontend/**"

@@ -259,7 +259,7 @@ def setattr_quiz(monkeypatch, name, value):
 
 # ── tutor (learn) ─────────────────────────────────────────────────────────────
 
-# services/chat_stream.py, tutor_router.py and tutor_sessions.py stayed flat
+# services/chat_stream.py and tutor_sessions.py stayed flat
 # beside the package and are deliberately absent: see the module docstring.
 # (tutor_sessions' own `table` follows the tutor modules' through the autouse
 # `_tutor_session_reads_follow_learn_table` fixture in conftest.py, as it

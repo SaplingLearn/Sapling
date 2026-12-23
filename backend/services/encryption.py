@@ -34,7 +34,10 @@ READS
 * v2, without a binding: the same hard failure. A reader that has not been
   threaded through cannot open v2 data by accident.
 * v1 or plaintext: today's path (AAD None; plaintext comes back raw with a
-  WARNING) while legacy reads are allowed for the binding's table. Once they
+  WARNING) while legacy reads are allowed for the binding's table. A value
+  shaped like v1 ciphertext that does not open (another key, a corrupt row)
+  is not plaintext: the soft helpers read it as ``None``, logged with its
+  traceback, never the raw value (Trov ticket 183). Once they
   are not (``ENCRYPTION_LEGACY_READS=refuse``, or the table in
   ``ENCRYPTION_STRICT_TABLES``), a bound read of anything without the ``enc2:``
   prefix is refused like a mismatch (``encryption.legacy_refused``): that is
@@ -202,7 +205,8 @@ def _cols(table: str, columns: dict[str, str], **kw: Any) -> list[ColumnSpec]:
 ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     # Identity.
     ColumnSpec("users", "email"),
-    *_cols("user_profiles", {c: TEXT for c in ("name", "first_name", "last_name", "bio", "location")},
+    *_cols("user_profiles",
+           {c: TEXT for c in ("name", "first_name", "last_name", "bio", "location", "school_name")},
            key=("user_id",), pk=("user_id",)),
     *_cols("oauth_tokens", {"access_token": TEXT, "refresh_token": TEXT},
            key=("user_id",), pk=("user_id",)),
@@ -232,7 +236,6 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     # document, which is the row's identity: one notes row per document.
     *_cols("document_notes", {"title": TEXT, "content": TEXT},
            key=("document_id",), pk=("document_id",)),
-    *_cols("document_uploads", {"file_data": BYTES, "result": JSON}),
     # Content-addressed id (a hash of the plaintext), known before encryption
     # and stable across the shared dedupe upsert.
     ColumnSpec("course_chunks", "chunk_text"),
@@ -242,6 +245,8 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     # Feedback.
     *_cols("feedback", {"comment": TEXT, "topic": TEXT}),
     *_cols("issue_reports", {"topic": TEXT, "description": TEXT}),
+    # The MCP report_bug tool's structured fields (20261212231958), a JSON object.
+    ColumnSpec("issue_reports", "details", JSON),
     # Quizzes.
     *_cols("quiz_attempts", {"questions_json": JSON, "answers_json": JSON}),
     ColumnSpec("quiz_context", "context_json", JSON, key=("user_id", "concept_node_id"),
@@ -331,6 +336,24 @@ def claim_binding(claim: str) -> Binding:
     return Binding(TOKEN_CLAIMS, claim, "claims")
 
 
+#: Objects sealed outside the database: a document's uploaded original in the
+#: R2 bucket (#1087, services/documents/originals.py). Not a column, so not in
+#: ENCRYPTED_COLUMNS (no backfill, no ciphertext oracle sample, no account
+#: bundle: the bytes never leave their environment's bucket).
+ORIGINAL_OBJECTS = "document_originals"
+
+
+def object_binding(storage_key: str) -> Binding:
+    """Binding for an object stored outside the database, keyed by its whole
+    storage key (``originals/{school_scope}/{sha256}``). The key names the
+    school and the hash, so a sealed original opens only under the key it was
+    written to: copied or renamed to another school's or another hash's key,
+    it reads as a mismatch, like a moved column value."""
+    if not storage_key:
+        raise MissingRowKey(f"{ORIGINAL_OBJECTS}: empty storage key")
+    return Binding(ORIGINAL_OBJECTS, "object", storage_key)
+
+
 #: Ciphertexts stored INSIDE a plaintext jsonb column rather than as a column
 #: of their own: (table, column, path). Not in ENCRYPTED_COLUMNS (a real
 #: column's registry); bound with `nested_bind`. The AAD backfill re-seals them
@@ -364,12 +387,10 @@ def nested_bind(table: str, column: str, path: str, row_key: Any) -> Binding:
 # These are env vars, NOT services/feature_flags.py flags, deliberately (the
 # one sanctioned exception to CLAUDE.md's "never gate with a new env var"):
 # every encrypt/decrypt reads them synchronously, including inside async
-# handlers, in offline scripts and backfills, in the worker, and in the boot
-# key check before anything else runs. A flag read can hit the database on a
+# handlers, in offline scripts and backfills, and in the boot key check
+# before anything else runs. A flag read can hit the database on a
 # snapshot miss (a sync DB call on the event loop) and can be unreachable; the
-# ciphertext format must not depend on the flag store answering. They are
-# per-process settings that the API and the worker must share
-# (.railway/railway.ts HANDLER_VARIABLES pins that).
+# ciphertext format must not depend on the flag store answering.
 
 _ON = {"1", "true", "on", "yes"}
 
@@ -550,6 +571,22 @@ def _refuse_non_string(value: Any, bind_: Binding | None) -> bool:
     return False
 
 
+def _where(bind_: Binding | None) -> str:
+    """``table.column`` for a log line: never the value or the row key."""
+    return f"{bind_.table}.{bind_.column}" if bind_ is not None else "an unbound value"
+
+
+def _v1_shaped(value: str) -> bool:
+    """Strict base64 of at least a nonce and a GCM tag: what a v1 value looks
+    like. Plaintext almost never is (a space, ``@``, ``.`` or a length that is
+    not a multiple of four rules it out), and one that happens to be reads as
+    None, the safe side."""
+    try:
+        return len(base64.b64decode(value, validate=True)) >= _NONCE_BYTES + 16
+    except ValueError:
+        return False
+
+
 def decrypt_if_present(value: Any, *, bind: Binding | None = None) -> str | None:
     if value is None:
         return None
@@ -559,8 +596,18 @@ def decrypt_if_present(value: Any, *, bind: Binding | None = None) -> str | None
         return decrypt(value, bind=bind)
     except EncryptionError:
         return None
-    except Exception as e:
-        logger.warning("decrypt_if_present fallback to raw value: %s", e)
+    except Exception:
+        if _v1_shaped(value):
+            # Ciphertext under another key or a corrupt row: handing it back
+            # would pass ciphertext on as if it were content (Trov ticket 183).
+            logger.warning(
+                "decrypt_if_present: ciphertext in %s does not open, read as None",
+                _where(bind), exc_info=True,
+            )
+            return None
+        # Legacy plaintext, readable while legacy reads are allowed (a refused
+        # read raised LegacyRefused above).
+        logger.warning("decrypt_if_present fallback to legacy plaintext in %s", _where(bind))
         return value
 
 

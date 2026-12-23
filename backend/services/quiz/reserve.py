@@ -8,7 +8,7 @@ same concept and the client labelled it honestly ("Focused on what you
 missed" — contract R-5). The one item the student demonstrably could not
 answer was the one item they never saw again.
 
-E5 (`services/quiz_identity.py`) closed the gap it needed: every stored
+E5 (`services/quiz/identity.py`) closed the gap it needed: every stored
 question now carries a `question_hash`, a stable identity that survives the
 attempt it was written for. So the missed items can be *found* in the source
 attempt and handed straight back — the same stem, the same options, the same

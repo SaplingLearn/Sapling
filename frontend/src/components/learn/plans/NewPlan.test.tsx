@@ -109,7 +109,7 @@ describe("New plan (board 9)", () => {
     expect(mid).toHaveAttribute("aria-checked", "true");
     expect(mid).toHaveTextContent("Next exam");
     expect(screen.getByRole("radiogroup", { name: "Studying for" })).toBeInTheDocument();
-    expect(screen.getByTestId("new-plan-concepts-caption").textContent).toBe("What they build on is added for you");
+    expect(screen.getByTestId("new-plan-concepts-caption").textContent).toBe("Up to 40 · what they build on is added for you");
     for (const c of MIDTERM_CONCEPTS) expect(tile(c.id)).toHaveAttribute("aria-pressed", "true");
     for (const c of MORE) expect(tile(c.id)).toHaveAttribute("aria-pressed", "false");
     expect(screen.getAllByTestId("new-plan-column").map((c) => c.textContent?.split(/\d/)[0])).toEqual(["Foundations", "Recursion", "Linked structures", "Hashing and sorting"]);
@@ -138,6 +138,7 @@ describe("New plan (board 9)", () => {
     // the title alone: the sessions' list ends on the exam's day
     expect(card).not.toHaveTextContent("Exam on");
     expect(screen.getByTestId("new-plan-stat-concepts")).toHaveTextContent("6");
+    expect(screen.getByTestId("new-plan-stat-concepts-of")).toHaveTextContent("/ 40");
     expect(screen.getByTestId("new-plan-stat-sessions")).toHaveTextContent("4");
     // no time: no total, no length on a session
     expect(screen.queryByTestId("new-plan-stat-total")).toBeNull();
@@ -283,12 +284,27 @@ describe("New plan (board 9)", () => {
     await ready();
     fireEvent.click(screen.getByTestId("new-plan-select-all"));
     expect(await screen.findByTestId("new-plan-pick-fewer")).toHaveTextContent("A plan holds up to 7 concepts. Drop 2 concepts to make it.");
+    // Said where the concepts are picked too, not only at the card's foot.
+    expect(screen.getByTestId("new-plan-concepts-over")).toHaveTextContent("A plan holds up to 7 concepts. Drop 2 concepts to make it.");
     expect(screen.getByTestId("new-plan-create-start")).toBeDisabled();
     expect(screen.queryByTestId("new-plan-sessions")).toBeNull();
     fireEvent.click(tile("c-graphs"));
     fireEvent.click(tile("c-hash"));
     expect(screen.queryByTestId("new-plan-pick-fewer")).toBeNull();
+    expect(screen.queryByTestId("new-plan-concepts-over")).toBeNull();
     await waitFor(() => expect(lastDraft()?.concept_ids).toHaveLength(7));
+  });
+
+  it("a target covering more than a plan holds starts under the bound, makeable, and says so", async () => {
+    // Midterm 1 links six concepts; a bound of 4 keeps the four least ready.
+    api.getPlanOptions.mockResolvedValue(planOptions({ concepts_max: 4 }));
+    setup();
+    await ready();
+    expect(screen.getByTestId("new-plan-capped")).toHaveTextContent(
+      "Midterm 1 covers 6 concepts. A plan holds up to 4, so this one starts with the 4 you're least ready on.");
+    expect(screen.queryByTestId("new-plan-pick-fewer")).toBeNull();
+    await waitFor(() => expect(lastDraft()?.concept_ids).toHaveLength(4));
+    expect(screen.getByTestId("new-plan-create-start")).toBeEnabled();
   });
 
   it("the strip shows no session days until the plan's own are in (never a guess)", async () => {

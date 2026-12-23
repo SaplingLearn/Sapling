@@ -18,12 +18,11 @@ Design guarantees:
   fingerprint (``content_fp``); the raw string is never enqueued or persisted.
 * **Kill switch.** ``EVENTS_LOGGING_ENABLED=false`` turns both helpers into
   no-ops.
-* **PostHog mirror (ADR 0028).** ``log_event`` is also the ONE place events
-  reach PostHog (``services/posthog_client.mirror_event``): same event name,
-  same payload, ``distinct_id`` = the user id, behind the same kill switch,
-  and only for users who have not opted out (``analytics_consent``).
-  Routes never call PostHog themselves, so there is exactly one taxonomy —
-  this one. The mirror is a non-blocking enqueue onto the PostHog seam's own
+* **PostHog mirror (ADR 0028).** ``log_event`` is also the ONE place events reach PostHog
+  (``services/observability/posthog_client.mirror_event``): same event name, same payload,
+  ``distinct_id`` = the user id, behind the same kill switch, and only for users who have
+  not opted out (``analytics_consent``). Routes never call PostHog themselves,
+  so there is exactly one taxonomy — this one. The mirror is a non-blocking enqueue onto the PostHog seam's own
   queue (consent is decided on its worker, never here) and is inert when
   PostHog is off (tests, E2E, no token). ``log_llm_usage`` likewise mirrors
   each usage row as a content-free ``$ai_generation``.
@@ -47,6 +46,7 @@ error.4xx / error.5xx         error     path, method, status_code, duration_ms, 
                                         (an ANONYMOUS 404 that matched no route is not
                                         recorded, #690)
 auth.login                    audit     method ("google" / "test_login")
+promo_card.claimed            audit     premium (bool), tier (/card launch cards)
 auth.permission_denied        audit     reason, route
 document.upload               usage     course_id, offering_id, char_count
 document.processed            usage     document_id, category, course_id, char_count
@@ -56,7 +56,7 @@ quiz.started                  usage     quiz_id, concept_node_id, num_questions,
                                         routing_chars, adaptive; plus, ONLY when the agent
                                         actually called the tool that records them,
                                         digest_present, digest_chars, recent_attempts,
-                                        misconceptions (see docs/quiz-prompt-budget.md)
+                                        misconceptions
 quiz.completed                usage     quiz_id, concept_node_id, score, total, p_delta
 quiz.tool_empty               usage     tool, feature, expect, concept_node_id
 quiz.rag_uncovered            usage     concept_node_id, reason, course_chunks, k_chunks
@@ -66,7 +66,9 @@ quiz.evidence_excluded        system    quiz_id, concept_node_id, question_hash,
                                         mastery evidence for an item-flaw code (spec §13 A132)
                                         or, with quiz_item_gates, for a question its gate did
                                         not verify (excluded_by then holds the gate's codes,
-                                        A145); codes and ids only, never the item's text
+                                        A145), or for a key not written from course material
+                                        alone (`key_not_course_material` / `key_ungrounded`,
+                                        Trov #175); codes and ids only, never the item's text
 quiz_v2.session_created       quiz      session_id, length, preset, types, concepts, entry
                                         (logged BEFORE generation, so a session that
                                         never became ready is still counted)
@@ -80,7 +82,7 @@ quiz_v2.ungraded              quiz      session_id, item_id, type, reason (§5.4
 quiz_v2.reported              quiz      session_id, item_id, type, reason (never the note)
 quiz_v2.completed             quiz      session_id, answered, correct, elapsed_ms
 quiz_v2.abandoned             quiz      session_id, answered, total
-quiz_v2.generation_failed     quiz      session_id, code, step
+quiz_v2.generation_failed     quiz      session_id, code, step, dropped (per-reason counts, as ready)
 quiz.items_gated              system    questions, grounded, and a count per gate code
                                         (verified / practice / dropped, aligned / misaligned /
                                         alignment_unverified, key_agreed / key_disputed /
@@ -102,7 +104,9 @@ study_guide.generated         usage     guide_id, mode (resume | update | regene
                                         sections, sections_written, sections_failed
 study_guide.block_regenerated usage     guide_id, block_type
 study_guide.check_answered    usage     guide_id, block_id, correct, counted (false = a
-                                        repeat answer, which moves no mastery)
+                                        repeat answer, which moves no mastery), practice
+                                        (true = the guide is not from course material
+                                        alone, so no answer moves mastery, Trov #176)
 study_guide.saved             usage     guide_id (a guide became saved to the Library;
                                         saving a saved guide again emits nothing)
 session.started               usage     session_id, mode, offering_id (+ content=topic -> fingerprint)
@@ -120,7 +124,9 @@ rag.relevance_scored          usage     doc_id, course_id (BU code), category, s
                                         (summary | first_chunk — what was scored), score (cosine
                                         of the upload vs the course's catalog embedding —
                                         observe-only, #628: the data a threshold gets picked from)
-rag.embedding_breaker_open    error     reason (auth | failures), trial (a failed half-open trial
+rag.embedding_breaker_open    error     reason (auth | billing | failures; billing = the account
+                                        cannot pay, e.g. a 402 from depleted Gemini Prepay
+                                        credits, Trov #162), trial (a failed half-open trial
                                         re-opened it), error_type (a class, never a message),
                                         status_code, failures, cooldown_s — ONE per open of the
                                         embeddings circuit breaker (spec §13 A128); while open,
@@ -244,7 +250,7 @@ review.session_started        usage     session_id, offering_id (a daily review 
 review.served                 usage     kind (flashcard / check), n, budget_min, retention_target
 review.graded                 usage     kind, correct, rating
 flag.changed                  audit     key, field, before, after
-safety.crisis_support_shown   system    surface (services/crisis_support.SURFACES), category
+safety.crisis_support_shown   system    surface (services/crisis/support.SURFACES), category
                                         (acute_danger / suicidal_ideation / self_harm), tier
                                         (explicit / mention) — a student message matched the
                                         crisis screen and got the resources card instead of a
@@ -283,6 +289,20 @@ decision.made                 system    feature, backend (who answered: jev | fl
                                         honoured), tutor_model (resolved model name) and
                                         model_pref_requested (the raw request field).
                                         ADR 0027 / #640 / #642.
+mcp.connected                 audit     connection_id, client_id, replaced (bool: a live
+                                        connection was revoked by this one): a student allowed
+                                        Claude on the consent page and the code was redeemed
+                                        (services/mcp/); never the client's self-chosen name
+mcp.disconnected              audit     connection_id, reason (user | replaced | code_reuse |
+                                        refresh_reuse)
+mcp.scope_changed             audit     connection_id, scopes (the four switches, booleans),
+                                        all_courses (bool), course_count
+mcp.tool_called               usage     connection_id, tool, ok, latency_ms, error_code (an enum,
+                                        never a message); never the arguments or the result
+issue_report.submitted        usage     report_id, source (app | mcp), screenshots (count); an
+                                        MCP report adds connection_id, severity, environment,
+                                        client (enums). Never the report's text
+                                        (services/issue_reports.py)
 ============================  ========  =====================================================
 
 Note on the two ``rag.*`` error rows (#482): they are ``category="error"``, but
@@ -306,8 +326,9 @@ from typing import Any, Optional
 
 from db.connection import table
 from db.scope import runs_as_service
-from services import llm_pricing, posthog_client
+from services import llm_pricing
 from services.fingerprint import fingerprint_text
+from services.observability import posthog_client
 from services.request_context import current_acting_user, current_request_id
 
 logger = logging.getLogger("sapling.events")
@@ -320,6 +341,7 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "error.5xx",
     "auth.login",
     "auth.permission_denied",
+    "promo_card.claimed",
     "document.upload",
     "document.processed",
     "quiz.started",
@@ -432,9 +454,10 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # so. Rare and per-user, so category="error" is affordable on the feed.
     "rag.visibility_resync_failed",
     # Learning-loop spec §13 A128: the embeddings circuit breaker opened (an
-    # invalid key opens it at once; EMBED_BREAKER_FAILURES service failures in
-    # a row otherwise). ONE per open — a refused call emits nothing, so a dead
-    # key costs one row per cooldown, not one per tutor turn. category="error".
+    # invalid key or a billing failure opens it at once, Trov #162;
+    # EMBED_BREAKER_FAILURES service failures in a row otherwise). ONE per
+    # open — a refused call emits nothing, so a dead key costs one row per
+    # cooldown, not one per tutor turn. category="error".
     "rag.embedding_breaker_open",
     # Spec §13 A128: an evidence-producing model slot (agents/_providers.py::
     # EVIDENCE_SLOTS) resolves to a model outside its evaluated set — an env
@@ -577,31 +600,26 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # the dataset the routing-accuracy and Jev-agreement reviews are run over.
     # docs/safety/crisis-support.md: a student message matched the crisis
     # screen and got the resources card instead of a model turn
-    # (services/crisis_support.py). category="system", like decision.made:
+    # (services/crisis/support.py). category="system", like decision.made:
     # the server emits it about a turn, so it is not counted as activity.
     # Payload surface / category / tier: enums only; never the message,
     # never even a content fingerprint. NOT mirrored to PostHog
     # (posthog_client._NOT_MIRRORED says why).
     "safety.crisis_support_shown",
-    # #115 (RLS step 2, db/scope.py): the user-scoped PostgREST client under
-    # the `db_user_scope` flag. category="system", ids/counts/table + route
-    # template only, never row content. They are the staging rollout's
-    # signals (docs/security/rls-step2-plan.md §6.2):
-    # - db.unscoped_query: shadow/enforce, a request with no session subject
-    #   reached the DB from a path not marked service (an unmarked public
-    #   route; enforce refuses it with a 500);
-    # - db.rls_shadow_divergence: shadow, a sampled read re-run as the
-    #   student returned a different row count / id set (or failed) than the
-    #   service-role read the student was actually served;
-    # - db.rls_denied: enforce, PostgREST refused a user-scoped call (403:
-    #   an RLS WITH CHECK or a missing grant); the request answers 404.
-    # Payload: table, route, mode, plus (since the shadow report, db/scope_report.py)
-    # kind (fewer_rows | more_rows | different_ids | error | write_other_user |
-    # no_subject | denied), method, op, status/code (PostgREST's code, never its
-    # message), service_count/scoped_count. Read back by
+    # #115 (RLS step 2, db/scope.py): the user-scoped PostgREST client's two
+    # refusals. category="system", ids/counts/table + route template only,
+    # never row content:
+    # - db.unscoped_query: a request with no session subject reached the DB
+    #   from a path not marked service (an unmarked public route; refused
+    #   with a 500);
+    # - db.rls_denied: PostgREST refused a user-scoped call (403: an RLS
+    #   WITH CHECK or a missing grant); the request answers 404.
+    # Payload: table, route, mode, kind (no_subject | denied), method, op,
+    # status/code (PostgREST's code, never its message). Read back by
     # GET /api/admin/analytics/db-scope (docs/security/db-user-scope-rollout.md).
+    # `db.rls_shadow_divergence` (the retired shadow mode's signal) left the
+    # taxonomy with the db_user_scope flag (Trov #199).
     "db.unscoped_query",
-    "db.rls_shadow_divergence",
     "db.rls_denied",
     # Finding M13 (docs/security/encryption-aad-plan.md, services/encryption.py):
     # a 🔒 value refused at read. category="system", NO user id (the decrypt
@@ -613,6 +631,13 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     #   reads were turned off for that table (plaintext injection).
     "encryption.binding_mismatch",
     "encryption.legacy_refused",
+    # Sapling MCP (Trov #163/#164, services/mcp/events.py): ids, enums,
+    # booleans and counts only, never a note, a title or a tool argument.
+    "mcp.connected",
+    "mcp.disconnected",
+    "mcp.scope_changed",
+    "mcp.tool_called",
+    "issue_report.submitted",
 })
 
 #: Category for rows the SERVER emits about a request (e.g. decision.made, one

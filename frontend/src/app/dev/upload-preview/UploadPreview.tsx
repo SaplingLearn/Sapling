@@ -144,6 +144,7 @@ export default function UploadPreview() {
       <div className="relative flex-1 min-h-190">
         <UploadWhereModal
           key={`${scenario}-${run}`}
+          userId="upload-preview"
           rows={rows}
           courses={[COURSE]}
           folders={[]}

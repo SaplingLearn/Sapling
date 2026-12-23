@@ -22,9 +22,12 @@ export const ART_FRAME = 'relative w-full overflow-clip bg-moss-75';
 export const ART_ZOOM =
   'absolute inset-0 [transition:scale_900ms_var(--ease-out)] group-hover:scale-[1.03] motion-reduce:group-hover:scale-100';
 
-/** A title: the page's display face; on hover an underline draws in. */
+/** A title: the page's display face; on hover an underline draws in. A
+ *  word wider than its column breaks (a rail title sits in 140 px beside
+ *  its picture on a 320 px phone, and "Orthogonalization" is wider): it ran
+ *  off the screen's edge. Words that fit are never broken. */
 export const TITLE = cn(
-  'm-0 font-display font-semibold tracking-[-0.015em] text-moss-900 text-balance',
+  'm-0 font-display font-semibold tracking-[-0.015em] text-moss-900 text-balance [overflow-wrap:anywhere]',
   'underline decoration-transparent decoration-[0.06em] underline-offset-[0.16em]',
   '[transition:text-decoration-color_var(--dur)_var(--ease-out)] group-hover:decoration-brand-forest/45',
 );

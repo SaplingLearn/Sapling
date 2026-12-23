@@ -1,6 +1,7 @@
 /**
- * B8 SEO surface (#169 #170 #171 #187 #616): root + per-page metadata, robots,
- * sitemap, manifest, and the careers-slug hard 404.
+ * B8 SEO surface (#169 #170 #171 #187 #616): root + per-page metadata (titles,
+ * canonicals, link-preview cards), robots, sitemap, manifest, structured data,
+ * and the careers-slug hard 404.
  *
  * These import the App Router special files directly and assert on their
  * exported values — no rendering. layout.tsx pulls next/font/local, which
@@ -12,6 +13,7 @@
  * this file enumerated the legacy five and stayed green (#616).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type React from 'react';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -53,6 +55,7 @@ import robots from './robots';
 import sitemap from './sitemap';
 import manifest from './manifest';
 import { checkFrontendDeployEnv, resolveSiteUrl } from '@/lib/deployGuard';
+import { OG_IMAGE, SITE_NAME, SITE_TITLE } from '@/lib/seo';
 
 /**
  * The static public routes, from the tree itself: one segment under (public)
@@ -121,6 +124,14 @@ describe('#169 root metadata', () => {
     });
   });
 
+  it('titles the home page with what Sapling is, not only its name', () => {
+    // "Sapling" alone is other products too; the title is the first thing a
+    // search result shows.
+    expect(rootMetadata.title).toMatchObject({ default: SITE_TITLE });
+    expect(rootMetadata.openGraph).toMatchObject({ title: SITE_TITLE, url: '/' });
+    expect(SITE_TITLE).toMatch(/study/i);
+  });
+
   it('ships the OG image referenced by the metadata', () => {
     // metadataBase resolves relative image URLs against the deploy host, so
     // the file itself must exist in public/.
@@ -143,6 +154,20 @@ describe('#171 #616 per-page metadata', () => {
     expect(m?.alternates?.canonical).toBe(`/${segment}`);
   });
 
+  // Metadata merges shallowly: a route with no `openGraph` of its own serves
+  // the root's, so its link preview is the home page's title at `og:url` `/`.
+  it.each(PUBLIC_SEGMENTS)("/%s's link preview describes that page", async segment => {
+    const m = await metadataFor(segment);
+    expect(m?.openGraph).toMatchObject({
+      siteName: SITE_NAME,
+      url: `/${segment}`,
+      title: `${String(m?.title)} · ${SITE_NAME}`,
+      description: m?.description,
+      images: [OG_IMAGE],
+    });
+    expect(m?.twitter).toMatchObject({ title: `${String(m?.title)} · ${SITE_NAME}`, description: m?.description });
+  });
+
   it('gives each public page a distinct title', async () => {
     const titles = await Promise.all(
       PUBLIC_SEGMENTS.map(async segment => String((await metadataFor(segment))?.title)),
@@ -157,6 +182,20 @@ describe('#171 #616 per-page metadata', () => {
     expect(meta.alternates?.canonical).toBe(`/news/${slug}`);
     expect(meta.title).toBeTruthy();
     expect(meta.description).toBeTruthy();
+  });
+
+  it.each(JOURNAL_FIXTURES)('/news/$slug is titled and previewed as that article', async article => {
+    const { generateMetadata } = await import('./(public)/news/[slug]/page');
+    const meta = await generateMetadata({ params: Promise.resolve({ slug: article.slug }) });
+    // The root template appends the site name; a suffix here printed two.
+    expect(meta.title).toBe(article.title);
+    expect(meta.openGraph).toMatchObject({
+      type: 'article',
+      url: `/news/${article.slug}`,
+      title: `${article.title} · ${SITE_NAME}`,
+      description: article.deck,
+      publishedTime: article.publishedAt,
+    });
   });
 
   // Skipped while JOBS is empty (no open roles) rather than deleted: the
@@ -243,6 +282,15 @@ describe('#170 robots / sitemap / manifest', () => {
     expect(urls.some(u => u.includes('/dashboard'))).toBe(false);
   });
 
+  it('sitemap dates each article by its publish date', async () => {
+    const entries = await sitemap();
+    const base = resolveSiteUrl(process.env);
+    for (const article of JOURNAL_FIXTURES) {
+      const entry = entries.find(e => e.url === `${base}/news/${article.slug}`);
+      expect(entry?.lastModified).toBe(article.publishedAt);
+    }
+  });
+
   it('sitemap still lists every static route when the journal API cannot answer', async () => {
     journalReachable = false;
     const urls = (await sitemap()).map(e => e.url);
@@ -289,5 +337,34 @@ describe('resolveSiteUrl', () => {
     });
     expect(problems.some(p => p.includes('NEXT_PUBLIC_SITE_URL'))).toBe(true);
     expect(checkFrontendDeployEnv({ DEPLOY_ENV: 'production' })).toEqual([]);
+  });
+});
+
+describe('structured data on the public pages', () => {
+  /** Every JSON-LD document in a rendered tree, parsed. */
+  async function jsonLdIn(element: React.ReactNode): Promise<Record<string, unknown>[]> {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const html = renderToStaticMarkup(element);
+    return [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map(m => JSON.parse(m[1]));
+  }
+
+  it('every public page names the organization and the website', async () => {
+    const { default: PublicLayout } = await import('./(public)/layout');
+    const docs = await jsonLdIn(PublicLayout({ children: null }));
+    expect(docs.map(d => d['@type'])).toEqual(['Organization', 'WebSite']);
+    expect(docs[0]).toMatchObject({ name: SITE_NAME, url: 'https://saplinglearn.com/' });
+  });
+
+  it('an article page describes itself as an Article', async () => {
+    const { default: ArticlePage } = await import('./(public)/news/[slug]/page');
+    const article = JOURNAL_FIXTURES[0];
+    const docs = await jsonLdIn(await ArticlePage({ params: Promise.resolve({ slug: article.slug }) }));
+    expect(docs).toHaveLength(1);
+    expect(docs[0]).toMatchObject({
+      '@type': 'Article',
+      headline: article.title,
+      datePublished: article.publishedAt,
+      url: `https://saplinglearn.com/news/${article.slug}`,
+    });
   });
 });

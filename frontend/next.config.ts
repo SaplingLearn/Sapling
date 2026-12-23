@@ -6,6 +6,7 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 import { checkFrontendDeployEnv, resolveFrontendEnv } from "./src/lib/deployGuard";
 import { TRAILING_SLASH_REDIRECT } from "./src/lib/trailingSlashRedirect";
 import { securityHeaders } from "./src/lib/securityHeaders";
+import { nonPublicHostNoindexRule } from "./src/lib/searchIndexing";
 
 // Cross-check BEFORE deriving: checkFrontendDeployEnv's "explicit lock"
 // branch exists to fail the build when DEPLOY_ENV disagrees with explicit
@@ -136,8 +137,15 @@ const nextConfig: NextConfig = {
   // report-only) — the set and the reasoning behind each value live in
   // src/lib/securityHeaders.ts, pinned by its test. Evaluated at build time,
   // so the CSP names the build's NEXT_PUBLIC_SUPABASE_URL project.
+  //
+  // The second entry keeps every host but the public site out of search
+  // results (`X-Robots-Tag: noindex` on *.workers.dev, previews, staging):
+  // src/lib/searchIndexing.ts.
   async headers() {
-    return [{ source: "/(.*)", headers: securityHeaders(process.env) }];
+    return [
+      { source: "/(.*)", headers: securityHeaders(process.env) },
+      nonPublicHostNoindexRule(),
+    ];
   },
 };
 

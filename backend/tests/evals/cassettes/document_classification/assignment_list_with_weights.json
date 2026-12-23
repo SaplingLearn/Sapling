@@ -1,7 +1,7 @@
 {
   "category": "syllabus",
-  "confidence": 0.93,
+  "confidence": 0.9,
   "is_syllabus": true,
-  "rationale": "Document lists graded deliverables with percentage weights and submission instructions, which is a grading policy typical of a syllabus. It is course-produced material rather than student work.",
+  "rationale": "Document lists graded deliverables with percentage weights and submission instructions, which is grading policy defining course structure. Written in course-authored tone with no first-person or student work signs.",
   "shareability": "course_material"
 }

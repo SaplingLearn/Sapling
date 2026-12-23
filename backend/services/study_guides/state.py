@@ -3,6 +3,8 @@ saved to the Library, and the feedback answer.
 """
 from __future__ import annotations
 
+import asyncio
+
 from models.study_guide import GuidePatch, GuideState
 from services import events_service
 from services.study_guides import store
@@ -49,6 +51,9 @@ async def apatch_guide(user_id: str, guide_id: str, patch: GuidePatch) -> GuideS
             user_id=user_id,
             payload={"guide_id": guide_id},
         )
+        # Field Guide. Off the event loop: the check reads the database.
+        from services.achievement_service import check_achievements_safe
+        await asyncio.to_thread(check_achievements_safe, user_id, "study_guides_saved")
     return GuideState(
         read_sections=row.read_sections, saved_at=row.saved_at, feedback=row.feedback,
     )

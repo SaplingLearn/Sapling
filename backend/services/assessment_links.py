@@ -8,7 +8,7 @@ read, and New plan's targets read the same map
 (``topic_checklist_service.assessment_concepts`` via
 ``services/plans/options.py``). Pure: the callers do the reads.
 
-An item's concepts come from the first of two tiers that names any:
+An item's concepts come from the first of three tiers that names any:
 
 1. **The outline.** The course outline's topics that list the item
    (``topic.assessment_ids``), each covering the concepts it names by id
@@ -18,12 +18,18 @@ An item's concepts come from the first of two tiers that names any:
    topics under it (a unit) also covers everything its descendants cover.
 2. **The title.** The concepts, and the outline topics' concepts, whose whole
    name appears in the item's title ("Problem Set 6: Linked Lists").
+3. **The calendar**, for an exam only (``exam_proximity.is_exam_strict``). A
+   final covers the whole course. Any other exam covers the concepts added
+   since the exam before it, up to its own day; when nothing was added in
+   that span (a student who uploaded everything at once), every concept added
+   by its day. A bare "Final Exam" or "Midterm 2" with no outline behind it
+   used to cover nothing, which left New plan and the readiness band empty
+   for the exams that matter most (owner, 2026-12-11, reversing 2026-12-06).
 
-Nothing is guessed past that: an item neither names (a bare "Midterm 2" with
-no syllabus behind it) covers no concepts, and New plan asks the student to
-pick them (owner, 2026-12-06). Every list is in course order (oldest concept
-first, as ``services/plans/beliefs.py::course_concepts`` orders them). An item
-no tier names is absent from the map.
+An assignment neither of the first two tiers names covers no concepts; New
+plan asks the student to pick them. Every list is in course order (oldest
+concept first, as ``services/plans/beliefs.py::course_concepts`` orders
+them). An item no tier names is absent from the map.
 """
 from __future__ import annotations
 
@@ -31,6 +37,10 @@ import re
 from collections.abc import Iterable
 
 from agents.topic_checklist import TopicOutline, normalized_name
+from services.exam_proximity import is_exam_strict
+
+#: A final exam's title: "Final Exam", "Finals", "CS 112 Final" (never "Final draft").
+_FINAL = re.compile(r"\bfinals?\b(?!\s+draft)", re.IGNORECASE)
 
 #: Words that never decide whether two names are the same concept.
 _STOP_WORDS = frozenset({"a", "an", "and", "at", "for", "in", "of", "on", "or", "the", "to", "vs", "versus", "with"})
@@ -120,19 +130,42 @@ def _by_title(title: str, nodes: list[dict], topics: dict[str, set[str]]) -> set
     return out
 
 
+def _day(value) -> str:
+    return str(value or "")[:10]
+
+
+def _by_calendar(item: dict, exams: list[dict], nodes: list[dict]) -> set[str]:
+    """Tier 3 (module docstring): a final's whole course; another exam's
+    concepts added since the exam before it, else every one added by its day."""
+    if not any(item is e for e in exams):
+        return set()
+    if _FINAL.search(item.get("title") or ""):
+        return {n["id"] for n in nodes}
+    due = _day(item.get("due_date"))
+    if not due:
+        return set()
+    before = [_day(e.get("due_date")) for e in exams if e is not item and "" < _day(e.get("due_date")) < due]
+    since = max(before, default="")
+    by_day = [n for n in nodes if _day(n.get("created_at")) <= due]
+    return {n["id"] for n in by_day if _day(n.get("created_at")) > since} or {n["id"] for n in by_day}
+
+
 def assessment_concepts(outline: TopicOutline | None, nodes: list[dict], items: list[dict]) -> dict[str, list[str]]:
     """assignment id -> the node ids it covers, in course order, by the first
     tier that names any (module docstring). ``nodes``: the student's concepts
     of the course (``id``, ``concept_name``, ``created_at``); ``items``: the
-    enrollment's ``assignments`` rows (``id``, ``title``)."""
+    enrollment's ``assignments`` rows (``id``, ``title``, ``due_date``,
+    ``assignment_type``)."""
     ordered = _course_order(nodes)
     topics = topic_concepts(outline, ordered)
+    exams = [item for item in items if item.get("id") and is_exam_strict(item)]
     out: dict[str, list[str]] = {}
     for item in items:
         item_id = item.get("id")
         if not item_id:
             continue
-        ids = _by_outline(outline, topics, item_id) or _by_title(item.get("title") or "", ordered, topics)
+        ids = (_by_outline(outline, topics, item_id) or _by_title(item.get("title") or "", ordered, topics)
+               or _by_calendar(item, exams, ordered))
         if ids:
             out[item_id] = [n["id"] for n in ordered if n["id"] in ids]
     return out

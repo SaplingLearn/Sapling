@@ -17,6 +17,7 @@ import { useMotionPresets } from "@/lib/motion";
 import { AnimatedNumber } from "../AnimatedNumber";
 
 import { changeSummary, explainPhrase, flagMeta, forcedNote, otherVariant, variantLabel } from "./flagLabels";
+import { adminErrorMessage } from "@/lib/adminErrors";
 
 const PRESETS = [0, 10, 25, 50, 100];
 
@@ -97,7 +98,7 @@ function PanelBody({ flag, roles, onSaved }: {
       onSaved(r.flag);
       toast.success("Flag saved");
     } catch (err) {
-      toast.error(`Couldn't save: ${String(err)}`);
+      toast.error(adminErrorMessage("Couldn't save", err));
     } finally {
       setSaving(false);
     }
@@ -279,7 +280,7 @@ function Overrides({ flag, roles, onSaved, hideFlag }: {
       reset();
       toast.success("Override added");
     } catch (err) {
-      toast.error(`Couldn't add override: ${String(err)}`);
+      toast.error(adminErrorMessage("Couldn't add override", err));
     }
   };
 
@@ -287,7 +288,7 @@ function Overrides({ flag, roles, onSaved, hideFlag }: {
     try {
       onSaved((await adminDeleteFlagTarget(flag.key, t, id)).flag);
     } catch (err) {
-      toast.error(`Couldn't remove override: ${String(err)}`);
+      toast.error(adminErrorMessage("Couldn't remove override", err));
     }
   };
 
@@ -412,7 +413,7 @@ function CheckStudent({ flag, roles }: { flag: AdminFlag; roles: { id: string; n
       setResult({ who, text: explainPhrase(flag, r, (rid) => roles.find((x) => x.id === rid)?.name) });
       search.clear();
     } catch (err) {
-      toast.error(`Couldn't check that student: ${String(err)}`);
+      toast.error(adminErrorMessage("Couldn't check that student", err));
     }
   };
 

@@ -60,3 +60,29 @@ class TestExportScoping:
         assert r.json() == {"exported_count": 1, "skipped_count": 1}
         insert.assert_called_once()
         assert insert.call_args.kwargs["body"]["start"] == {"date": "2026-03-20"}
+        # Google's all-day end is exclusive: the next day, never the start day.
+        assert insert.call_args.kwargs["body"]["end"] == {"date": "2026-03-21"}
+
+
+class TestAllDayEnd:
+    """An all-day event's end date is exclusive in Google Calendar; an end
+    equal to the start is an empty range (from Luke's #917)."""
+
+    def test_sync_sends_the_next_day_as_the_end(self):
+        unsynced = [{"id": "a1", "enrollment_id": "e1", "title": "HW",
+                     "due_date": "2026-12-31", "notes": None, "google_event_id": None}]
+        assignments = MagicMock()
+        assignments.select.side_effect = [unsynced, []]
+        with patch("routes.calendar.table", side_effect=_dispatch({"assignments": assignments})), \
+             patch("routes.calendar._require_google_creds", return_value=MagicMock()), \
+             patch("routes.calendar.build") as build, \
+             patch("routes.calendar._course_meta_cached", return_value={}), \
+             patch("routes.calendar.academics") as ac:
+            ac.user_enrollment_ids.return_value = [{"id": "e1", "offering_id": "o1"}]
+            insert = build.return_value.events.return_value.insert
+            insert.return_value.execute.return_value = {"id": "evt-1"}
+            r = client.post("/api/calendar/sync", json={"user_id": "user_andres"})
+        assert r.status_code == 200
+        body = insert.call_args.kwargs["body"]
+        assert body["start"] == {"date": "2026-12-31"}
+        assert body["end"] == {"date": "2027-01-01"}

@@ -23,7 +23,7 @@ def list_cosmetics():
     return {"cosmetics": rows or []}
 
 
-def upload_asset(body: CosmeticAssetBody, actor: str | None):
+def upload_asset(body: CosmeticAssetBody, actor: str):
     """Store an avatar-frame/banner image and return its public URL.
 
     The admin screen used to upload straight to a `cosmetic-assets` storage
@@ -49,7 +49,7 @@ def upload_asset(body: CosmeticAssetBody, actor: str | None):
     return {"asset_url": asset_url}
 
 
-def create_cosmetic(body: CreateCosmeticBody, actor: str | None):
+def create_cosmetic(body: CreateCosmeticBody, actor: str):
     result = table("cosmetics").insert({
         "type": body.type,
         "name": body.name,
@@ -67,7 +67,7 @@ def create_cosmetic(body: CreateCosmeticBody, actor: str | None):
     return {"cosmetic": result[0] if result else None}
 
 
-def update_cosmetic(cosmetic_id: str, body: dict, actor: str | None):
+def update_cosmetic(cosmetic_id: str, body: dict, actor: str):
     allowed = {"name", "asset_url", "css_value", "rarity", "unlock_source"}
     updates = {k: v for k, v in body.items() if k in allowed}
     if not updates:
@@ -80,7 +80,7 @@ def update_cosmetic(cosmetic_id: str, body: dict, actor: str | None):
     return {"updated": True}
 
 
-def delete_cosmetic(cosmetic_id: str, actor: str | None):
+def delete_cosmetic(cosmetic_id: str, actor: str):
     table("cosmetics").delete(filters={"id": f"eq.{cosmetic_id}"})
     log_admin_action(
         actor_id=actor, action="cosmetic.delete",

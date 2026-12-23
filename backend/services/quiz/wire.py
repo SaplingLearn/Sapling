@@ -5,7 +5,7 @@ The quiz wire format: agent output -> stored question dicts, the keyless
 client projection, and the per-question validity checks.
 
 Function bodies are verbatim from the route; names (leading
-underscores included) are unchanged, and routes/quiz.py re-exports them.
+underscores included) are unchanged.
 """
 import logging
 import re

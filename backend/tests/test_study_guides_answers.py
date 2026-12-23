@@ -85,7 +85,9 @@ def world(monkeypatch, sink):
     quiz's evidence rules run for real (#866 review A8) over an in-memory
     `quiz_evidence_claims` (`claims`) and help ledger (`help`: hash → rung)."""
     box = {"answered": {}, "graph": [], "scores": {"Loops": 0.5, "Recursion": 0.1},
-           "graph_error": None, "events": sink, "claims": _Claims(), "help": {}}
+           "graph_error": None, "events": sink, "claims": _Claims(), "help": {},
+           # Trov #176: whether the guide's sources are all course material
+           "course_material": True}
 
     def quiz_table(name):
         assert name == "quiz_evidence_claims", name
@@ -133,6 +135,11 @@ def world(monkeypatch, sink):
             changes.append({"concept": name, "before": before, "after": after})
         return changes
 
+    async def achecks_count(user_id, content):
+        assert user_id == ME
+        return box["course_material"]
+
+    monkeypatch.setattr(answers.practice, "achecks_count", achecks_count)
     monkeypatch.setattr(answers.store, "aload_guide", aload_guide)
     monkeypatch.setattr(answers.store, "arecord_answer", arecord_answer)
     monkeypatch.setattr(answers.signals, "aconcept_node", aconcept_node)
@@ -328,10 +335,34 @@ def test_each_answer_emits_ids_and_outcome_only(world):
     assert (first["category"], first["user_id"]) == ("usage", ME)
     assert first["payload"] == {
         "guide_id": "g1", "block_id": "s1-i2", "correct": False, "counted": True,
+        "practice": False,
     }
     assert again["payload"] == {
         "guide_id": "g1", "block_id": "s1-i2", "correct": True, "counted": False,
+        "practice": False,
     }
+
+
+# ── Trov #176: only a guide from course material alone moves mastery ─────────
+
+
+def test_a_guide_from_the_students_own_notes_is_practice(world):
+    """Graded, explained and stored as ever; no evidence is written, the
+    claim is not taken, and the answer says it was practice."""
+    world["course_material"] = False
+    result = _answer("s1-i2", "b")
+    assert result.correct is True and result.counted is True
+    assert result.mastery is None and result.practice is True
+    assert world["graph"] == []
+    assert world["answered"]["s1-i2"].option_id == "b"
+    (event,) = _events(world)
+    assert event["payload"]["practice"] is True
+
+
+def test_a_guide_from_course_material_moves_mastery_and_says_it_is_not_practice(world):
+    result = _answer("s1-i2", "b")
+    assert result.practice is False and result.mastery is not None
+    assert len(world["graph"]) == 1
 
 
 # ── The quiz's evidence rules (#866 review A8) ────────────────────────────────

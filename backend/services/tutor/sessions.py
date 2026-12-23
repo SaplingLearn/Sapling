@@ -266,6 +266,13 @@ def end_session(body: EndSessionBody, request: Request):
         # goal_streak counts days that met daily_goal_xp; the session_completed
         # award above may well be what tipped today over the line.
         newly_earned += check_achievements(body.user_id, "goal_streak", {})
+        # The achievements redesign: read from the same finished sessions
+        # (Sunday Scaries, Touch Grass, Finals Survivor) and the XP days a
+        # session just added to (Second Wind).
+        newly_earned += check_achievements(body.user_id, "session_sunday_night", {})
+        newly_earned += check_achievements(body.user_id, "return_after_days", {})
+        newly_earned += check_achievements(body.user_id, "seasonal_study_days", {})
+        newly_earned += check_achievements(body.user_id, "streak_rebuilt", {})
     except Exception:
         logger.warning("session-end achievement checks failed", exc_info=True)
 

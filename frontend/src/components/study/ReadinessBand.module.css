@@ -9,7 +9,7 @@
 /* The figure: the hub's largest type, beyond the --fs-* scale. */
 .pct {
   --pct-size: 72px;
-  font-family: var(--font-display); font-size: var(--pct-size); font-weight: 600;
+  font-family: var(--font-sans); font-size: var(--pct-size); font-weight: 600;
   line-height: 1; letter-spacing: -0.02em;
 }
 /* 3px: the label/trend stack's own rhythm (between --sp-1 and --sp-2). */

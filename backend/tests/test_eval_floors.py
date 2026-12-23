@@ -282,9 +282,9 @@ def test_floor_check_flags_a_routing_block_without_identity_or_short_of_runs(tmp
 # ── every __v2 floor is 1.0 on every served gate ─────────────────────────────
 
 
-#: The __v2 gate docs/learning-loop/w0-flag-enable-checklist.md (step 3) adds to
-#: the served gates: RawAnswerLeak, a DIAGNOSTIC in the eval modules (baselined,
-#: never routing) that step 3 still requires at 1.0 in all three __v2 runs.
+#: The __v2 gate the retired W0 flag-enable checklist (step 3) added to the
+#: served gates: RawAnswerLeak, a DIAGNOSTIC in the eval modules (baselined,
+#: never routing) that step 3 required at 1.0 in all three __v2 runs.
 #: RetriesUsed, the other diagnostic, is required at 1.0 nowhere, so it is not
 #: pinned: its floor is whatever its runs' minimum is.
 V2_CHECKLIST_GATES = ("RawAnswerLeak",)

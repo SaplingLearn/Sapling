@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import { CompanionShell } from "@/components/companion/CompanionShell";
 import { LegalDocumentPage } from "@/components/legal/LegalDocumentPage";
 import { PRIVACY } from "@/lib/legal/documents";
@@ -12,12 +13,12 @@ import { PRIVACY } from "@/lib/legal/documents";
  * two legal pages read as one document set rather than two ports.
  */
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Privacy Policy",
   description:
     "How Sapling collects, protects, and uses your data — including document uploads, tutoring transcripts, and study analytics.",
-  alternates: { canonical: "/privacy" },
-};
+  path: "/privacy",
+});
 
 export default function PrivacyPage() {
   return (

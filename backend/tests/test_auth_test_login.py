@@ -33,6 +33,7 @@ from fastapi.testclient import TestClient
 
 import config
 import routes.auth as auth_module
+from services.auth import dev_login
 from services import auth_guard, session_tokens
 
 SECRET = "test-login-shared-session-secret-at-least-32-bytes"
@@ -118,9 +119,9 @@ class TestProductionGate:
         assert resp.status_code == 404, f"APP_ENV={app_env!r} must not expose test-login"
 
     def test_allowlist_is_narrower_than_is_local(self):
-        assert auth_module.TEST_AUTH_ENVS == frozenset({"local", "test"})
+        assert dev_login.TEST_AUTH_ENVS == frozenset({"local", "test"})
         # Guard the intent: IS_LOCAL is broader, and we must not drift onto it.
-        assert {"development", "dev"} - auth_module.TEST_AUTH_ENVS == {"development", "dev"}
+        assert {"development", "dev"} - dev_login.TEST_AUTH_ENVS == {"development", "dev"}
 
     @pytest.mark.parametrize(
         "kwargs",

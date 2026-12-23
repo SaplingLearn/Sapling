@@ -1,0 +1,7 @@
+{
+  "category": "lecture_notes",
+  "confidence": 0.8,
+  "is_syllabus": false,
+  "rationale": "Written as numbered lecture slide content by the course instructor (Prof. A. Rivera) with a CLRS reading reference; the text is a lecture outline with bullet points rather than deck-style sparse slides, so lecture_notes fits best, and no schedule or grading policy is present.",
+  "shareability": "course_material"
+}

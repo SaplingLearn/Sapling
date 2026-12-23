@@ -16,6 +16,7 @@ import { unmovedCopy, type UnmovedReason } from "./unmoved";
 const REASONS: UnmovedReason[] = [
   "not_verified",
   "lint_excluded",
+  "practice_only",
   "reported",
   "farm_guarded",
   "revealed",

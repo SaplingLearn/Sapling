@@ -1,0 +1,131 @@
+/* The badge moments: the stamp a new badge lands with, the shine across its
+   face, the burst of leaves, the halo on a fresh tile, the sidebar ping, and
+   the unlock toast. Shared by the Achievements screen, the toast stack and the
+   side nav. Disc colours arrive as --band/--gl/--gd/--br on the element's
+   style (levels.ts::discVars), because they come from the badge's rarity. */
+
+.disc { position: relative; display: inline-block; flex: none; line-height: 0; }
+.disc > svg { transition: transform var(--dur) var(--ease); }
+
+.stamp > svg { animation: stamp calc(var(--dur-slower) * 1.33) var(--ease-emphasized) both; }
+
+.shine { position: absolute; inset: 11.7%; border-radius: 50%; overflow: hidden; pointer-events: none; z-index: calc(var(--z-raised) + 1); }
+.shine::before {
+  content: ""; position: absolute; inset: -20% 30%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ink-0) 80%, transparent), transparent);
+  animation: shine calc(var(--dur-slower) * 1.83) calc(var(--dur-slower) * 0.58) var(--ease) both;
+}
+
+.burst { position: absolute; inset: 0; pointer-events: none; }
+.burst i {
+  position: absolute; left: calc(50% - 5px); top: calc(50% - 7px); width: 10px; height: 14px;
+  border-radius: 0 80% 0 80%; background: var(--sap-400); opacity: 0;
+  animation: leaf calc(var(--dur-slower) * 1.83) calc(var(--dur-slower) * 0.42) var(--ease) both;
+}
+.burst i:nth-child(2n) { background: var(--sap-300); animation-delay: calc(var(--dur-slower) * 0.53); }
+.burst i:nth-child(4n) { background: var(--state-progress); animation-delay: calc(var(--dur-slower) * 0.67); }
+.burst i:nth-child(1) { --r: 0deg; } .burst i:nth-child(2) { --r: 30deg; } .burst i:nth-child(3) { --r: 60deg; }
+.burst i:nth-child(4) { --r: 90deg; } .burst i:nth-child(5) { --r: 120deg; } .burst i:nth-child(6) { --r: 150deg; }
+.burst i:nth-child(7) { --r: 180deg; } .burst i:nth-child(8) { --r: 210deg; } .burst i:nth-child(9) { --r: 240deg; }
+.burst i:nth-child(10) { --r: 270deg; } .burst i:nth-child(11) { --r: 300deg; } .burst i:nth-child(12) { --r: 330deg; }
+
+.halo > svg { animation: halo calc(var(--dur-slower) * 3) var(--ease) 3; border-radius: 50%; }
+
+/* The sidebar's Achievements dot, which pings while something is new. */
+.pingDot {
+  position: absolute; top: -4px; right: -4px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--alert-err); box-shadow: 0 0 0 var(--sp-1) var(--sidenav-bg, var(--bg-panel));
+}
+.pingDot::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--alert-err);
+  animation: ping calc(var(--dur-slower) * 2.67) var(--ease) infinite;
+}
+
+/* ── The unlock toast ─────────────────────────────────────────────── */
+.stack {
+  position: fixed; top: 16px; right: 16px; z-index: calc(var(--z-toast) + 1); display: flex; flex-direction: column; gap: var(--sp-4);
+  pointer-events: none; max-width: calc(100vw - 32px);
+}
+.toast {
+  position: relative; overflow: hidden; display: flex; align-items: flex-start; width: 320px; max-width: 100%;
+  padding: var(--sp-5) var(--sp-6) var(--sp-6); pointer-events: auto;
+  background: var(--bg-panel); color: var(--text); border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg); box-shadow: var(--shadow-lg);
+  animation: toastIn calc(var(--dur-slower) * 0.93) var(--ease-emphasized) both;
+}
+.toast::before {
+  content: ""; position: absolute; left: -30px; top: -36px; width: 124px; height: 124px; border-radius: 50%;
+  background: radial-gradient(circle, var(--gd) 0%, transparent 68%); pointer-events: none;
+  animation: glow calc(var(--dur-slower) * 1.5) calc(var(--dur-slower) * 0.42) var(--ease) both;
+}
+.toastOut { animation: toastOut var(--dur) var(--ease) both; }
+.legendary { border-color: var(--band); }
+.legendary::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; transform: translateX(-110%);
+  background: linear-gradient(105deg, transparent 30%, color-mix(in srgb, var(--band) 60%, transparent) 50%, transparent 70%);
+  animation: sweep calc(var(--dur-slower) * 2.5) calc(var(--dur-slower) * 0.92) var(--ease) both;
+}
+.toastBody {
+  position: relative; display: flex; align-items: center; gap: calc(var(--spacing) * 2.75); flex: 1; min-width: 0; padding: 0;
+  background: transparent; border: 0; text-align: left; color: inherit; font: inherit; cursor: pointer;
+}
+.toastBadge { position: relative; flex: none; width: 44px; height: 44px; }
+.toastBadge > .disc > svg { animation: stamp calc(var(--dur-slower) * 1.33) var(--dur) var(--ease-emphasized) both; }
+.toastBadge .burst i { left: calc(50% - 3px); top: calc(50% - 4px); width: 6px; height: 8px; animation: leafSmall calc(var(--dur-slower) * 1.67) calc(var(--dur-slower) * 0.75) var(--ease) both; }
+.toastText { flex: 1; min-width: 0; }
+.kicker { display: block; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-dim); }
+.name { display: grid; font-family: var(--font-serif); font-size: var(--fs-lg); font-weight: 500; line-height: 1.2; margin: calc(var(--spacing) * 0.25) 0; }
+.line { display: grid; font-size: var(--fs-sm); line-height: 1.4; color: var(--text-dim); }
+.name > span, .line > span { grid-area: 1 / 1; }
+.pips { display: flex; gap: calc(var(--spacing) * 0.75); margin-top: calc(var(--spacing) * 1.25); }
+.pip { display: block; width: 6px; height: 6px; border-radius: 50%; box-shadow: inset 0 0 0 calc(var(--spacing) * 0.375) var(--border-strong); }
+.pipOn { background: var(--pip); box-shadow: none; }
+.xp {
+  flex: none; align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; min-width: 40px;
+  line-height: 1; animation: textIn calc(var(--dur-slower) * 0.58) calc(var(--dur-slower) * 1.42) var(--ease) both;
+}
+.xp b { font-family: var(--font-serif); font-size: var(--fs-xl); font-weight: 600; color: var(--accent); }
+.xp small { margin-top: calc(var(--spacing) * 0.75); font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.06em; color: var(--text-muted); }
+.close {
+  position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 22px; height: 22px;
+  border: 0; border-radius: var(--r-xs); background: transparent; color: var(--text-muted); cursor: pointer;
+}
+.close:hover { background: var(--bg-subtle); color: var(--text); }
+.drain {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--br);
+  transform-origin: left; animation: drain var(--toast-ms) linear both;
+}
+.toast:hover .drain { animation-play-state: paused; }
+
+/* A secret: lands hidden, wobbles, flips away and turns over to the badge. */
+.hidden { position: absolute; inset: 0; animation: wobble calc(var(--dur-slower) * 0.75) calc(var(--dur-slower) * 0.83) var(--ease) both, flipOut calc(var(--dur-slower) * 0.33) calc(var(--dur-slower) * 1.67) var(--ease-in) forwards; }
+.secret .toastBadge > .disc:not(.hidden) > svg { animation: flipIn calc(var(--dur-slower) * 0.92) calc(var(--dur-slower) * 2) var(--ease-emphasized) both; }
+.secret .shine::before { animation-delay: calc(var(--dur-slower) * 2.67); }
+.secret .burst i { animation-delay: calc(var(--dur-slower) * 2.33); }
+.secret .before { animation: textOut calc(var(--dur-slower) * 0.27) calc(var(--dur-slower) * 1.75) var(--ease) forwards; }
+.secret .after { animation: textIn calc(var(--dur-slower) * 0.58) calc(var(--dur-slower) * 2.08) var(--ease) both; }
+.secret .xp { animation-delay: calc(var(--dur-slower) * 2.5); }
+
+@keyframes stamp { 0% { opacity: 0; transform: scale(0.4) rotate(-24deg); } 60% { opacity: 1; transform: scale(1.04) rotate(3deg); } 100% { opacity: 1; transform: none; } }
+@keyframes shine { from { transform: translateX(-160%) rotate(20deg); } to { transform: translateX(160%) rotate(20deg); } }
+@keyframes leaf { 0% { opacity: 0; transform: rotate(var(--r)) translateY(-44px) scale(0.3); } 35% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--r)) translateY(-104px) scale(1); } }
+@keyframes leafSmall { 0% { opacity: 0; transform: rotate(var(--r)) translateY(-15px) scale(0.3); } 35% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--r)) translateY(-29px) scale(0.9); } }
+@keyframes halo { 0%, 100% { filter: drop-shadow(0 0 0 transparent); } 50% { filter: drop-shadow(0 0 var(--sp-4) color-mix(in srgb, var(--sap-500) 45%, transparent)); } }
+@keyframes ping { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(2.8); opacity: 0; } }
+@keyframes toastIn { from { opacity: 0; transform: translateX(calc(100% + 24px)); } }
+@keyframes toastOut { to { opacity: 0; transform: translateX(calc(100% + 24px)); } }
+@keyframes glow { from { opacity: 0; transform: scale(0.6); } }
+@keyframes sweep { to { transform: translateX(110%); } }
+@keyframes drain { to { transform: scaleX(0); } }
+@keyframes wobble { 0%, 100% { transform: none; } 20% { transform: rotate(-9deg); } 45% { transform: rotate(7deg); } 70% { transform: rotate(-4deg); } }
+@keyframes flipOut { to { transform: rotateY(90deg) scale(0.94); } }
+@keyframes flipIn { 0% { transform: rotateY(-90deg) scale(0.94); } 70% { transform: rotateY(10deg) scale(1.05); } 100% { transform: none; } }
+@keyframes textOut { to { opacity: 0; transform: translateY(-3px); } }
+@keyframes textIn { from { opacity: 0; transform: translateY(3px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .stamp > svg, .shine::before, .burst i, .halo > svg, .pingDot::after, .toast, .toast::before, .toast::after,
+  .toastBadge > .disc > svg, .xp, .hidden, .before, .after { animation: none !important; }
+  .burst i, .hidden, .before { opacity: 0; }
+  .drain { animation-duration: var(--toast-ms) !important; }
+}

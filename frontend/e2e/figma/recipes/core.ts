@@ -416,13 +416,12 @@ export const RECIPES_CORE: RecipeBook = {
 
   "dashboard/manage-courses-modal-empty": {
     run: async (page) => {
-      // Sidebar layout hides the cog with 0 courses; the topnav panel keeps
-      // its "Courses & Semesters" button.
-      await storage(page, { sapling_layout: "topnav" });
+      // The Today column's Courses card keeps its Manage link with 0 courses.
       await mockJson(page, COURSES, { courses: [] }, { method: "GET" });
       await mockJson(page, ONBOARDING_SEARCH, { courses: [] });
       await openDashboard(page);
-      await page.getByRole("button", { name: "Courses & Semesters" }).click();
+      await openCoursesKey(page);
+      await page.getByTestId("dashboard-courses-manage").click();
       await text(page, "No semesters yet — add a course below.");
       await text(page, "No courses in this semester yet.");
       await text(page, "No matches.");
@@ -471,55 +470,6 @@ export const RECIPES_CORE: RecipeBook = {
       await hex.fill("#b4562c");
       await hex.press("Enter");
       await toast(page, /^Failed:/);
-    },
-  },
-
-  "dashboard/topnav-populated": {
-    run: async (page) => {
-      await storage(page, { sapling_layout: "topnav" });
-      await openDashboard(page);
-      await text(page, "This week");
-      await text(page, "Learn next");
-      await waitGraph(page);
-      await page.waitForTimeout(2_000);
-    },
-  },
-
-  "dashboard/topnav-streak-strip": {
-    run: async (page) => {
-      // Frozen today = Wed 2026-03-11: Mon + Wed studied, Tue missed, Thu+ future.
-      await storage(page, { sapling_layout: "topnav" });
-      await patchJson(page, GRAPH, (g) => {
-        const concepts = g.nodes.filter((n: { is_subject_root?: boolean }) => !n.is_subject_root);
-        concepts.forEach((n: { last_studied_at: string | null }, i: number) => {
-          n.last_studied_at = i % 2 === 0 ? "2026-03-09T15:00:00Z" : "2026-03-11T09:00:00Z";
-        });
-        g.stats = { ...g.stats, streak: 12 };
-      });
-      await openDashboard(page);
-      await text(page, "This week");
-      await text(page, /12-day/);
-      await page.waitForTimeout(2_000);
-    },
-  },
-
-  "dashboard/topnav-learn-next-empty": {
-    run: async (page) => {
-      await storage(page, { sapling_layout: "topnav" });
-      await mockJson(page, RECS, { recommendations: [] });
-      await openDashboard(page);
-      await text(page, "Nothing suggested yet — start a session.");
-      await page.waitForTimeout(2_000);
-    },
-  },
-
-  "dashboard/topnav-courses-empty": {
-    run: async (page) => {
-      await storage(page, { sapling_layout: "topnav" });
-      await mockJson(page, COURSES, { courses: [] }, { method: "GET" });
-      await openDashboard(page);
-      await text(page, "No enrolled courses yet.");
-      await page.waitForTimeout(2_000);
     },
   },
 

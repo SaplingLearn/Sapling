@@ -85,7 +85,7 @@ DEPTH_EXCEPTIONS = {"OptionDraft": 3}
 # key) did exactly that to the integration lane's quiz tests the day it
 # landed (#586). Skip the whole family by prefix, not by name, so the
 # next fork cannot repeat it.
-_SKIP_MODULES = {"function_handlers_e2e", "function_handlers_showcase"}
+_SKIP_MODULES = {"function_handlers_e2e", "function_handlers_showcase", "e2e_handlers"}
 _SKIP_PREFIX = "function_handlers"
 
 # name -> has structured (BaseModel) output. Free-text (str) agents have no

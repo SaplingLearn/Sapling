@@ -47,6 +47,7 @@ from tests.test_notes_routes import fake_get_note
 from tests.split_patches import patch_flashcards
 from tests.split_patches import patch_loop
 import services.loop.reveals
+from services.concept_dedupe import ConceptPlan
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
 
@@ -500,6 +501,7 @@ def test_extract_concepts_drops_a_name_stating_an_unseen_key_and_keeps_the_notes
 
     async def apply(*, user_id, course_id, concept_names):
         applied["names"] = list(concept_names)
+        return ConceptPlan(names=list(concept_names), found=0, kept=0, similar=0, limit=None)
 
     async def lookup(*, user_id, course_id, names):
         return []
@@ -518,7 +520,7 @@ def test_extract_concepts_drops_a_name_stating_an_unseen_key_and_keeps_the_notes
             ),
             patch("routes.notes.offering_course_id", return_value="c1"),
             patch("routes.notes.get_note", side_effect=fake_get_note(body=body)),
-            patch("routes.notes.apply_concepts_to_graph", side_effect=apply),
+            patch("routes.notes.merge_concepts_to_graph", side_effect=apply),
             patch("routes.notes._lookup_concept_nodes_by_name", side_effect=lookup),
         ):
             r = client.post("/api/notes/n1/extract-concepts", json={"user_id": "u2"})
@@ -654,10 +656,10 @@ def test_every_other_flashcard_generator_is_guarded_both_ways(posed, records, su
 
         with (
             patch(
-                "services.flashcard_import_service.extraction_service.extract_text_from_file",
+                "services.flashcards.importing.extraction_service.extract_text_from_file",
                 return_value=text,
             ),
-            patch("services.flashcard_import_service._run_flashcard_agent", agent),
+            patch("services.flashcards.importing._run_flashcard_agent", agent),
         ):
             return client.post(
                 "/api/flashcards/import/parse",

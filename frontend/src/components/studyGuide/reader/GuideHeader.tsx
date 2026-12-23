@@ -28,7 +28,7 @@ function GuideChips({ guide, days }: { guide: GuideDetail; days: number | null }
 
 /** The space bar and its heading (also drawn by the landing page). */
 export function SpacePanel({ guide }: { guide: GuideDetail }) {
-  const bars = sectionBars(guide.content);
+  const bars = sectionBars(guide.content, guide.read_sections);
   if (bars.length === 0) return null;
   return (
     <div className={s.space}>

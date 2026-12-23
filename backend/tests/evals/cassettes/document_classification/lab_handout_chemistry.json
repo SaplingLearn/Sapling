@@ -2,6 +2,6 @@
   "category": "assignment",
   "confidence": 0.9,
   "is_syllabus": false,
-  "rationale": "Lab handout with objective, pre-lab reading, and procedure steps, with no student answers or grades present. It is a blank course assignment, so it is shareable course material.",
+  "rationale": "This is a blank lab handout with objective, pre-lab instructions, and procedure steps but no student answers or grades, so it reads as an assignment written by the course. It has no schedule or grading policy, so is_syllabus is false.",
   "shareability": "course_material"
 }

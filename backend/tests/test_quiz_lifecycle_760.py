@@ -221,7 +221,7 @@ def _sweep_factory(*, stale_ids, recent_responses, update_calls, select_calls=No
 
 class TestSweepExemptsLiveAttempts:
     def test_an_old_attempt_answered_recently_is_not_swept(self):
-        from routes.quiz import _sweep_abandoned
+        from services.quiz.attempts import _sweep_abandoned
 
         update_calls: list = []
         with patch_quiz("table", side_effect=_sweep_factory(
@@ -242,7 +242,7 @@ class TestSweepExemptsLiveAttempts:
         assert kw.get("prefer_return_minimal") is True
 
     def test_nothing_stale_writes_nothing(self):
-        from routes.quiz import _sweep_abandoned
+        from services.quiz.attempts import _sweep_abandoned
 
         update_calls: list = []
         with patch_quiz("table", side_effect=_sweep_factory(
@@ -252,7 +252,7 @@ class TestSweepExemptsLiveAttempts:
         assert update_calls == []
 
     def test_every_stale_attempt_live_writes_nothing(self):
-        from routes.quiz import _sweep_abandoned
+        from services.quiz.attempts import _sweep_abandoned
 
         update_calls: list = []
         with patch_quiz("table", side_effect=_sweep_factory(
@@ -266,7 +266,7 @@ class TestSweepExemptsLiveAttempts:
     def test_an_unreadable_activity_check_sweeps_nothing(self):
         """Fail safe: if liveness can't be read, stamping would close a quiz
         the student may be in the middle of. Wait for the next read."""
-        from routes.quiz import _sweep_abandoned
+        from services.quiz.attempts import _sweep_abandoned
 
         update_calls: list = []
 

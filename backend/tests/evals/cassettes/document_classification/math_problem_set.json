@@ -2,6 +2,6 @@
   "category": "assignment",
   "confidence": 0.95,
   "is_syllabus": false,
-  "rationale": "Numbered problem set with a due date and instructions to show work, with no student answers or grades present, so it is a blank assignment handout. It references the syllabus but does not define course structure itself.",
+  "rationale": "Numbered problems with a due date and 'show all work' instruction form a homework handout with no answers filled in, so it is a blank assignment written by the course. It only references the syllabus for the late policy and does not define course structure.",
   "shareability": "course_material"
 }

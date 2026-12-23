@@ -14,10 +14,13 @@ export function AiUsageMeter({
   label,
   size = "md",
   testid,
+  valueText,
 }: {
   /** 0..1 */
   share: number;
   label: string;
+  /** What assistive tech reads as the value; defaults to "62% of today's limit". */
+  valueText?: string;
   size?: "sm" | "md";
   testid?: string;
 }) {
@@ -30,7 +33,7 @@ export function AiUsageMeter({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={pct}
-      aria-valuetext={`${pct}% of today's limit`}
+      aria-valuetext={valueText ?? `${pct}% of today's limit`}
       data-testid={testid}
       className={cn("w-full overflow-hidden rounded-full bg-bg-soft", size === "sm" ? "h-1.5" : "h-2")}
     >

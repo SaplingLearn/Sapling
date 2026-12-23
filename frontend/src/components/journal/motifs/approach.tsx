@@ -9,7 +9,7 @@
 
 import type { Look } from '../styles';
 
-import { Bar, Card, Label, Lock, MARK, Mark } from './shared';
+import { Bar, Card, fixed, Label, Lock, MARK, Mark } from './shared';
 import type { MotifProps } from './types';
 
 /** The stem's x, and where it meets the soil. */
@@ -19,7 +19,7 @@ const BASE = 121;
 /** Where each practice's thread lands: a leaf tip (the leaf path is 24 long). */
 function tip(x: number, y: number, rot: number, s: number) {
   const a = (rot * Math.PI) / 180;
-  return { x: x + 24 * s * Math.cos(a), y: y + 24 * s * Math.sin(a) };
+  return { x: fixed(x + 24 * s * Math.cos(a)), y: fixed(y + 24 * s * Math.sin(a)) };
 }
 
 const LEAVES = [

@@ -7,13 +7,14 @@ generator reads from), the E8 uncovered report and the E6 do-not-repeat
 block.
 
 Function bodies are verbatim from the route; names (leading
-underscores included) are unchanged, and routes/quiz.py re-exports them.
+underscores included) are unchanged.
 """
 import logging
 from typing import NamedTuple
 
 from db.connection import table
 from services import events_service, grounding
+from services.custom_courses import chunk_partition
 from services.quiz_v2 import RecentQuestion
 from services.rag_service import format_rag_context
 
@@ -62,7 +63,7 @@ def _course_row(course_id: str | None) -> CourseRow:
         return CourseRow()
     try:
         rows = table("courses").select(
-            "course_code,course_name", filters={"id": f"eq.{course_id}"}, limit=1
+            "course_code,course_name,id,owner_user_id", filters={"id": f"eq.{course_id}"}, limit=1
         )
     except Exception:
         logger.warning(
@@ -74,7 +75,9 @@ def _course_row(course_id: str | None) -> CourseRow:
         return CourseRow(failed=True)
     row = rows[0] if rows else {}
     return CourseRow(
-        code=(row.get("course_code") or None),
+        # The chunk partition (`custom_courses.chunk_partition`): the BU code,
+        # or a typed course's own ``custom:<id>``, never its typed code.
+        code=chunk_partition({"id": course_id, **row}) if row else None,
         name=(row.get("course_name") or None),
     )
 
@@ -141,8 +144,26 @@ class CourseMaterial(NamedTuple):
     #: what the A124 blind solve reads when the quiz item gates check a
     #: generated question (learning-loop spec §13 A145). Carried, never sent:
     #: the prompt is `block`. The catalog is no passage (it describes the
-    #: course, not the concept).
+    #: course, not the concept). Each also carries its `source_kind`
+    #: (`grounding.provenance`).
     passages: tuple = ()
+    #: Retrieved passages left out of the prompt because enough course
+    #: material came back without them (Trov #182 item 1,
+    #: `_writer_passages`). 0 when nothing was left out.
+    passages_left_out: int = 0
+
+    @property
+    def key_source(self) -> str:
+        """What the questions' keys are written from, as a whole (Trov #175,
+        `grounding.provenance.key_source`): only `course_material` (every
+        passage course material or catalog, and at least one of them or the
+        catalog block) may count toward mastery. Stamped on every question's
+        provenance; submit keeps the rest out of evidence. A passage with no
+        `source_kind` is unknown, so not course material."""
+        return grounding.provenance.key_source(
+            (p.get("source_kind") if isinstance(p, dict) else None for p in self.passages),
+            has_catalog=self.has_catalog,
+        )
 
     @property
     def chunk_count(self) -> int:
@@ -180,6 +201,33 @@ _UNKNOWN_MATERIAL = CourseMaterial(resolution_failed=True)
 # because E8 reports it and the audit's proposed budget wants to trim it from
 # 5 to 4 once the numbers are measured (F6) rather than estimated.
 _RAG_K = grounding.profiles.QUIZ_K
+
+#: Trov #182 item 1: the course-material passages a concept needs before the
+#: writer is handed them ALONE. Quiz v2's own threshold for "enough to ask
+#: something about it" (`services/quiz_v2/grounding.py::MIN_HIGH_CHUNKS`:
+#: one good chunk is a definition, two is enough to ask something), pinned
+#: equal by tests/test_quiz_writer_passages.py.
+MIN_COURSE_PASSAGES = 2
+
+
+def _writer_passages(passages) -> tuple[tuple, int]:
+    """(the passages the writer is handed, how many were left out).
+
+    One personal note among the passages makes every question written from
+    them practice (`provenance.key_source`: the model never says which
+    passage a key came from). So when the course-material passages alone
+    reach `MIN_COURSE_PASSAGES`, the rest (the student's own notes or work,
+    a classmate's upload that is not course material, a passage of unknown
+    kind) are left out, and the questions can count. Below that, every
+    passage stays, labelled by kind, and the questions are practice: a thin
+    course-material prompt is not worth more than the student's own notes.
+    Rank order is kept.
+    """
+    passages = tuple(passages)
+    course = tuple(p for p in passages if p.is_course_material)
+    if len(course) >= MIN_COURSE_PASSAGES and len(course) < len(passages):
+        return course, len(passages) - len(course)
+    return passages, 0
 
 
 def _course_material(
@@ -223,9 +271,14 @@ def _course_material(
     blocks: list[str] = []
     if found.catalog:
         blocks.append("COURSE CATALOG (official BU course data):\n\n" + found.catalog)
+    # Trov #182 item 1: non-course passages stay out when the course's own
+    # material is enough on its own.
+    passages, left_out = _writer_passages(found.passages)
+    # Labelled by kind (F7): which passage is the course's, which the student's.
     rag_block = format_rag_context([
-        {"chunk_text": p.text, "similarity": p.similarity if p.similarity is not None else 0}
-        for p in found.passages
+        {"chunk_text": p.text, "similarity": p.similarity if p.similarity is not None else 0,
+         "source_kind": p.source_kind}
+        for p in passages
     ])
     if rag_block:
         blocks.append(rag_block)
@@ -234,13 +287,16 @@ def _course_material(
         # Ids are what make a stored question traceable back to its source. A
         # passage without one is still prompt text, so it is kept in the block
         # and simply absent from the provenance list.
-        chunk_ids=tuple(p.id for p in found.passages if p.id),
-        k_chunks=len(found.passages),
+        chunk_ids=tuple(p.id for p in passages if p.id),
+        k_chunks=len(passages),
         has_catalog=bool(found.catalog),
         course_chunks=found.course_chunks,
         bu_code=bu_code,
         retrieval_failed=found.failed,
-        passages=tuple({"id": p.id, "text": p.text} for p in found.passages),
+        passages=tuple(
+            {"id": p.id, "text": p.text, "source_kind": p.source_kind} for p in passages
+        ),
+        passages_left_out=left_out,
     )
 
 

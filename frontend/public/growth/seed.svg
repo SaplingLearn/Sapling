@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 120 120" width="100%" height="100%" style="display:block;overflow:visible">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="100%" height="100%" style="display:block;overflow:visible">
       <defs>
         <radialGradient id="sky-seed" cx="42%" cy="26%" r="84%">
           <stop offset="0%" stop-color="#eef1ea"/><stop offset="100%" stop-color="#dee2d6"/>

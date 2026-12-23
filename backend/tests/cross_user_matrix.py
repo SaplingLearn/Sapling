@@ -22,12 +22,12 @@ The spec is ``docs/security/rls-step2-plan.md`` section 5. The groups:
   or 404, never a session-authorised answer.
 * ``allowlist``: the intentional cross-user reads. 200 with no private field.
 
-The lane runs every group under each ``db_user_scope`` flag mode in
-``MODES`` (``off`` and ``enforce``). Under ``enforce`` the ``KNOWN_403``
-entries in ``ENFORCE_404`` (load-then-``require_self``) must turn into 404s:
-RLS hides the row before the handler can see whose it is. The membership 403s
-in ``social.py`` are computed by code from ``room_members`` (and the social
-router runs as service role until step 2e) and keep their off-mode answer.
+Every request runs as the student under RLS (db/scope.py; the only mode
+since Trov #199, when the lane stopped running a second, service-role pass).
+The ``KNOWN_403`` entries in ``ENFORCE_404`` (load-then-``require_self``) must
+therefore be 404s: RLS hides the row before the handler can see whose it is.
+The membership 403s in ``social.py`` are computed by code from
+``room_members`` (the social router runs as the service role) and stay 403.
 
 Nothing here imports the app at module scope: the integration conftest must
 load ``backend/.env`` before ``config`` is imported.
@@ -40,12 +40,6 @@ import types
 import typing
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
-
-#: `db_user_scope` flag modes the integration matrix runs under (plan section
-#: 4.4), applied through the flag's env override SAPLING_FLAG_DB_USER_SCOPE.
-#: "shadow" is not a mode of its own here: its answers are the service role's
-#: by construction, i.e. "off".
-MODES = ["off", "enforce"]
 
 #: The enumeration must find at least this many routes. 233 on 2026-11-08; a
 #: walk that silently stops descending (a FastAPI internals change) would find
@@ -267,6 +261,10 @@ EXCLUDED_PARAMS: dict[str, str] = {
     "question_id": "index of a question inside the caller's own attempt (the attempt is probed)",
     "topic_id": "topic key inside the caller's own enrollment-scoped outline (the course is probed)",
     "popup_id": "OAuth popup correlation nonce, stored only in the signed state cookie",
+    "challenge_id": "admin passkey ceremony (admin role first, 403 otherwise); the challenge is consumed "
+                    "only with user_id = the session's (tests/test_admin_passkeys.py)",
+    "passkey_id": "admin passkey (admin role first, 403 otherwise); removal filters on user_id = the "
+                  "session's, so another admin's id is a 404 (tests/test_admin_passkeys.py)",
     "gradescope_course_id": "external Gradescope id; sync uses the caller's own Gradescope credentials",
     "role_id": "catalog id (roles); holding a role is checked against the caller",
     "cosmetic_id": "catalog id (cosmetics); ownership is checked against the caller",
@@ -300,9 +298,10 @@ RESOURCE_SKIP: dict[tuple[str, str], str] = {
         "lane would 5xx (UnregisteredHandlerError) instead of judging the ownership check",
 }
 
-#: Resource cases that answer 403 instead of 404 under flag `off`: the handler
-#: loads the row (or the room membership) and then rejects. Allowed under
-#: `off`. The load-then-require_self ones must become 404 under `enforce`.
+#: Resource cases whose handler loads the row (or the room membership) and
+#: then rejects with 403 instead of 404. The load-then-require_self ones are
+#: 404 all the same, because RLS hides the row first (``ENFORCE_404``); the
+#: rest are code checks on a service-role path and stay 403.
 KNOWN_403: dict[tuple[str, str], str] = {
     ("GET", "/api/quiz/attempts/{attempt_id}"): "quiz.py _load_owned_attempt: load, then require_self",
     ("POST", "/api/quiz/attempts/{attempt_id}/answer"): "quiz.py _load_owned_attempt",
@@ -328,9 +327,9 @@ KNOWN_403: dict[tuple[str, str], str] = {
         "social.py: membership check, then the message must be in room_id (#115)",
 }
 
-#: The KNOWN_403 entries that are "load the row, then require_self": under
-#: `enforce` the row is invisible to B's token before the handler runs, so the
-#: answer must be exactly 404 (``_expected`` in the integration test).
+#: The KNOWN_403 entries that are "load the row, then require_self": the row
+#: is invisible to B's token before the handler runs, so the answer must be
+#: exactly 404 (``_expected`` in the integration test).
 ENFORCE_404: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/api/quiz/attempts/{attempt_id}"),
     ("POST", "/api/quiz/attempts/{attempt_id}/answer"),
@@ -338,7 +337,7 @@ ENFORCE_404: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/api/quiz/submit"),
     # Not POST /api/gradebook/syllabus/apply: it answers 403 "Document not yours"
     # for a missing document AND a foreign one (`not doc_rows or ...`), so RLS
-    # hiding A's row leaves the status at 403 under enforce too (final E2E
+    # hiding A's row leaves the status at 403 (final E2E
     # pass, 2026-11-08). No existence oracle either way.
 })
 
@@ -530,7 +529,7 @@ BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
         "learning_style": "visual", "majors": ["Biology"], "course_ids": [COURSE_SHARED],
         # Any string passes request validation; B is refused at require_self
         # before the versions are compared (services/legal.py).
-        "accepted_terms_version": "2026-10-22", "accepted_privacy_version": "2026-11-16",
+        "accepted_terms_version": "2026-12-12", "accepted_privacy_version": "2026-11-16",
     },
     ("POST", "/api/calendar/save"): {"assignments": []},
     # Admin bodies: valid enough that B reaches require_admin, never more.

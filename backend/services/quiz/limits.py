@@ -4,7 +4,7 @@ backend/services/quiz/limits.py — moved from routes/quiz.py (#118).
 Spend and rate-limit guards for quiz generation (#544 F1, #760).
 
 Function bodies are verbatim from the route; names (leading
-underscores included) are unchanged, and routes/quiz.py re-exports them.
+underscores included) are unchanged.
 """
 import logging
 from datetime import datetime, timedelta, timezone

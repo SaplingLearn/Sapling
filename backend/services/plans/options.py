@@ -7,8 +7,9 @@ The exams and assignments are the ones the study guides' scope picker lists
 concepts an item covers are the ones the Study hub's readiness band reads:
 ``services/assessment_links.py``'s map, which the topic checklist serves as
 ``assessment_concepts`` (the course outline's links by concept id, else the
-concepts the item's title names). An item nothing links covers no concepts;
-the student picks them.
+concepts the item's title names, else for an exam the calendar: a final the
+whole course, another exam what was added since the exam before it). An item
+nothing links covers no concepts; the student picks them.
 
 A target's title and date are copied into the plan when it is made, so a
 later syllabus change does not move the plan.

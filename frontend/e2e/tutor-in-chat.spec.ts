@@ -202,7 +202,8 @@ test.describe("Tutor: answered in the chat", () => {
       await page.goto("/learn");
       await page.getByTestId(`tutor-course-${LOOP_COURSE}`).click();
       await page.getByTestId("plan-empty-new").click();
-      await page.getByTestId("new-plan-select-all").click();
+      // the exam pre-picks the concepts it covers (by date, 368e876d1): nothing to pick
+      await expect(page.getByTestId("new-plan-clear-all")).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId("new-plan-session-1")).toBeVisible({ timeout: 30_000 });
       const last = (await page.locator('[data-testid^="new-plan-session-"]').evaluateAll((els) =>
         els.map((e) => e.getAttribute("data-testid") ?? "").filter((id) => /^new-plan-session-\d+$/.test(id)))).length;

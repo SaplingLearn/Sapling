@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Route
 
 from config import APP_ENV, FRONTEND_URL, MAX_AVATAR_SIZE, PORT, STORAGE_BUCKET, validate_config
 from services.cors_origins import allowed_origins as cors_allowed_origins
@@ -24,28 +25,33 @@ logging.basicConfig(
 )
 
 # Uvicorn's access log (stdout -> Railway logs) keeps the path, never the query
-# string: query parameters can carry student text. services/access_log.py.
-from services import access_log  # noqa: E402
+# string: query parameters can carry student text. services/observability/access_log.py.
+from services.observability import access_log  # noqa: E402
 
 access_log.install()
 # httpx logs each outbound URL at INFO (PostgREST query strings carry emails),
-# and validation tracebacks carry model output: services/log_privacy.py.
-from services import log_privacy  # noqa: E402
+# and validation tracebacks carry model output: services/observability/log_privacy.py.
+from services.observability import log_privacy  # noqa: E402
 
 log_privacy.install()
 
 from routes import graph, learn, learn_loop, learn_plans, quiz, quiz_v2, calendar, social, extract, auth, documents, flashcards, study_guide, feedback, careers, onboarding, gradebook, gradescope, notes, academics, gamification
+from routes import promo_card
 from routes.profile import router as profile_router
 from routes.tutor_artifacts import router as tutor_artifacts_router
 from routes.auth_handoff import router as auth_handoff_router
+from routes.auth_local_seed import router as auth_local_seed_router
+from routes.auth_passkeys import router as auth_passkeys_router
 from routes.admin_flags import router as admin_flags_router
 from routes.flags import router as flags_router
 from routes.admin import router as admin_router
 from routes.admin_analytics import router as admin_analytics_router
 from routes.admin_documents import router as admin_documents_router
+from routes.document_originals import router as document_originals_router
 from routes.admin_check_items import router as admin_check_items_router
-from routes.admin_jobs import router as admin_jobs_router
+from routes.admin_passkeys import router as admin_passkeys_router
 from routes.admin_llm import router as admin_llm_router
+from routes.admin_promos import router as admin_promos_router
 from routes.admin_journal import router as admin_journal_router
 from routes.admin_email import router as admin_email_router
 from routes.admin_accounts import router as admin_accounts_router
@@ -57,10 +63,14 @@ from routes.journal import router as journal_router
 from routes.internal_metrics import router as internal_metrics_router
 from routes.topic_checklist import router as topic_checklist_router
 from routes.study import router as study_router
+from routes.mcp import router as mcp_router
+from routes.mcp_oauth import router as mcp_oauth_router
+from routes.mcp_server import McpEndpoint
 from services import ai_budget
 from services.quiz import config as quiz_config, errors as quiz_errors
 from services.feature_flags import nav_feature_gate, nav_feature_path_gate
 from services.llm_budget import LLMBudgetExceeded
+from services.documents.errors import OriginalBlocked
 from db.scope import (
     ScopeUnavailable,
     ScopedAccessDenied,
@@ -68,16 +78,17 @@ from db.scope import (
     admin_service_route,
     service_route,
 )
-from services.logfire_scrubber import (
+from services.observability.logfire_scrubber import (
     ALL_PATTERNS,
     PYDANTIC_AI_INSTRUMENTATION,
     QueryStringStripProcessor,
     scrub_value,
     strip_query_request_hook,
 )
-from services.ops_logging import install_accounting_logfire_bridge
-from services.ai_trace_privacy import content_free_tracer_provider
-from services import crisis_support, otel_fastapi_compat
+from services.observability.ops_logging import install_accounting_logfire_bridge
+from services.observability.ai_trace_privacy import content_free_tracer_provider
+from services.crisis import support as crisis_support
+from services.observability import otel_fastapi_compat
 from services.request_context import (
     RequestIDMiddleware,
     current_request_id,
@@ -92,8 +103,8 @@ from services.storage_service import (
     ICON_CONTENT_TYPES,
     ensure_bucket_exists,
 )
-from services.durable import init_dbos, shutdown_dbos
 from services.check_item_service import shutdown_draft_pool
+from services.quiz_v2_chunk_profiles import shutdown_profile_pool
 from services.index_sweeper import start_sweeper, stop_sweeper
 from services.spend_alerts import start_spend_alerts, stop_spend_alerts
 from services.account_purge_sweeper import start_purge_sweeper, stop_purge_sweeper
@@ -102,7 +113,7 @@ from services.local_seed_watcher import (
     stop_watcher as stop_local_seed_watcher,
 )
 from services import typesafe_client
-from services import posthog_client
+from services.observability import posthog_client
 
 try:
     from recost.frameworks.fastapi import RecostMiddleware
@@ -117,7 +128,7 @@ recost_api_key = os.getenv("RECOST_API_KEY")
 # Logfire sends externally only if LOGFIRE_TOKEN is set. Operator acceptance
 # still requires reviewed capture settings, destination and delivery checks.
 #
-# No student content leaves the process (services/logfire_scrubber.py has the
+# No student content leaves the process (services/observability/logfire_scrubber.py has the
 # full story). Agent spans are instrumented WITHOUT content (prompts, outputs,
 # system instructions, tool arguments/results, exception messages), because
 # Logfire's scrubber exempts the standard GenAI message attributes; the
@@ -127,7 +138,7 @@ recost_api_key = os.getenv("RECOST_API_KEY")
 # names to the callback in addition to its built-in set (password, secret, ...).
 # URL attributes keep the path only (QueryStringStripProcessor). The agent
 # spans also go through the learning loop's content-free tracer provider
-# (services/ai_trace_privacy.py), which drops content the SDK still routes.
+# (services/observability/ai_trace_privacy.py), which drops content the SDK still routes.
 logfire.configure(
     send_to_logfire="if-token-present",
     service_name="sapling-backend",
@@ -165,7 +176,7 @@ install_accounting_logfire_bridge()
 # still tears down what already started, and shutdown unwinds in REVERSE start
 # order. Sinks (PostHog, the events worker) start first so they stop LAST —
 # after every producer that can still log_event (the seed watcher, the
-# sweeper, DBOS workflows, upload post-roll work, tutor-router decisions) has
+# sweeper, upload post-roll work) has
 # stopped or drained. Add a new resource by starting it AND registering its
 # teardown on the next line, at the position that keeps that order.
 @asynccontextmanager
@@ -238,27 +249,13 @@ async def _start(stack: AsyncExitStack) -> None:
     # the tutor-router drain below, whose decisions still use it.
     stack.push_async_callback(typesafe_client.aclose_clients)
     # #117: the async DB seam's per-loop httpx.AsyncClient (built lazily on
-    # first use, flag `async_db_client`); closed after every request-path
+    # first use); closed after every request-path
     # producer below has drained.
     from db import async_connection
     stack.push_async_callback(async_connection.aclose_clients)
-    # Let in-flight tutor-router decisions finish before the client and the
-    # events worker close: each one emits a decision.made row (bounded by the
-    # router's own backstop).
-    from services import tutor_router
-    stack.push_async_callback(tutor_router.drain_inflight)
-    # ADR 0011 / #154: construct + launch DBOS when DBOS_ENABLED=true; no-op
-    # passthrough otherwise. Fails loudly (raises) if the operator opted in
-    # and launch fails — see services/durable.py::init_dbos. Destroyed BEFORE
-    # the events worker stops: its workflows log events. Registered BEFORE
-    # init: a launch that raises part-way still gets destroyed (a no-op when
-    # nothing launched).
-    stack.callback(shutdown_dbos)
-    init_dbos()
     # #759: let in-flight upload post-roll tasks (indexing, course context)
-    # finish — bounded by drain_post_roll's own timeout. They log events and
-    # may touch DBOS-decorated code, so they drain before DBOS is destroyed
-    # (registered after it: the stack unwinds in reverse).
+    # finish — bounded by drain_post_roll's own timeout. They log events, so
+    # they drain before the events worker stops.
     from routes.documents import drain_post_roll
     stack.push_async_callback(drain_post_roll)
     # #482: drain the document indexing queue. Without this, a document whose
@@ -280,19 +277,19 @@ async def _start(stack: AsyncExitStack) -> None:
     # onto each Google account that signs in. Not started anywhere else.
     start_local_seed_watcher()
     stack.push_async_callback(stop_local_seed_watcher)
-    # #672: the decision seam's backends moved from env vars to the
-    # decision_router flag; say so if a deployment still sets the old ones.
-    from services import decisions
-    decisions.warn_removed_env()
     # PKG-15 (review minor 7): let in-flight Jev decision shadows finish (bounded)
     # so their decision.shadow + llm_usage rows reach the event drain, then close
-    # the Jev clients. Registered after the events worker and the tutor-router
-    # drain, so both run before either of those stops. No-ops when Jev never ran
+    # the Jev clients. Registered after the events worker, so they run before
+    # it stops. No-ops when Jev never ran
     # (function mode, or no TYPESAFE_API_KEY).
     from agents import _jev
     from services import learning_decisions
     stack.push_async_callback(_jev.aclose_clients)
     stack.push_async_callback(learning_decisions.shutdown_shadows)
+    # Quiz v2 chunk profiles (one model call per chunk an upload indexed) run
+    # on their own small pool: drop the queued ones at shutdown, for the same
+    # reason as the drafting below. Runs after it (registered before it).
+    stack.callback(shutdown_profile_pool)
     # A38 low-severity 4: drop queued check-item drafting (non-daemon workers,
     # each run up to FLEX_TIMEOUT_S) so a deploy's SIGTERM does not wait on it.
     # Registered LAST so it runs FIRST (A38 fix round, m8): before the event
@@ -347,7 +344,7 @@ app = FastAPI(title="Sapling API", version="1.0.0", lifespan=_lifespan, **api_do
 # (extra_spans=False). No student content leaves the process on request spans.
 # Must run BEFORE instrument_fastapi: on FastAPI >= 0.138 the otel route
 # resolver raises AttributeError on any wrong-method request, turning every
-# 405 into a 500. See services/otel_fastapi_compat.py for the full analysis.
+# 405 into a 500. See services/observability/otel_fastapi_compat.py for the full analysis.
 otel_fastapi_compat.install_route_details_guard()
 
 logfire.instrument_fastapi(
@@ -497,9 +494,9 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     )
 
 
-# #115 (RLS step 2, db/scope.py): the user-scoped client's three refusals. All
-# three exist only once the `db_user_scope` flag is past `off`, and none of
-# them ever falls back to the service role:
+# #115 (RLS step 2, db/scope.py): the user-scoped client's three refusals.
+# Every request runs as the student, and none of them ever falls back to the
+# service role:
 # - a user-scoped write PostgREST refused (RLS WITH CHECK / no grant) reads
 #   as "not found", the same answer a row the policy hides already gives;
 # - the user-scoped credential could not be built, or PostgREST rejected it
@@ -547,6 +544,23 @@ async def llm_budget_exceeded_handler(request: Request, exc: LLMBudgetExceeded):
     return JSONResponse(status_code=exc.status_code, content=content, headers=headers)
 
 
+# #1087: an upload of bytes on the takedown blocklist (document_blob_blocks),
+# raised before anything is stored or extracted, by either upload route
+# (services/documents/intake.py). 451 Unavailable For Legal Reasons.
+class _CodedHTTPException(StarletteHTTPException):
+    """An HTTP answer with a typed `error.code` in its body (error_content)."""
+
+    def __init__(self, status_code: int, detail: str, code: str):
+        super().__init__(status_code=status_code, detail=detail)
+        self.code = code
+
+
+@app.exception_handler(OriginalBlocked)
+async def original_blocked_handler(request: Request, exc: OriginalBlocked):
+    return await http_exception_handler(
+        request, _CodedHTTPException(OriginalBlocked.STATUS, exc.detail, OriginalBlocked.CODE))
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     logging.getLogger("main").exception("Unhandled exception")
@@ -583,12 +597,12 @@ app.add_exception_handler(crisis_support.CrisisAnswered, crisis_support.answered
 # just in the nav. Which routers each flag gates — and the paths another
 # visible surface still needs — is services/feature_flags.py::NAV_FEATURE_API.
 #
-# #115 (RLS step 2): routers whose DB calls run as the service role even when
-# the `db_user_scope` flag puts every other request under the student's own
-# token (docs/security/rls-step2-plan.md §3.2, §4.3). `_SVC` marks the
-# request; `_ADMIN_SVC` also checks admin on every request, whatever the flag
-# (P1-05; tests/test_admin_routes_guarded.py holds every /api/admin route to
-# it). Every router mounted below without one of these is user-scoped.
+# #115 (RLS step 2): routers whose DB calls run as the service role, while
+# every other request runs under the student's own token
+# (docs/security/rls-step2-plan.md §3.2, §4.3). `_SVC` marks the request;
+# `_ADMIN_SVC` also checks admin on every request (P1-05;
+# tests/test_admin_routes_guarded.py holds every /api/admin route to it).
+# Every router mounted below without one of these is user-scoped.
 _SVC = [Depends(service_route)]
 _ADMIN_SVC = [Depends(admin_service_route)]
 app.include_router(graph.router,       prefix="/api/graph")
@@ -596,8 +610,8 @@ app.include_router(topic_checklist_router, prefix="/api/topic-checklist")
 # Before /api/learn: its `/artifacts/...` paths are this router's (the Tutor's artifacts pane, §13 A154).
 app.include_router(tutor_artifacts_router, prefix="/api/learn/artifacts")
 app.include_router(learn.router,       prefix="/api/learn")
-# Learning loop (the tutor; always on). Service role under db_user_scope
-# (#115): the loop's tables are service-only (bucket E,
+# Learning loop (the tutor; always on). Service role (#115): the loop's
+# tables are service-only (bucket E,
 # spec §13 A148) and every handler checks ownership in code (require_self /
 # the session's owner), which the cross-user matrix pins.
 # #866 Z37: hide_study 404s Study's paths of it (review queue, retention check).
@@ -607,7 +621,7 @@ app.include_router(
     dependencies=nav_feature_path_gate("/api/learn/loop") + _SVC,
 )
 # Tutor plans (docs/design/tutor-plans-backend.md; always on, like the loop).
-# Service role under db_user_scope (#115), as the loop router: plans and
+# Service role (#115), as the loop router: plans and
 # plan_sessions are service-only like the loop's tables, and every handler
 # checks ownership in code (require_self; a plan is read by its owner's id).
 app.include_router(learn_plans.router, prefix="/api/learn/plans", dependencies=_SVC)
@@ -630,18 +644,26 @@ app.include_router(extract.router,     prefix="/api/extract")
 # Auth: user-scoped except the endpoints routes/auth.py marks service itself
 # (the OAuth callback's user upserts, POST /test-login — every Playwright
 # journey signs in through it — /pending/* and /logout). GET /me, /local-seed
-# and /realtime-token run as the student under `enforce`.
+# (routes/auth_local_seed.py) and /realtime-token run as the student under `enforce`.
 app.include_router(auth.router,        prefix="/api/auth")
+# The developer's LOCAL sample data (404 on any other backend): user-scoped too.
+app.include_router(auth_local_seed_router, prefix="/api/auth")
 # sec2 M2: the BFF's single-use OAuth handoff exchange (server to server, no session).
 app.include_router(auth_handoff_router, prefix="/api/auth", dependencies=_SVC)
+# Admin passkeys (the admin step-up itself): outside /api/admin, each handler
+# checks the admin role; admin_passkeys / admin_passkey_challenges are service-only.
+app.include_router(auth_passkeys_router, prefix="/api/auth/passkeys", dependencies=_SVC)
 app.include_router(documents.router,   prefix="/api/documents")
+# #1087: a student's own uploaded original (documents.py is at its line cap).
+app.include_router(document_originals_router, prefix="/api/documents")
 app.include_router(flashcards.router,  prefix="/api/flashcards", dependencies=nav_feature_gate("/api/flashcards"))
 app.include_router(study_guide.router, prefix="/api/study-guide", dependencies=nav_feature_gate("/api/study-guide"))
 app.include_router(study_router,       prefix="/api/study", dependencies=nav_feature_gate("/api/study"))
 app.include_router(feedback.router,    prefix="/api")
 app.include_router(careers.router,     prefix="/api/careers", dependencies=_SVC)  # public; job_applications is service-only
+app.include_router(promo_card.router,  prefix="/api/card", dependencies=_SVC)  # /card launch QR; promo_* are service-only
 app.include_router(onboarding.router,  prefix="/api/onboarding")
-app.include_router(profile_router,     prefix="/api/profile")
+app.include_router(profile_router,     prefix="/api/profile", dependencies=nav_feature_path_gate("/api/profile"))
 # Mounted BEFORE admin_router so its specific /flags paths win over any
 # generic admin_router route that could otherwise shadow them.
 app.include_router(admin_flags_router, prefix="/api/admin/flags", dependencies=_ADMIN_SVC)
@@ -650,11 +672,10 @@ app.include_router(flags_router,       prefix="/api/flags")
 # Mounted before the generic admin router so its /accounts paths win.
 app.include_router(admin_accounts_router, prefix="/api/admin/accounts", dependencies=_ADMIN_SVC)
 app.include_router(admin_account_sync_router, prefix="/api/admin/accounts", dependencies=_ADMIN_SVC)
-# #116: the job queue's depth and dead letters (`jobs` is service-only).
-# Mounted before the generic admin router so /jobs is never shadowed.
-app.include_router(admin_jobs_router,  prefix="/api/admin/jobs", dependencies=_ADMIN_SVC)
+app.include_router(admin_passkeys_router, prefix="/api/admin/passkeys", dependencies=_ADMIN_SVC)
 # #119: per-user LLM budgets + the outage-drill state. Before admin_router.
 app.include_router(admin_llm_router,   prefix="/api/admin/llm", dependencies=_ADMIN_SVC)
+app.include_router(admin_promos_router, prefix="/api/admin/promos", dependencies=_ADMIN_SVC)  # promo_* are service-only
 # The Sapling Journal's admin (articles incl. drafts, upsert, delete). Before admin_router.
 app.include_router(admin_journal_router, prefix="/api/admin/journal", dependencies=_ADMIN_SVC)
 app.include_router(admin_router,       prefix="/api/admin", dependencies=_ADMIN_SVC)
@@ -679,6 +700,18 @@ app.include_router(internal_metrics_router, prefix="/api/internal", dependencies
 # Server-to-server account copy between staging and prod; own bearer token
 # (ACCOUNT_SYNC_INBOUND_TOKEN, unset -> 404), never auth_guard.
 app.include_router(internal_account_sync_router, prefix="/api/internal/account-sync", dependencies=_SVC)
+# Sapling MCP (Trov #163/#164, services/mcp/). /api/mcp: the session routes (Settings' connection card, the OAuth
+# authorization endpoint and the consent page's read/decision), user-scoped;
+# the mcp_* tables are service-only and services/mcp/store.py runs as service.
+app.include_router(mcp_router,         prefix="/api/mcp")
+# The public OAuth server Claude calls (discovery, registration, token): no
+# session; mcp_* are service-only.
+app.include_router(mcp_oauth_router, prefix="", dependencies=_SVC)
+# The MCP server itself: bearer MCP tokens only (never a session cookie), the
+# tools run as the student (services/mcp/gate.py stamps the db subject).
+app.router.routes.append(
+    Route("/mcp", endpoint=McpEndpoint(), methods=["GET", "POST", "DELETE"], include_in_schema=False)
+)
 
 
 @app.get("/api/health")

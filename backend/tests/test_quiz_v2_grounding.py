@@ -258,3 +258,35 @@ def test_the_grounded_share_is_the_number_worth_watching():
 
 def test_an_empty_plan_is_not_a_division_by_zero():
     assert Plan().grounded_share == 0.0
+
+
+# ── Trov #172/#175: whose material, and whether its keys count ──────────────
+
+
+def test_a_citation_says_whose_material_it_is():
+    """F7: the chip said "Your material" for a classmate's passage. The
+    citation now carries the first chunk's kind for the chip to read."""
+    citation = source_for([chunk(i, source_kind="course_material") for i in range(2)]).citation()
+    assert citation["source_kind"] == "course_material"
+    unknown = source_for([chunk(i) for i in range(2)]).citation()
+    assert "source_kind" not in unknown  # never an empty field
+
+
+def test_the_rerank_keeps_each_chunks_kind():
+    chunks = [chunk(0, on_topic=PARTIAL, source_kind="your_notes")]
+    (kept,) = apply_rerank(chunks, [{"on_topic": HIGH}])
+    assert kept.source_kind == "your_notes"
+
+
+def test_a_concepts_key_source_follows_what_it_is_written_from():
+    from services.quiz_v2 import wire
+
+    def material(*kinds):
+        return source_for([chunk(i, source_kind=k) for i, k in enumerate(kinds)])
+
+    assert wire._key_source(material("course_material", "course_material")) == "course_material"
+    assert wire._key_source(material("course_material", "your_notes")) == "not_course_material"
+    assert wire._key_source(material("course_material", None)) == "not_course_material"
+    assert wire._key_source(source_for([], has_catalog=True)) == "course_material"
+    assert source_for([], has_catalog=True).kind == CATALOG
+    assert wire._key_source(source_for([])) == "ungrounded"

@@ -13,9 +13,14 @@ built on ``zipfile`` ever inflates more than this check admitted.
 from __future__ import annotations
 
 import io
+import posixpath
 import re
 import zipfile
 import zlib
+from collections.abc import Iterator
+from contextlib import contextmanager
+from urllib.parse import unquote
+from xml.parsers import expat
 
 #: Default ceiling on the uncompressed total of one archive. A dense lecture
 #: deck with images expands to tens of MB; 200 MB is far past any real file.
@@ -104,10 +109,24 @@ _FOREIGN_XML = (b"\x00\x00\x00<", b"<\x00\x00\x00", b"\x00\x00\xfe\xff", b"\xff\
                 b"\x4c\x6f\xa7\x94")
 _UTF16_XML = re.compile(rb"^(?:\xff\xfe|\xfe\xff)|^(?:[ \t\r\n]\x00)*<\x00|^(?:\x00[ \t\r\n])*\x00<")
 #: Media parts (``word/media/``, ``ppt/media/``, ``xl/media/``) and SVG images
-#: are copied through untouched; no Office parser reads them as XML. An SVG
-#: from a design tool often carries `<!DOCTYPE svg ...>`, which would otherwise
-#: refuse a normal deck with a logo (code review of #980).
+#: are copied through untouched by the parsers when a relationship names them
+#: as media, and an SVG from a design tool often carries `<!DOCTYPE svg ...>`,
+#: which would otherwise refuse a normal deck with a logo (code review of
+#: #980). They are skipped ONLY then: a part any other relationship names
+#: (``officeDocument``, styles, footnotes, a slide …) is what the parser reads
+#: as XML wherever it lives, so it is counted (AUD-P5-07), and so is every
+#: ``.rels`` part, which is how the parsers find the rest.
 _MEDIA_PART = re.compile(r"(?:^|/)media/|\.svg$", re.IGNORECASE)
+#: Relationship types (the last segment of the Type URI) whose target a
+#: parser keeps as bytes: images and other media, embedded objects, fonts,
+#: thumbnails, hyperlinks.
+_MEDIA_RELATIONSHIPS = frozenset({
+    "image", "media", "video", "audio", "oleobject", "package", "font",
+    "thumbnail", "hdphoto", "hyperlink", "embeddedfont", "wdpimage",
+})
+#: Most bytes one ``.rels`` part may hold for this check to read it. A real
+#: one is a few KB; a slide-heavy deck's presentation.xml.rels tens of KB.
+_MAX_RELS_BYTES = 4 * 1024 * 1024
 #: A DTD: OOXML never has one, and its entities expand past any byte count.
 _DOCTYPE = re.compile(rb"<\x00?!\x00?D")
 
@@ -130,16 +149,105 @@ def check_office_xml(
         return
     with zf:
         _check(zf, max_uncompressed, MAX_ENTRIES)
+        parsed = _parts_named_for_parsing(zf)
         budget = _XmlBudget(max_markup, max_xml_bytes)
         for info in zf.infolist():
-            if info.is_dir() or _MEDIA_PART.search(info.filename):
+            if info.is_dir() or _skippable(info.filename, parsed):
                 continue
-            try:
+            with _reading(info):
                 with zf.open(info) as part:
                     budget.read_part(part)
-            except (zipfile.BadZipFile, EOFError, RuntimeError, NotImplementedError,
-                    zlib.error, OSError) as e:
-                raise ArchiveTooLarge(f"The file is damaged ({info.filename}).") from e
+
+
+def _skippable(name: str, parsed: set[str]) -> bool:
+    lower = name.lower()
+    return (bool(_MEDIA_PART.search(name)) and not lower.endswith(".rels")
+            and lower not in parsed)
+
+
+_DAMAGE = (zipfile.BadZipFile, EOFError, RuntimeError, NotImplementedError, zlib.error, OSError)
+
+
+@contextmanager
+def _reading(info: zipfile.ZipInfo) -> Iterator[None]:
+    """Turn a damaged member into :class:`ArchiveTooLarge`, naming it."""
+    try:
+        yield
+    except _DAMAGE as e:
+        raise ArchiveTooLarge(f"The file is damaged ({info.filename}).") from e
+
+
+def _parts_named_for_parsing(zf: zipfile.ZipFile) -> set[str]:
+    """Lower-cased names of every part a ``.rels`` part names with a
+    relationship that is not media (AUD-P5-07): the package's main document
+    (``_rels/.rels``) and everything a part's own relationships hand its
+    parser (styles, numbering, footnotes, comments, slides, sheets).
+
+    Each ``.rels`` part is read with expat after the same refusals as the
+    budget (a foreign encoding, a DTD), so a relationship cannot hide from
+    this read in a form the parser would still follow."""
+    parsed: set[str] = set()
+    for info in zf.infolist():
+        name = info.filename
+        if info.is_dir() or not name.lower().endswith(".rels"):
+            continue
+        if info.file_size > _MAX_RELS_BYTES:
+            raise ArchiveTooLarge(f"The file's relationships are too large ({name}).")
+        with _reading(info):
+            with zf.open(info) as part:
+                data = part.read(_MAX_RELS_BYTES + 1)
+        if len(data) > _MAX_RELS_BYTES:
+            raise ArchiveTooLarge(f"The file's relationships are too large ({name}).")
+        base = _rels_base(name)
+        for rel_type, target, mode in _relationships(name, data):
+            if mode.lower() == "external" or rel_type.rsplit("/", 1)[-1].lower() in _MEDIA_RELATIONSHIPS:
+                continue
+            parsed.add(_resolve(base, target).lower())
+    return parsed
+
+
+def _rels_base(rels_name: str) -> str:
+    """The folder a ``.rels`` part's relative targets resolve against:
+    ``word/_rels/document.xml.rels`` -> ``word``; ``_rels/.rels`` -> ``""``."""
+    folder = posixpath.dirname(rels_name)
+    if posixpath.basename(folder) == "_rels":
+        return posixpath.dirname(folder)
+    return folder
+
+
+def _resolve(base: str, target: str) -> str:
+    target = unquote(target.split("#", 1)[0])
+    path = target.lstrip("/") if target.startswith("/") else posixpath.join(base, target)
+    return posixpath.normpath(path).lstrip("/")
+
+
+def _relationships(name: str, data: bytes) -> list[tuple[str, str, str]]:
+    if not data.strip():
+        return []
+    _is_xml(data[:_XML_CHUNK])  # refuses UCS-4/EBCDIC, as for every part
+    if _DOCTYPE.search(data):
+        raise ArchiveTooLarge("The file declares a DTD, which Office files never do.")
+    found: list[tuple[str, str, str]] = []
+
+    def start(element: str, attrs: dict[str, str]) -> None:
+        if element.rpartition(" ")[2] == "Relationship":
+            found.append((attrs.get("Type", ""), attrs.get("Target", ""), attrs.get("TargetMode", "")))
+
+    def refuse(*_args):
+        raise ArchiveTooLarge("The file declares a DTD, which Office files never do.")
+
+    p = expat.ParserCreate(namespace_separator=" ")
+    p.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+    p.StartElementHandler = start
+    p.StartDoctypeDeclHandler = refuse
+    p.EntityDeclHandler = refuse
+    p.SkippedEntityHandler = refuse
+    p.ExternalEntityRefHandler = refuse
+    try:
+        p.Parse(data, True)
+    except expat.ExpatError as e:
+        raise ArchiveTooLarge(f"The file is damaged ({name}).") from e
+    return found
 
 
 class _XmlBudget:

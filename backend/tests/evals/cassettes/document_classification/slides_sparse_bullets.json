@@ -2,6 +2,6 @@
   "category": "slides",
   "confidence": 0.93,
   "is_syllabus": false,
-  "rationale": "Deck-style sparse bullet points across numbered slides on photosynthesis topics. Presentation slides are course-produced material, so they are shareable with enrolled students.",
+  "rationale": "Deck-style sparse bullet slides titled by topic (light reactions, Calvin cycle) with no first-person or personal annotations, consistent with instructor presentation slides. No schedule or grading policy present.",
   "shareability": "course_material"
 }

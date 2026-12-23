@@ -5,7 +5,7 @@ Attempt history and resume: the GET /attempts and GET /attempts/{id}
 handler bodies (#542 D2/D4, #760).
 
 Function bodies are verbatim from the route; names (leading
-underscores included) are unchanged, and routes/quiz.py re-exports them.
+underscores included) are unchanged.
 """
 import logging
 

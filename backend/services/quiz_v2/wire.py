@@ -28,6 +28,7 @@ from services.quiz_v2 import (
     errors,
     grounding,
     items as item_service,
+    mastery_lines,
     misconceptions as misconception_rules,
     passages,
     planner,
@@ -49,22 +50,14 @@ SESSIONS_PER_DAY = 20
 
 # ── THE LEARNING-SYSTEM SEAM (build manual §1b, override 3) ─────────────────
 #
-# #985 ships quiz v2 WITHOUT the learning system. The connection is added in
-# `feat/quiz-v2-learning-system`, stacked on this PR: flip this one constant
-# there and every real implementation below is reached again. Nothing else in
-# `services/quiz_v2/` knows the difference.
-#
-# It is stubbed as **a student with no learner state**, which is a path the
-# system already handles everywhere — a brand-new student is exactly that.
-# `read_states` answering `{}` makes `shown_mastery(None)` return
-# UNMEASURED_SHOWN, `_band_verdict` return None, and the planner build the
-# quiz it builds for someone it knows nothing about. So no pure module
-# changes, and no neutral values invented for the occasion.
-#
-# What is NOT stubbed: `get_graph`. That is the concept GRAPH — names, node
-# ids, the course's own structure — not learner state, and a quiz with no
-# concepts is no quiz.
-LEARNING_SYSTEM = False
+# #985 shipped quiz v2 with this False; #1015 turned it on. Nothing else in
+# `services/quiz_v2/` knows the difference, and tests still set it to False
+# to pin the "nothing written" path. Off, it reads as **a student with no
+# learner state** (a brand-new student): `read_states` answers `{}`, so
+# shown mastery is UNMEASURED_SHOWN and the planner builds the quiz it builds
+# for someone it knows nothing about. It never covers `get_graph`: that is
+# the concept GRAPH, not learner state, and a quiz with no concepts is none.
+LEARNING_SYSTEM = True
 
 
 def _read_states(user_id: str, node_ids):
@@ -93,15 +86,15 @@ def _commit_evidence(user_id: str, course_id: str | None):
 
         if not mapped.evidence:
             return None
+        # The shown numbers BEFORE the write: afterwards they are gone.
+        nodes = [e.node_id for e in mapped.evidence]
+        known = mastery_lines.before(_named_concepts, user_id, nodes)
         # A dict literal with exactly one key, and that key is `evidence`.
         # The shape is the point, not a style: `test_learning_evidence_apply`
         # scans every caller for it, so a payload that could carry topology
         # changes alongside a grade cannot reach the writer unnoticed.
-        return apply_graph_update(
-            user_id,
-            {"evidence": list(mapped.evidence)},
-            course_id,
-        )
+        changes = apply_graph_update(user_id, {"evidence": list(mapped.evidence)}, course_id)
+        return mastery_lines.after(_read_states, user_id, known, changes)
 
     return commit
 
@@ -605,9 +598,24 @@ def _ground(user_id: str, course_id):
             kind=source.kind, chunks=source.chunks, has_catalog=source.has_catalog,
             affordances=found.affordances or source.affordances,
             retrieval_failed=source.retrieval_failed,
+            key_source=_key_source(source),
         )
 
     return ground
+
+
+def _key_source(source: grounding.Source) -> str:
+    """Trov #175: what a concept's keys are written from. A `material` item
+    is written from its kept chunks, which must all be course material; a
+    `catalog` item from the course's own description (counts); a `general`
+    item from the model's own knowledge (practice)."""
+    from services import grounding as base
+
+    if source.kind == grounding.MATERIAL:
+        return base.provenance.key_source(c.source_kind for c in source.chunks)
+    if source.kind == grounding.CATALOG:
+        return base.provenance.KEY_COURSE_MATERIAL
+    return base.provenance.KEY_UNGROUNDED
 
 
 def _retrieve_sync(user_id: str, course_id, concept) -> grounding.Source:
@@ -647,6 +655,7 @@ def _retrieve_sync(user_id: str, course_id, concept) -> grounding.Source:
                 text=p.text,
                 doc_id=p.doc_id,
                 similarity=float(p.similarity or 0.0),
+                source_kind=p.source_kind,
             )
             # A catalog row can rank into the results (the base drops one
             # that repeats the catalog block); it is the course's
@@ -889,13 +898,19 @@ def _preferences(user_id: str, course_id) -> dict[str, float]:
     A format the student is WEAK at is nudged UP — the quiz's job is to move
     mastery, and practising what you are already good at moves none. The
     planner clamps this again and only REORDERS within the types the student
-    selected, so a nudge can never add a type they turned off.
-
-    {} in #985: the format profile is part of the learning-system connection
-    and arrives with it (`feat/quiz-v2-learning-system`). Until then the quiz
-    keeps the preset's own order, which is a quiz.
+    selected, so a nudge can never add a type they turned off. {} on any
+    failure: a quiz with the preset's own order is a quiz.
     """
-    return {}
+    from learning.format_profile import planner_preferences
+    from learning.format_profile_store import read_profile
+
+    if not LEARNING_SYSTEM:
+        return {}
+    try:
+        return planner_preferences(read_profile(user_id, course_id=course_id))
+    except Exception:  # noqa: BLE001 - the preset's order is a fine default
+        logger.warning("quiz_v2: format preferences unavailable", exc_info=True)
+        return {}
 
 
 def _draw(user_id: str, course_id):

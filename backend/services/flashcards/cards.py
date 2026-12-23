@@ -303,7 +303,13 @@ def library_doc_source_text(user_id: str, document_id: str) -> str | None:
         except EncryptionError:
             doc_notes = {}  # refused (moved/tampered): never the raw value
         except Exception:
-            doc_notes = notes_raw
+            # Opens neither as ciphertext nor as plaintext JSON: a value under
+            # another key or a corrupt row. Never the raw value (Trov ticket 183).
+            logger.warning(
+                "library_doc_source_text: concept_notes of document %s do not open",
+                doc.get("id"), exc_info=True,
+            )
+            doc_notes = {}
     else:
         doc_notes = notes_raw or {}
     parts = [doc_summary, str(doc_notes)]

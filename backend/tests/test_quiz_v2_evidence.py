@@ -201,6 +201,8 @@ def test_near_is_never_applied_to_a_type_that_has_no_near(type_key):
         ({"farm_guarded": True}, "farm_guarded"),
         ({"revealed": True}, "revealed"),
         ({"concept_node_id": None}, "no_concept"),
+        # Trov #175: a key not written from course material is practice.
+        ({"key_course_material": False}, "practice_only"),
     ],
 )
 def test_an_excluded_answer_records_nothing_and_says_why(kw, reason):

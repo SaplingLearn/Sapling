@@ -123,7 +123,7 @@ def plan(course: str | None, *, reverify: bool) -> tuple[int, list[tuple], Count
     planned: list[tuple] = []
     for course_id, entries in sorted(by_course.items()):
         names = course_concept_names(course_id)
-        passages = key_check_passages([row for row, _ in entries], names)
+        passages = key_check_passages([row for row, _ in entries], names, course_id=course_id)
         by_key: dict[str, list] = defaultdict(list)
         for row, item in entries:
             if item.format == _MC_REASON and not (item.options and item.correct_option):

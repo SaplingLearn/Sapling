@@ -36,7 +36,7 @@ import type { EnrolledCourse } from "@/lib/api";
 import { useFlag } from "@/context/FlagsContext";
 import { useFeedbackHold } from "@/lib/feedbackPacing";
 import { checkIsOpen, initialLoopState, reduceLoopEvent } from "@/lib/learn/machine";
-import { hasDeepLink, readDeepLink, useCourseLink, useMilestoneLink } from "./deepLink";
+import { hasDeepLink, readDeepLink, useCourseLink, useMilestoneLink, useNewPlanLink } from "./deepLink";
 import { tutorHomeHref, tutorSessionHref } from "@/lib/returnTarget";
 import styles from "./LoopLearn.module.css";
 import { GoalEditor, ScopeSummary } from "./LearningScope";
@@ -110,6 +110,7 @@ import { useLoopSessionFlow } from "@/lib/learn/useLoopSessionFlow";
 import { useLoopAnswers } from "@/lib/learn/useLoopAnswers";
 import { useLoopChecks } from "@/lib/learn/useLoopChecks";
 import { useLoopPrompting } from "@/lib/learn/useLoopPrompting";
+import { useToolArrival } from "@/lib/toolArrival";
 
 export function LoopLearn() {
   const { userId } = useUser();
@@ -129,6 +130,7 @@ export function LoopLearn() {
   const [deepLink] = useState(() => readDeepLink(searchParams));
   const core = useLoopCore(userId, dispatch, state.phase);
   const rootRef = useRef<HTMLDivElement>(null);
+  const arrival = useToolArrival("fade-in");
   // A deep link's start: a chat, a plan page or a session — the pages this
   // screen owns, so the session flow calls it rather than knowing them.
   const startFromLink = useRef<(start: LinkStart) => Promise<unknown> | void>(() => {});
@@ -295,6 +297,8 @@ export function LoopLearn() {
   // the calendar's Prepare: New plan with that exam picked
   useMilestoneLink(deepLink, courses, (c, target) => plans.showNewPlan(c, { target }));
   useCourseLink(deepLink, courses, showCourse);
+  // the Study hub's Ask Clov: New plan for a course, nothing picked
+  useNewPlanLink(deepLink, courses, (c) => plans.showNewPlan(c));
   useEffect(() => {
     startFromLink.current = (link) => (link.to === "chat" ? startChat(link.text)
       : link.to === "plan" ? plans.showNewPlan(courseId, link.pick) : startSession(link.topic));
@@ -661,6 +665,7 @@ export function LoopLearn() {
           edges={railGraph.edges}
           highlightId={mapNodeId ?? undefined}
           practicedNodeIds={state.practiced}
+          keepIds={sessionPlan?.plan.sessions?.find((s) => s.index === sessionPlan.session.index)?.concept_ids}
         />
       ) : undefined}
     />
@@ -752,7 +757,9 @@ export function LoopLearn() {
   };
 
   return (
-    <FullHeightScreen className={`${styles.screen} fade-in`}>
+    // `fade-in` on a first paint; handed off from the Study hub, the tutor
+    // carries on the arrival its skeleton began (lib/toolArrival.ts).
+    <FullHeightScreen className={`${styles.screen} ${arrival.className}`} style={arrival.style}>
       <DisclaimerModal />
       {crisisDialog}
       <div

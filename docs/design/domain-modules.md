@@ -73,7 +73,7 @@ These are the numbers in `code_size_baseline.json`, recorded with every wave-2 P
 
 This PR took `scripts/migration_drift_report.py::main` from 29 to 12 by moving its ALREADY EXISTS and DATA BLOCKERS sections into their own functions. Byte-exact characterization tests in `tests/test_migration_drift_report.py` pin the output.
 
-The next-highest functions, all between 20 and 25, are on the watch list. They pass today but have little room: `promotion/runner.py::run` (24), `services/gradescope_service.py::login_via_bu_sso`, `services/course_context_service.py::update_course_context`, `services/account_bundle.py::import_account` and `routes/quiz.py::_quiz_via_agent` (23 each), `routes/auth.py::google_callback` and `services/chat_stream.py::stream_agent_turn` (22 each), `services/email_service.py::send_email` and `routes/documents.py::upload_document` (21 each), and `routes/quiz.py::submit_quiz` (20).
+The next-highest functions, all between 20 and 25, are on the watch list. They pass today but have little room: `promotion/runner.py::run` (24), `services/gradescope_service.py::login_via_bu_sso`, `services/course_context_service.py::update_course_context`, `services/account_bundle.py::import_account` and `routes/quiz.py::_quiz_via_agent` (23 each), `routes/auth.py::google_callback` and `services/chat_stream.py::stream_agent_turn` (22 each), `services/mail/service.py::send_email` and `routes/documents.py::upload_document` (21 each), and `routes/quiz.py::submit_quiz` (20).
 
 ## Target layout
 
@@ -166,3 +166,17 @@ The learning system (#673) was ported onto the wave-3 layout before it landed (l
 ## Complexity ceiling 15 (2026-11-25, PR #866)
 
 PR #866 brought every function it added or changed to McCabe complexity 15 or less (39 functions refactored into same-module private helpers, behaviour unchanged) and then lowered `ruff.toml`'s `max-complexity` from 25 to 15. The 22 functions that were already over 15 on main are baselined in `code_size_baseline.json` at their current scores, with a `C901` per-file ignore for each of their 21 files; `--shrink` lowers or deletes them as they are split. A new function over 15 fails `tests/test_code_size_ratchet.py`.
+
+## Shared-infrastructure packages (2026-12-15)
+
+Not every flat module belongs to a domain. Three groups of cross-cutting modules moved out of the flat `services/` root into packages of their own, with each module's prefix dropped:
+
+| Package | Modules (old flat name → new module) |
+| --- | --- |
+| `services/crisis/` | `crisis_detection` → `detection`, `crisis_support` → `support`, `crisis_support_copy` → `support_copy` |
+| `services/mail/` | `email_service` → `service`, `email_templates` → `templates`, `email_variables` → `variables`, `email_shape` → `shape` |
+| `services/observability/` | `access_log`, `log_privacy`, `logfire_scrubber`, `ai_trace_privacy`, `ops_logging`, `otel_fastapi_compat`, `posthog_client` (names unchanged) |
+
+`mail`, not `email`, so the package never reads like the stdlib one. These are infrastructure, not domains: they are not in the `domains` contract, their `__init__` re-exports nothing, and callers import the module they need (`from services.crisis import support as crisis_support`). Like the loop split, there are no shims: every import, test patch target, logger name in a test, doc path and `evals.yml` path filter moved in the same PR. Migrations, ADRs and dated audits keep the old paths (they are records).
+
+Left flat on purpose for now: the `account_*` modules (open PRs edit `account_wipe`, `account_purge` and `account_bundle`), `auth_guard`, `request_limits` and `analytics_consent` (high fan-in; a route under active work imports them), and the budget modules (`services.ai_budget` has its own contract).

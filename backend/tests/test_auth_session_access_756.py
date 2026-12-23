@@ -402,7 +402,9 @@ def test_admin_allowlist_revoke_and_grant_drop_the_cached_state(monkeypatch):
     admin_module.revoke_allowlist(AllowlistEmailBody(email="bob@bu.edu"), MagicMock())
     assert "user_bob" not in auth_guard._account_state_cache
 
-    admin_module._grant_linked_accounts(
+    from services.admin.allowlist import _grant_linked_accounts
+
+    _grant_linked_accounts(
         [{"id": "w2", "joined_user_id": "user_carol"}], "2026-11-05T00:00:00+00:00",
     )
     assert "user_carol" not in auth_guard._account_state_cache

@@ -3,16 +3,22 @@
 // group a grid of tiles across the column's width under its name, its bar and
 // its count; each tile a pick, every selected one droppable (a prerequisite the
 // plan added too). The step's head holds the search that adds a concept by name
-// and Select all, which reads Clear all once every concept is in.
+// and Select all, which reads Clear all once every concept is in. Past the
+// concept cap (lib/conceptCap.ts) the grid shows the first concepts in the
+// Study roadmap's order, plus every picked or needed one and any the student
+// clicked here (so a tile never vanishes under the pointer when unpicked),
+// and says how many more there are under the grid.
 import React, { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Icon } from "@/components/Icon";
 import { Skeleton } from "@/components/Skeleton";
 import { Button, SearchField } from "@/components/ui";
 import type { RoadmapColumn } from "@/components/study/hubModel";
+import { ConceptCapNote } from "@/components/concepts/ConceptCapNote";
+import { useConceptCap } from "@/lib/conceptCap";
 import { useMotionPresets } from "@/lib/motion";
 import { PlanField } from "./bits";
-import { pickColumns, type PickConcept } from "./model";
+import { pickColumns, pickOrder, type PickConcept } from "./model";
 import { SectionAction } from "../../tutor/SectionAction";
 import { PickTile } from "./PickTile";
 
@@ -69,29 +75,41 @@ function GroupsSkeleton() {
   );
 }
 
-export function ConceptField({ concepts, courseId, code, picked, needed, loading, unlinked = null, onToggle, onSelectAll, onClearAll }: {
+export function ConceptField({ concepts, courseId, code, picked, needed, max, loading, unlinked = null, capped = null, over = null, onToggle, onSelectAll, onClearAll }: {
   concepts: PickConcept[];
   courseId: string;
   code: string;
   picked: readonly string[];
   /** The prerequisites the plan adds ("Needed first"), less any the student dropped. */
   needed: readonly string[];
+  /** The most concepts a plan picks (`pickMax`): the step always says it. */
+  max: number;
   /** The course's categories are still being read. */
   loading: boolean;
   /** Said over the tiles when the target's syllabus links no concept (`unlinkedNote`): nothing is picked for it. */
   unlinked?: string | null;
+  /** Said over the tiles when the target covers more than a plan holds (`capNote`): fewer were picked. */
+  capped?: string | null;
+  /** Said over the tiles while more are picked than a plan holds (`overNote`): the plan cannot be made. */
+  over?: string | null;
   onToggle: (id: string) => void;
   onSelectAll: () => void;
   onClearAll: () => void;
 }) {
-  const columns = useMemo(() => pickColumns(concepts, courseId), [concepts, courseId]);
   const [query, setQuery] = useState("");
+  // Clicked here: kept on the grid once unpicked, until the step remounts.
+  const [touched, setTouched] = useState<readonly string[]>([]);
+  const ranked = useMemo(() => pickOrder(concepts), [concepts]);
+  const cap = useConceptCap(ranked, (c) => c.id, { keep: [...picked, ...needed, ...touched] });
+  const visible = useMemo(() => (cap.hidden > 0 ? new Set(cap.shown.map((c) => c.id)) : null), [cap.hidden, cap.shown]);
+  const columns = useMemo(() => pickColumns(concepts, courseId, visible), [concepts, courseId, visible]);
+  const toggle = (id: string) => { setTouched((t) => (t.includes(id) ? t : [...t, id])); onToggle(id); };
   const neededSet = new Set(needed);
   const selected = new Set([...picked, ...needed]);
   const allIn = concepts.length > 0 && concepts.every((c) => selected.has(c.id));
   const q = query.trim().toLowerCase();
   const matches = q ? concepts.filter((c) => !selected.has(c.id) && c.name.toLowerCase().includes(q)).slice(0, MATCHES_SHOWN) : [];
-  const add = (id: string) => { onToggle(id); setQuery(""); };
+  const add = (id: string) => { toggle(id); setQuery(""); };
   const status = !q ? "" : matches.length ? `${matches.length} to add` : `Nothing to add called “${query.trim()}”`;
   const actions = (
     <>
@@ -104,8 +122,11 @@ export function ConceptField({ concepts, courseId, code, picked, needed, loading
     </>
   );
   return (
-    <PlanField step={2} label="Concepts" hint="What they build on is added for you" hintTestId="new-plan-concepts-caption" actions={actions}>
+    <PlanField step={2} label="Concepts" hint={`Up to ${max} · what they build on is added for you`} hintTestId="new-plan-concepts-caption" actions={actions}>
       {unlinked && <p role="status" data-testid="new-plan-unlinked" className="m-0 text-sm text-text-muted">{unlinked}</p>}
+      {over
+        ? <p role="status" data-testid="new-plan-concepts-over" className="m-0 text-sm font-semibold text-err">{over}</p>
+        : capped && <p role="status" data-testid="new-plan-capped" className="m-0 text-sm text-text-muted">{capped}</p>}
       <Matches query={q} matches={matches} code={code} onPick={add} />
       {loading ? <GroupsSkeleton /> : (
         <div role="group" aria-label="Concepts" className="flex flex-col gap-5">
@@ -115,13 +136,14 @@ export function ConceptField({ concepts, courseId, code, picked, needed, loading
               <div className={TILES}>
                 {col.shown.map(({ t }) => {
                   const c = t as PickConcept;
-                  return <PickTile key={c.id} concept={c} selected={selected.has(c.id)} needed={neededSet.has(c.id)} onToggle={() => onToggle(c.id)} />;
+                  return <PickTile key={c.id} concept={c} selected={selected.has(c.id)} needed={neededSet.has(c.id)} onToggle={() => toggle(c.id)} />;
                 })}
               </div>
             </div>
           ))}
         </div>
       )}
+      {!loading && <ConceptCapNote {...cap.note} testId="new-plan-cap" />}
       {!loading && concepts.length === 0 && (
         <p className="m-0 text-sm text-text-muted">This course&apos;s concepts will appear here once its material is in.</p>
       )}

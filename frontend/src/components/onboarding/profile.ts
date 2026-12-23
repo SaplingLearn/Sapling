@@ -5,9 +5,11 @@
 import { calendarAuthUrl, submitOnboardingProfile } from "@/lib/api";
 import { errorCodeOf, humanizeError, statusOf } from "@/lib/errorMessage";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal/versions";
+import { crisisSupportIn } from "@/lib/crisisSupport";
 import type { ConnChoices } from "./flow";
 import type { Draft } from "./draft";
 import { chosenPrograms } from "./studies";
+import { cleanSchoolName, splitCourses } from "./customCourses";
 
 /** The save gives up after this long and says so, instead of a hung outro. */
 export const SAVE_TIMEOUT_MS = 15_000;
@@ -16,6 +18,18 @@ const NAME_MAX = 80;
 /** A name field as the save sends it: spaces collapsed, at most 80 characters. */
 export function cleanName(typed: string): string {
   return typed.trim().replace(/\s+/g, " ").slice(0, NAME_MAX).trim();
+}
+
+/**
+ * docs/safety/crisis-support.md: the save's crisis screen fired on a course the
+ * student typed. It answered 200 with `ok: false` and the card, and saved
+ * nothing; `response` is that answer (useCrisisSupport's `intercept` reads it).
+ */
+export class CrisisSaveError extends Error {
+  constructor(readonly response: unknown) {
+    super("The profile save showed the crisis-support card instead.");
+    this.name = "CrisisSaveError";
+  }
 }
 
 export class SaveTimeoutError extends Error {
@@ -41,8 +55,10 @@ export async function saveProfile({ userId, draft, under18 }: {
       ctrl.abort();
     }, SAVE_TIMEOUT_MS);
   });
+  // Catalog ids and typed courses travel apart; "later" sends neither.
+  const { courseIds, custom } = splitCourses(draft.coursesLater ? [] : draft.courses);
   try {
-    await Promise.race([
+    const result = await Promise.race([
       submitOnboardingProfile(
         {
           user_id: userId,
@@ -52,7 +68,10 @@ export async function saveProfile({ userId, draft, under18 }: {
           // A field each in the draft; the empty ones are not sent.
           majors: chosenPrograms(draft.majors),
           minors: chosenPrograms(draft.minors),
-          course_ids: draft.coursesLater ? [] : draft.courses.map(c => c.id),
+          course_ids: courseIds,
+          custom_courses: custom,
+          // Only a student not at Boston University names their school.
+          school_name: draft.school === "other" ? cleanSchoolName(draft.schoolName) : null,
           under_18: under18,
           accepted_terms_version: TERMS_VERSION,
           accepted_privacy_version: PRIVACY_VERSION,
@@ -61,6 +80,8 @@ export async function saveProfile({ userId, draft, under18 }: {
       ),
       timeout,
     ]);
+    // Nothing was saved: never a finished onboarding.
+    if (result && result.ok === false && crisisSupportIn(result)) throw new CrisisSaveError(result);
   } finally {
     clearTimeout(timer);
   }
@@ -71,13 +92,17 @@ export type SaveFailure =
   | { kind: "already" }
   /** 403 not_approved: the account isn't (or is no longer) let in. */
   | { kind: "not_approved" }
-  /** 422 no_known_courses: none of the picked courses exist any more. */
+  /** 422 no_known_courses: none of the picked catalog courses exist any more
+   * (and none were typed). */
   | { kind: "courses" }
   /** 422 legal_outdated: the Terms or Privacy Policy changed since the page loaded. */
   | { kind: "legal" }
+  /** 200 ok:false: the crisis screen fired on a typed course; show its card. */
+  | { kind: "crisis"; response: unknown }
   | { kind: "error"; message: string };
 
 export function classifySaveError(err: unknown): SaveFailure {
+  if (err instanceof CrisisSaveError) return { kind: "crisis", response: err.response };
   const status = statusOf(err);
   const code = errorCodeOf(err);
   if (status === 409) return { kind: "already" };

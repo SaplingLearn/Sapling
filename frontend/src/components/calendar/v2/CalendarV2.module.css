@@ -691,6 +691,46 @@
   font-weight: 700;
 }
 
+/* ── the Agenda fills the screen and scrolls itself ──────────────────────
+   Beside the rail (wider than 900px) the Agenda is pinned to the height
+   <main> gives the screen (screens/Calendar pins itself to <main> while
+   data-fill is set): its list scrolls under the TopBar while the rail
+   stays put, so a long term never scrolls the page itself. Stacked on a
+   narrow screen it flows and the page scrolls, as before. The month,
+   week and semester views are unchanged. */
+@media (min-width: 901px) {
+  .page[data-fill] {
+    flex: 1;
+    min-height: 0;
+    padding-bottom: var(--sp-12);
+  }
+
+  .page[data-fill] > .viewEnter,
+  .page[data-fill] .agendaLayout {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .page[data-fill] .agendaLayout {
+    align-items: stretch;
+  }
+
+  .page[data-fill] .agenda,
+  .page[data-fill] .rail {
+    overflow-y: auto;
+  }
+
+  /* room between the rows and the list's scrollbar */
+  .page[data-fill] .agenda {
+    padding-right: var(--sp-4);
+  }
+
+  /* each section keeps its height; the list scrolls rather than squeezing them */
+  .page[data-fill] .agenda > * {
+    flex-shrink: 0;
+  }
+}
+
 /* ── phone ────────────────────────────────────────────────────────────── */
 
 .weekStrip {

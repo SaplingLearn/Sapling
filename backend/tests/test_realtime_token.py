@@ -13,10 +13,9 @@ patched and the signing key is a test JWK. What is pinned:
   guard's account-state read) carries no such code,
   ``Cache-Control: private, no-store``;
 * no flag: the endpoint and Social.tsx stopped reading ``realtime_rls`` (the
-  anon Realtime path is gone and room_messages has RLS on everywhere), so an
-  env override left behind on a deploy cannot switch the endpoint off. The
-  flag itself stays registered and client-visible for one release, for
-  frontend bundles older than this change;
+  anon Realtime path is gone and room_messages has RLS on everywhere), and
+  the flag is deleted, so an env override left behind on a deploy cannot
+  switch the endpoint off;
 * mint() for the backend's own token is unchanged by the refactor.
 """
 from __future__ import annotations
@@ -33,7 +32,6 @@ from fastapi.testclient import TestClient
 
 from db import user_jwt
 from main import app
-from services import feature_flags as ff
 
 client = TestClient(app)
 
@@ -220,36 +218,3 @@ def test_a_transient_503_is_not_the_unconfigured_reason(monkeypatch):
     assert _detail_code(r) != "realtime_unconfigured"
     assert "realtime_unconfigured" not in r.text
     mint.assert_not_called()
-
-
-# ── The flag kept for old bundles ───────────────────────────────────────────
-
-
-def test_realtime_rls_stays_registered_for_old_bundles():
-    # Kept one release so a browser on the previous bundle, which reads it
-    # from GET /api/flags and takes the (now dead) anon path unless it is
-    # "on", keeps live chat until it reloads. Deleted, with its stored rows,
-    # in the follow-up.
-    fd = ff.REGISTRY["realtime_rls"]
-    assert fd.client_visible
-    assert fd.variants == ("off", "on")
-
-
-def test_nothing_in_this_release_reads_realtime_rls():
-    # Only the registry may name the key as a value; a comment may mention it.
-    import re
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[2]
-    reads = re.compile(r"""["']realtime_rls["']|\.realtime_rls\b""")
-    offenders = []
-    sources = [p for p in (root / "backend").rglob("*.py")
-               if not ({"venv", ".venv", "tests", "site-packages"} & set(p.parts))]
-    sources += [p for ext in ("ts", "tsx") for p in (root / "frontend" / "src").rglob(f"*.{ext}")
-                if not re.search(r"\.test\.tsx?$", p.name)]
-    for path in sources:
-        if path.name == "feature_flags.py":
-            continue
-        if reads.search(path.read_text(encoding="utf-8", errors="replace")):
-            offenders.append(str(path.relative_to(root)))
-    assert not offenders, f"new code must not read the old-bundle-only flag: {offenders}"

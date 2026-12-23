@@ -361,10 +361,11 @@ class TestQuestionHash:
         assert question_hash("What is a base case?") != question_hash("What is a recursive case?")
 
     def test_version_tag_is_part_of_identity_and_item_id_is_course_keyed(self, monkeypatch):
-        from learning import checks
+        from learning import check_models, checks
 
         before = checks.question_hash("x")
-        monkeypatch.setattr(checks, "CHECK_HASH_VERSION", "v999")
+        # question_hash reads the version where it is defined (check_models).
+        monkeypatch.setattr(check_models, "CHECK_HASH_VERSION", "v999")
         assert checks.question_hash("x") != before
         assert checks.item_id("c1", "k1", "h") == checks.item_id("c1", "k1", "h")
         assert checks.item_id("c1", "k1", "h") != checks.item_id("c1", "k2", "h")
@@ -373,7 +374,7 @@ class TestQuestionHash:
     def test_not_the_quiz_identity(self):
         """A deliberate copy of quiz_identity's normalization, versioned apart."""
         from learning.checks import normalize, question_hash
-        from services import quiz_identity
+        from services.quiz import identity as quiz_identity
 
         assert normalize("  A\tB  ") == quiz_identity.normalize_text("  A\tB  ") == "a b"
         assert question_hash("What is x?") != quiz_identity.question_hash("What is x?", [])
@@ -1554,7 +1555,7 @@ class TestRepairAndOptions:
         linear here: each removal joins the text around the gap, a whole-text
         copy per marker that is quadratic but cheap, and is not the re-read
         this test is about."""
-        from learning import checks
+        from learning import check_repair, checks
         from learning.checks import repair_draft
 
         def repair(text):
@@ -1574,7 +1575,7 @@ class TestRepairAndOptions:
 
         assert_linear(markers, repair, 8_000, counts=("steps",))
         text = markers(8_000)
-        monkeypatch.setattr(checks, "_CHUNK_MARKER", CountedMarker())
+        monkeypatch.setattr(check_repair, "_CHUNK_MARKER", CountedMarker())
         fixed, repairs = repair(text)
         assert sum(read) <= len(text), sum(read)
         assert "[chunk" not in fixed.reference_answer
@@ -2538,6 +2539,8 @@ def _doc(**over):
         "shareability": "course_material",
         "shareability_confidence": 0.9,
         "extracted_text": encrypt_if_present("plain body"),
+        # documents.source, named by SOURCE_DOCUMENT_COLUMNS (NOT NULL DEFAULT 'app').
+        "source": "app",
         **over,
     }
 
@@ -3134,6 +3137,7 @@ class TestItemSources:
             # fresh screen of the extracted text); a clean text passes
             dv.assert_called_once_with(
                 "u1", shareability="course_material", confidence=0.9, screen=ANY,
+                private_course=False, source="app",
             )
             assert not dv.call_args.kwargs["screen"].blocked
             assert svc.document_is_item_source(_doc(shareability="completed_work")) is False
@@ -4956,7 +4960,6 @@ class TestMcTopUp:
 
 
 # ── the upload's index-then-draft chain (PKG-04) ───────────────────────────
-# Which route runs it, and when, is tests/test_document_upload_jobs.py's.
 
 
 @pytest.mark.parametrize("mode", ["function", "real"])
@@ -5223,7 +5226,7 @@ class TestBackfill:
         monkeypatch.setattr(backfill, "table", factory)
         monkeypatch.setattr(backfill, "model_mode", lambda: "real")
         monkeypatch.setattr(backfill, "course_offering_ids", lambda c: ["off-1"])
-        monkeypatch.setattr(backfill, "source_chunks", lambda d: list(chunks))
+        monkeypatch.setattr(backfill, "source_chunks", lambda d, course=None: list(chunks))
         monkeypatch.setattr(backfill, "coverage", lambda c: (1, 1))
         return mocks
 

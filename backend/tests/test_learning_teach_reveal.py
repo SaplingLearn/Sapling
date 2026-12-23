@@ -18,13 +18,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from learning import params
-from learning.checks import CheckItem, RubricItem, WrongReason
-from learning.ladder import Rung
-from services.chat_stream import SaplingEvent
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import client
-from tests.split_patches import patch_loop
 import learning.loop_state_store
 import services.loop.posed
 import services.loop.posttest_poses
@@ -32,10 +25,19 @@ import services.loop.reveals
 import services.loop.runner
 import services.loop.turn
 import services.tutor_sessions
+from learning import params
+from learning.checks import CheckItem, RubricItem, WrongReason
+from learning.ladder import Rung
+from services.chat_stream import SaplingEvent
+from tests import test_learn_loop_routes as _routes
+from tests import tutor_pending_fake
+from tests.split_patches import patch_loop
+from tests.test_learn_loop_routes import client
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
-from services.loop.posed import posed_items as _REAL_POSED_ITEMS  # noqa: E402
 from services.loop import posed as loop_posed  # noqa: E402  (spec §13 A149: the scan set's home)
+from services.loop.posed import posed_items as _REAL_POSED_ITEMS  # noqa: E402
+
 POSED = datetime(2026, 9, 29, 12, 0, tzinfo=timezone.utc)
 
 
@@ -453,7 +455,7 @@ def test_the_openers_reveals_are_durable_before_the_session_row_exists(gate_on, 
     assert r.status_code == 200
     sid = r.json()["session_id"]
     seams.record_reveals.assert_called_once_with("u1", ["qh-base"], session_id=sid, source="teach")
-    services.tutor_sessions.PENDING_SESSIONS.pop(sid, None)
+    tutor_pending_fake.PENDING_SESSIONS.pop(sid, None)
     assert not hasattr(learn_loop, "_PENDING_REVEALS")  # no in-memory pending map at all
     assert not hasattr(learn_loop, "_consume_loop_pending")
 
@@ -464,10 +466,10 @@ def test_an_opener_whose_reveals_cannot_be_recorded_is_not_served(gate_on, seams
 
     seams.open_posed.return_value = ([(BASE, POSED)], None)
     seams.record_reveals.side_effect = RuntimeError("down")
-    before = set(services.tutor_sessions.PENDING_SESSIONS)
+    before = set(tutor_pending_fake.PENDING_SESSIONS)
     r = _open()
     assert r.status_code >= 500
-    assert set(services.tutor_sessions.PENDING_SESSIONS) == before
+    assert set(tutor_pending_fake.PENDING_SESSIONS) == before
 
 
 def _store_tables(reveal_rows):

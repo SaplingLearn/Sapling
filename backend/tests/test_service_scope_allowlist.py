@@ -1,8 +1,8 @@
-"""Every service-role opt-out under the `db_user_scope` flag, with its reason (#115).
+"""Every service-role opt-out, with its reason (#115).
 
-docs/security/rls-step2-plan.md §4.4: once the flag is past ``off`` a request's
-PostgREST calls run as the student, and each place that deliberately keeps the
-service role (``@runs_as_service``, ``with service_scope()``, a
+docs/security/rls-step2-plan.md §4.4: a request's PostgREST calls run as the
+student (db/scope.py; the only mode since Trov #199), and each place that
+deliberately keeps the service role (``@runs_as_service``, ``with service_scope()``, a
 ``service_route`` / ``admin_service_route`` dependency on an endpoint or a
 router mount, or a direct ``service_route(request)`` call that marks one
 request conditionally) bypasses RLS. ``learning/`` (the loop's stores) is
@@ -35,14 +35,21 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("main.py", "/api/admin/documents admin_documents_router", "admin_service_route"):
         "stuck-index listing + forced re-index (index_* lease, shared chunks)",
     ("main.py", "/api/admin/email admin_email_router", "admin_service_route"): "email_* tables are service-only",
-    ("main.py", "/api/admin/jobs admin_jobs_router", "admin_service_route"):
-        "#116 queue depth + dead letters (jobs is service-only)",
+    ("main.py", "/api/admin/passkeys admin_passkeys_router", "admin_service_route"):
+        "Admin → Passkeys: every admin's passkeys (admin_passkeys is service-only)",
+    ("main.py", "/api/auth/passkeys auth_passkeys_router", "service_route"):
+        "the admin passkey step-up itself: each handler checks the admin role; admin_passkeys / "
+        "admin_passkey_challenges are service-only",
     ("main.py", "/api/admin/llm admin_llm_router", "admin_service_route"):
         "#119 ai_tiers / user_ai_plans / llm_usage are service-only",
+    ("main.py", "/api/admin/promos admin_promos_router", "admin_service_route"):
+        "Admin → Promos: promo_cards / promo_card_claims are service-only",
     ("main.py", "/api/admin/flags admin_flags_router", "admin_service_route"): "feature_flags is service-only",
     ("main.py", "/api/auth auth_handoff_router", "service_route"):
         "sec2 M2 handoff exchange: before a session exists; auth_handoff_consumptions is service-only",
     ("main.py", "/api/careers careers.router", "service_route"): "public; job_applications is service-only",
+    ("main.py", "/api/card promo_card.router", "service_route"):
+        "/card launch QR: public preview + claim; promo_cards / promo_card_claims are service-only",
     ("main.py", "/api/email email_router", "service_route"): "public unsubscribe; email_suppressions is service-only",
     ("main.py", "/api/internal internal_metrics_router", "service_route"):
         "server-to-server bearer; canopy_metrics() is service_role-only",
@@ -64,6 +71,39 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "checks ownership in code (require_self; a plan is read by its owner's id)",
     ("main.py", "/api/admin/check-items admin_check_items_router", "admin_service_route"):
         "learning-loop check-item review queue (A113): check_items/reports are service-only",
+    ("main.py", " mcp_oauth_router", "service_route"):
+        "Sapling MCP public OAuth server (discovery, DCR, token): no session; mcp_* are service-only",
+    ("services/mcp/writes.py", "save_note", "service_scope"):
+        "Sapling MCP write tools: the provenance stamp (source/origin='mcp', the connection, review_state) is server-decided and a student's token cannot write it (trg_*_mcp_provenance); every check (scope, course picker, enrollment, ownership) ran as the student first and the write is filtered to the student's own rows",
+    ("services/mcp/writes.py", "update_note", "service_scope"):
+        "Sapling MCP write tools: the provenance stamp (source/origin='mcp', the connection, review_state) is server-decided and a student's token cannot write it (trg_*_mcp_provenance); every check (scope, course picker, enrollment, ownership) ran as the student first and the write is filtered to the student's own rows",
+    ("services/mcp/writes.py", "add_deadline", "service_scope"):
+        "Sapling MCP write tools: the provenance stamp (source/origin='mcp', the connection, review_state) is server-decided and a student's token cannot write it (trg_*_mcp_provenance); every check (scope, course picker, enrollment, ownership) ran as the student first and the write is filtered to the student's own rows",
+    ("services/mcp/writes.py", "update_deadline", "service_scope"):
+        "Sapling MCP write tools: the provenance stamp (source/origin='mcp', the connection, review_state) is server-decided and a student's token cannot write it (trg_*_mcp_provenance); every check (scope, course picker, enrollment, ownership) ran as the student first and the write is filtered to the student's own rows",
+    ("services/mcp/bugs.py", "report_bug", "service_scope"):
+        "Sapling MCP report_bug: source='mcp' and the connection on issue_reports are server-decided (trg_issue_reports_mcp_provenance); the row is the token's student's, after the bugs switch and the abuse limit",
+    ("services/mcp/store.py", "claim_request", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "decide_request", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "delete_expired_requests", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "delete_expired_tokens", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_client", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_code", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_request", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "get_token", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "insert_client", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "insert_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "insert_request", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "insert_tokens", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "live_connections", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "redeem_code", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "revoke_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "revoke_connection_tokens", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "revoke_token", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "set_request_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "touch_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
+    ("services/mcp/store.py", "update_connection", "runs_as_service"): "the four mcp_* tables are service-only (Sapling MCP OAuth clients, grants, hashed tokens, auth codes); callers check the session subject or the verified token first",
     # ── Endpoints ──
     ("routes/learn.py", "delegate", "service_route"):  # _loop_delegate's closure
         "spec §13 A148: a /api/learn request the loop gate hands to a loop handler runs as the "
@@ -125,6 +165,11 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("learning/evidence_transaction.py", "void_pending", "runs_as_service"): "the evidence transaction RPCs are service_role-only (A148)",
     ("learning/evidence_transaction.py", "commit_void_transaction", "runs_as_service"): "the evidence transaction RPCs are service_role-only (A148)",
     ("learning/learner_state.py", "read_states", "runs_as_service"): "learner_state is service-only (A148)",
+    ("learning/review.py", "_scheduled_concept_count", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
+    ("learning/review.py", "item_for_check", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
+    ("learning/review.py", "_due_concepts", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
+    ("learning/review.py", "_next_due_for_concept", "runs_as_service"): "learner_state is service-only (A148); Flashcards' rating and the quiz's results block reach learning/review.py as the student",
+    ("learning/review.py", "item", "runs_as_service"): "check_items is a service-only course asset (A148); the quiz's results block (quiz_learning._servable_due_count) builds Study's due queue as the student",
     ("learning/prequestion_store.py", "store_answer", "runs_as_service"): "learning_prequestions is service-only (A148)",
     ("learning/prequestion_store.py", "stored_answer", "runs_as_service"): "learning_prequestions is service-only (A148)",
     ("learning/prequestion_store.py", "releases", "runs_as_service"): "learning_prequestions is service-only (A148)",
@@ -197,8 +242,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "sessions.close_json/close_phase are server-only; filter: id + user_id + close_json null",
     ("learning/learner_brief.py", "store_brief", "service_scope"):
         "sessions.loop_brief is server-only; filter: id + user_id",
-    ("services/tutor/pending.py", "_consume_pending", "service_scope"):
-        "materialises the caller's pending session (owner checked) with its server-only loop_state; ON CONFLICT DO NOTHING",
     ("services/tutor/messages.py", "save_message_sync", "service_scope"):
         "messages.activity_json is server-only; only a loop turn's reply carries it, on a session its handler checked",
     ("services/plans/store.py", "set_session_started", "service_scope"):
@@ -210,6 +253,28 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     # ── Services ──
     ("services/academics.py", "resolve_offering", "service_scope"): "on-demand course_offerings insert (catalog)",
     ("services/academics.py", "school_peer_user_ids", "runs_as_service"): "reads other students' enrollments",
+    ("services/graph_service.py", "_catalog_course_ids", "service_scope"):
+        "reads past RLS which course ids are typed courses, to leave them OUT of a graph others see",
+    ("services/chunk_visibility.py", "withdraw_moved_document_chunks", "runs_as_service"):
+        "a course move rewrites shared course_chunks + both ledgers, like a deletion's withdrawal",
+    ("services/documents/library.py", "_write_move", "runs_as_service"):
+        "a course move writes the drafting mark and index_* (backend columns) with the student's validated filing",
+    ("services/custom_courses.py", "_write_owned", "service_scope"):
+        "a typed course's code/name/credits: courses is SELECT-only for a student's token; owner-scoped",
+    ("services/custom_courses.py", "update_owned_course", "service_scope"):
+        "reads the course past RLS to answer 404 for anything but the caller's own typed course",
+    ("services/custom_courses.py", "fill_code_from_syllabus", "service_scope"):
+        "a syllabus fills the empty code of the uploader's own typed course (courses is SELECT-only for a student)",
+    ("services/custom_courses.py", "owned_course_ids_of", "service_scope"):
+        "the student's own typed courses, for the opt-out's item retirement (runs as a background task)",
+    ("services/custom_courses.py", "offering_courses", "service_scope"):
+        "reads past RLS which offerings are of typed courses and whose (A172 source rule, never returned)",
+    ("services/custom_courses.py", "owned_course_ids", "service_scope"):
+        "reads past RLS which course ids are typed courses, to hide them from staff and backfills",
+    ("services/custom_courses.py", "create_owned_course", "service_scope"):
+        "a student's typed course: courses is SELECT-only for a student's token",
+    ("services/custom_courses.py", "foreign_owned", "service_scope"):
+        "reads past RLS whether a course id is ANOTHER student's typed course (refuse, never return it)",
     ("services/account_credentials.py", "_retry_delete", "runs_as_service"):
         "after the account delete's response: oauth_tokens/gradescope_credentials of a now-deleted account",
     ("services/achievement_service.py", "check_achievements", "runs_as_service"): "awards are server decisions",
@@ -218,16 +283,30 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/admin_audit.py", "log_admin_action", "runs_as_service"): "admin_audit_log is service-only",
     ("services/auth_guard.py", "_read_account_state", "service_scope"):
         "decides whether the subject is a live account; runs before identity is trusted",
-    ("services/auth_guard.py", "require_admin", "service_scope"): "authorization read of user_roles",
+    ("services/auth_guard.py", "require_admin_role", "service_scope"): "authorization read of user_roles",
+    ("services/admin_passkeys/store.py", "passkey_ids", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "list_passkeys", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "ceremony_rows", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "find_by_credential", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "insert_passkey", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "record_use", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "delete_passkey", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "delete_all_passkeys", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "open_challenge", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "consume_challenge", "runs_as_service"): "admin_passkeys / admin_passkey_challenges are service-only; the admin passkey step-up",
+    ("services/admin_passkeys/store.py", "account_email", "runs_as_service"):
+        "the admin's own email, the passkey's account label (users is SELECT-only, own row)",
+    ("services/admin_passkeys/store.py", "admins_overview", "runs_as_service"):
+        "Admin → Passkeys: every admin's roles, email and passkey count (cross-user)",
     ("services/auth_guard.py", "_checker", "service_scope"): "require_role: authorization read of user_roles",
     ("services/chunk_visibility.py", "record_contributors", "runs_as_service"): "course_chunk_contributors ledger",
     ("services/chunk_visibility.py", "record_sources", "runs_as_service"): "course_chunk_sources ledger",
+    ("services/chunk_visibility.py", "shared_in_reader_school", "runs_as_service"):
+        "chunks_for_ids' school rule (chunk_in_reader_school in code): the source ledger and other students' documents, ids and school ids only",
     ("services/chunk_visibility.py", "resync_user_chunk_visibility", "runs_as_service"):
         "rewrites shared course_chunks visibility",
     ("services/chunk_visibility.py", "withdraw_document_chunks", "runs_as_service"):
         "rewrites shared course_chunks + ledgers",
-    ("services/jobs.py", "enqueue", "runs_as_service"):
-        "#116 job queue: jobs + enqueue_job are service-only; enqueued from request paths (refresh_course_context)",
     ("services/course_context_service.py", "_read_course_context", "runs_as_service"):
         "class aggregate behind a shared per-process cache",
     ("services/course_context_service.py", "update_course_context", "runs_as_service"):
@@ -236,39 +315,30 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "owns documents.index_* lease + shared course_chunks",
     ("services/document_indexing.py", "requeue_document", "runs_as_service"):
         "Trash restore resets documents.index_* (not granted to authenticated); caller checked ownership",
-    ("services/document_jobs.py", "stage_upload", "runs_as_service"):
-        "#116 document_uploads is service-only (bucket E): staged upload bytes",
-    ("services/document_jobs.py", "enqueue_process", "runs_as_service"):
-        "#116 jobs + document_uploads are service-only",
-    ("services/document_jobs.py", "take_back", "runs_as_service"): "#116 document_uploads stage swap",
-    ("services/document_jobs.py", "read_status", "runs_as_service"): "#116 document_uploads progress poll",
-    ("services/document_jobs.py", "read_result", "runs_as_service"): "#116 document_uploads outcome",
-    ("services/document_jobs.py", "job_status", "runs_as_service"): "#116 jobs is service-only",
-    ("services/document_jobs.py", "fail_if_running", "runs_as_service"):
-        "#116 document_uploads: record a dead-lettered job",
-    ("services/document_jobs.py", "clear_result", "runs_as_service"):
-        "#116 document_uploads: drop a delivered outcome",
-    ("services/document_jobs.py", "finish_inline", "runs_as_service"):
-        "#116 document_uploads: record an inline run's outcome",
     ("services/documents/library.py", "_restore_without_request_id", "runs_as_service"):
         "Trash restore that collides on documents_user_request_key clears documents.request_id "
         "(not granted to authenticated); caller checked ownership",
     ("services/documents/persistence.py", "_persist_document", "service_scope"):
         "the upload's documents insert carries the server's share decision (shareability, its "
-        "confidence, share_block_reason) and the index_* queue columns; routes passed require_self",
-    ("services/documents_read.py", "saved_document", "runs_as_service"):
-        "#116 reads back the uploader's own row the worker saved (select * incl. index columns)",
-    ("services/email_service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",
-    ("services/email_service.py", "notification_opt_out_hashes", "runs_as_service"): "every user's opt-out",
-    ("services/email_service.py", "send_email", "runs_as_service"): "email_sends + the suppression tables",
-    ("services/email_service.py", "suppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
-    ("services/email_service.py", "suppressions_for", "runs_as_service"): "a batch's read of the suppression tables",
-    ("services/email_service.py", "unsuppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
+        "confidence, share_block_reason), the index_* queue columns and the kept original's "
+        "blob_sha256 (#1087); routes passed require_self",
+    ("services/documents/originals.py", "_svc", "service_scope"):
+        "#1087 uploaded originals: document_blobs / document_blob_blocks are service-only, and the "
+        "upload's text reuse reads classmates' documents rows by blob_sha256 in the uploader's "
+        "school (only the text of byte-identical files, re-sealed for the uploader's own row)",
+    ("services/mail/service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",
+    ("services/mail/service.py", "notification_opt_out_hashes", "runs_as_service"): "every user's opt-out",
+    ("services/mail/service.py", "send_email", "runs_as_service"): "email_sends + the suppression tables",
+    ("services/mail/service.py", "suppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
+    ("services/mail/service.py", "suppressions_for", "runs_as_service"): "a batch's read of the suppression tables",
+    ("services/mail/service.py", "unsuppress", "runs_as_service"): "email_suppressions/email_alert_suppressions",
     ("services/events_service.py", "_flush_batch", "runs_as_service"): "events/llm_usage are service-only",
     ("services/events_service.py", "_flush_rows_individually", "runs_as_service"): "events/llm_usage",
     ("services/events_service.py", "_insert_late", "runs_as_service"): "events/llm_usage",
-    ("services/feature_flags.py", "_user_roles", "service_scope"): "flag store (decides db_user_scope itself)",
-    ("services/feature_flags.py", "read_config", "service_scope"): "flag store (decides db_user_scope itself)",
+    ("services/feature_flags.py", "_user_roles", "service_scope"):
+        "flag store (service-only, read before identity is settled)",
+    ("services/feature_flags.py", "read_config", "service_scope"):
+        "flag store (service-only, read before identity is settled)",
     ("services/feature_flags.py", "_read_version", "service_scope"):
         "#117 flag store's version row (cross-replica cache bust)",
     ("services/graph_service.py", "ensure_user_exists", "runs_as_service"): "inserts a users row",
@@ -298,19 +368,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "L5: upsert of the caller's own credentials row",
     ("services/gradescope/credentials.py", "delete_creds", "runs_as_service"):
         "L5: the caller disconnects their own Gradescope account",
-    ("services/gradescope/jobs.py", "stage_sync", "runs_as_service"):
-        "#116 gradescope_syncs is service-only (bucket E): staged sync",
-    ("services/gradescope/jobs.py", "enqueue_sync", "runs_as_service"):
-        "#116 jobs + gradescope_syncs are service-only",
-    ("services/gradescope/jobs.py", "take_back", "runs_as_service"): "#116 gradescope_syncs stage swap",
-    ("services/gradescope/jobs.py", "read_status", "runs_as_service"): "#116 gradescope_syncs outcome poll",
-    ("services/gradescope/jobs.py", "job_status", "runs_as_service"): "#116 jobs is service-only",
-    ("services/gradescope/jobs.py", "fail_if_running", "runs_as_service"):
-        "#116 gradescope_syncs: record a dead-lettered job",
-    ("services/gradescope/jobs.py", "finish_inline", "runs_as_service"):
-        "#116 gradescope_syncs: an inline run records its outcome",
-    ("services/gradescope/jobs.py", "latest_sync", "runs_as_service"):
-        "#116 gradescope_syncs: the status route's read (filtered to the caller)",
     ("services/legal.py", "record_acceptances", "service_scope"):
         "legal_acceptances is service-only (bucket E): the Terms/Privacy versions accepted at onboarding",
     ("services/ai_plans/limits.py", "daily_limit_usd", "runs_as_service"):
@@ -318,24 +375,28 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/llm_budget.py", "read_status", "runs_as_service"):
         "#119 ai_tiers / user_ai_plans / llm_usage are service-only (bucket E)",
     ("services/profile/deletion.py", "delete_account", "service_scope"): "users.deleted_at: account state",
+    ("services/profile/full_export.py", "_page", "runs_as_service"):
+        "the student's own data export (require_self): many exported tables are service-only "
+        "(learning loop, plans, quiz v2); every read is filtered to the student's id or their "
+        "own parent rows' ids, and each row's owner is re-checked",
     ("services/profiles.py", "get_display_name", "runs_as_service"): "other users' names",
     ("services/profiles.py", "get_display_names", "runs_as_service"): "other users' names",
     ("services/profiles.py", "live_user_ids", "runs_as_service"):
         "other users' account state (deleted_at) for cross-user lists",
     ("services/request_limits.py", "_claim_db", "service_scope"):
-        "#117 stateless_rate_limit: rate_limit_hits + claim_rate_limit() are service-only",
+        "#117 rate limiter: rate_limit_hits + claim_rate_limit() are service-only",
     ("services/request_limits.py", "_aclaim_db", "service_scope"):
-        "#117 stateless_rate_limit: the async twin of _claim_db",
+        "#117 rate limiter: the async twin of _claim_db",
     ("services/request_limits.py", "_refund_db", "service_scope"):
-        "#117 stateless_rate_limit: deletes the call's own rate_limit_hits row",
+        "#117 rate limiter: deletes the call's own rate_limit_hits row",
     ("services/pg_lease.py", "_claim_db", "service_scope"):
-        "#117 stateless_locks: app_leases + claim_lease() are service-only",
+        "#117 pg_lease: app_leases + claim_lease() are service-only",
     ("services/pg_lease.py", "_renew_db", "service_scope"):
-        "#117 stateless_locks: renew_lease() extends the caller's own lease",
+        "#117 pg_lease: renew_lease() extends the caller's own lease",
     ("services/auth/handoff.py", "_consume_jti", "service_scope"):
         "sec2 M2: auth_handoff_consumptions + consume_auth_handoff() are service-only",
     ("services/pg_lease.py", "_release_db", "service_scope"):
-        "#117 stateless_locks: release_lease() drops the caller's own lease",
+        "#117 pg_lease: release_lease() drops the caller's own lease",
     ("services/tutor_sessions.py", "_store_row", "runs_as_service"):
         "#117 stateless_tutor_sessions: tutor_pending_sessions is service-only (bucket E)",
     ("services/tutor_sessions.py", "_astore_row", "runs_as_service"):
@@ -361,6 +422,16 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "M6 per-uploader cap: uploader ids of rows already retrieved for this reader, never text",
     ("services/rag_service.py", "_own_chunk_ids", "runs_as_service"):
         "own_only retrieval: uploader / contributor ids of rows already retrieved for this reader, never text",
+    # The scope="documents" read (study guides, quiz v2, tutor attachments):
+    # its three reads name what a student's token cannot (course_chunk_sources,
+    # `embedding`, `visibility`/`uploader_id`), so as the student it failed
+    # every time and the generators silently lost their passages.
+    ("services/rag_service.py", "_ledger_rows", "runs_as_service"):
+        "course_chunk_sources is service-only: chunk ids of documents the caller proved are the reader's own",
+    ("services/rag_service.py", "_chunk_embeddings", "runs_as_service"):
+        "embedding is not the student's column: vectors of those chunks, ranked in code, never text",
+    ("services/rag_service.py", "chunks_for_ids", "runs_as_service"):
+        "the #629 visibility rule for the ONE named reader, applied in code (shared, uploaded or contributed)",
     ("services/social_cache_service.py", "get_cached_summary", "runs_as_service"): "room_summaries cache",
     ("services/social_cache_service.py", "invalidate", "runs_as_service"): "room_summaries cache",
     ("services/social_cache_service.py", "save_summary", "runs_as_service"): "room_summaries cache",
@@ -372,10 +443,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/quiz_v2/profiles.py", "profiles_for", "runs_as_service"):
         "chunk_profiles is service-only; the planner reads it for every student",
     ("services/quiz_v2/profiles.py", "save", "runs_as_service"):
-        "the profile job is the table's only writer",
+        "the chunk profiler is the table's only writer",
     ("services/quiz_v2/profiles.py", "unprofiled", "runs_as_service"):
         "the backfill's work list, over the same service-only table",
-    ("services/quiz_v2_profile_jobs.py", "profile_chunk", "runs_as_service"):
+    ("services/quiz_v2_chunk_profiles.py", "profile_chunk", "runs_as_service"):
         "reads any uploader's chunk to describe it; nothing is served from here",
     # Quiz v2 §3.1-3.4: the four quiz v2 tables are service-only (bucket E),
     # like quiz_attempts. Every read here filters on the owner's user_id (or
@@ -494,7 +565,7 @@ def test_every_service_role_opt_out_is_listed_with_a_reason():
     unlisted = sorted(found - set(ALLOWLIST))
     stale = sorted(set(ALLOWLIST) - found)
     assert not unlisted, (
-        "new service-role opt-out(s) under db_user_scope; add each to ALLOWLIST with a "
+        "new service-role opt-out(s); add each to ALLOWLIST with a "
         f"one-line reason (they bypass RLS): {unlisted}"
     )
     assert not stale, f"ALLOWLIST names opt-outs that no longer exist; remove them: {stale}"

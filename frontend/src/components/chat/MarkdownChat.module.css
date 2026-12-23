@@ -6,6 +6,24 @@
   margin: 0 0 var(--sp-4);
 }
 
+/* Display math wider than the column (a wide matrix, a long equation) scrolls
+   sideways inside its own line, as a wide table or code block does, so it
+   never widens the turn or the page. Inline math is left alone: it stays in
+   its sentence and wraps with it. KaTeX's stylesheet sets `.katex-display`'s
+   own box; the small block padding keeps tall delimiters from being clipped. */
+.root :global(.katex-display) {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: var(--sp-1);
+}
+
+/* It takes focus so the keyboard can scroll it (displayMath.ts). */
+.root :global(.katex-display):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .strong {
   color: var(--text);
   font-weight: 600;

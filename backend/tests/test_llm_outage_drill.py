@@ -254,7 +254,7 @@ def test_drill_on_fallback_off_raises_the_provider_error(monkeypatch):
 
 
 def test_drill_on_fallback_off_the_tutor_route_answers_its_mapped_502(monkeypatch):
-    from routes.learn import _MODEL_TROUBLE_DETAIL, _agent_turn_or_http_error
+    from services.tutor.turns import _MODEL_TROUBLE_DETAIL, _agent_turn_or_http_error
 
     agent = Agent(_ResilientFn(_counting("x")[0]))
     with pytest.raises(HTTPException) as exc:

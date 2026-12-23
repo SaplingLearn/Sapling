@@ -56,7 +56,19 @@ export interface QuizV2Source {
   /** Page, slide or section — the human-readable half of the chip. */
   locator?: string;
   chunk_ids?: string[];
+  /** Whose material it is (Trov #172, F7): the course's own, the student's
+   *  own notes or work, or a classmate's upload. Absent on items written
+   *  before it was recorded. */
+  source_kind?: QuizV2MaterialKind;
 }
+
+/** `services/grounding/provenance.py::SOURCE_KINDS`. */
+export type QuizV2MaterialKind =
+  | "course_material"
+  | "catalog"
+  | "your_notes"
+  | "your_work"
+  | "class_upload";
 
 /** §4.0: two or three consecutive items that share one scenario. The stem is
  *  shown above EVERY member, so a student never has to remember it. */

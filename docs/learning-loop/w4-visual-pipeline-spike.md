@@ -54,7 +54,7 @@ Reuse: graph chrome patterns (testid, a11y, no raw script). Do **not** overload 
 
 | Piece | Where | Gap |
 |---|---|---|
-| Structured turn | `key_idea` / `body` / `question` (`agents/loop_tutor.py`) | No figure field; ≤5 sentences; latex gated by ceiling |
+| Structured turn | `key_idea` / `body` / `question` (`agents/loop_tutor.py`) | No figure field; ≤5 sentences; LaTeX on every turn since A174 (when this spike was written it was allowed only once the answer was released) |
 | Material tools | `search_course_materials`, `read_graph_neighborhood` (`_build_tools(learning_loop=True)`) | Can *read* passages; nothing requires citing chunk ids in the served turn |
 | Retrieval seam | `agents/tools/retrieval.py` | Eval-injectable; any grounded-cite mode must stay fixture-friendly |
 | Varied `surface_representation=visual` | `learning/surface.py`, `params.SURFACE_REPRESENTATIONS` | Enum + familiarity dial only; prompt says “diagram, graph or table **described in words**” |

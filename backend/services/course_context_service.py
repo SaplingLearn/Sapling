@@ -30,16 +30,11 @@ from datetime import datetime, timezone
 
 from db.connection import page_all, pg_quote_value, table
 from db.scope import runs_as_service
-from services import jobs
 from services.encryption import bind, decrypt_json_column
 from services.events_service import log_event
-from services.feature_flags import flag_on
 from learning.bkt import stored_score
 
 logger = logging.getLogger(__name__)
-
-#: The job that runs update_course_context on the queue (#116).
-COURSE_CONTEXT_JOB = "course_context.refresh"
 
 #: M8: an aggregated mistake (or weak area) reaches classmates' quiz prompts
 #: only when at least this many DISTINCT students' quiz notes contain it. With
@@ -323,7 +318,7 @@ def _parse_quiz_context_to_arrays(
     # writes exactly `weak_areas`/`common_mistakes`/`questions_seen_summary`/
     # `recommended_difficulty`/`notes` (every stored row also carries a
     # server-stamped `schema_version`, added by
-    # `services/quiz_context_service.py::save_quiz_context`, not by the
+    # `services/quiz/context.py::save_quiz_context`, not by the
     # model). A prior version of this function read `effective_explanations`
     # here too, which meant `offering_concept_stats.effective_explanations`
     # always persisted an empty array — indistinguishable from "this class
@@ -580,6 +575,21 @@ def _concept_metrics(node_rows: list) -> tuple[dict, list, dict]:
     return concept_metrics, all_scores, node_owner
 
 
+def _is_typed_course_offering(offering_id: str) -> bool:
+    """An offering of a course a student typed themselves
+    (services/custom_courses.py): a class of one, so there are no class
+    aggregates to build. A failed read answers no (the refresh runs, as it
+    did before; its aggregates are the owner's alone either way)."""
+    from services.custom_courses import offering_courses
+
+    try:
+        found = offering_courses([offering_id]).get(offering_id)
+    except Exception:  # noqa: BLE001 — unknown: refresh as before
+        logger.debug("course context: owner read failed for %s", offering_id, exc_info=True)
+        return False
+    return bool(found and found[1])
+
+
 @runs_as_service  # #115: reads every classmate's graph + quiz context; under a user scope it would silently compute class stats from one student
 def update_course_context(offering_id: str) -> None:
     """
@@ -594,6 +604,11 @@ def update_course_context(offering_id: str) -> None:
     offering → its abstract course to read graph_nodes.
     """
     if not offering_id:
+        return
+    if _is_typed_course_offering(offering_id):
+        # A class of one: no aggregates, and none left over from a refresh
+        # that ran while the ownership read was failing.
+        _purge_offering_aggregates(offering_id, "a course a student typed")
         return
 
     # ── 1. Get all students enrolled in this offering via enrollments ─────────
@@ -710,50 +725,16 @@ def update_course_context(offering_id: str) -> None:
     clear_course_context_cache()  # #98: aggregates changed → drop cached read
 
 
-def refresh_course_context(offering_id: str, *, user_id: str | None = None) -> None:
+def refresh_course_context(offering_id: str) -> None:
     """Refresh an offering's class aggregates: the one trigger every caller uses.
 
-    `jobs_queue` flag off (the default) for `user_id`, the student whose action
-    triggered the refresh: runs ``update_course_context`` right here, exactly
-    as every caller did before (#116). Callers keep their own placement (a
-    BackgroundTask, the upload post-roll, or inline) and their own error
-    handling, because this raises whatever ``update_course_context`` raises.
-
-    Flag on: enqueues a ``course_context.refresh`` job and returns at once.
-    The dedupe key is per offering, so a burst of triggers while one refresh
-    waits collapses into that one (the aggregation recomputes from scratch and
-    is safe to re-run). The worker (`python -m worker`) runs the same
-    ``update_course_context``; with no worker running the job waits in
-    ``jobs`` and the aggregates go stale until one starts. If the enqueue
-    itself fails (the jobs migration not applied yet, PostgREST down) the
-    refresh runs inline instead, so turning the flag on never loses one.
-
-    The cache: ``update_course_context`` clears THIS process's course-context
-    cache. On the queue it runs in the worker, so API processes pick the new
-    aggregates up within COURSE_CONTEXT_TTL_S (#771) instead of at once.
+    Runs ``update_course_context`` right here. Callers keep their own
+    placement (a BackgroundTask, the upload post-roll, or inline) and their
+    own error handling, because this raises whatever ``update_course_context``
+    raises. ``update_course_context`` clears THIS process's course-context
+    cache; other API processes pick the new aggregates up within
+    COURSE_CONTEXT_TTL_S (#771).
     """
     if not offering_id:
         return
-    if flag_on(jobs.JOBS_QUEUE_FLAG, user_id):
-        try:
-            jobs.enqueue(
-                COURSE_CONTEXT_JOB,
-                {"offering_id": offering_id},
-                dedupe_key=f"{COURSE_CONTEXT_JOB}:{offering_id}",
-            )
-            return
-        except Exception:
-            logger.warning(
-                "course context: enqueue failed for offering %s; refreshing inline",
-                offering_id, exc_info=True,
-            )
-    update_course_context(offering_id)
-
-
-@jobs.job_handler(COURSE_CONTEXT_JOB)
-def _run_course_context_job(payload: dict) -> None:
-    """Worker side of ``refresh_course_context``."""
-    offering_id = (payload or {}).get("offering_id")
-    if not isinstance(offering_id, str) or not offering_id:
-        raise jobs.PermanentJobError("course_context.refresh: payload has no offering_id")
     update_course_context(offering_id)

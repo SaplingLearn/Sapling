@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Everything the quiz home reads, one hook per request.
+ * Everything the Quizzes page reads, one hook per request.
  *
  * The home is drawn from `/config` and `/setup`; without either it cannot
  * be used, so those two share one status. The due card, the unfinished
@@ -26,10 +26,7 @@ import type {
   QuizV2Resumable,
   QuizV2ReviewPlan,
 } from "@/lib/quizV2/types";
-import { apiToGraphNode, type GraphNode } from "@/lib/data";
-import { useRead } from "@/lib/readCache";
-import { reads } from "@/lib/screenReads";
-import type { GraphNode as ApiNode, Document, GraphEdge } from "@/lib/types";
+import type { Document } from "@/lib/types";
 
 /** How many finished quizzes the home asks for. */
 export const HISTORY_ROWS = 20;
@@ -186,26 +183,4 @@ export function useLibraryFiles(userId: string, wanted: boolean): LibraryFiles {
       .catch(() => setState({ status: "failed", documents: [] }));
   }, [userId, wanted]);
   return state;
-}
-
-export interface ConceptGraphData {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-}
-
-const NO_GRAPH: ConceptGraphData = { nodes: [], edges: [] };
-
-/**
- * The student's graph, for the concept map: the same nodes, links and
- * course colours the dashboard draws, through the same shared reads. The
- * map keeps only the concepts on the home. A failed read draws no map.
- */
-export function useConceptGraph(userId: string): ConceptGraphData {
-  const graph = useRead(userId ? reads.graph(userId, "") : null);
-  const courseList = useRead(userId ? reads.courses(userId) : null);
-  return React.useMemo(() => {
-    const courses = courseList.data?.courses ?? [];
-    const nodes = ((graph.data?.nodes ?? []) as ApiNode[]).map((n) => apiToGraphNode(n, courses));
-    return nodes.length === 0 ? NO_GRAPH : { nodes, edges: (graph.data?.edges ?? []) as GraphEdge[] };
-  }, [graph.data, courseList.data]);
 }

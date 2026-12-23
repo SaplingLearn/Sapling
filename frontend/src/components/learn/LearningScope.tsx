@@ -6,7 +6,8 @@ import { useMotionPresets } from "@/lib/motion";
 import type { LoopGoal } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
 import styles from "./LoopLearn.module.css";
-import { Button } from "@/components/ui";
+import { Button, SearchField } from "@/components/ui";
+import { PICK_LIST } from "@/components/quizV2/launcher/PickList";
 import { LOOP_GOAL_MAX_TARGETS, LOOP_GOAL_TEXT_MAX, PRESS_CLASS } from "./loopShared";
 
 /** The session's goal under the stepper. The whole-course default says
@@ -26,6 +27,60 @@ export function ScopeSummary({ error, ready, goal, names, onRetry }: {
         <Button data-testid="loop-goal-retry" size="sm" className={PRESS_CLASS} onClick={onRetry}>Try again</Button></>
         : goal && <><strong>Goal: </strong>{goal.text || goal.target_node_ids.map((id) => names.get(id) ?? "Selected concept").join(", ")}</>}
     </div>
+  );
+}
+
+/** The goal's concept rows: the course's concepts whose name matches the
+ *  search, in course order, and every checked one wherever it sits, so a
+ *  pick never hides behind the search. */
+export function goalTargetsShown<T extends { id: string; name: string }>(nodes: readonly T[], query: string, checked: readonly string[]): T[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [...nodes];
+  const kept = new Set(checked);
+  return nodes.filter((n) => kept.has(n.id) || n.name.toLowerCase().includes(needle));
+}
+
+/** A concept row in the scrolling list: the quiz's advanced picker's row
+ *  (quizV2/launcher/PickList.tsx), around a real checkbox. */
+const TARGET_ROW = "flex min-h-10 cursor-pointer items-center gap-3 px-3 text-base font-medium text-text hover:bg-bg-subtle " +
+  "has-focus-visible:bg-bg-subtle has-disabled:cursor-not-allowed has-disabled:text-text-muted has-disabled:hover:bg-transparent";
+
+/** The course's concepts to pick from: a search over one scrolling box (the
+ *  quiz's advanced picker, quizV2/launcher/ConceptPicker.tsx). A checked
+ *  concept stays listed whatever the search says. */
+function GoalTargets({ nodes, confirmed, onToggle }: {
+  nodes: GraphNode[];
+  confirmed: readonly string[];
+  onToggle: (id: string, on: boolean) => void;
+}) {
+  const [query, setQuery] = useState("");
+  if (nodes.length === 0) return null;
+  const listed = goalTargetsShown(nodes, query, confirmed);
+  const matching = query.trim() ? listed.filter((n) => !confirmed.includes(n.id)).length : 0;
+  return (
+    <>
+      <SearchField value={query} onChange={setQuery} label="Search concepts" placeholder="Search this course's concepts"
+        size="sm" className="mb-2" testid="loop-goal-search"
+        status={query.trim() ? `${matching} ${matching === 1 ? "concept matches" : "concepts match"}` : ""} />
+      <div className={PICK_LIST} data-testid="loop-goal-targets">
+        {listed.map((node) => {
+          const checked = confirmed.includes(node.id);
+          return (
+            <label key={node.id} className={TARGET_ROW}>
+              <input type="checkbox" checked={checked} data-testid={`loop-goal-target-${node.id}`} className="shrink-0 accent-accent"
+                disabled={!checked && confirmed.length >= LOOP_GOAL_MAX_TARGETS}
+                onChange={(event) => onToggle(node.id, event.target.checked)} />
+              <span className="min-w-0 flex-1 truncate" title={node.name}>{node.name}</span>
+            </label>
+          );
+        })}
+        {query.trim() && matching === 0 && (
+          <p className="m-0 px-3 py-4 text-md text-text-muted" data-testid="loop-goal-search-empty">
+            No other concept matches that search.
+          </p>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -86,17 +141,8 @@ export function GoalEditor({ goal, nodes, busy, error, onSave, onCancel, loading
             {loadingNodes && <p role="status">Loading course concepts…</p>}
             {nodesError && <div role="alert"><p>Couldn&apos;t load this course&apos;s concepts.</p>
               <Button data-testid="loop-goal-retry-concepts" size="sm" className={PRESS_CLASS} disabled={busy} onClick={onRetryNodes}>Retry course concepts</Button></div>}
-            <div className={styles.scopeOptions}>
-              {nodes.map((node) => (
-                <label key={node.id} className={styles.scopeOption}>
-                  <input type="checkbox" checked={confirmed.includes(node.id)} data-testid={`loop-goal-target-${node.id}`}
-                    disabled={!confirmed.includes(node.id) && confirmed.length >= LOOP_GOAL_MAX_TARGETS}
-                    onChange={(event) => setTargets((current) => event.target.checked
-                      ? [...current, node.id] : current.filter((id) => id !== node.id))} />
-                  <span>{node.name}</span>
-                </label>
-              ))}
-            </div>
+            <GoalTargets nodes={nodes} confirmed={confirmed} onToggle={(id, on) => setTargets((current) => on
+              ? [...current, id] : current.filter((t) => t !== id))} />
             {nodes.length === 0 && !loadingNodes && !nodesError && <p role="status">No target concepts are available for this course yet. You can explore the whole course or add material in Library.</p>}
             <p role="status" className="mx-0 mt-2.5 mb-0 text-md">{confirmed.length} of {LOOP_GOAL_MAX_TARGETS} selected</p>
           </fieldset>

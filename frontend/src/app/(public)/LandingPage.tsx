@@ -79,13 +79,17 @@ export function LandingPage({ posts }: { posts: Post[] }) {
 
   // Both heroes keep the beta sign-up under the tagline. Over the split hero
   // (a wide window) the bar is Sign In alone, in the window's top right
-  // corner; over the stacked one (phones, narrow windows) it keeps Get
+  // corner; over the stacked one on a tablet or a narrow window it keeps Get
   // Started.
   const split = useWideHero();
-  // The split hero shows the name large on the bar's own margin, so the
-  // bar's small wordmark waits until that hero has scrolled away.
+  // Both heroes show the name large, right under the bar's row (on it, in a
+  // short window), so the bar's small wordmark is not drawn over either:
+  // over the split hero it waits until that hero has scrolled away; over the
+  // stacked one the row scrolls away with the hero, so there the small
+  // wordmark only ever stood a few px above the large one, or beside it on
+  // a short window's top row.
   const pastHero = usePastHero();
-  const navLogo = !split || pastHero;
+  const navLogo = split && pastHero;
   // A phone has a bar of its own (PhoneNavBar): none over the hero, then the
   // wordmark and Sign In when the visitor scrolls back up.
   const phone = usePhoneLanding();

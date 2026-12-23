@@ -1,7 +1,7 @@
 {
   "category": "assignment",
-  "confidence": 0.95,
+  "confidence": 0.9,
   "is_syllabus": false,
-  "rationale": "Project specification with deliverables, starter code references, and grading breakdown, with no student answers present. This is a blank assignment handout, so it is course material, though it does state a due date and grading weights.",
+  "rationale": "This is a project handout describing requirements, starter code, deliverables and a grading breakdown with no answers or personal annotations, so it is a blank assignment written by the course. Its grading and due-date lines are assignment specs rather than a full course syllabus, so is_syllabus is false.",
   "shareability": "course_material"
 }

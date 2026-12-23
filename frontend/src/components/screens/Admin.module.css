@@ -1,7 +1,7 @@
 @layer components {
-/* The Admin console (Admin.tsx): its tab strip and the Users, Roles,
-   Cosmetics, Analytics, Audit and Feedback tabs. The other tabs
-   (Allowlist, Email, Flags, Achievements) style themselves. */
+/* The Admin console (Admin.tsx): its frame and the Users, Roles,
+   Cosmetics, Overview, Audit and Feedback sections. The other sections
+   (Allowlist, Email, Flags, Achievements, …) style themselves. */
 
 .root {
   /* Layout widths and boxes with no design token: the lead line's measure,
@@ -31,33 +31,6 @@
   padding: calc(var(--sp-28) + var(--sp-2));
   text-align: center;
   color: var(--text-muted);
-}
-
-.tabs {
-  display: flex;
-  gap: var(--sp-2);
-  padding: var(--sp-6) var(--sp-16);
-  border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-}
-
-.tab {
-  padding: var(--sp-4) var(--sp-8);
-  font-size: var(--fs-md);
-  font-weight: 400;
-  color: var(--text-dim);
-  border-bottom: 2px solid transparent;
-  text-transform: capitalize;
-  white-space: nowrap;
-  transition:
-    color var(--dur-fast) var(--ease),
-    border-color var(--dur) var(--ease-out);
-}
-.tab:hover { color: var(--text); }
-.tabActive {
-  font-weight: 600;
-  color: var(--text);
-  border-bottom-color: var(--accent);
 }
 
 .body { padding: var(--sp-12) var(--sp-16); }

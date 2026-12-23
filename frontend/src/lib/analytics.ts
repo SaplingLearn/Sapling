@@ -6,7 +6,7 @@
  * Two senders share ONE account preference (`user_settings.analytics_opt_out`):
  * this module's pageviews, and the backend's mirror (#677: product events,
  * `$ai_generation` records and server error reports — backend
- * services/posthog_client.py), which reads the same column on its own. So the
+ * services/observability/posthog_client.py), which reads the same column on its own. So the
  * Settings switch governs BOTH, and is usable whenever the account answer is
  * known — whether or not this build sends pageviews.
  *
@@ -59,8 +59,7 @@
  *   without decompressing anything).
  * - **No client IP, no geolocation.** The `/ingest` proxy never forwards the
  *   browser's IP and every event carries `$geoip_disable`; the PostHog
- *   project setting "Discard client IP data" must stay ON
- *   (docs/frontend-audit/07-integrations.md).
+ *   project setting "Discard client IP data" must stay ON.
  * - **No one else's id in a URL.** `before_send` also masks path segments
  *   that name another account (`/profile/<userId>` → `/profile/:userId`), so
  *   viewing a classmate's profile never sends their account id — they may

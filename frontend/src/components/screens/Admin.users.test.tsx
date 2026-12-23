@@ -25,7 +25,13 @@ vi.mock("@/context/UserContext", () => ({
 }));
 
 vi.mock("../TopBar", () => ({
-  TopBar: ({ title }: { title: string }) => <div>{title}</div>,
+  TopBar: ({ title, breadcrumb }: { title: string; breadcrumb?: React.ReactNode }) => <div>{breadcrumb}<h1>{title}</h1></div>,
+}));
+
+// The console's section is the URL's `?section=`.
+vi.mock("next/navigation", async () => (await import("@/test-utils/mockNavigation")).navigation);
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: React.ComponentPropsWithoutRef<"a">) => <a href={href} {...rest}>{children}</a>,
 }));
 
 const toastSpies = vi.hoisted(() => ({
@@ -52,6 +58,8 @@ vi.mock("@/lib/api", () => api);
 
 import { Admin } from "./Admin";
 
+const at = (url: string) => window.history.replaceState(null, "", url);
+
 const ADA = {
   id: "u-ada", name: "Ada Lovelace", email: "ada@bu.edu", is_approved: true,
   last_sign_in_at: null, created_at: "2026-10-01T00:00:00Z", roles: [],
@@ -62,6 +70,7 @@ const GRACE = {
 };
 
 beforeEach(() => {
+  at("/admin?section=users");
   api.adminFetchUsers.mockResolvedValue({ users: [ADA, GRACE], total: 2, page: 1, page_size: 50 });
   api.adminListRoles.mockResolvedValue({ roles: [] });
   api.adminRemoveUserAccess.mockResolvedValue({ unapproved: true });
@@ -210,9 +219,63 @@ describe("Admin → Analytics", () => {
       totals: { users: 5, approved: 5, pending: 3, admins: 1 },
       signups_by_day: [], approvals_by_day: [], role_counts: [],
     });
+    at("/admin?section=analytics");
     render(<Admin />);
-    fireEvent.click(screen.getByTestId("admin-tab-analytics"));
     expect(await screen.findByText("Awaiting approval")).toBeTruthy();
     expect(screen.queryByText("Pending")).toBeNull();
+  });
+});
+
+describe("Admin console home", () => {
+  it("is a card for every admin surface, and makes no admin call", () => {
+    at("/admin");
+    render(<Admin />);
+    expect(screen.getByRole("heading", { name: "Admin Console" })).toBeTruthy();
+    const hrefs = Object.fromEntries(
+      Array.from(screen.getByTestId("admin-home").querySelectorAll("a")).map((a) => [a.dataset.testid, a.getAttribute("href")]),
+    );
+    expect(hrefs).toEqual({
+      "admin-card-users": "/admin?section=users",
+      "admin-card-allowlist": "/admin?section=allowlist",
+      "admin-card-roles": "/admin?section=roles",
+      "admin-card-passkeys": "/admin?section=passkeys",
+      "admin-card-plans": "/admin?section=plans",
+      "admin-card-promos": "/admin?section=promos",
+      "admin-card-flags": "/admin?section=flags",
+      "admin-card-achievements": "/admin?section=achievements",
+      "admin-card-cosmetics": "/admin?section=cosmetics",
+      "admin-card-journal": "/admin?section=journal",
+      "admin-card-email": "/admin?section=email",
+      "admin-card-analytics": "/admin?section=analytics",
+      "admin-card-usage": "/admin/analytics",
+      "admin-card-check-items": "/admin/check-items",
+      "admin-card-audit": "/admin?section=audit",
+      "admin-card-feedback": "/admin?section=feedback",
+    });
+    expect(screen.queryByTestId("admin-back")).toBeNull();
+    expect(api.adminFetchUsers).not.toHaveBeenCalled();
+  });
+
+  it("a section it does not know is the home", () => {
+    at("/admin?section=nope");
+    render(<Admin />);
+    expect(screen.getByTestId("admin-home")).toBeTruthy();
+  });
+
+  it("a section is titled by its name and links back to the cards", async () => {
+    render(<Admin />);
+    expect(screen.getByRole("heading", { name: "Users" })).toBeTruthy();
+    expect(screen.getByTestId("admin-back").getAttribute("href")).toBe("/admin");
+    expect(screen.getByTestId("admin-section-users")).toBeTruthy();
+    expect(screen.queryByTestId("admin-home")).toBeNull();
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+  });
+
+  it("someone without admin access sees no cards", () => {
+    userState.isAdmin = false;
+    at("/admin");
+    render(<Admin />);
+    expect(screen.getByText("You don't have admin access.")).toBeTruthy();
+    expect(screen.queryByTestId("admin-home")).toBeNull();
   });
 });

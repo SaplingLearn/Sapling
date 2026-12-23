@@ -18,17 +18,17 @@ function parts() {
 }
 
 describe('the Flashcards card recording', () => {
-  it('is one inert picture, on the Flashcards home of MA 242', () => {
+  it('is one inert picture, on the Flashcards list of MA 242', () => {
     draw();
     const picture = screen.getByRole('img', { name: FLASHCARDS_LABEL });
     expect(picture.querySelector('[inert]')).not.toBeNull();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Flashcards');
-    expect(byTestId('flashcards-figure-cards')?.textContent).toContain('18');
-    expect(byTestId('flashcards-deck-auto:due')?.textContent).toContain('Due today');
-    expect(byTestId('flashcards-deck-sample-set-exam-2')?.textContent).toContain('Exam in 3 days');
+    expect(byTestId('study-list-meta')?.textContent).toBe('MA 242 · 18 cards');
+    expect(byTestId('flashcards-due')?.textContent).toContain('4 cards to review');
+    expect(byTestId('flashcards-deck-sample-set-exam-2')?.textContent).toContain('Exam 2 cram');
   });
 
-  it('plays its script through the app’s own home and review to the deck’s end', async () => {
+  it('plays its script through the app’s own list and review to the deck’s end', async () => {
     const storage = { local: localStorage.length, session: sessionStorage.length };
     draw();
     const { page, hand } = parts();

@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 from agents.loop_tutor import ITEM_WITHHELD, student_envelope
 from learning.misconceptions import confront_of
+from learning.turn_math import mask_math
 from learning.turn_shape import render_turn
 from services.check_item_service import get_check_item
 from services.prompt_safety import neutralise_control_tags
@@ -60,9 +61,14 @@ _SENTENCE_END = re.compile(r"[.?!][\"'”’)\]]*(?=\s)|\n")
 def _cut_before_leak(text: str, spans: list) -> str:
     """The streamed text up to the end of the last sentence before the one
     holding the first leak — never a masked span (N1). No earlier sentence
-    end: nothing (never a stray fragment before a retract)."""
+    end: nothing (never a stray fragment before a retract).
+
+    Spec §13 A174: a math span is atomic. A terminator or a newline inside
+    `$…$` / `$$…$$` is no sentence end, so the cut never lands inside one (the
+    student would be left reading raw `$$\\begin{aligned} a &= b` until the
+    retract)."""
     start = spans[0][0]
-    ends = [m.end() for m in _SENTENCE_END.finditer(text, 0, start)]
+    ends = [m.end() for m in _SENTENCE_END.finditer(mask_math(text), 0, start)]
     return text[: ends[-1]].rstrip() if ends else ""
 
 

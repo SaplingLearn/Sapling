@@ -8,16 +8,26 @@ backend/services/documents/ — the documents domain (#118).
 - ``post_roll``: an upload's best-effort side effects and the SSE route's
   post-roll tasks (``drain_post_roll`` runs at shutdown); with the learning
   loop on, the ordered index-then-draft check-item chain
-  (``_index_then_check_items``; ``_index_then_draft`` is the
-  ``check_items.document`` job's body, services/check_item_jobs.py).
+  (``_index_then_check_items``; ``_index_then_draft`` is also draft on
+  enable's body, services/check_item_drafting.py).
 - ``library``: list / soft-delete / update an owned document (async, ``a*``).
 - ``scan``: the concept scan (concept_scan_agent -> apply_graph_update).
 - ``stream``: the streaming upload's SSE event stream.
 - ``errors``: domain errors ``routes/documents.py`` maps to HTTP statuses.
+- ``originals``: uploaded originals kept encrypted in R2 once per school
+  (#1087): the only toucher of ``document_blobs``
+  / ``document_blob_blocks``.
+- ``intake``: an upload's original before extraction (blocklist, store,
+  reuse of the same bytes' extracted text in the same school).
+- ``original_access``: a student's own original (the download body and the
+  Library's ``has_original``).
+- ``blob_gc``: the daily GC of originals no document links any more.
+- ``takedown``: admin takedown of an original by hash (blocklist, objects,
+  derived content).
+- ``reextract``: the admin re-index's re-extraction from the original.
 
 The upload pipeline itself is ``agents/document.py::run_document_agents``;
-indexing (``services/document_indexing.py``), the queued upload
-(``services/document_jobs.py``), the row read-back
+indexing (``services/document_indexing.py``), the row read-back
 (``services/documents_read.py``) and the progress vocabulary
 (``services/document_pipeline.py``) stay flat. Names keep their leading
 underscores from the route they came out of, so open PRs against
@@ -26,7 +36,16 @@ every one of them.
 """
 from __future__ import annotations
 
-from services.documents.errors import ConceptScanFailed, DocumentError
+from services.documents import blob_gc, originals, reextract, takedown
+from services.documents.errors import (
+    ConceptScanFailed,
+    DocumentError,
+    MoveUnavailable,
+    OriginalBlocked,
+    OriginalNotFound,
+    OriginalUnavailable,
+)
+from services.documents.intake import NOTHING, OriginalIntake, take_original, take_original_sync
 from services.documents.library import (
     list_user_documents,
     soft_delete_document,
@@ -46,9 +65,38 @@ from services.documents.upload import (
     UPLOAD_FAILED_DETAIL,
 )
 
+from services.documents.originals import (
+    OBJECT_KEY,
+    delete_original,
+    is_blocked,
+    read_original,
+    school_scope_for_offering,
+    sha256_hex,
+    store_original,
+)
+
 __all__ = [
     "ConceptScanFailed",
     "DocumentError",
+    "MoveUnavailable",
+    "NOTHING",
+    "OBJECT_KEY",
+    "OriginalBlocked",
+    "OriginalNotFound",
+    "OriginalUnavailable",
+    "blob_gc",
+    "reextract",
+    "takedown",
+    "OriginalIntake",
+    "delete_original",
+    "is_blocked",
+    "originals",
+    "read_original",
+    "school_scope_for_offering",
+    "sha256_hex",
+    "store_original",
+    "take_original",
+    "take_original_sync",
     "MIN_EXTRACTED_CHARS",
     "UNREADABLE_DOCUMENT_DETAIL",
     "UPLOAD_FAILED_DETAIL",

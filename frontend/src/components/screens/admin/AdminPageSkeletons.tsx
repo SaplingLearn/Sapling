@@ -1,6 +1,7 @@
 import React from "react";
 import { TopBar } from "../../TopBar";
 import { SkeletonBlock as B } from "../../SkeletonBlock";
+import { AdminBackLink } from "./AdminHome";
 import an from "../AdminAnalytics.module.css";
 import c from "../AdminCheckItems.module.css";
 import k from "./AdminSkeletons.module.css";
@@ -97,7 +98,7 @@ export function AnalyticsPageSkeleton() {
   return (
     <div className={an.page} data-testid="admin-analytics-skeleton">
       <TopBar
-        breadcrumb="Admin"
+        breadcrumb={<AdminBackLink />}
         title="Analytics"
         subtitle="Usage, LLM cost, and errors"
         actions={<span className="chip chip--err">Staff only</span>}
@@ -183,7 +184,7 @@ export function CheckItemsPageSkeleton() {
   return (
     <div data-testid="admin-check-items-skeleton">
       <TopBar
-        breadcrumb="Admin"
+        breadcrumb={<AdminBackLink />}
         title="Check-item review"
         subtitle="Learning-loop questions the linter flagged, a key check held or students reported"
         actions={<span className="chip chip--err">Staff only</span>}

@@ -35,15 +35,15 @@ def _sha(value) -> str:
 def _context_patches(stack: ExitStack, *, material: bool, recent: bool, exam_days):
     """Fix every context read `_quiz_via_agent` gathers, so the request is a
     pure function of the variant."""
-    from routes import quiz as rq
-    from services.quiz_repetition import RecentQuestion
-    from services.quiz_signals import QuizSignals
+    from services.quiz.grounding import CourseMaterial, CourseRow
+    from services.quiz.repetition import RecentQuestion
+    from services.quiz.signals import QuizSignals
 
-    course = rq.CourseRow(code="CS111", name="Intro to CS")
+    course = CourseRow(code="CS111", name="Intro to CS")
     mat = (
-        rq.CourseMaterial(block=_MATERIAL_BLOCK, chunk_ids=("chunk-1",), k_chunks=1, has_catalog=True)
+        CourseMaterial(block=_MATERIAL_BLOCK, chunk_ids=("chunk-1",), k_chunks=1, has_catalog=True)
         if material
-        else rq.CourseMaterial()
+        else CourseMaterial()
     )
     stack.enter_context(patch_quiz("_course_row", return_value=course))
     stack.enter_context(patch_quiz("course_offering_ids", return_value=["off-1"]))

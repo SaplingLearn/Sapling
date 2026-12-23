@@ -473,6 +473,7 @@ export interface QuizLearning {
  *  is the evidence claim or the graph write failing (#760), and comes alone. */
 export type MasteryUnmovedReason =
   | "not_verified"
+  | "practice_only"
   | "already_counted"
   | "helped"
   | "write_failed"

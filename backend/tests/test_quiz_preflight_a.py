@@ -212,7 +212,7 @@ class TestGenerateAdaptiveDifficulty:
         assert data["resolved_difficulty"] == "easy"
 
     def test_resolved_difficulty_tie_breaks_harder(self):
-        from routes.quiz import _resolved_difficulty
+        from services.quiz.wire import _resolved_difficulty
 
         assert _resolved_difficulty([{"difficulty": "easy"},
                                      {"difficulty": "hard"}]) == "hard"

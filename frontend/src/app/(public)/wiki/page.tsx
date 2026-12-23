@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/seo';
 import { CompanionShell } from '@/components/companion/CompanionShell';
 import { ZoomableShot } from '@/components/companion/ZoomableShot';
 import { WikiRail } from './WikiRail';
@@ -24,13 +25,12 @@ import {
  * fourth grid.
  */
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: 'Wiki',
   description:
     'Exact definitions for the terms and numbers Sapling puts on screen. Every value here is the one the product actually uses.',
-  // Without this the route inherits the root's canonical `/` (#616).
-  alternates: { canonical: '/wiki' },
-};
+  path: '/wiki',
+});
 
 /** `dot`/`tone` come from the source as CSS declaration strings. */
 function cssColor(decl: string): string {

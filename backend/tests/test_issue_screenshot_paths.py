@@ -30,7 +30,7 @@ def _shot(owner=ME, ext="png"):
 
 def _submit(paths):
     db = MagicMock(name="table")
-    with patch("routes.feedback.table", db):
+    with patch("services.issue_reports.table", db):
         r = client.post("/api/issue-reports", json={
             "user_id": ME, "topic": "Bug", "description": "it broke",
             "screenshot_urls": paths,

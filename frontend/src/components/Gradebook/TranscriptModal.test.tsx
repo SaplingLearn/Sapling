@@ -143,6 +143,15 @@ describe("TranscriptModal", () => {
     expect(screen.queryByText("0 cr")).toBeNull();
   });
 
+  it("names a course with no code (one the student typed) by its name", async () => {
+    mockedGetGpa.mockResolvedValueOnce({
+      ...REPORT,
+      courses: [{ ...REPORT.courses[0], course_id: "own", course_code: "", course_name: "Writing Seminar" }],
+    });
+    render(<TranscriptModal open userId="u1" onClose={() => {}} />);
+    expect(await screen.findByText("Writing Seminar")).toBeInTheDocument();
+  });
+
   it("shows a loading state while the report is in flight", async () => {
     let resolve!: (r: GpaReport) => void;
     mockedGetGpa.mockReturnValue(

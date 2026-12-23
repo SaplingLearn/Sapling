@@ -13,8 +13,9 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 
 import { ApiError } from '@/lib/api';
 import { EMPTY_DRAFT } from './draft';
+import crisisFixture from '@/test-utils/crisisSupport.json';
 import {
-  SAVE_TIMEOUT_MS, SaveTimeoutError, classifySaveError, cleanName, handoffFor, saveProfile,
+  CrisisSaveError, SAVE_TIMEOUT_MS, SaveTimeoutError, classifySaveError, cleanName, handoffFor, saveProfile,
 } from './profile';
 
 describe('cleanName', () => {
@@ -62,6 +63,32 @@ describe('saveProfile', () => {
     expect(submitOnboardingProfile.mock.calls[0][0]).toMatchObject({ course_ids: ['c1'], under_18: false });
     await saveProfile({ userId: 'u1', draft: { ...draft, coursesLater: true }, under18: true });
     expect(submitOnboardingProfile.mock.calls[1][0]).toMatchObject({ course_ids: [], under_18: true });
+  });
+
+  it('sends typed courses apart from catalog ids, and the school name only for another school', async () => {
+    submitOnboardingProfile.mockResolvedValue({ ok: true });
+    const own = { id: 'custom:x', course_code: '', course_name: 'Writing Seminar', custom: true as const };
+    await saveProfile({ userId: 'u1', draft: { ...draft, school: 'bu', schoolName: 'Ignored', courses: [...draft.courses, own] }, under18: false });
+    expect(submitOnboardingProfile.mock.calls[0][0]).toMatchObject({
+      course_ids: ['c1'], custom_courses: [{ course_code: '', course_name: 'Writing Seminar' }], school_name: null,
+    });
+    await saveProfile({ userId: 'u1', draft: { ...draft, school: 'other', schoolName: '  Univ  of Michigan ', courses: [own] }, under18: false });
+    expect(submitOnboardingProfile.mock.calls[1][0]).toMatchObject({
+      course_ids: [], custom_courses: [{ course_code: '', course_name: 'Writing Seminar' }], school_name: 'Univ of Michigan',
+    });
+    await saveProfile({ userId: 'u1', draft: { ...draft, school: 'other', schoolName: 'Tufts', courses: [own], coursesLater: true }, under18: false });
+    expect(submitOnboardingProfile.mock.calls[2][0]).toMatchObject({ course_ids: [], custom_courses: [], school_name: 'Tufts' });
+  });
+
+  it('rejects with the answer when the crisis screen fired (ok: false), which classifies as "crisis"', async () => {
+    const answer = { ok: false, user_id: 'u1', courses_linked: 0, reply: 'text', crisis_support: crisisFixture };
+    submitOnboardingProfile.mockResolvedValue(answer);
+    const err = await saveProfile({ userId: 'u1', draft, under18: false }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CrisisSaveError);
+    expect(classifySaveError(err)).toEqual({ kind: 'crisis', response: answer });
+    // A plain success is not one.
+    submitOnboardingProfile.mockResolvedValue({ ok: true, user_id: 'u1', courses_linked: 1 });
+    await expect(saveProfile({ userId: 'u1', draft, under18: false })).resolves.toBeUndefined();
   });
 
   it(`gives up after ${SAVE_TIMEOUT_MS / 1000} s, and aborts the request`, async () => {

@@ -588,7 +588,8 @@ def test_generic_row_builder_contributes_only_the_keys_of_the_table_it_is_built_
 
 
 def test_plain_data_specs_resolve_through_the_constructor_call(scan, drift):
-    """services/staged_jobs.py: `db(spec.table)` with `SPEC = Spec(table=…)`."""
+    """`db(spec.table)` with `SPEC = Spec(table=…)` (the shape the removed
+    services/staged_jobs.py used)."""
     files = {
         "services/staged.py": """
             from dataclasses import dataclass

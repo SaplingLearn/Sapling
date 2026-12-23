@@ -36,7 +36,7 @@ from fractions import Fraction
 from services.quiz_v2 import types
 from services.quiz_v2.shared.algebra import parse_algebra
 from services.quiz_v2.shared.numbers import numeric_value
-from services.quiz_v2.shared.identity import question_hash
+from services.quiz_v2.shared.identity import payload_hash
 from services.quiz_v2.types.base import ItemInvalid
 from services.quiz_v2.usefulness import MIN_USEFULNESS, Signals, score
 
@@ -92,22 +92,13 @@ class Candidate:
     hints: tuple[str, ...] = ()
 
     def hash_of(self) -> str:
-        """The E5 identity: the stem plus the options the student sees.
+        """The E5 identity: everything the student reads — the stem, the
+        options, and the rest of the payload (`identity.payload_hash`).
 
         Computed from the PAYLOAD, never the key, so two items that look the
         same to a student have the same identity whatever their keys say.
         """
-        prompt = str(self.payload.get("prompt") or "")
-        options = [
-            str(o) for o in (
-                self.payload.get("options")
-                or self.payload.get("items")
-                or self.payload.get("blocks")
-                or self.payload.get("chips")
-                or []
-            )
-        ]
-        return question_hash(prompt, options)
+        return payload_hash(self.payload)
 
 
 @dataclass(frozen=True)

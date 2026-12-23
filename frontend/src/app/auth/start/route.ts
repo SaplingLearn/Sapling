@@ -17,12 +17,13 @@
  * GOOGLE_AUTH_REDIRECT_URI on the API host. The nonce cookie, by contrast,
  * lives on THIS host, where the BFF reads it.
  *
- * `popup_id` is passed through; `return_to` is always this route's own origin
+ * `popup_id` and a promo `card` code are passed through; `return_to` is always this route's own origin
  * (the backend honours it only for an allowlisted staging preview origin).
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveFrontendEnv } from '@/lib/deployGuard';
 import { hostOnlyCookieOptions } from '@/lib/sessionCookie';
+import { CARD_CODE_RE } from '@/lib/signinStart';
 import {
   SIGNIN_NONCE_MAX_AGE,
   newSigninNonce,
@@ -48,6 +49,10 @@ export async function GET(request: NextRequest) {
   const target = new URL(`${browserApiOrigin()}/api/auth/google`, request.url);
   const popupId = request.nextUrl.searchParams.get('popup_id');
   if (popupId && POPUP_ID_RE.test(popupId)) target.searchParams.set('popup_id', popupId);
+  // A sign-in from a launch promo card (/card): the backend seals the code in
+  // its OAuth state and claims the card once Google has answered.
+  const card = request.nextUrl.searchParams.get('card');
+  if (card && CARD_CODE_RE.test(card)) target.searchParams.set('card', card);
   target.searchParams.set('return_to', request.nextUrl.origin);
   target.searchParams.set('binding', await signinBinding(nonce));
 

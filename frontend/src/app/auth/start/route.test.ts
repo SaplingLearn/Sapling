@@ -53,6 +53,15 @@ describe('/auth/start', () => {
     expect(a!.value).not.toBe(b!.value);
   });
 
+  it('passes a well-formed promo card code through and drops a malformed one', async () => {
+    const ok = new URL((await start('https://saplinglearn.com/auth/start?card=Lc7mQ2vXk9TzR4bN', { DEPLOY_ENV: 'production' }))
+      .headers.get('location') ?? '');
+    expect(ok.searchParams.get('card')).toBe('Lc7mQ2vXk9TzR4bN');
+    const bad = new URL((await start('https://saplinglearn.com/auth/start?card=%3Cx%3E', { DEPLOY_ENV: 'production' }))
+      .headers.get('location') ?? '');
+    expect(bad.searchParams.has('card')).toBe(false);
+  });
+
   it('passes a well-formed popup_id through and drops a malformed one', async () => {
     const ok = new URL((await start('https://saplinglearn.com/auth/start?popup_id=abc-123', { DEPLOY_ENV: 'production' }))
       .headers.get('location') ?? '');

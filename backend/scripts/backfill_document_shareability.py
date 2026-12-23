@@ -77,6 +77,7 @@ from services.chunk_visibility import (  # noqa: E402
     COURSE_MATERIAL, PERSONAL_NOTES,
 )
 from services.chunker import chunk_document, chunk_prose  # noqa: E402
+from services.custom_courses import PARTITION_COLUMNS, chunk_partition, is_custom_partition  # noqa: E402
 from services.encryption import bind, decrypt_if_present  # noqa: E402
 from services.rag_service import chunk_id  # noqa: E402
 
@@ -113,7 +114,9 @@ def _decision(answer: str, confidence: float | None) -> dict:
 
 
 def _course_code(offering_id: str) -> str | None:
-    """BU course code for a document's offering — the `course_chunks` partition."""
+    """The `course_chunks` partition of a document's offering
+    (custom_courses.chunk_partition: the BU code, or a typed course's own
+    ``custom:<id>``)."""
     if not offering_id:
         return None
     rows = table("course_offerings").select(
@@ -122,9 +125,9 @@ def _course_code(offering_id: str) -> str | None:
     if not rows:
         return None
     rows = table("courses").select(
-        "course_code", filters={"id": f"eq.{rows[0]['course_id']}"}, limit=1,
+        PARTITION_COLUMNS, filters={"id": f"eq.{rows[0]['course_id']}"}, limit=1,
     )
-    return (rows[0].get("course_code") or None) if rows else None
+    return chunk_partition(rows[0]) if rows else None
 
 
 def _in_list(values: list[str]) -> str:
@@ -214,8 +217,10 @@ def main() -> None:
         # text, so the search does not depend on `doc_id` (last-writer-wins on a
         # deduped row — a filter on it misses the leaking case exactly).
         code = _course_code(doc.get("offering_id") or "")
-        if not code or not text:
-            print("      (no course code or no text — nothing to withdraw)")
+        if not code or not text or is_custom_partition(code):
+            # A course a student typed is always indexed private: nothing of
+            # it is in a shared pool.
+            print("      (no course code, no text, or a private typed course — nothing to withdraw)")
             if not args.dry_run:
                 table("documents").update(
                     _decision(answer, confidence), filters={"id": f"eq.{doc_id}"},

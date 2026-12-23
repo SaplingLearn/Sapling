@@ -7,7 +7,9 @@ warns, so two PRs that each fix one cannot leave main red between them, and
 
 ``--shrink`` never raises an entry: it refuses while anything has grown. The
 one way to add or raise one is to write the file from scratch (delete it, then
-``--shrink``), which shows up in review as a whole-file change.
+``--shrink``), which shows up in review as a whole-file change and fails the
+PR's baseline guard (scripts/baseline_guard.py) unless the PR carries the
+``baseline-growth-ok`` label.
 """
 
 from __future__ import annotations

@@ -162,6 +162,35 @@ describe("PlanView: today's plan", () => {
     expect(goal.textContent).toContain("2 of 6 ready");
   });
 
+  it("past eight concepts the goal strip is bars only, each name kept in its title and for screen readers", () => {
+    // A plan at its bound: 40 concepts in the narrow artifacts pane.
+    const ids = Array.from({ length: 40 }, (_, i) => `g${i}`);
+    const big: PlanContext = {
+      ...MIDTERM_CONTEXT,
+      plan: { ...MIDTERM_CONTEXT.plan, concept_ids: ids },
+      concepts: new Map(ids.map((id, i) => [id, { name: `Concept ${i}`, score: i < 10 ? 0.95 : null }])),
+    };
+    plan({}, { plan: big });
+    const goal = screen.getByTestId("plan-goal");
+    expect(goal.textContent).toContain("10 of 40 ready");
+    const items = within(goal).getAllByRole("listitem");
+    expect(items).toHaveLength(40);
+    expect(within(goal).getByRole("list").dataset.compact).toBe("true");
+    const first = screen.getByTestId("plan-goal-g0");
+    expect(first.title).toBe("Concept 0: ready");
+    // The name is not drawn: its only text is the screen-reader one.
+    expect(first.querySelectorAll("span")).toHaveLength(1);
+    expect(first.querySelector("span")!.className).toContain("sr-only");
+    expect(first.textContent).toBe("Concept 0, ready");
+  });
+
+  it("at eight or fewer the goal strip names each concept under its bar", () => {
+    plan({}, { plan: MIDTERM_CONTEXT });
+    const list = within(screen.getByTestId("plan-goal")).getByRole("list");
+    expect(list.dataset.compact).toBeUndefined();
+    expect(screen.getByTestId("plan-goal-bigo").querySelector(".truncate")!.textContent).toContain("Big-O");
+  });
+
   it("has no buttons: the plan phase's own Change the plan edits it", () => {
     plan();
     expect(screen.queryAllByRole("button")).toHaveLength(0);

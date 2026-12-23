@@ -23,7 +23,7 @@ WIPED = (
     "course_concept_exclusions", "tutor_artifacts", "plans", "sessions", "study_guides", "quiz_attempts", "quiz_context", "graph_nodes", "xp_events",
     # quiz v2 (docs/design/quiz-v2.md §3)
     "quiz_v2_sessions", "quiz_v2_source_sets",
-    "user_achievements", "document_uploads", "tutor_pending_sessions",
+    "user_achievements", "tutor_pending_sessions",
     # the learning loop (owner decision: erase)
     "learner_state", "misconceptions", "posttest_poses", "posttest_skips",
     "quiz_evidence_claims", "learning_reveals", "learning_evidence_operations",
@@ -48,7 +48,6 @@ CASCADES = {
     "gradebook_categories": ("enrollment_id", "enrollments", "id"),
     "assignments": ("enrollment_id", "enrollments", "id"),
     "gradescope_course_links": ("enrollment_id", "enrollments", "id"),
-    "gradescope_syncs": ("enrollment_id", "enrollments", "id"),
     "topic_checklists": ("enrollment_id", "enrollments", "id"),
     "document_notes": ("document_id", "documents", "id"),
     "messages": ("session_id", "sessions", "id"),
@@ -193,7 +192,6 @@ def _seed_user(db, uid, *, n=1):
         db.add("assignments", id=f"{p}-asg{i}", enrollment_id=f"{p}-enr{i}")
         db.add("topic_checklists", enrollment_id=f"{p}-enr{i}")
         db.add("gradescope_course_links", id=f"{p}-gsl{i}", enrollment_id=f"{p}-enr{i}")
-        db.add("gradescope_syncs", id=f"{p}-gss{i}", enrollment_id=f"{p}-enr{i}")
         db.add("document_folders", id=f"{p}-fold{i}", user_id=uid)
         db.add("documents", id=f"{p}-doc{i}", user_id=uid, deleted_at=None,
                folder_id=f"{p}-fold{i}")
@@ -224,7 +222,6 @@ def _seed_user(db, uid, *, n=1):
         db.add("node_mastery_events", id=f"{p}-me{i}", node_id=f"{p}-gn{i}")
         db.add("xp_events", id=f"{p}-xp{i}", user_id=uid)
         db.add("user_achievements", achievement_id=f"{p}-ach{i}", user_id=uid)
-        db.add("document_uploads", id=f"{p}-up{i}", user_id=uid)
         db.add("tutor_pending_sessions", session_id=f"{p}-tps{i}", user_id=uid)
         # The learning loop's per-student rows.
         db.add("learner_state", user_id=uid, node_id=f"{p}-gn{i}")
@@ -284,20 +281,21 @@ def test_wipes_the_scope_and_keeps_everything_else(db):
         assert db.of(name, user_id=U) or db.of(name, id=U), name
 
     assert counts == {
-        "enrollments": 2, "documents": 2, "document_folders": 2, "course_chunks": 2,
+        "assignments": 2, "enrollments": 2, "documents": 2, "document_folders": 2, "course_chunks": 2,
         "course_chunk_contributors": 0, "notes": 2, "flashcards": 2, "flashcard_sets": 2,
         "course_concept_exclusions": 2, "tutor_artifacts": 2, "plans": 2,
         "sessions": 2,
         "study_guides": 2, "quiz_attempts": 2, "quiz_context": 2,
         "quiz_v2_sessions": 2, "quiz_v2_source_sets": 2,
         "graph_nodes": 2,
-        "xp_events": 2, "user_achievements": 2, "document_uploads": 2,
+        "xp_events": 2, "user_achievements": 2,
         "tutor_pending_sessions": 2,
         "learning_self_explanations": 2, "learning_prequestions": 2,
         "learner_state": 2, "misconceptions": 2, "posttest_poses": 2, "posttest_skips": 2,
         "quiz_evidence_claims": 2, "learning_reveals": 2,
         "learning_evidence_operations": 2,
         "check_item_reports": 2, "ai_tutor_daily_calls": 2, "check_items": 2,
+        "courses": 0,
     }
     assert [r["id"] for r in db.rows["course_chunks"]] == [f"{OTHER}-ck0", f"{OTHER}-ck1"]
     # A23: the items drafted from the wiped uploads left the class pool; a
@@ -540,8 +538,6 @@ def test_every_bundle_table_is_wiped():
 #: account tools entry) names the in-flight staging tables; a new per-user
 #: table that is wiped but not copied must be added here, with its reason.
 WIPED_NOT_BUNDLED = {
-    "document_uploads": "in-flight upload staging (#116)",
-    "gradescope_syncs": "in-flight Gradescope sync staging (#116)",
     "tutor_pending_sessions": "a tutor session not yet chatted in, or its tombstone (#117)",
     "gradescope_course_links": "Gradescope credentials do not move, so neither do their links",
     # The learning loop's per-environment bookkeeping (account_bundle docstring).
@@ -566,7 +562,7 @@ def test_wiped_but_not_bundled_tables_are_exactly_the_named_exceptions():
     exception = claude_md[claude_md.index("Exception: in-flight staging tables"):]
     exception = exception[:exception.index("\n")]
     for name in (
-        "document_uploads", "gradescope_syncs", "tutor_pending_sessions",
+        "tutor_pending_sessions",
         "ai_tutor_daily_calls", "learning_evidence_operations", "check_item_reports",
     ):
         assert f"`{name}`" in exception, f"CLAUDE.md's wipe-not-bundle exception omits {name}"
@@ -777,3 +773,34 @@ def test_an_unexpected_erase_rpc_result_stops_the_wipe(db, monkeypatch, bad):
         aw.wipe_account_data(U)
 
     assert db.of("graph_nodes", user_id=U)  # stopped before the rest of the loop
+
+
+# ── owned courses (services/custom_courses.py) ──────────────────────────────
+
+
+def test_the_students_typed_courses_go_last_and_nobody_elses(db):
+    _seed_user(db, U)
+    _seed_user(db, OTHER)
+    db.add("courses", id="own-1", owner_user_id=U, course_code="", course_name="Pottery")
+    db.add("courses", id="own-2", owner_user_id=U, course_code="CHEM 101", course_name="Chem")
+    db.add("courses", id="theirs", owner_user_id=OTHER, course_code="CHEM 101", course_name="Chem")
+    db.add("courses", id="catalog", owner_user_id=None, course_code="CAS CS 111", course_name="Intro")
+
+    counts = aw.wipe_account_data(U)
+
+    assert counts["courses"] == 2
+    assert sorted(r["id"] for r in db.rows["courses"]) == ["catalog", "theirs"]
+    # After every row that could be filed under one of them.
+    deletes = [t for o, t, _ in db.log if o == "delete"]
+    assert deletes[-1] == "courses" and deletes.index("courses") > deletes.index("graph_nodes")
+
+
+def test_the_account_copy_keeps_the_owned_courses_it_resolved(db):
+    _seed_user(db, U)
+    db.add("courses", id="own-1", owner_user_id=U, course_code="", course_name="Pottery")
+    db.add("courses", id="own-2", owner_user_id=U, course_code="", course_name="Weaving")
+
+    counts = aw.wipe_account_data(U, keep_courses=["own-2"])
+
+    assert counts["courses"] == 1
+    assert [r["id"] for r in db.rows["courses"]] == ["own-2"]

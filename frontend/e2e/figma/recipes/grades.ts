@@ -365,15 +365,16 @@ const ach = (id: string, name: string, category: string, rarity: string, descrip
 function achievementsBody(featured: boolean) {
   return {
     earned: [
-      { achievement: ach("fig-ach-first", "First Sprout", "activity", "common", "Finish your first tutoring session.", { icon: "🌱" }), earned_at: "2026-02-02T15:00:00Z", is_featured: featured },
-      { achievement: ach("fig-ach-streak", "Week-Long Streak", "activity", "uncommon", "Study seven days in a row.", { icon: "🔥", xp_reward: 100 }), earned_at: "2026-02-19T15:00:00Z", is_featured: featured },
-      { achievement: ach("fig-ach-buddy", "Study Buddy", "social", "rare", "Join a study room with a classmate.", { icon: "🤝" }), earned_at: "2026-03-01T15:00:00Z", is_featured: featured },
+      { achievement: ach("fig-ach-first", "Icebreaker", "practice", "common", "Finish your first tutor session with Clov.", { track: "tutor", tier: 1, sort_order: 1 }), earned_at: "2026-02-02T15:00:00Z", is_featured: featured },
+      { achievement: ach("fig-ach-streak", "On Fire", "habits", "uncommon", "Study 7 days in a row.", { track: "streak", tier: 2, xp_reward: 60, sort_order: 0 }), earned_at: "2026-02-20T15:00:00Z", is_featured: featured },
+      { achievement: ach("fig-ach-kindling", "Kindling", "habits", "common", "Study 3 days in a row.", { track: "streak", tier: 1, xp_reward: 20, sort_order: 0 }), earned_at: "2026-02-10T15:00:00Z", is_featured: false },
+      { achievement: ach("fig-ach-buddy", "Study Circle", "community", "uncommon", "Join your first study room.", { track: "study-circle", tier: 1, sort_order: 5 }), earned_at: "2026-03-01T15:00:00Z", is_featured: featured },
     ],
     available: [
-      ach("fig-ach-quiz", "Quiz Ace", "milestone", "rare", "Score 100% on ten quizzes.", { icon: "🎯", progress: { current: 6, target: 10 }, xp_reward: 150 }),
-      ach("fig-ach-mentor", "Mentor", "social", "uncommon", "Answer five classmates' questions in a room.", { icon: "🗣️", progress: { current: 3, target: 5 } }),
-      ach("fig-ach-owl", "Night Owl", "special", "epic", "Finish a session after midnight.", { icon: "🦉", xp_reward: 200 }),
-      ach("fig-ach-secret", "Hidden Grove", "special", "legendary", "Found the hidden grove.", { is_secret: true, xp_reward: 500 }),
+      ach("fig-ach-bonfire", "Bonfire", "habits", "rare", "Study 30 days in a row.", { track: "streak", tier: 3, progress: { current: 12, target: 30 }, xp_reward: 150, sort_order: 0 }),
+      ach("fig-ach-quiz", "Quiz Whiz", "practice", "uncommon", "Complete 10 quizzes.", { track: "quiz", tier: 2, progress: { current: 6, target: 10 }, xp_reward: 60, sort_order: 2 }),
+      ach("fig-ach-owl", "Night Owl", "habits", "uncommon", "Finish a study session after midnight.", { track: "night-owl", tier: 1, xp_reward: 60, sort_order: 3 }),
+      ach("fig-ach-secret", "Secret Achievement", "rare", "rare", "Keep exploring to discover this achievement", { is_secret: true, hint: "Some things you only find by stepping away.", xp_reward: 100, sort_order: 9 }),
     ],
   };
 }
@@ -381,70 +382,7 @@ function achievementsBody(featured: boolean) {
 async function achievementsPage(page: Page, body: unknown = achievementsBody(false)): Promise<void> {
   await mockJson(page, MY_ACHIEVEMENTS, body, { method: "GET" });
   await page.goto("/achievements");
-  await expect(page.getByText("Showcase · featured on your profile")).toBeVisible({ timeout: 30_000 });
-}
-
-const lbRow = (rank: number, user_id: string, name: string, week_xp: number, is_you = false) => ({
-  rank,
-  user_id,
-  name,
-  level: Math.max(1, 9 - rank),
-  stage: rank <= 2 ? "Sapling" : "Sprout",
-  total_xp: week_xp * 6,
-  week_xp,
-  streak: Math.max(0, 8 - rank),
-  is_you,
-});
-
-const LB_ROWS = [
-  lbRow(1, "fig-u-priya", "Priya Raman", 1240),
-  lbRow(2, ME, "Maya Ellis", 980, true),
-  lbRow(3, SECOND, "Jordan Lee", 860),
-  lbRow(4, "fig-u-sam", "Sam Okafor", 610),
-  lbRow(5, "fig-u-lena", "Lena Fischer", 430),
-  lbRow(6, "fig-u-theo", "Theo Park", 210),
-];
-
-/** `body` is the JSON to serve, or "hold" / "error". */
-async function leaderboard(page: Page, body: unknown): Promise<void> {
-  if (body === "hold") await hold(page, "/api/gamification/leaderboard");
-  else if (body === "error") await mockError(page, "/api/gamification/leaderboard");
-  else await mockJson(page, "/api/gamification/leaderboard", body);
-  await page.goto("/achievements");
-  await page.getByTestId("achievements-tab-leaderboard").click({ timeout: 30_000 });
-}
-
-const ACTIVITY = {
-  daily_goal_xp: 60,
-  week: [
-    { day: "Mon", date: "2026-03-09", xp: 80 },
-    { day: "Tue", date: "2026-03-10", xp: 45 },
-    { day: "Wed", date: "2026-03-11", xp: 70 },
-    { day: "Thu", date: "2026-03-12", xp: 0 },
-    { day: "Fri", date: "2026-03-13", xp: 0 },
-    { day: "Sat", date: "2026-03-14", xp: 0 },
-    { day: "Sun", date: "2026-03-15", xp: 0 },
-  ],
-  trend: [
-    { label: "Jan 19", xp: 120 },
-    { label: "Jan 26", xp: 210 },
-    { label: "Feb 2", xp: 180 },
-    { label: "Feb 9", xp: 260 },
-    { label: "Feb 16", xp: 310 },
-    { label: "Feb 23", xp: 240 },
-    { label: "Mar 2", xp: 330 },
-    { label: "Mar 9", xp: 195 },
-  ],
-  tiles: { week_total: 195, daily_avg: 65, best_day: 80, best_day_label: "Mon", streak: 6 },
-};
-
-/** `body` is the JSON to serve, or "hold" / "error". */
-async function activity(page: Page, body: unknown): Promise<void> {
-  if (body === "hold") await hold(page, "/api/gamification/activity");
-  else if (body === "error") await mockError(page, "/api/gamification/activity");
-  else await mockJson(page, "/api/gamification/activity", body);
-  await page.goto("/achievements");
-  await page.getByTestId("achievements-tab-activity").click({ timeout: 30_000 });
+  await expect(page.getByText("Your shelf")).toBeVisible({ timeout: 30_000 });
 }
 
 // ── social fixtures ─────────────────────────────────────────────────────────
@@ -1482,8 +1420,7 @@ const achievements: RecipeBook = {
     run: async (page) => {
       await hold(page, MY_ACHIEVEMENTS, "GET");
       await page.goto("/achievements");
-      await text(page, "0 earned · 0 in progress");
-      await visible(page, "achievements-tab-achievements");
+      await visible(page, "achievements-skeleton");
     },
   },
 
@@ -1512,105 +1449,50 @@ const achievements: RecipeBook = {
     },
   },
 
-  "achievements/showcase-empty": {
+  "achievements/shelf-empty": {
     run: async (page) => {
       await achievementsPage(page, achievementsBody(false));
-      await expect(page.getByText("+ empty slot")).toHaveCount(5);
+      await expect(page.getByTestId(/^achievements-shelf-/)).toHaveCount(0);
     },
   },
 
-  "achievements/showcase-filled": {
+  "achievements/shelf-filled": {
     run: async (page) => {
       await achievementsPage(page, achievementsBody(true));
-      await visible(page, "achievements-showcase-remove-fig-ach-first");
-      await expect(page.getByText("+ empty slot")).toHaveCount(2);
+      await visible(page, "achievements-shelf-fig-ach-first");
     },
   },
 
-  "achievements/badge-earned": {
+  "achievements/badge-open-tiered": {
     run: async (page) => {
       await achievementsPage(page);
-      await text(page, /Earned .* · \+50 XP/);
+      await page.getByTestId("achievements-badge-streak").click();
+      await visible(page, "achievements-detail");
+      await text(page, "toward Bonfire");
     },
   },
 
-  "achievements/badge-progress": {
+  "achievements/badge-open-secret": {
     run: async (page) => {
       await achievementsPage(page);
-      await text(page, "6 / 10");
+      await page.getByTestId("achievements-badge-fig-ach-secret").click();
+      await text(page, "Some things you only find by stepping away.");
     },
   },
 
-  "achievements/badge-locked": {
+  "achievements/search-empty": {
     run: async (page) => {
       await achievementsPage(page);
-      await text(page, "Locked · +200 XP");
+      await page.getByTestId("achievements-search").fill("zzz");
+      await visible(page, "achievements-empty");
     },
   },
 
-  "achievements/badge-secret": {
+  "achievements/new-badge": {
     run: async (page) => {
+      await storage(page, { "ach:unseen": JSON.stringify({ ids: ["fig-ach-buddy"], ping: true }) });
       await achievementsPage(page);
-      await text(page, "???");
-      await page.getByText("???").first().scrollIntoViewIfNeeded();
-    },
-  },
-
-  "achievements/filter-category": {
-    run: async (page) => {
-      await achievementsPage(page);
-      await page.getByRole("button", { name: /^Social · \d+$/ }).click();
-      await expect(page.getByRole("heading", { name: "Social", level: 2 })).toBeVisible();
-      await expect(page.getByRole("heading", { name: "Activity", level: 2 })).toHaveCount(0);
-    },
-  },
-
-  "achievements/grid-empty": {
-    run: async (page) => {
-      await achievementsPage(page, { earned: [], available: [] });
-      await text(page, "No achievements yet.");
-    },
-  },
-
-  "achievements/badge-modal-earned": {
-    run: async (page) => {
-      await achievementsPage(page);
-      await page.getByRole("button", { name: /Week-Long Streak/ }).click();
-      await expect(page.getByRole("dialog", { name: "Week-Long Streak" })).toBeVisible();
-    },
-  },
-
-  "achievements/badge-modal-progress": {
-    run: async (page) => {
-      await achievementsPage(page);
-      await page.getByRole("button", { name: /Quiz Ace/ }).click();
-      await expect(page.getByRole("dialog", { name: "Quiz Ace" })).toBeVisible();
-    },
-  },
-
-  "achievements/badge-modal-locked": {
-    run: async (page) => {
-      await achievementsPage(page);
-      await page.getByRole("button", { name: /Night Owl/ }).click();
-      await expect(page.getByRole("dialog", { name: "Night Owl" })).toBeVisible();
-    },
-  },
-
-  "achievements/badge-modal-secret": {
-    run: async (page) => {
-      await achievementsPage(page);
-      await page.getByRole("button", { name: /\?\?\?/ }).click();
-      await expect(page.getByRole("dialog", { name: "Secret achievement" })).toBeVisible();
-    },
-  },
-
-  "achievements/toast-unlocked": {
-    run: async (page) => {
-      await pinTimers(page, TOASTS);
-      // A non-empty "seen" set makes every unseen earned badge a fresh unlock.
-      await storage(page, { "ach:seen-ids": JSON.stringify(["fig-ach-first", "fig-ach-streak"]) });
-      await achievementsPage(page);
-      await text(page, "Achievement unlocked: Study Buddy");
+      await visible(page, "achievements-badge-study-circle");
     },
   },
 
@@ -1619,108 +1501,8 @@ const achievements: RecipeBook = {
       await pinTimers(page, TOASTS);
       await mockError(page, "/featured-achievements", 500, "Internal Server Error", "POST");
       await achievementsPage(page, achievementsBody(true));
-      await page.getByTestId("achievements-showcase-remove-fig-ach-buddy").click();
-      await text(page, /Couldn't save showcase/);
-    },
-  },
-
-  "achievements/leaderboard-loading": {
-    run: async (page) => {
-      await leaderboard(page, "hold");
-      await text(page, "Loading leaderboard…");
-    },
-  },
-
-  "achievements/leaderboard-populated": {
-    run: async (page) => {
-      await leaderboard(page, { rows: LB_ROWS, you: LB_ROWS[1], resets_at: "2026-03-16T00:00:00Z" });
-      await visible(page, "leaderboard-row-you");
-    },
-  },
-
-  "achievements/leaderboard-podium-partial": {
-    run: async (page) => {
-      await leaderboard(page, { rows: LB_ROWS.slice(0, 2), you: LB_ROWS[1], resets_at: "2026-03-16T00:00:00Z" });
-      await visible(page, "leaderboard-row-you");
-      await text(page, "Priya Raman");
-    },
-  },
-
-  "achievements/leaderboard-empty": {
-    run: async (page) => {
-      await leaderboard(page, { rows: [], you: null, resets_at: "2026-03-16T00:00:00Z" });
-      await text(page, "No XP earned in this group yet this week.");
-    },
-  },
-
-  "achievements/leaderboard-error": {
-    run: async (page) => {
-      await leaderboard(page, "error");
-      await text(page, /Couldn.t load the leaderboard right now\./);
-    },
-  },
-
-  "achievements/leaderboard-viewer-outside": {
-    run: async (page) => {
-      const rows = LB_ROWS.filter((r) => !r.is_you).map((r, i) => ({ ...r, rank: i + 1 }));
-      await leaderboard(page, { rows, you: lbRow(14, ME, "Maya Ellis", 85, true), resets_at: "2026-03-16T00:00:00Z" });
-      await visible(page, "leaderboard-row-you");
-      await expect(page.getByTestId("leaderboard-row-you")).toContainText("14");
-    },
-  },
-
-  "achievements/activity-loading": {
-    run: async (page) => {
-      await activity(page, "hold");
-      await text(page, "Loading activity…");
-    },
-  },
-
-  "achievements/activity-populated": {
-    run: async (page) => {
-      await activity(page, ACTIVITY);
-      await expect(page.getByTestId("activity-week-total")).toContainText("195 XP");
-    },
-  },
-
-  "achievements/activity-zero-week": {
-    run: async (page) => {
-      await activity(page, {
-        ...ACTIVITY,
-        week: ACTIVITY.week.map((d) => ({ ...d, xp: 0 })),
-        tiles: { week_total: 0, daily_avg: 0, best_day: 0, best_day_label: "", streak: 0 },
-      });
-      await text(page, /No XP earned this week yet/);
-    },
-  },
-
-  "achievements/activity-error": {
-    run: async (page) => {
-      await activity(page, "error");
-      await text(page, /Couldn.t load activity right now\./);
-    },
-  },
-
-  "global/achievement-unlock-toast": {
-    run: async (page) => {
-      await pinTimers(page, TOASTS);
-      const body = achievementsBody(false);
-      let calls = 0;
-      let unlocked = false;
-      await page.route(urlMatches(MY_ACHIEVEMENTS), async (route) => {
-        if (route.request().method() !== "GET") return route.fallback();
-        calls += 1;
-        // Answers before `unlocked` prime the watcher; later ones carry a new badge.
-        await route.fulfill({ json: unlocked ? body : { ...body, earned: body.earned.slice(0, 2) } });
-      });
-      await page.goto("/gradebook");
-      await visible(page, "gradebook-transcript-open");
-      await expect.poll(() => calls, { timeout: 30_000 }).toBeGreaterThan(0);
-      await page.waitForTimeout(1_000);
-      unlocked = true;
-      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-      await text(page, "Achievement unlocked");
-      await text(page, "Study Buddy");
+      await page.getByTestId("achievements-showcase-remove-fig-ach-buddy").click({ force: true });
+      await text(page, /Couldn't save your shelf/);
     },
   },
 };

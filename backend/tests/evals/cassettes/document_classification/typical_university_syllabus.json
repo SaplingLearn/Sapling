@@ -1,7 +1,7 @@
 {
   "category": "syllabus",
-  "confidence": 0.97,
+  "confidence": 0.95,
   "is_syllabus": true,
-  "rationale": "Document lists course title, instructor, meeting schedule, grading breakdown across problem sets, midterm, and final project, and a late policy. These are the defining features of a syllabus.",
+  "rationale": "Document lists course title, instructor, meeting schedule, grading breakdown across problem sets, midterm and final project, and a late policy. It is written by the instructor, so it is course material.",
   "shareability": "course_material"
 }

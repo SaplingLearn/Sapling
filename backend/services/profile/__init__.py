@@ -14,7 +14,7 @@ from services.profile.achievements import (
 from services.profile.cosmetics import cosmetics_catalog, owned_cosmetics_by_type
 from services.profile.deletion import delete_account
 from services.profile.errors import DeletionNotConfirmed, UserNotFound
-from services.profile.public import public_profile
+from services.profile.public import NO_LISTED_SCHOOL, listed_school, public_profile
 
 __all__ = [
     "DeletionNotConfirmed",
@@ -25,5 +25,7 @@ __all__ = [
     "export_account_data",
     "owned_cosmetics_by_type",
     "public_profile",
+    "NO_LISTED_SCHOOL",
+    "listed_school",
     "replace_featured_achievements",
 ]

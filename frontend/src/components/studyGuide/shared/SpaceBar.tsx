@@ -1,4 +1,8 @@
-import type { SectionBar } from "@/lib/studyGuide/types";
+import type { SectionBar as CardBar } from "@/lib/studyGuide/types";
+
+/** What the bar draws: a section's title, tier and room. A planned outline's
+ *  sections have no read state yet, so `read` is not needed here. */
+type SectionBar = Pick<CardBar, "title" | "tier" | "weight">;
 
 import s from "./SpaceBar.module.css";
 import { TierSwatch } from "./TierMarks";

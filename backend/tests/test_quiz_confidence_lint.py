@@ -146,7 +146,7 @@ def test_the_e2e_quiz_fixtures_lint_clean():
     that count one evidence per question; a flagged fixture would silently
     drop one. Both its multiple-choice and its written questions lint clean."""
     from agents.function_handlers_e2e import _E2E_QUIZ_QUESTIONS
-    from routes.quiz import _agent_question_to_wire
+    from services.quiz.wire import _agent_question_to_wire
 
     for i, raw in enumerate(_E2E_QUIZ_QUESTIONS, start=1):
         wire = _agent_question_to_wire(QuizQuestion.model_validate(raw), i)

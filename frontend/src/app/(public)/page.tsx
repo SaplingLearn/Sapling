@@ -1,6 +1,9 @@
 import { getJournalArticles } from '@/lib/journal/server';
 import { toLandingPosts } from '@/lib/landing/content';
 import { LandingPage } from './LandingPage';
+import { JsonLd } from '@/components/JsonLd';
+import { resolveSiteUrl } from '@/lib/deployGuard';
+import { softwareApplicationJsonLd } from '@/lib/seo';
 
 /**
  * `/`: the landing. Everything on it is client-side (LandingPage.tsx) except
@@ -15,5 +18,10 @@ export const revalidate = 300;
 
 export default async function Page() {
   const articles = await getJournalArticles();
-  return <LandingPage posts={toLandingPosts(articles)} />;
+  return (
+    <>
+      <JsonLd data={softwareApplicationJsonLd(resolveSiteUrl(process.env))} />
+      <LandingPage posts={toLandingPosts(articles)} />
+    </>
+  );
 }

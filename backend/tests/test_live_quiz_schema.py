@@ -46,7 +46,7 @@ def test_real_model_serves_the_quiz_schema_and_returns_a_quiz(monkeypatch):
     from agents._providers import model_mode, model_name_for
     from agents.deps import SaplingDeps
     from agents.quiz import MAX_QUESTIONS, quiz_agent
-    from routes.quiz import _agent_question_to_wire
+    from services.quiz.wire import _agent_question_to_wire
 
     # Preconditions BEFORE the billable call: under the function-mode seam the
     # agent replays fixed E2E constants and would "pass" without Gemini ever

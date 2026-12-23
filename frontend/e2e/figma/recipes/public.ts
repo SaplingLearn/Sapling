@@ -30,7 +30,7 @@ const SUBSCRIBE = "/api/newsletter/subscribe";
 async function openLanding(page: Page): Promise<void> {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.locator("#act-graph canvas")).toBeAttached({ timeout: T });
-  await expect(page.locator('h1[aria-label="Sapling"]')).toHaveText("Sapling", { timeout: T });
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: T });
   await text(page, "Grow Your Knowledge");
   // overlay drops from the tree 900ms after the hero mounts; the engine also
   // needs a measure pass (600ms throttle) before it can drive the acts
@@ -400,7 +400,7 @@ export const RECIPES_PUBLIC: RecipeBook = {
       await expect(page.getByText("Loading", { exact: true })).toBeVisible({ timeout: T });
       await text(page, /^100$/); // the counter tops out while held
       await page.waitForTimeout(1_000); // the sprout finishes growing (2.4s)
-      await expect(page.locator('h1[aria-label="Sapling"]')).toHaveText("");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("opacity", "0"); // the hero has not risen
     },
   },
   "landing/hero-rest": {

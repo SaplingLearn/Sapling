@@ -11,17 +11,17 @@ import { PRIVACY_VERSION, TERMS_VERSION } from './versions';
 
 describe('legal versions', () => {
   it('are the documents\' "Last updated" dates', () => {
-    expect(TERMS_VERSION).toBe('2026-10-22');
+    expect(TERMS_VERSION).toBe('2026-12-12');
     expect(PRIVACY_VERSION).toBe('2026-11-16');
     expect(TERMS.version).toBe(TERMS_VERSION);
     expect(PRIVACY.version).toBe(PRIVACY_VERSION);
-    expect(legalDateLabel(TERMS.version)).toBe('October 22, 2026');
+    expect(legalDateLabel(TERMS.version)).toBe('December 12, 2026');
     expect(legalDateLabel(PRIVACY.version)).toBe('November 16, 2026');
   });
 
   it('keep the exact form the backend reads', () => {
     const source = readFileSync(path.join(__dirname, 'versions.ts'), 'utf8');
-    expect(source).toContain('export const TERMS_VERSION = "2026-10-22";');
+    expect(source).toContain('export const TERMS_VERSION = "2026-12-12";');
     expect(source).toContain('export const PRIVACY_VERSION = "2026-11-16";');
   });
 });

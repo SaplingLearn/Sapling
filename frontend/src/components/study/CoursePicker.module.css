@@ -61,4 +61,24 @@ button.field[aria-expanded="true"] { background: var(--bg-panel); border-color: 
 .tick { margin-left: auto; width: 10px; display: grid; justify-items: center; flex-shrink: 0; color: var(--brand-forest); }
 .clickAway { position: fixed; inset: 0; z-index: var(--z-popover); }
 
+/* Stacked (CoursePicker.tsx StackedRowContent): code over name, for the Study
+   sidebar's narrow column. The field and the menu's rows grow to two lines;
+   the chevron / tick are pinned to the first line, so the name's line runs
+   the row's whole width beneath them. */
+.fieldStacked { position: relative; height: auto; padding-block: var(--sp-3); }
+.fieldStacked .chevron { position: absolute; top: var(--sp-6); right: var(--field-pad); }
+.fieldStacked .line1 { padding-right: var(--sp-8); }
+.optionStacked { position: relative; height: auto; padding-block: var(--sp-3); }
+.optionStacked .tick { position: absolute; top: var(--sp-5); right: var(--option-pad); }
+.optionStacked .line1 { padding-right: var(--sp-8); }
+.fieldStacked .stack { flex: 1; }
+.stackedGrid {
+  flex: 1; min-width: 0; display: grid; align-items: center;
+  grid-template-columns: auto minmax(0, 1fr); column-gap: var(--sp-4); row-gap: var(--sp-1);
+}
+.line1 { display: flex; align-items: baseline; min-width: 0; }
+.clip { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.metaEnd { margin-left: auto; }
+.nameLine { grid-column: 1 / -1; font-size: var(--fs-md); font-weight: 400; color: var(--text-dim); }
+
 }

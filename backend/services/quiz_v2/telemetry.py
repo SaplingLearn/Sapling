@@ -176,13 +176,15 @@ def abandoned(
 
 def generation_failed(
     *, user_id: str, session_id: str, code: str, step: str | None = None,
-    request_id: str | None = None,
+    dropped: dict | None = None, request_id: str | None = None,
 ) -> None:
-    """A session that never became ready, and the code it failed with."""
+    """A session that never became ready, the code it failed with and, for
+    `not_enough_items`, the per-reason drop counts (`ready`'s `dropped`)."""
     _log(GENERATION_FAILED, user_id=user_id, request_id=request_id, payload={
         "session_id": session_id,
         "code": code,
         "step": step,
+        "dropped": {str(k): int(v) for k, v in (dropped or {}).items()},
     })
 
 

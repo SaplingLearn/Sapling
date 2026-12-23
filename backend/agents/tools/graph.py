@@ -36,6 +36,15 @@ a model, so the limits that matter are enforced here, in code:
   `allow_concept_text`). Otherwise it is refused with a message the model
   can act on. A run that never sets the context (evals, scripts) is not
   checked.
+- Whose text that may be (AUD-P6-04): only the student's own. Text inside
+  an untrusted envelope counts only when the envelope's label is one of the
+  student's own sources (`own_source_labels`: their notes and work, their
+  own documents' summaries and concept notes, their note body). A
+  classmate's passage, a retrieved passage of unknown or course-material
+  kind (a classmate's upload can carry that label) and any other enveloped
+  text are not a source, so an instruction planted in a shared upload
+  cannot name the concepts added to a reader's map. Text outside every
+  envelope (the student's message, a note title) still counts.
 """
 
 from __future__ import annotations
@@ -50,6 +59,13 @@ from pydantic_ai import RunContext
 
 from agents.deps import SaplingDeps
 from services.graph_service import apply_graph_update
+from services.prompt_safety import UNTRUSTED_BEGIN_PREFIX, UNTRUSTED_END
+from services.concept_dedupe import (
+    MAX_NEW_CONCEPTS_PER_DOCUMENT,
+    ConceptPlan,
+    course_concept_names_all,
+    plan_concepts,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -106,31 +122,48 @@ class GraphUpdateInput(BaseModel):
         return [_bounded_name(c) for c in concepts]
 
 
+def _merge_concepts_sync(
+    user_id: str, course_id: str | None, concept_names: list[str], limit: int | None,
+) -> ConceptPlan:
+    plan = plan_concepts(concept_names, course_concept_names_all(user_id, course_id), limit=limit)
+    if plan.names:
+        apply_graph_update(
+            user_id,
+            {"new_nodes": [{"concept_name": name, "initial_mastery": 0.0} for name in plan.names]},
+            course_id,
+        )
+    return plan
+
+
+async def merge_concepts_to_graph(
+    user_id: str,
+    course_id: str | None,
+    concept_names: list[str],
+    *,
+    limit: int | None = MAX_NEW_CONCEPTS_PER_DOCUMENT,
+) -> ConceptPlan:
+    """Merge a document's (or note's) concepts into the user's course graph.
+    Returns the plan it wrote: `.names`, each near-duplicate replaced by the
+    course concept it repeats (services/concept_dedupe.py), at most `limit`
+    of them new, and `.capped()` when the cap left some out. A caller that
+    links the concepts afterwards looks up `.names`.
+
+    Pure async — no Pydantic AI dependency, callable from routes directly.
+    The read and `apply_graph_update` are sync, so they run in a thread to
+    avoid blocking the event loop.
+    """
+    if not any(name and name.strip() for name in concept_names):
+        return ConceptPlan(names=[], found=0, kept=0, similar=0, limit=limit)
+    return await asyncio.to_thread(_merge_concepts_sync, user_id, course_id, concept_names, limit)
+
+
 async def apply_concepts_to_graph(
     user_id: str,
     course_id: str | None,
     concept_names: list[str],
 ) -> int:
-    """Merge concepts into the user's course graph. Returns the count merged.
-
-    Pure async — no Pydantic AI dependency, callable from routes directly.
-    `apply_graph_update` is sync, so we run it in a thread to avoid
-    blocking the event loop.
-    """
-    new_nodes = [
-        {"concept_name": name, "initial_mastery": 0.0}
-        for name in concept_names
-        if name and name.strip()
-    ]
-    if not new_nodes:
-        return 0
-    await asyncio.to_thread(
-        apply_graph_update,
-        user_id,
-        {"new_nodes": new_nodes},
-        course_id,
-    )
-    return len(new_nodes)
+    """`merge_concepts_to_graph`, returning how many names were merged."""
+    return len((await merge_concepts_to_graph(user_id, course_id, concept_names)).names)
 
 
 _NON_WORD = re.compile(r"[\W_]+", re.UNICODE)
@@ -151,16 +184,57 @@ def allow_concept_text(deps: SaplingDeps, *texts: str | None) -> None:
     deps.concept_context.extend(t for t in texts if isinstance(t, str) and t.strip())
 
 
+def own_source_labels() -> frozenset[str]:
+    """The `wrap_untrusted` labels whose content is the student's own text,
+    the only enveloped text a new concept may come from (AUD-P6-04)."""
+    from agents.tools.chat_context import DOCUMENT_CONCEPT_NOTE_SOURCE, DOCUMENT_SUMMARY_SOURCE
+    from services.prompt_safety import MCP_NOTE_BODY_SOURCE, NOTE_BODY_SOURCE
+    from services.rag_context import YOUR_NOTES_SOURCE, YOUR_WORK_SOURCE
+
+    return frozenset({
+        DOCUMENT_SUMMARY_SOURCE, DOCUMENT_CONCEPT_NOTE_SOURCE,
+        NOTE_BODY_SOURCE, MCP_NOTE_BODY_SOURCE,
+        YOUR_NOTES_SOURCE, YOUR_WORK_SOURCE,
+    })
+
+
+#: An envelope's opening line and its label (`prompt_safety.wrap_untrusted`).
+#: The label is a trusted literal and holds no "]"; `neutralize_delimiters`
+#: defangs a copy of either delimiter inside the content, so the first exact
+#: END after a BEGIN is that envelope's own.
+_ENVELOPE_BEGIN = re.compile(re.escape(UNTRUSTED_BEGIN_PREFIX) + r"(?: source=([^\]\n]*))?\]")
+_ENVELOPE_END = UNTRUSTED_END
+
+
+def _own_text(text: str) -> str:
+    """``text`` with every envelope that is not the student's own cut out.
+    An envelope with no END runs to the end of the text (cut, fail-closed)."""
+    own = own_source_labels()
+    out: list[str] = []
+    pos = 0
+    while (begin := _ENVELOPE_BEGIN.search(text, pos)) is not None:
+        end = text.find(_ENVELOPE_END, begin.end())
+        stop = len(text) if end < 0 else end + len(_ENVELOPE_END)
+        out.append(text[pos:begin.start()])
+        if (begin.group(1) or "") in own:
+            out.append(text[begin.start():stop])
+        out.append(" ")
+        pos = stop
+    out.append(text[pos:])
+    return "".join(out)
+
+
 def concept_is_grounded(deps: SaplingDeps, name: str) -> bool:
     """Whether ``name`` appears (normalized, whole words) in this run's
-    allowed text. Always True for a run with no grounding check."""
+    allowed text: the student's own, never a classmate's passage
+    (`_own_text`, AUD-P6-04). Always True for a run with no grounding check."""
     context = getattr(deps, "concept_context", None)
     if context is None:
         return True
     key = _grounding_key(name)
     if not key.strip():
         return False
-    return any(key in _grounding_key(t) for t in context)
+    return any(key in _grounding_key(_own_text(t)) for t in context if isinstance(t, str))
 
 
 def _turn_new_concepts(deps: SaplingDeps) -> int:

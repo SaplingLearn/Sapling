@@ -41,10 +41,10 @@ test("approving a check item is recorded in Admin → Audit log (#866 K59)", asy
       finished: true,
     });
 
-    // The Audit tab lists every admin_audit_log row: the decision is on it.
+    // Admin → Audit lists every admin_audit_log row: the decision is on it.
     const admin = await adminCtx.newPage();
     await admin.goto(`${FRONTEND_URL}/admin`);
-    await admin.getByTestId("admin-tab-audit").click();
+    await admin.getByTestId("admin-card-audit").click();
     await expect(admin.getByText("check_item.approve")).toBeVisible();
   } finally {
     await adminCtx.close();

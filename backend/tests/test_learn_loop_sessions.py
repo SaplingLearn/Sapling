@@ -395,7 +395,7 @@ def test_a_resume_whose_course_cannot_be_resolved_is_null(gate_on):
 def test_reopening_a_course_schedules_its_undrafted_uploads(gate_on):
     """Draft on enable (PR #866 C3): listing a course's open loop sessions is
     the student reopening the loop there, so their uploads the loop never
-    drafted are scheduled (check_item_jobs.draft_missing_for_course: throttled,
+    drafted are scheduled (check_item_drafting.draft_missing_for_course: throttled,
     off this thread, never raises)."""
     db = _Db([_row("s1")])
     with patch_loop("draft_missing_for_course", return_value=0) as draft:

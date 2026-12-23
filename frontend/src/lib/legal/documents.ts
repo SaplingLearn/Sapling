@@ -71,7 +71,7 @@ export const TERMS: LegalDocument = {
   sections: [
     {
       title: "1. Eligibility",
-      body: "Sapling is intended for use by students and individuals for personal educational purposes. As of the date above, access is limited to Boston University students and individuals invited to participate in our closed beta program; we may expand availability over time. By using the Service, you represent that you are at least 13 years of age. If you are under 18, you should have parental or guardian consent.",
+      body: "Sapling is intended for use by students and individuals for personal educational purposes. Sapling is available to students of any school; Boston University students and individuals invited to our closed beta program had access first. By using the Service, you represent that you are at least 13 years of age. If you are under 18, you should have parental or guardian consent.",
     },
     {
       title: "2. Your Account",

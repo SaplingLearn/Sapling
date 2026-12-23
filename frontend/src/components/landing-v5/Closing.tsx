@@ -9,7 +9,10 @@
 import Link from 'next/link';
 import { SaplingWordmark } from '@/components/SaplingWordmark';
 import { cn } from '@/lib/cn';
-import { WRAP } from './kit/typography';
+import { TOUCH_LINK, WRAP } from './kit/typography';
+
+/** A footer link: 13.5 px, and a full-size target on a touch screen. */
+const FOOT_LINK = cn('ld-navlink text-moss-500 text-[13.5px] [transition:color_300ms]', TOUCH_LINK);
 
 const FOOTER_LINKS = [
   // About also carries the team; /team was folded into it and the route
@@ -33,12 +36,12 @@ export function SiteFooter() {
         </div>
         <div className="ld-footer-links flex gap-6 flex-wrap">
           {FOOTER_LINKS.map((l) => (
-            <Link key={l.href} href={l.href} className="ld-navlink text-moss-500 text-[13.5px] [transition:color_300ms]">{l.label}</Link>
+            <Link key={l.href} href={l.href} className={FOOT_LINK}>{l.label}</Link>
           ))}
-          <a href="https://github.com/SaplingLearn/Sapling" target="_blank" rel="noopener noreferrer" className="ld-navlink text-moss-500 text-[13.5px] [transition:color_300ms]">GitHub</a>
-          <a href="https://ko-fi.com/saplinglearn" target="_blank" rel="noopener noreferrer" className="ld-navlink text-moss-500 text-[13.5px] [transition:color_300ms]">Support us</a>
-          <Link href="/terms" className="ld-navlink text-moss-500 text-[13.5px] [transition:color_300ms]">Terms of Service</Link>
-          <Link href="/privacy" className="ld-navlink text-moss-500 text-[13.5px] [transition:color_300ms]">Privacy Policy</Link>
+          <a href="https://github.com/SaplingLearn/Sapling" target="_blank" rel="noopener noreferrer" className={FOOT_LINK}>GitHub</a>
+          <a href="https://ko-fi.com/saplinglearn" target="_blank" rel="noopener noreferrer" className={FOOT_LINK}>Support us</a>
+          <Link href="/terms" className={FOOT_LINK}>Terms of Service</Link>
+          <Link href="/privacy" className={FOOT_LINK}>Privacy Policy</Link>
         </div>
       </div>
     </footer>

@@ -55,7 +55,7 @@ def test_answer_requires_one_bounded_nonempty_response(body):
 
 def test_written_wire_projection_never_exposes_grading_key():
     from agents.quiz import QuizQuestion
-    from routes.quiz import _agent_question_to_wire, _is_wire_question, _strip_answer_key
+    from services.quiz.wire import _agent_question_to_wire, _is_wire_question, _strip_answer_key
     q = QuizQuestion(question="Name the organization.", type="short_answer", difficulty="easy",
                      correct_answer="World Health Organization", accepted_answers=["WHO"],
                      explanation="A UN health agency.", concept="Global health")
@@ -67,7 +67,7 @@ def test_written_wire_projection_never_exposes_grading_key():
 
 
 def test_invalid_symbolic_key_is_not_servable():
-    from routes.quiz import _validate_wire_question
+    from services.quiz.wire import _validate_wire_question
     assert not _validate_wire_question({"type": "symbolic", "options": [], "correct_answer": "sin(x)"})
 
 
@@ -86,7 +86,7 @@ def test_one_malformed_item_is_dropped_per_item_not_for_the_whole_quiz():
     agent's output retries and 502s the whole request. It must survive output
     validation and be dropped by the route's per-item check instead."""
     from agents.quiz import Quiz
-    from routes.quiz import _agent_question_to_wire
+    from services.quiz.wire import _agent_question_to_wire
 
     good_mcq = _item(type="multiple_choice", options=["a", "b", "c", "d"], correct_answer="a")
     quiz = Quiz.model_validate({"questions": [
@@ -103,7 +103,7 @@ def test_one_malformed_item_is_dropped_per_item_not_for_the_whole_quiz():
 
 def test_blank_or_unbounded_accepted_answers_are_filtered_not_fatal():
     from agents.quiz import Quiz
-    from routes.quiz import _agent_question_to_wire
+    from services.quiz.wire import _agent_question_to_wire
 
     quiz = Quiz.model_validate({"questions": [
         _item(accepted_answers=["the base case", " ", "y" * 2001]),
@@ -240,7 +240,7 @@ def test_mixed_top_up_states_both_rules():
 
 def _wire(**overrides):
     from agents.quiz import QuizQuestion
-    from routes.quiz import _agent_question_to_wire
+    from services.quiz.wire import _agent_question_to_wire
     return _agent_question_to_wire(QuizQuestion.model_validate(_item(**overrides)), 1)
 
 
@@ -351,11 +351,11 @@ def test_stem_cut_off_mid_string_is_dropped(item):
     served live as 'What molecule is often referred to as the ' (the model was
     writing the "energy currency"). The trailing whitespace is the tell."""
     from agents.quiz import QuizQuestion
-    from routes.quiz import _agent_question_to_wire
+    from services.quiz.wire import _agent_question_to_wire
     assert _agent_question_to_wire(QuizQuestion.model_validate(item), 1) is None
 
 
 def test_resume_still_accepts_a_stored_item_the_generation_guards_would_drop():
-    from routes.quiz import _validate_wire_question
+    from services.quiz.wire import _validate_wire_question
     assert _validate_wire_question({"type": "short_answer", "options": [],
                                     "correct_answer": "The base case stops it. Always."})

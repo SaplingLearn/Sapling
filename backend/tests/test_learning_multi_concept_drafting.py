@@ -356,7 +356,7 @@ def test_every_upload_drafts_varied_items_then_its_combinations(monkeypatch):
     concepts = MagicMock(return_value=service.GenerationOutcome(2, 1, 0, 0, 0))
     with (
         patch("services.check_item_service.table", side_effect=factory),
-        patch("services.check_item_service.source_chunks", return_value=_CHUNKS),
+        patch("services.check_item_service.source_material", return_value=("shared", _CHUNKS)),
         patch("services.check_item_service.generate_for_concepts", concepts),
         patch("services.check_item_service.generate_combos_for_document", combos),
         patch("services.check_item_service.mark_drafting"),

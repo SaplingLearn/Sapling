@@ -19,10 +19,10 @@ without a validated cut-point" (a candidate for an A/B test, not a research
 finding); "reopen" means the row changed a package that was already built;
 "owner decision" means the product owner decided it, not a reviewer.
 
-**Numbering.** Rows run from A1 to A171. **A56–A59 and A64–A69 were never
+**Numbering.** Rows run from A1 to A174. **A56–A59 and A64–A69 were never
 assigned** (packages built in parallel reserved number ranges; nothing in the
 repository cites those numbers; since A142 the spec's table says so where
-they would be). There are 147 rows, all indexed below. A143–A147 are one
+they would be). There are 150 rows, all indexed below. A143–A147 are one
 package, the quiz in the learning system (five flags, all off by default).
 
 **Status markers.** Most rows are in force. These are not, or not wholly:
@@ -38,6 +38,9 @@ package, the quiz in the learning system (five flags, all off by default).
   the rows name, `backend/services/decisions.py` and
   `backend/agents/decision.py`, are now main's observe-only tutor router seam.
 - A42 and A43 are decision records with no code of their own.
+- A38's entry "06(r) Plain-text math below H6" and A46's "LaTeX only once
+  released" clause were superseded by A174: the tutor writes LaTeX on every
+  turn (the detector's LaTeX reading that makes this safe is A173).
 
 **Decisions outside §13.** Some loop behaviour was decided in ADRs on PR #673
 rather than in §13 rows: confirmed goals and observed diagnostic boundaries
@@ -165,7 +168,7 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A141 | multi-concept | Multi-concept items, gated on proficiency in every component, one half-weight observation on the apex, behind the `multi_concept_items` flag | `backend/learning/multi_concept.py::gate_open` |
 | A145 | quiz gates | Quiz questions pass A119's concept check and A124's blind solve (on `quiz_check`, another model) before they can be evidence; a disputed one is never served, behind `quiz_item_gates` | `backend/learning/quiz_gates.py::decide` |
 
-### Teaching policy (32)
+### Teaching policy (33)
 
 | A | Area | Change | Main code |
 |---|---|---|---|
@@ -203,8 +206,9 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A152 | guide ask | A study guide's Ask opens a `guide_ask` session that teaches from the first turn (extends A99) | `backend/services/guide_ask.py::guide_ask_state` |
 | A153 | model agreement | Proficiency holds between reviews; the check-in closes a strand, not itself; asking is no attempt; an idk is no slip; the review band decays from the last evidence (extends A120, A122) | `backend/learning/learner_state.py::planning_p` |
 | A154 | one opportunity per operation | A quiz's answers are evidence, but only a concept's last observation in one operation takes BKT's learn step: 2 of 5 right no longer reads 35% → 97% (amends §3.1) | `backend/learning/bkt.py::learn_steps` |
+| A174 | tutor turn | The tutor writes LaTeX on every turn (`$…$`, `$$…$$`): the JSON-escape repair at one seam, a math span atomic for sentences, partials and the leak cut (supersedes A38 06(r), amends A46) | `backend/learning/turn_math.py::repair_escapes` |
 
-### Safety and integrity (21)
+### Safety and integrity (22)
 
 | A | Area | Change | Main code |
 |---|---|---|---|
@@ -229,6 +233,7 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A105 | reveals | The served scan: a word-token window, a whole final pass, fail-closed errors | `backend/learning/served_scan.py::ScanSet` |
 | A125 | outside surfaces | AI surfaces outside the loop never see a posed item and never state its key | `backend/services/integrity_guard.py::open_guard` |
 | A151 | help ledger | Help asked after a locked quiz answer does not floor that answer (amends A99) | `backend/services/quiz/submission.py::_help_floor` |
+| A173 | leak detector | The leak detector and the served scan read LaTeX as the math a student sees rendered: three views (as written, as rendered, math spans as math), ASCII math folded to symbols; the views only add hits to the reading as written, which stays exactly the detector before A173 (amends A34, A101, A105; A38 06(r)'s later work) | `backend/learning/leak_views.py`, `backend/learning/tex_plain.py::detex`, `backend/learning/tex_spans.py` |
 
 ### Cost and model routing (16)
 
@@ -431,6 +436,9 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A158 | Evidence and the learner model | Mastered badge | The badge also needs a strong unassisted right answer a week after the first |
 | A159 | Evidence and the learner model | exam readiness | Readiness today and on the exam's day |
 | A160 | Evidence and the learner model | one skill, one ladder | Every screen shows the one skill and the ladder's words; Not started until graded; Mastered is only the badge |
+| A172 | Item quality | economy | A23's owned-course exception: a typed course is drafted from its owner's private course material (amends A23) |
+| A173 | Safety and integrity | leak detector | The leak detector and the served scan read LaTeX as the math a student sees rendered (amends A34, A101, A105; A38 06(r)'s later work) |
+| A174 | Teaching policy | tutor turn | The tutor writes rendered math (LaTeX) on every turn; the JSON-escape repair; a math span is atomic (supersedes A38 06(r), amends A46) |
 
 ## Where the spec and the code disagree
 
@@ -630,3 +638,92 @@ honest-mastery rows took A157–A160. A166 and A167 are not assigned.
   than five. Derived in code from `Evidence.part_of`; absent from the dump
   when unset, so older rows and sealed checkpoints are unchanged.
   Approved by owner (2026-12-03).
+
+### Owner decision: check items for a student's own course (2026-12-12)
+
+- **A172** (the A23 owned-course exception): a course a student typed
+  themselves (`courses.owner_user_id`, `services/custom_courses.py`) is
+  private to them, its chunks always private, so A23 alone would never draft
+  it a check item. It now may: a document is a source for such a course when
+  its shareability is `course_material`, it passes the share screen, and its
+  offering's course is POSITIVELY confirmed to be that course and owned by
+  the document's uploader (`custom_courses.owner_confirmed_course`, which
+  answers "not owned" when it cannot read; the catalog path keeps reading an
+  unknown course as private). That branch drafts from the document's PRIVATE
+  chunks; every other course stays on shared chunks only, and completed work
+  and personal notes never qualify. At most
+  `CHECK_ITEM_MAX_CONCEPTS_PER_OWNED_DOC` (5) concepts per upload, on the
+  student's own attribution and generation budget. Only deleting the
+  document withdraws its items (an opt-out of class sharing leaves them: they
+  were never shared). Staff never see them: the review queue, the key audit
+  and the item statistics leave typed courses out, and an item of one
+  answers 404. The account wipe deletes a typed course's course-keyed loop
+  rows with it; the account copy resets its documents to "never drafted";
+  `scripts/backfill_owned_course_check_items.py` re-queues uploads marked
+  done before this; `scripts/backfill_check_items.py` skips typed courses.
+  Code: `services/check_item_service.py::_source_kind`, `source_chunks`,
+  `_withdrawn_sources`, `retire_items_for_uploader`, `staff_visible_course`.
+  Approved by owner (2026-12-12).
+
+### The leak detector reads LaTeX (2026-12-15)
+
+- **A173**: the answer-leak detector matched plain-text tokens, so a LaTeX
+  spelling split a match (`6x^2` is not in `$6 \cdot x^{2}$`, `1/2` not in
+  `\frac{1}{2}`), and A38's entry 06(r) kept the tutor in plain-text math
+  below H6 for that reason. `learning/tex_plain.py` now reads LaTeX source as
+  the plain math a student sees rendered, and every reader of
+  `learning/leak.py` judges three views and takes the union of their hits:
+  the text as written against the item as written (the detector as it was,
+  rule for rule), the text as rendered against the item as rendered, and
+  its math spans as math, each with its own provenance against `given`.
+  Every hit the detector made before is made the same way (an exact
+  superset); with no TeX and no ASCII spelling the fold rewrites ("pi",
+  ">=", "infinity") in any input nothing changes, and with such a spelling
+  but no TeX the folded view only adds hits; no new exception.
+  Source a student never sees still states the answer to the reading as
+  written (a macro's name, a hidden argument, a re-spelled copy of the
+  prompt): accepted over-matches, because three red-team reviews each found
+  visible answers that a rule dismissing such hits called hidden. The
+  streamed scan (`learning/served_scan.py`) measures its window in the
+  rendering as well as in the source, so LaTeX padding cannot outrun it.
+  Closes the two LaTeX groups of #920's pinned gaps; the row lists the
+  limits that remain. The tutor prompt's plain-text rule is not changed by
+  this row. Requested by Andres Lopez (2026-12-15), issue #920; owner
+  review in the PR.
+
+### Rendered math in the tutor's turn (2026-12-15)
+
+- **A174**: the loop tutor writes LaTeX on every turn, on every phase and
+  rung: inline `$…$`, display `$$…$$` on its own line for a matrix or a
+  multi-line derivation, never `\(…\)` or `\[…\]`, a currency dollar as `\$`.
+  The Learn page already typesets those two delimiters (KaTeX). It supersedes
+  A38's entry "06(r) Plain-text math below H6", which existed only because
+  the answer-leak detector read plain text; A173 gives the detector a reading
+  of LaTeX.
+  - **Policy.** `TurnLimits.answer_released` replaces `latex_ok` (it still
+    gates the below-H4 invented-math rule, nothing else); the `latex:<field>`
+    problem is gone. Every other rule of the turn stands.
+  - **JSON-escape repair.** The turn is JSON as text, so a LaTeX backslash
+    the model writes once is read as a JSON escape (`\frac` arrives as FORM
+    FEED + `rac`). `learning/turn_math.py::repair_escapes` puts it back at one
+    seam, `agents/loop_tutor.py::_validate_loop_turn`, which every parsed
+    turn passes (final and streamed partial). FORM FEED and BACKSPACE always;
+    TAB, CR and LF only inside a closed math span and only when the letters
+    after them complete a LaTeX control word. `\pi` written once is not valid
+    JSON: the parse fails and the turn takes one output retry, as before. The
+    same seam rewrites a `\(…\)` / `\[…\]` the model wrote anyway to
+    `$…$` / `$$…$$` (`dollar_delimiters`), so a served turn holds dollar
+    delimiters only. A macro definition or low-level command (`\def`,
+    `\newcommand`, `\href`, …; `turn_math.DEFINITION_COMMANDS`) is a retried
+    shape problem, `tex_command:<field>`, and is never streamed.
+  - **A math span is atomic.** `turn_shape.sentences`, the streamed prefix
+    (`render_partial`) and the leak cut (`services/loop/guard.py`) read the
+    text with closed spans masked, so punctuation inside math ends no
+    sentence, a display block is no sentence of its own, and a partial never
+    stops inside an open span.
+  - **Evals.** The served gate `MathMarkupRenders` replaces
+    `PlainMathBelowH6`; the diagnostics `BackslashesDoubled` and `MathTypeset`
+    measure, and never route. The prompt hash moved, so every loop and confront
+    recording fails closed until re-recorded
+    (`backend/tests/evals/README.md`, the three-run procedure).
+  Requested by Andres Lopez (2026-12-15); owner review in the PR.

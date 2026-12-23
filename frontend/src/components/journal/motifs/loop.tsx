@@ -9,7 +9,7 @@
 
 import { useLook } from '../styles';
 
-import { Bar, Card, Chip, Label, Lock, MARK, Mark, Ring } from './shared';
+import { Bar, Card, Chip, fixed, Label, Lock, MARK, Mark, Ring } from './shared';
 import type { MotifProps } from './types';
 
 const CX = 76;
@@ -25,9 +25,12 @@ const STAGES = [
   { word: 'Decide', deg: 180 },
 ];
 
+/** A point on the cycle. Rounded: the art is drawn on the server and again
+ *  in the browser, and two engines' cosines differ in their last digit,
+ *  which React reports as a hydration mismatch on every load. */
 function at(deg: number, r = R) {
   const a = (deg * Math.PI) / 180;
-  return { x: CX + r * Math.cos(a), y: CY + r * Math.sin(a) };
+  return { x: fixed(CX + r * Math.cos(a)), y: fixed(CY + r * Math.sin(a)) };
 }
 
 /** One leg of the cycle, clockwise from a stage to the next, with its arrowhead. */

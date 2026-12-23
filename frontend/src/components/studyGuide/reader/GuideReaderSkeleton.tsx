@@ -1,5 +1,6 @@
 "use client";
 import { SkeletonBlock as B } from "@/components/SkeletonBlock";
+import { useToolArrival } from "@/lib/toolArrival";
 
 import k from "./GuideReaderSkeleton.module.css";
 import rail from "./rail/rail.module.css";
@@ -124,8 +125,10 @@ export function ReaderLoadingLayout() {
 /** The whole reader page before its screen has loaded (the route's
  *  loading.tsx): the real top bar over the loading layout. */
 export function GuideReaderSkeleton() {
+  // The Study hub's hand-off arrives here first (lib/toolArrival.ts).
+  const arrival = useToolArrival();
   return (
-    <div className={s.page}>
+    <div className={`${s.page} ${arrival.className}`} style={arrival.style}>
       <ReaderTopBar mode="read" onMode={noop} />
       <ReaderLoadingLayout />
     </div>

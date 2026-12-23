@@ -49,6 +49,14 @@ describe('fetchJSON — global 401 (#756)', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  it("ignores the calendar's 401 for a missing Google grant (not a session)", async () => {
+    answer(401, { detail: 'Connect Google Calendar first.', error: { code: 'calendar_not_connected' } });
+    const err = await fetchJSON('/api/calendar/import/u').catch((e: unknown) => e);
+    expect((err as ApiError).status).toBe(401);
+    expect((err as ApiError).code).toBe('calendar_not_connected');
+    expect(listener).not.toHaveBeenCalled();
+  });
+
   it('stops notifying after unsubscribe', async () => {
     unsubscribe();
     answer(401);

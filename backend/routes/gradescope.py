@@ -45,7 +45,7 @@ from db.connection import table
 from routes._errors import domain_status
 from services.auth_guard import require_self, guard_off_loop
 from services.gradescope import client as gradescope_service
-from services.gradescope import jobs as gradescope_jobs
+from services.gradescope import outcome as gradescope_outcome
 from services.gradescope.errors import (
     AmbiguousEnrollment,
     AmbiguousLink,
@@ -54,9 +54,8 @@ from services.gradescope.errors import (
     GradescopeLinkError,
     NoCourseLink,
 )
-# Credentials, links and the sync body live in services/gradescope/ (#118);
-# the old names stay importable here.
-from services.gradescope.credentials import (  # noqa: F401  (re-export, #118)
+# Credentials, links and the sync body live in services/gradescope/ (#118).
+from services.gradescope.credentials import (
     AuthMode,
     StoredCreds,
     connection_status,
@@ -66,18 +65,10 @@ from services.gradescope.credentials import (  # noqa: F401  (re-export, #118)
     save_cookie_creds,
     _establish_connection,
     _load_creds,
-    _now_iso,
     _write_connection_state,
 )
-from services.gradescope.links import (  # noqa: F401  (re-export, #118)
-    _all_enrollments_for,
-    _enrollment_for,
-    _enrollments_in,
-    course_links,
-    link_course,
-    linked_course,
-)
-from services.gradescope.sync import _due_to_date_string, _run_linked_sync  # noqa: F401  (re-export, #118)
+from services.gradescope.links import _all_enrollments_for, course_links, link_course, linked_course
+from services.gradescope.sync import _run_linked_sync
 from services.request_context import current_request_id
 from services.request_limits import check_rate_limit
 
@@ -279,8 +270,7 @@ async def save_credentials_via_bu_sso(body: BuSsoBody, request: Request):
     await guard_off_loop(require_self, body.user_id, request)
     # Strictest cap: each call launches a Chromium that pins a worker thread for
     # up to duo_timeout_seconds and fires a Duo push at the user's phone.
-    # #117: off the loop -- with `stateless_rate_limit` on, the limiter is a
-    # PostgREST call.
+    # #117: off the loop -- the limiter is a PostgREST call.
     await run_in_threadpool(_enforce_gs_rate_limit, body.user_id, "bu-sso",
                             limit=3, window_sec=600)
 
@@ -449,35 +439,7 @@ def sync_course(sapling_course_id: str, user_id: str, request: Request, semester
         gs_course_id, enrollment_id, link_id = linked_course(user_id, sapling_course_id, semester)
     except GradescopeLinkError as e:
         raise _link_http_error(e) from e
-
-    # #116: `jobs_queue` on -> the login, scrape and gradebook writes below run
-    # in the worker (services/gradescope/jobs.py) and this request waits for
-    # the outcome, answering exactly as below (202 when it outlasts the wait).
-    # None -> sync here after all.
-    if gradescope_jobs.should_queue(user_id):
-        queued = sync_via_queue(
-            user_id=user_id, enrollment_id=enrollment_id, link_id=link_id,
-            gradescope_course_id=gs_course_id,
-        )
-        if queued is not None:
-            return queued
     return _sync_linked_course(user_id, gs_course_id, enrollment_id, link_id)
-
-
-@router.get("/sync/{sapling_course_id}/status")
-def sync_status(sapling_course_id: str, user_id: str, request: Request, semester: str | None = None):
-    """The latest queued sync of this course (#116, `jobs_queue` on): 202
-    while it runs, then exactly what POST /sync would have answered (the
-    counts, or the same typed error). The client polls it after a POST that
-    answered 202 / 504. 404 when the course has no staged sync."""
-    require_self(user_id, request)
-    all_enrollments = _all_enrollments_for(user_id, sapling_course_id, semester)
-    if not all_enrollments:
-        raise HTTPException(status_code=404, detail="Sapling course not found for user")
-    answer = status_response(gradescope_jobs.latest_sync(user_id, all_enrollments))
-    if answer is None:
-        raise HTTPException(status_code=404, detail="No Gradescope sync found for this course")
-    return answer
 
 
 #: The 502 detail when no assignment could be saved.
@@ -491,15 +453,14 @@ def _sync_linked_course(user_id: str, gs_course_id: str, enrollment_id: str, lin
         _run_linked_sync(user_id, gs_course_id, enrollment_id, link_id))
 
 
-# ── Sync answers: outcome -> HTTP (#118: moved from services/gradescope_jobs.py) ──
+# ── Sync answers: outcome -> HTTP (#118) ───────────────────────────────────
 
 
-def response_for_outcome(outcome: gradescope_jobs.SyncOutcome):
+def response_for_outcome(outcome: gradescope_outcome.SyncOutcome):
     """The sync route's answer for an outcome: the counts JSON, the typed
     JSONResponse (404 not connected / 409 reauth), or the HTTPException the
-    inline route raises. The inline route (flag off) answers through this
-    too, so the two paths cannot drift."""
-    gj = gradescope_jobs
+    route raises."""
+    gj = gradescope_outcome
     code = outcome.error_code
     if code is None:
         counts = outcome.counts or {}
@@ -507,57 +468,17 @@ def response_for_outcome(outcome: gradescope_jobs.SyncOutcome):
     if code == gj.ERR_NOT_CONNECTED:
         return _not_connected()
     if code == gj.ERR_AUTH:
-        return _gs_error(409, GS_REAUTH_REQUIRED, outcome.message or gj._REAUTH_MESSAGE)
+        return _gs_error(409, GS_REAUTH_REQUIRED, outcome.message or gj.REAUTH_MESSAGE)
     if code == gj.ERR_FETCH:
-        detail = outcome.message if outcome.message is not None else gj._FETCH_MESSAGE
+        detail = outcome.message if outcome.message is not None else gj.FETCH_MESSAGE
         raise HTTPException(status_code=502, detail=detail)
     if code == gj.ERR_WRITE:
         raise HTTPException(status_code=502, detail=SYNC_WRITE_FAILED_DETAIL)
     if code == gj.ERR_CREDS:
-        raise HTTPException(status_code=500, detail=gj._CREDS_MESSAGE)
+        raise HTTPException(status_code=500, detail=gj.CREDS_MESSAGE)
     if code == gj.ERR_CREDS_INCOMPLETE:
-        raise HTTPException(status_code=500, detail=gj._CREDS_INCOMPLETE_MESSAGE)
-    if code == gj.ERR_LINK_CHANGED:
-        raise HTTPException(status_code=400, detail=gj.NO_LINK_MESSAGE)
-    if code == gj.ERR_INTERNAL:
-        raise HTTPException(status_code=500, detail=gj._INTERNAL_MESSAGE)
-    raise HTTPException(status_code=502, detail=gj._FAILED_MESSAGE)
-
-
-def pending_response(row: dict):
-    """202: the sync is still running; poll the status route."""
-    return JSONResponse(status_code=202, content={
-        "pending": True, "sync_id": str(row.get("id") or ""),
-        "stage": row.get("stage") or gradescope_jobs.QUEUED, "detail": gradescope_jobs.TIMEOUT_MESSAGE,
-    })
-
-
-def response_for(answer: gradescope_jobs.SyncOutcome | gradescope_jobs.Watch):
-    """The route's answer for an outcome, or for how a watch ended (pending:
-    202, timeout: 504)."""
-    if isinstance(answer, gradescope_jobs.SyncOutcome):
-        return response_for_outcome(answer)
-    if answer.kind == gradescope_jobs.PENDING:
-        return pending_response(answer.row or {})
-    raise HTTPException(status_code=504, detail=gradescope_jobs.TIMEOUT_MESSAGE)
-
-
-def sync_via_queue(*, user_id: str, enrollment_id: str, link_id: str | None,
-                   gradescope_course_id: str):
-    """POST /sync through the queue (services/gradescope/jobs.py::queue_sync).
-    Returns what the route returns (or raises the HTTPException it would
-    raise), or None when staging failed and the caller must sync inline."""
-    answer = gradescope_jobs.queue_sync(
-        user_id=user_id, enrollment_id=enrollment_id, link_id=link_id,
-        gradescope_course_id=gradescope_course_id)
-    return None if answer is None else response_for(answer)
-
-
-def status_response(row: dict | None):
-    """GET /sync/{course}/status's answer for the latest staged sync: as the
-    POST would have answered it, 202 while it runs, None when none (404)."""
-    answer = gradescope_jobs.status_outcome(row)
-    return None if answer is None else response_for(answer)
+        raise HTTPException(status_code=500, detail=gj.CREDS_INCOMPLETE_MESSAGE)
+    raise HTTPException(status_code=502, detail=gj.FAILED_MESSAGE)
 
 
 _LINK_STATUS = {CourseNotFound: 404, NoCourseLink: 400, AmbiguousEnrollment: 409, AmbiguousLink: 409}

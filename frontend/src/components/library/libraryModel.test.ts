@@ -6,6 +6,7 @@ import type { DocFolder, Document as Doc } from "@/lib/types";
 import {
   addedLabel, dedupeCourses, filterDocuments, fmtOf, foldersAtLoc, highlight,
   parseLoc, timeOf, titleOf, uniqueName, type Loc,
+  courseLabelWithName,
 } from "./libraryModel";
 
 const course = (id: string, code: string, name = code): EnrolledCourse => ({
@@ -220,5 +221,12 @@ describe("timeOf / addedLabel", () => {
   it("reads a real date", () => {
     expect(timeOf(doc({ id: "x", created_at: "2026-04-01T00:00:00Z" }))).toBeGreaterThan(0);
     expect(addedLabel("2026-04-01T12:00:00Z")).toMatch(/Apr/);
+  });
+});
+
+describe("courseLabelWithName", () => {
+  it("is code · name, or the name alone for a course with no code", () => {
+    expect(courseLabelWithName(course("c1", "CS101", "Intro to CS"))).toBe("CS101 · Intro to CS");
+    expect(courseLabelWithName(course("c9", "", "Writing Seminar"))).toBe("Writing Seminar");
   });
 });

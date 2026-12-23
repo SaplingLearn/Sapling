@@ -70,7 +70,7 @@ async def read_active_note_tool(
     prompt's UNTRUSTED CONTENT POLICY. Applied here (the LLM boundary),
     not in `read_active_note`, so routes/tests get clean data.
     """
-    from services.prompt_safety import neutralize_delimiters, wrap_untrusted
+    from services.prompt_safety import neutralize_delimiters, note_body_source, wrap_untrusted
 
     note_id = ctx.deps.session_id
     if not note_id:
@@ -82,7 +82,9 @@ async def read_active_note_tool(
     )
     return NoteContext(
         title=neutralize_delimiters(note.title),
-        body=wrap_untrusted(note.body, source="student note body"),
+        # A note Claude saved through the MCP is labelled so (the route's snapshot
+        # carries its `source`).
+        body=wrap_untrusted(note.body, source=note_body_source(getattr(ctx.deps, "note", None))),
         tags=[neutralize_delimiters(t) for t in note.tags],
         linked_concepts=[
             LinkedConcept(

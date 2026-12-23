@@ -5,7 +5,7 @@ POST /submit: grading a claimed attempt, the score/mastery writes, the
 background quiz-context update and the G8 gamification block.
 
 Function bodies are verbatim from the route; names (leading
-underscores included) are unchanged, and routes/quiz.py re-exports them.
+underscores included) are unchanged.
 """
 import json
 import logging
@@ -23,7 +23,7 @@ from agents.usage import record_agent_usage
 from db.connection import pg_quote_value, table
 from db.scope import runs_as_service, service_scope
 from models import SubmitQuizBody
-from services import events_service
+from services import events_service, grounding
 from services import llm_budget
 from services.quiz.errors import QuizAPIError, QuizErrorCode
 from services.profiles import get_display_name
@@ -175,6 +175,41 @@ def _quiz_evidence(
     return out
 
 
+#: `quiz.evidence_excluded` codes for a key not written from course material
+#: alone (Trov #175): `key_` + `grounding.provenance.KEY_SOURCES`.
+KEY_SOURCE_CODES = tuple(f"key_{k}" for k in grounding.provenance.KEY_SOURCES)
+
+
+def key_source_exclusion(question) -> list[str]:
+    """Trov #175: why a stored question's answer is practice because of what
+    its key was written from, or [] when it may count. Only material the course
+    itself produced (or the BU catalog) writes keys that count; a question
+    written with the student's own notes or work, a classmate's non-course
+    upload, or nothing from the course in its prompt is practice: scored,
+    shown, never evidence. [] for a question stored before its key source was
+    recorded (its provenance has none), as a question stored without a gate
+    is read."""
+    stated = question.get("provenance") if isinstance(question, dict) else None
+    key = stated.get("key_source") if isinstance(stated, dict) else None
+    if key is None or grounding.provenance.counts_as_evidence(key):
+        return []
+    return [f"key_{key}" if key in grounding.provenance.KEY_SOURCES else "key_unknown"]
+
+
+def practice_only_count(questions: list) -> int:
+    """How many questions are kept out of evidence by their key source ALONE
+    (no lint or gate code besides): the results' `practice_only` reason."""
+    count = 0
+    for question in questions:
+        if not isinstance(question, dict) or not key_source_exclusion(question):
+            continue
+        other = quiz_evidence.evidence_exclusion(
+            quiz_evidence.question_lint_flags(question)
+        ) + quiz_gates.evidence_exclusion(question)
+        count += not other
+    return count
+
+
 def _lint_gate(
     user_id: str,
     quiz_id: str,
@@ -196,8 +231,13 @@ def _lint_gate(
         flags = quiz_evidence.question_lint_flags(question)
         # Spec §13 A145: a question its item gate did not verify is no
         # evidence either ([] for a question stored without a gate: one stored
-        # before the gates shipped).
-        excluded_by = quiz_evidence.evidence_exclusion(flags) + quiz_gates.evidence_exclusion(question)
+        # before the gates shipped). Trov #175: nor is one whose key was not
+        # written from course material alone.
+        excluded_by = (
+            quiz_evidence.evidence_exclusion(flags)
+            + quiz_gates.evidence_exclusion(question)
+            + key_source_exclusion(question)
+        )
         if not excluded_by:
             kept.append(ev)
             continue
@@ -700,6 +740,7 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
         graded=len(graded), checked=len(checked), counted=len(counted), written=evidence,
         stored=mastery_written and claim_ok,
         exam_twin=exam_twin,
+        practice=practice_only_count(questions) if graded else 0,
     )
 
     if mastery_written:
@@ -841,6 +882,7 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
     try:
         from services.achievement_service import check_achievements
         check_achievements(user_id, "quizzes_completed", {})
+        check_achievements(user_id, "quiz_perfect_score", {})
     except Exception:  # noqa: BLE001 - an achievement check never fails a scored submit
         logger.warning("quizzes_completed achievement check failed", exc_info=True)
 

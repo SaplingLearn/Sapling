@@ -25,7 +25,7 @@ def test_adaptive_difficulty_is_the_bands_loop_check_level(p, expected):
 
 
 def test_the_quiz_difficulty_names_are_the_quizs_concrete_difficulties():
-    from services.quiz_config import CONCRETE_DIFFICULTIES
+    from services.quiz.config import CONCRETE_DIFFICULTIES
 
     assert tuple(params.QUIZ_DIFFICULTY_NAMES) == tuple(CONCRETE_DIFFICULTIES)
     assert sorted(params.LOOP_CHECK_DIFFICULTY_BY_BAND.values()) == [1, 2, 3]

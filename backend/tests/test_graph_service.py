@@ -856,7 +856,7 @@ class TestApplyGraphUpdate:
              patch("services.academics.user_offering_ids_for_course", return_value=["off-1"]), \
              patch("services.course_context_service.refresh_course_context") as refresh:
             apply_graph_update("u1", update, course_id="c1")
-        refresh.assert_called_once_with("off-1", user_id="u1")
+        refresh.assert_called_once_with("off-1")
 
     def test_course_context_refresh_is_handed_to_defer(self):
         # The refresh can make an LLM call; a route that passes `defer` (the quiz
@@ -874,7 +874,7 @@ class TestApplyGraphUpdate:
             refresh.assert_not_called()
             assert len(deferred) == 1
             deferred[0]()
-        refresh.assert_called_once_with("off-1", user_id="u1")
+        refresh.assert_called_once_with("off-1")
 
     def test_skips_insert_for_existing_node_case_insensitive(self):
         existing = [

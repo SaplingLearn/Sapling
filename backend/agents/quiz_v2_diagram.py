@@ -24,6 +24,7 @@ shape list and where the labels go.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -31,7 +32,7 @@ from pydantic_ai import Agent
 
 from agents._providers import model_for
 from agents.deps import SaplingDeps
-from services.prompt_safety import INJECTION_GUARD_PROMPT
+from services.prompt_safety import INJECTION_GUARD_PROMPT, neutralize_delimiters, wrap_untrusted
 from services.quiz_v2.types.label import (
     COLOR_TOKENS,
     MAX_SLOTS,
@@ -165,6 +166,25 @@ _SYSTEM_PROMPT = (
 #: because the function-mode handler reads the list back off this line.
 PARTS_LINE = "A diagram of this normally labels:"
 
+#: The envelope label on the course material (`draw_message`). A trusted
+#: literal. The material is retrieved course chunks, which can be a
+#: classmate's upload, so it is data (grounding audit F5).
+PASSAGE_SOURCE = "course material passage"
+
+#: A line inside the material that reads as the curated part list. The real
+#: one is ours (a template's parts, never student text) and function mode
+#: reads it back (`function_handlers_e2e._quiz_v2_diagram_parts`), so the
+#: material must not be able to supply one.
+_FORGED_PARTS = re.compile(r"^(\s*)(?=" + re.escape(PARTS_LINE) + ")",
+                           re.IGNORECASE | re.MULTILINE)
+
+
+def _material(text: str) -> str:
+    """One passage inside the untrusted-content envelope, a forged part-list
+    line defanged ("(material) A diagram of this normally labels: ...")."""
+    return wrap_untrusted(_FORGED_PARTS.sub(r"\1(material) ", text or ""),
+                          PASSAGE_SOURCE)
+
 
 def build_agent() -> Agent[SaplingDeps, DrawnDiagram]:
     """One Agent per module (loop spec §8 invariant 12)."""
@@ -189,8 +209,14 @@ def draw_message(
 
     Telling it the reason is the point of allowing a retry at all: a model
     asked again with the same prompt tends to return the same diagram.
+
+    The material goes in inside the untrusted-content envelope that
+    ``INJECTION_GUARD_PROMPT`` names. The concept name (a short scalar from
+    the student's graph) and the retry reason (the checks' sentence, which
+    can quote the drawer's own labels) have the envelope's delimiters
+    defanged (``services/prompt_safety.py``).
     """
-    lines = [f"Draw a labelled diagram of: {concept}"]
+    lines = [f"Draw a labelled diagram of: {neutralize_delimiters(concept)}"]
     if parts:
         # A curated template's list. Guidance, not an order: the course may
         # call a part something else, and a concept the template's tag
@@ -203,7 +229,10 @@ def draw_message(
         )
     if passages:
         lines.append("\nThe course material:")
-        lines += [f"  [{chunk_id}] {text}" for chunk_id, text in passages]
+        for chunk_id, text in passages:
+            # The marker is ours; only the text is untrusted.
+            lines.append(f"  [{chunk_id}]")
+            lines.append(_material(text) or "(empty)")
     else:
         lines.append(
             "\nNo course material was found for this concept. Draw only what "
@@ -211,7 +240,7 @@ def draw_message(
         )
     if retry_reason:
         lines.append(
-            f"\nYour previous diagram was rejected: {retry_reason}\n"
+            f"\nYour previous diagram was rejected: {neutralize_delimiters(retry_reason)}\n"
             "Fix exactly that and keep the rest."
         )
     return "\n".join(lines)
@@ -265,6 +294,7 @@ __all__ = [
     "MAX_ATTEMPTS",
     "NO_SHAPE",
     "PARTS_LINE",
+    "PASSAGE_SOURCE",
     "DrawnDiagram",
     "DrawnShape",
     "DrawnSlot",

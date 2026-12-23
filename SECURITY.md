@@ -95,10 +95,26 @@ Three building blocks gate every authenticated route:
 
 - **`get_session_user_id(request)`** — verifies the HMAC token and returns the `user_id`; raises `401` on missing/invalid/expired tokens.
 - **`require_self(user_id, request)`** — confirms the session user matches the target resource owner; raises `403 "Forbidden: not your account"` otherwise.
-- **`require_admin(request)`** — joins `user_roles` to `roles` and checks for the `admin` slug; raises `403 "Admin access required"` otherwise. Step-up: the session must also have been issued within `ADMIN_REAUTH_WINDOW_SECONDS` (12 h), else `401` with `detail.code = "reauth_required"` and the admin console asks for a fresh Google sign-in. **`require_admin_recent(request)`** applies the stricter `ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS` (30 min) to account wipe/seed/copy, role assign/revoke and role delete, email broadcasts, feature-flag changes, every change to who can use the platform (removing a user's access, allowlist approve / approve-bulk / revoke, and LLM budget set/delete), and the learning loop's check-item retire and holding audit verdicts (`wrong`/`ambiguous`).
+- **`require_admin(request)`** — joins `user_roles` to `roles` and checks for the `admin` slug; raises `403 "Admin access required"` otherwise. Step-up (with the `admin_passkeys` flag on, a passkey check instead: §2.1.1): the session must also have been issued within `ADMIN_REAUTH_WINDOW_SECONDS` (3 days), else `401` with `detail.code = "reauth_required"` and the admin console asks for a fresh Google sign-in. **`require_admin_recent(request)`** applies the stricter `ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS` (30 min) to account wipe/seed/copy, role assign/revoke and role delete, email broadcasts, feature-flag changes, every change to who can use the platform (removing a user's access, allowlist approve / approve-bulk / revoke, and LLM budget set/delete), and the learning loop's check-item retire and holding audit verdicts (`wrong`/`ambiguous`).
 - **`require_role(role_slug)`** — generic factory that returns a checker for any role.
 
 Errors are surfaced as standard FastAPI `HTTPException` with deterministic status codes (`401` unauthenticated, `403` authorized-but-forbidden).
+
+#### 2.1.1 Admin passkeys (second factor)
+
+**Files:** `backend/services/admin_passkeys/`, `backend/routes/auth_passkeys.py`, `backend/routes/admin_passkeys.py`, migration `20261211111855_admin_passkeys.sql`; runbook `docs/ops/admin-passkeys.md`.
+
+Admins sign in only with Google, so without passkeys a stolen Google account is a stolen admin. Passkeys (WebAuthn, via Duo Labs' `py_webauthn`) add a factor the Google account cannot supply.
+
+- **Flag.** `admin_passkeys` (global, seeded `off`, resolved through `last_known_flag_on` so a flag-store outage keeps it on; kill switch `SAPLING_FLAG_ADMIN_PASSKEYS=off`). Off: the Google step-up above, unchanged. On: `require_admin` needs a passkey check within `ADMIN_PASSKEY_WINDOW_SECONDS` (7 days) and `require_admin_recent` one within `ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS` (30 min); the Google window no longer applies to admin routes. An admin with no passkey gets `401 passkey_setup_required`; a missing or stale check gets `401 passkey_required` with `max_session_age_seconds`. Neither tears the session down; the admin banner runs the ceremony in place.
+- **Ceremonies.** User verification is **required** (fingerprint, face or device PIN, never a bare touch); attestation is not requested. Challenges are 32 random bytes stored in `admin_passkey_challenges` for 180 s and consumed by a `DELETE … RETURNING`, so each answers exactly once across replicas. Answers are accepted only for the relying party `WEBAUTHN_RP_ID` (default: `FRONTEND_URL`'s host) and only from an origin this backend already trusts (the CORS list plus `FRONTEND_URL`) on that domain. Sign counts are stored and checked. Ceremony endpoints are rate limited (30 per admin per 10 min).
+- **Enrolment rule.** The *first* passkey needs a Google sign-in within 30 min (`reauth_required` otherwise). Every later passkey, and removing one, needs a *passkey* check within 30 min — so a stolen Google account cannot add its own passkey to an admin who already has one. Registration itself counts as a passkey check.
+- **Proof cookie.** A successful check sets `__Host-sapling_admin_passkey` (plain `sapling_admin_passkey` over http): `HttpOnly`, `Secure` on https, `SameSite=Strict`, `Path=/`, max-age 7 days. It is HMAC-signed with its own key derived from `SESSION_SECRET` (label `sapling-admin-passkey-proof-v1`), so it never verifies as a session nor a session as it, and names the admin and the passkey used. It grants nothing alone: the request still needs a live admin session for the same user.
+- **Revocation.** A proof stops counting when its passkey is removed, when the admin signs out (it must post-date `users.sessions_valid_after`), when it ages past the window, or for any other user's session.
+- **Storage.** `admin_passkeys` holds the credential id, COSE public key, sign count, transports and the admin's label — nothing secret (the private key never leaves the authenticator), so nothing is encrypted. Both tables are service-only (RLS on, no policy). The admin wipe keeps them, the purge deletes them, the account bundle never carries them (a passkey is bound to its environment's relying party).
+- **Recovery.** Another admin removes a lost device's passkeys in Admin → Passkeys (a destructive action: 30-min passkey check, audited `passkey.reset`); with no admin able to get in, `python -m scripts.admin_passkeys reset --user-id … --yes` from `backend/` (audited as `ops:script`). The admin then adds a new passkey after a fresh Google sign-in — the bootstrap path, which is also what a newly granted admin uses.
+- **Relying-party caveat.** A passkey works only on `WEBAUTHN_RP_ID` and its subdomains. Hosts outside it (Worker preview URLs, `127.0.0.1`) cannot run a ceremony, so with the flag on the admin console is unusable there. A passkey registered on production never answers staging.
+- **Audit.** `passkey.register`, `passkey.remove` and `passkey.reset` rows in `admin_audit_log` (ids only).
 
 ### 2.2 Roles Schema
 
@@ -199,7 +215,7 @@ Every seal and open passes `bind=encryption.bind(table, column, row)`; `bind` re
 | `encrypt_json` / `decrypt_json` | Compact JSON, then seal / open. `decrypt_json` re-raises an encryption refusal rather than falling back. |
 | `decrypt_json_column`  | Read guard for a JSON column that may still hold legacy JSONB (`dict`/`list`) rather than ciphertext. |
 
-Three settings control the format. They are environment variables rather than feature flags on purpose — every encrypt and decrypt reads them synchronously (async handlers, offline scripts, the worker, the boot key check), and the ciphertext format must not vary per student:
+Three settings control the format. They are environment variables rather than feature flags on purpose — every encrypt and decrypt reads them synchronously (async handlers, offline scripts, the boot key check), and the ciphertext format must not vary per student:
 
 | Variable | Default | Effect |
 |---|---|---|
@@ -226,7 +242,6 @@ Three settings control the format. They are environment variables rather than fe
 | `sessions` | `summary_json` | `id` | Tutoring session summary. |
 | `documents` | `summary`, `concept_notes`, `extracted_text` | `id` | `extracted_text` is the full OCR/extraction text of an upload (migration 0030). |
 | `notes` | `title`, `body`, `last_summary` | `id` | Notetaker content. |
-| `document_uploads` | `file_data`, `result` | `id` | Queued-upload staging (#116). `file_data` is the raw file via `encrypt_bytes` and is cleared at a terminal stage. |
 | `course_chunks` | `chunk_text` | `id` | The RAG chunk store (ADR 0025 / #484), uniform across document *and* catalog rows. Ids are content hashes over the plaintext, and sealing happens after the embedding pass. |
 | `topic_checklists` | `content` | `enrollment_id` | The material-derived topic outline. |
 | `assignments` | `notes`, `points_possible`, `points_earned` | `id` | Gradebook; the points columns carry numeric semantics and are read with `decrypt_numeric`. Calendar sync writes through the same columns. |
@@ -246,7 +261,7 @@ Not a column, bound the same way: the pending sign-up link's claims (`services/a
 
 - **`newsletter_emails.email`** (ADR 0026). The table doubles as the beta allowlist: a `UNIQUE` constraint, a lookup index and two upserts key on the address, and AES-GCM's per-call nonce breaks value equality. Its `first_name` is encrypted.
 - **`course_chunks.embedding`** (ADR 0025). pgvector must compute distance over it. An embedding is a lossy but real representation of its source text, and embedding inversion recovers substantial content, so encrypting `chunk_text` is defense in depth and **not** chunk confidentiality. This is the largest residual exposure in this section.
-- **Scalar and structural columns beside encrypted payloads**, kept plaintext so the app can filter, sort, count and cache: quiz `score`/`total`/`difficulty`/`completed_at` and the non-text columns of `quiz_responses`; `assignments.title`/`due_date`; `room_summaries.member_hash` (the cache key); `documents.file_name` and `document_uploads.file_name`; `sessions.topic`/`name`; `notes.tags`; `flashcards.topic`; `graph_nodes.concept_name`; and `room_messages.user_name`, which duplicates a display name that *is* encrypted on `user_profiles`. `docs/security/data-inventory.md` §"Plaintext personal fields beside encrypted twins" is the full list.
+- **Scalar and structural columns beside encrypted payloads**, kept plaintext so the app can filter, sort, count and cache: quiz `score`/`total`/`difficulty`/`completed_at` and the non-text columns of `quiz_responses`; `assignments.title`/`due_date`; `room_summaries.member_hash` (the cache key); `documents.file_name`; `sessions.topic`/`name`; `notes.tags`; `flashcards.topic`; `graph_nodes.concept_name`; and `room_messages.user_name`, which duplicates a display name that *is* encrypted on `user_profiles`. `docs/security/data-inventory.md` §"Plaintext personal fields beside encrypted twins" is the full list.
 - **Job payloads** (`jobs.payload`) carry plaintext ids only; the content stays in the row the job names.
 - **Supabase Storage objects** — avatars, chat images, issue screenshots, résumés — are not application-encrypted. The `avatars` bucket is public.
 - **Telemetry.** `events` and `llm_usage` hold ids, counts, enums, model/token/cost; raw content reaches them only as a 16-hex `content_fp` fingerprint (`services/events_service.py`). PostHog receives the same content-free shapes (ADR 0028).
@@ -279,7 +294,7 @@ The guard against a new call site reading ciphertext is not a grep of `routes/`:
 - `backend/tests/test_encryption_canary.py` — the boot check and the stricter script guard.
 - `backend/tests/test_chunk_text_encryption.py` (+ `tests/integration/test_chunk_text_encryption_db.py`) — `chunk_text` is stored as ciphertext, the embedding is computed from the **plaintext**, ids stay plaintext content hashes, and the catalog and dedupe read paths decrypt before comparing.
 - `backend/tests/test_backfill_encryption.py`, `test_backfill_encryption_aad.py`, `test_assignment_notes_encryption.py`.
-- The `ciphertext` E2E oracle (`cd backend && python -m e2e_oracles`) samples every registered column, opens each value under its own row's binding, and reports a moved value or a legacy v1 value as a finding. Its manifest is derived from `ENCRYPTED_COLUMNS`, less the two exclusions named with reasons in `e2e_oracles/gather.py::CIPHERTEXT_EXCLUDED` (`document_uploads.file_data`, binary and cleared when an upload finishes; `encryption_key_check.canary`, deliberately v1).
+- The `ciphertext` E2E oracle (`cd backend && python -m e2e_oracles`) samples every registered column, opens each value under its own row's binding, and reports a moved value or a legacy v1 value as a finding. Its manifest is derived from `ENCRYPTED_COLUMNS`, less the one exclusion named with its reason in `e2e_oracles/gather.py::CIPHERTEXT_EXCLUDED` (`encryption_key_check.canary`, deliberately v1).
 
 ---
 
@@ -287,7 +302,7 @@ The guard against a new call site reading ciphertext is not a grep of `routes/`:
 
 **Files:** `backend/config.py`, `backend/.env.example`, `backend/services/encryption.py`, `backend/db/user_jwt.py`, `backend/services/typesafe_client.py`, `backend/main.py`, `frontend/wrangler.toml`, `frontend/.env.example`
 
-*Verified against the code on 2026-11-14.* `.env`, `.env.local`, and other secret files are gitignored. Backend secrets are Railway service variables (the `worker` service references them from the API service, `.railway/railway.ts`); frontend secrets are Cloudflare Worker secrets or Workers Builds build variables. Where each one is set, its blast radius and how to rotate it: [`docs/security/incident-response.md` §4](docs/security/incident-response.md#4-key-and-secret-rotation).
+*Verified against the code on 2026-11-14.* `.env`, `.env.local`, and other secret files are gitignored. Backend secrets are Railway service variables on the API service; frontend secrets are Cloudflare Worker secrets or Workers Builds build variables. Where each one is set, its blast radius and how to rotate it: [`docs/security/incident-response.md` §4](docs/security/incident-response.md#4-key-and-secret-rotation).
 
 **Secrets** (names exactly as the code reads them):
 
@@ -298,7 +313,6 @@ The guard against a new call site reading ciphertext is not a grep of `routes/`:
 | `SUPABASE_ANON_KEY`               | backend  | The project's anon/publishable key, sent as `apikey` on user-scoped requests. Public by design. |
 | `SUPABASE_DB_URL`                 | backend (ops) | Postgres URI (password inside) for the migration runner and `make backup-db`; unused by the app runtime. |
 | `STAGING_SUPABASE_DB_URL`         | ops / CI | Staging's Postgres URI, read by the promotion runner (also a GitHub Actions secret). |
-| `DBOS_DATABASE_URL`               | backend  | Postgres URI for the optional DBOS durable-workflow shim (`services/durable.py`); only when DBOS is enabled. |
 | `ENCRYPTION_KEY`                  | backend  | 64-hex-char (32-byte) AES-256-GCM key for column encryption. Required. |
 | `SESSION_SECRET`                  | both     | HMAC-SHA256 secret (≥32 bytes) for session tokens, OAuth state, `/pending` tokens and email recipient hashes / unsubscribe tokens. Backend and frontend values must be equal. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | backend | Google OAuth client (sign-in and Calendar). |
@@ -310,7 +324,7 @@ The guard against a new call site reading ciphertext is not a grep of `routes/`:
 | `LOGFIRE_TOKEN`                   | backend  | Logfire write token; unset = no trace egress. |
 | `CANOPY_METRICS_TOKEN`            | backend  | Bearer token for `GET /api/internal/metrics` (Canopy dashboard); unset = route 404s; set but under 32 bytes = boot refused (`openssl rand -hex 32`). |
 | `ACCOUNT_SYNC_PEER_TOKEN` / `ACCOUNT_SYNC_INBOUND_TOKEN` | backend | Cross-environment admin account copy: the token sent to the peer / the token accepted from it. The inbound token grants read and overwrite of any account's study data; unset = routes 404; set but under 32 bytes = boot refused. It also keys an HMAC signature on every request (method, path + query, timestamp ±300 s, body hash), so a captured request cannot be replayed or re-aimed. Production refuses inbound imports (403); data reaches prod only by prod's own pull. |
-| `TYPESAFE_API_KEY`                | backend  | TypeSafe Jev decision model (`services/typesafe_client.py`), used only when the `decision_router` flag is on. |
+| `TYPESAFE_API_KEY`                | backend  | TypeSafe Jev decision model: the learning system's decisions (`agents/_jev.py`, `services/learning_decisions.py`) in real model mode, and the typed decision seam's `jev` backend (`services/typesafe_client.py`) when a caller names it. |
 | `RECOST_API_KEY`                  | backend  | Optional Recost API-cost telemetry middleware (`main.py`). |
 | `REDIS_URL`                       | backend  | Optional cross-worker OCR/extraction cache; may embed a password. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY`   | frontend | Browser-safe key used only for Realtime room subscriptions. |
@@ -322,13 +336,13 @@ The guard against a new call site reading ciphertext is not a grep of `routes/`:
 |-----------------------------------|----------|------------------------------------------------------------------|
 | `SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_URL` | backend / frontend | Project base URL. |
 | `APP_ENV`                         | backend  | Defaults to `production` (strict). `local`/`development`/`dev`/`test` relax the `SESSION_SECRET` check; `/api/auth/test-login` exists only under `local`/`test`. |
-| `GOOGLE_AUTH_REDIRECT_URI` / `GOOGLE_REDIRECT_URI` | backend | Pinned OAuth callback URLs (sign-in / Calendar). |
+| `GOOGLE_AUTH_REDIRECT_URI` | backend | Pinned sign-in OAuth callback URL. The Calendar callback is derived as `<FRONTEND_URL>/api/calendar/callback` (`config.GOOGLE_CALENDAR_REDIRECT_URI`). |
 | `FRONTEND_URL`                    | backend  | The CORS origin and OAuth redirect target. |
 | `DEPLOY_ENV`                      | frontend | Derives the backend origin (and the legacy cookie domain the session route deletes). `COOKIE_DOMAIN` is no longer used: the session cookie is host-only (§1.3). |
 | `SAPLING_FLAG_<KEY>`              | backend  | Per-process feature-flag override that beats every stored rule; the incident kill switch. |
 | `OCR_ENGINE`, `GOT_OCR_ENABLED`   | backend  | OCR backend selection. |
 
-`ENCRYPTION_KEY` is validated when `services/encryption.py` is imported (missing, non-hex or wrong-length values raise). `validate_config()` runs at the start of the API lifespan and of `python -m worker`, before any request is served, and and refuses to boot without `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, and, outside local `APP_ENV`s, a `SESSION_SECRET` of at least 32 bytes. The encryption-key canary (`services/encryption_canary.py`) then refuses to boot with a key that cannot open the database's `encryption_key_check` row.
+`ENCRYPTION_KEY` is validated when `services/encryption.py` is imported (missing, non-hex or wrong-length values raise). `validate_config()` runs at the start of the API lifespan, before any request is served, and refuses to boot without `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, and, outside local `APP_ENV`s, a `SESSION_SECRET` of at least 32 bytes. The encryption-key canary (`services/encryption_canary.py`) then refuses to boot with a key that cannot open the database's `encryption_key_check` row.
 
 ### Supabase key split
 
@@ -389,7 +403,7 @@ All backends are lazy-imported to keep cold start sub-second. Failures degrade D
 
 `RequestIDMiddleware` (`backend/services/request_context.py`, installed in `backend/main.py`) emits one line per request with the request id, method, URL **path** (never the full URL, so no query string), status and duration. It does **not** log request or response bodies, emails, names, tokens, or any decrypted column. Errors include the exception class name and traceback only; error responses carry the request id (`X-Request-ID`) for correlation. The uvicorn access log drops query strings too, so a token passed as `?auth_token=` never reaches process logs.
 
-**Logfire** (`LOGFIRE_TOKEN`; unset = no egress) receives FastAPI request traces and Pydantic AI agent spans, scrubbed before they leave the process (`backend/services/logfire_scrubber.py`, wired in `backend/main.py`):
+**Logfire** (`LOGFIRE_TOKEN`; unset = no egress) receives FastAPI request traces and Pydantic AI agent spans, scrubbed before they leave the process (`backend/services/observability/logfire_scrubber.py`, wired in `backend/main.py`):
 
 - Agents are instrumented with `include_content=False`, so prompts, model output, system instructions and tool-call arguments/results are not captured at all; any other content attribute the scrubber is routed is replaced whole by `[redacted, type:…, length:…, sha256:…]`: a length and a content fingerprint, never the content.
 - URL query strings are stripped from span attributes (a span processor plus the FastAPI request hook).
@@ -422,7 +436,7 @@ Security-relevant packages currently in use:
 - `google-auth-oauthlib`, `google-api-python-client` — OAuth flow and Calendar.
 - `pydantic-ai-slim[google,anthropic]>=1.107.7,<2`, `anthropic>=0.108.0,<1` — the only LLM seam.
 - `logfire[fastapi]` — tracing (scrubbed, see §7).
-- `docling>=2.15,<3`, `transformers>=4.46,<5`, `torch>=2.5,<3` — OCR / document extraction, worker image only.
+- `docling>=2.15,<3`, `transformers>=4.46,<5`, `torch>=2.5,<3` — OCR / document extraction, `full` image only.
 
 **Frontend (`frontend/package.json`)**
 - `@supabase/supabase-js` — Realtime client.
@@ -450,7 +464,7 @@ Security-relevant packages currently in use:
 | CORS                  | Configured frontend origin + localhost | `backend/main.py`                                      |
 | TLS                   | Cloudflare Workers edge termination    | `frontend/wrangler.toml`                               |
 | Uploads               | Type + size validation, no raw persist | `backend/routes/documents.py`, `backend/services/storage_service.py` |
-| Logging               | No PII / token / body / query-string logging; Logfire spans scrubbed | `backend/services/request_context.py`, `backend/services/logfire_scrubber.py`, `backend/main.py` |
+| Logging               | No PII / token / body / query-string logging; Logfire spans scrubbed | `backend/services/request_context.py`, `backend/services/observability/logfire_scrubber.py`, `backend/main.py` |
 
 ---
 

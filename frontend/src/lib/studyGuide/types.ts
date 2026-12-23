@@ -243,6 +243,8 @@ export interface SectionBar {
   title: string;
   tier: Tier;
   weight: number;
+  /** The student marked this section read (the guide's `read_sections`). */
+  read: boolean;
 }
 
 export interface GuideCounts {
@@ -263,6 +265,11 @@ export interface GuideCard {
   semester: string | null;
   scope_kind: ScopeKind;
   scope_label: string;
+  /** The exam or assignment the guide is for (its `assignments` row id, the
+   *  New study guide modal's `scope_id`); null for the whole course. The
+   *  backend sends it on every card (services/study_guides/cards.py
+   *  `scope_id`); optional here so a backend not yet redeployed still types. */
+  scope_id?: string | null;
   goal: Goal;
   depth: Depth;
   status: GuideStatus;
@@ -291,6 +298,10 @@ export interface GuideDetail extends GuideCard {
   feedback: Feedback | null;
   /** Live mastery tier per concept name the guide mentions. */
   mastery: Record<string, Tier>;
+  /** Trov #176: false when the guide was written from more than course
+   *  material (the student's own notes or work), so its checks are practice.
+   *  Absent from an older server: they count. */
+  checks_count?: boolean;
 }
 
 /** One thing a guide can be for. `id` is null for the whole course. */
@@ -371,6 +382,8 @@ export interface AnswerResult {
   /** False when the block had already been answered: only the first counts. */
   counted: boolean;
   mastery: MasteryChange | null;
+  /** Trov #176: the guide's checks are practice, so nothing moved. */
+  practice?: boolean;
 }
 
 /** `data` of a `status` stream event; the label is the event's `message`. */

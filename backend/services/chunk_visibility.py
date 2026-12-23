@@ -97,6 +97,28 @@ SHAREABILITY_VALUES = (COURSE_MATERIAL, PERSONAL_NOTES, COMPLETED_WORK)
 #: this into a measured decision-seam parameter.
 MIN_SHARE_CONFIDENCE = 0.6
 
+#: What kind of text is being indexed (`decide_visibility(origin=)`), which is
+#: a different question from what the classifier says it looks like. Only an
+#: uploaded document can ever be shared. A note is the student's own writing:
+#: "student notes from a lecture" reads to the classifier as course material,
+#: and the share screen looks for steering, not authorship, so neither gate
+#: would hold it (grounding audit F6; issue #483 would index notes). Any other
+#: value is an unknown answer, so PRIVATE.
+ORIGIN_DOCUMENT = "document"
+ORIGIN_NOTE = "note"
+
+#: `documents.source` / `notes.source` (the provenance column of
+#: 20261212223706_mcp_connect.sql, NOT NULL DEFAULT 'app'): `app` for
+#: everything made in the app, `mcp` for what a student's AI assistant wrote
+#: through the MCP connector. An agent-written recap is exactly the shape the
+#: classifier calls course material, and the MCP spec promises those stay
+#: private until the student opts in, so `mcp` is PRIVATE whatever the other
+#: gates say. `None` means the caller read no such column (a row read without
+#: it) and keeps the pre-provenance decision. Any other value is unknown, so
+#: PRIVATE.
+SOURCE_APP = "app"
+SOURCE_MCP = "mcp"
+
 #: Ids per `in.(…)` filter. PostgREST takes the filter in the query string, so
 #: an unbounded list becomes an unbounded URL and a student with thousands of
 #: chunks would get a 414 instead of a paged read. 50 because these are quoted
@@ -159,10 +181,23 @@ def decide_visibility(
     shareability: str | None,
     confidence: float | None,
     screen: ShareScreen | None,
+    private_course: bool = False,
+    origin: str = ORIGIN_DOCUMENT,
+    source: str | None = None,
 ) -> str:
     """Whether a new upload may join the shared course pool.
 
-    Three independent gates, and ALL must pass (#630 on top of #629):
+    Provenance comes first and is not a gate the classifier can argue with:
+    note-derived text (`origin=ORIGIN_NOTE`) and anything the MCP connector
+    wrote (`source=SOURCE_MCP`) are PRIVATE, whatever the share setting, the
+    classifier or the screen would say (grounding audit F6). The defaults are
+    an uploaded document of unknown provenance.
+
+    ``private_course``: the document is filed under a course a student typed
+    themselves (services/custom_courses.py). Such a course has no class and
+    no pool, so its chunks are PRIVATE whatever the gates below say.
+
+    Then three independent gates, and ALL must pass (#630 on top of #629):
 
     1. Is this document the course's to share? Only `course_material` is —
        `completed_work` is the student's own answers, and serving those to a
@@ -187,6 +222,24 @@ def decide_visibility(
     corpus reach and is repaired by a re-index; a wrongly-shared one has
     already been served to the class and cannot be recalled.
     """
+    if origin != ORIGIN_DOCUMENT:
+        # Notes, and any origin this module does not know: the student's own
+        # writing is never class material.
+        logger.info(
+            "[RAG] %s content by %s is never shared — indexing PRIVATE (F6)",
+            "note" if origin == ORIGIN_NOTE else "unknown-origin", user_id,
+        )
+        return PRIVATE
+    if source is not None and source != SOURCE_APP:
+        # `mcp`, and any provenance value outside the column's CHECK.
+        logger.info(
+            "[RAG] %s-sourced upload by %s is never shared — indexing "
+            "PRIVATE (F6)",
+            "mcp" if source == SOURCE_MCP else "unknown", user_id,
+        )
+        return PRIVATE
+    if private_course:
+        return PRIVATE
     if screen is None:
         logger.warning(
             "[RAG] upload by %s reached decide_visibility unscreened — "
@@ -323,8 +376,35 @@ def _batched_rows(name: str, columns: str, key: str, ids: list[str], order: str)
         )
 
 
-def _withdraw_document_chunks(doc_id: str, user_id: str) -> dict:
-    """`withdraw_document_chunks` without the error boundary."""
+@runs_as_service  # #115: rewrites shared course_chunks + both ledgers
+def withdraw_moved_document_chunks(doc_id: str, user_id: str, partition: str | None = None) -> dict:
+    """Take a LIVE document's contributions out of the course partition it is
+    leaving (a move to another course, services/documents/library.py),
+    exactly as its deletion would: its chunks nobody else holds go, the
+    uploader's contributor row goes unless another of their live documents
+    still produces the text, and a shared row that survives is re-judged.
+    Unlike a deletion the document stays live, so its own source-ledger rows
+    on the surviving chunks (and `doc_id` on a pre-ledger row) are removed
+    too — else it would keep counting as a live holder of them forever.
+
+    ``partition``: only the chunks in that `course_chunks.course_id` (the
+    course partition being left) — never the document's chunks in its new
+    course, which an index may be writing meanwhile. None: all of them.
+
+    RAISES on failure (no error boundary): the caller withdraws before the
+    move is written and refuses the move when this fails, so a retry does it
+    again (it is idempotent: every surviving chunk is re-judged on every
+    call, so a retry after a failure part-way still makes a chunk private
+    whose remaining contributors all opted out)."""
+    return _withdraw_document_chunks(doc_id, user_id, moved=True, partition=partition)
+
+
+def _withdraw_document_chunks(
+    doc_id: str, user_id: str, *, moved: bool = False, partition: str | None = None,
+) -> dict:
+    """`withdraw_document_chunks` without the error boundary; ``moved``: the
+    document stays live (`withdraw_moved_document_chunks`); ``partition``:
+    only that partition's chunks."""
     # Where to look: the source ledger, plus `doc_id` on the chunk row itself —
     # the only attribution for rows written before the ledger existed, and the
     # fallback when a ledger write was lost. Catalog rows are never a
@@ -350,8 +430,9 @@ def _withdraw_document_chunks(doc_id: str, user_id: str) -> dict:
 
     present = {
         r["id"]: r for r in _batched_rows(
-            "course_chunks", "id,visibility,category", "id", ids, "id")
+            "course_chunks", "id,visibility,category,course_id", "id", ids, "id")
         if r.get("category") != "catalog"
+        and (partition is None or r.get("course_id") == partition)
     }
     ids = [c for c in ids if c in present]
     counts["considered"] = len(ids)
@@ -388,10 +469,13 @@ def _withdraw_document_chunks(doc_id: str, user_id: str) -> dict:
         if user_id in users and user_id not in holders:
             drop_contributor.append(cid)
             users.discard(user_id)
-            if users:
-                rejudge[cid] = users
         if not users and not holders:
             drop_chunk.append(cid)
+        elif users:
+            # Every survivor, not only the ones this call took a contributor
+            # from: a retry after a failure part-way finds the contributor
+            # already gone, and must still re-judge what is left.
+            rejudge[cid] = users
 
     for i in range(0, len(drop_contributor), _ID_BATCH):
         table("course_chunk_contributors").delete(filters={
@@ -408,20 +492,10 @@ def _withdraw_document_chunks(doc_id: str, user_id: str) -> dict:
         table("course_chunks").delete(filters={"id": _in_list(drop_chunk[i : i + _ID_BATCH])})
     counts["chunks_deleted"] = len(drop_chunk)
 
-    if rejudge:
-        flags = _share_flags({u for users in rejudge.values() for u in users})
-        to_private = [
-            cid for cid, users in rejudge.items()
-            if (present[cid].get("visibility") or SHARED) == SHARED
-            and not any(flags.get(u, True) for u in users)
-        ]
-        for i in range(0, len(to_private), _ID_BATCH):
-            table("course_chunks").update(
-                {"visibility": PRIVATE},
-                filters={"id": _in_list(to_private[i : i + _ID_BATCH])},
-                prefer_return_minimal=True,
-            )
-        counts["to_private"] = len(to_private)
+    counts["to_private"] = _rejudge(rejudge, present)
+
+    if moved:
+        _detach_document(doc_id, [c for c in ids if c not in set(drop_chunk)])
 
     logger.info(
         "[RAG] withdrew deleted doc %s: %s chunk(s) deleted, %s contributor "
@@ -430,6 +504,41 @@ def _withdraw_document_chunks(doc_id: str, user_id: str) -> dict:
         counts["to_private"], counts["considered"],
     )
     return counts
+
+
+def _rejudge(rejudge: dict[str, set[str]], present: dict[str, dict]) -> int:
+    """Flip to private each surviving shared chunk whose remaining
+    contributors (``rejudge``: {chunk id: users}) have all opted out; how
+    many flipped."""
+    if not rejudge:
+        return 0
+    flags = _share_flags({u for users in rejudge.values() for u in users})
+    to_private = [
+        cid for cid, users in rejudge.items()
+        if (present[cid].get("visibility") or SHARED) == SHARED
+        and not any(flags.get(u, True) for u in users)
+    ]
+    for i in range(0, len(to_private), _ID_BATCH):
+        table("course_chunks").update(
+            {"visibility": PRIVATE},
+            filters={"id": _in_list(to_private[i : i + _ID_BATCH])},
+            prefer_return_minimal=True,
+        )
+    return len(to_private)
+
+
+def _detach_document(doc_id: str, chunk_ids: list[str]) -> None:
+    """A moved document stops being a source of the chunks it left that
+    survive (another student's): its ledger rows go, and `doc_id` on a row
+    that still names it (the pre-ledger attribution) is cleared."""
+    for i in range(0, len(chunk_ids), _ID_BATCH):
+        batch = _in_list(chunk_ids[i : i + _ID_BATCH])
+        table("course_chunk_sources").delete(filters={"chunk_id": batch, "doc_id": f"eq.{doc_id}"})
+        table("course_chunks").update(
+            {"doc_id": None},
+            filters={"id": batch, "doc_id": f"eq.{doc_id}"},
+            prefer_return_minimal=True,
+        )
 
 
 def _in_list(values: list[str]) -> str:
@@ -597,3 +706,59 @@ def _resync_user_chunk_visibility(user_id: str) -> dict:
         "to_shared": len(to_shared),
         "considered": len(chunk_ids),
     }
+
+
+@runs_as_service  # the source ledger and other students' documents: ids and school ids only, for ONE named reader
+def shared_in_reader_school(chunk_ids: Iterable[str], reader: str) -> set[str]:
+    """The ids among `chunk_ids` that `app_auth.chunk_in_reader_school` passes
+    for `reader` — the school half of the `course_chunks` SELECT policy, for a
+    by-id read that runs as the service role (`rag_service.chunks_for_ids`) and
+    so no longer meets the policy. Apply it to SHARED rows that are not the
+    reader's own; the reader's own rows are theirs whatever their school.
+
+    The SQL rule, mirrored: a chunk with no recorded source passes; otherwise
+    one of its live (not in Trash) source documents must be at a school the
+    reader is enrolled at (`enrollments` -> `course_offerings.course_id` ->
+    `courses.school_id`, as `academics.require_courses_in_account_school`
+    derives it), compared IS NOT DISTINCT FROM, so a schoolless course matches
+    only a schoolless course and a reader with no enrollment gets only the
+    unsourced rows. Five bounded reads per call at most, never one per chunk.
+    """
+    from services.academics import user_enrollment_ids
+
+    ids = sorted({c for c in chunk_ids if c})
+    if not ids:
+        return set()
+    docs_of: dict[str, set[str]] = {}
+    for r in _batched_rows("course_chunk_sources", "chunk_id,doc_id", "chunk_id", ids, "chunk_id"):
+        if r.get("chunk_id") and r.get("doc_id"):
+            docs_of.setdefault(r["chunk_id"], set()).add(r["doc_id"])
+    passed = {c for c in ids if c not in docs_of}
+    if not docs_of or not reader:
+        return passed
+    reader_offerings = {e["offering_id"] for e in user_enrollment_ids(reader) if e.get("offering_id")}
+    if not reader_offerings:
+        return passed
+    doc_ids = sorted({d for ds in docs_of.values() for d in ds})
+    offering_of = {
+        r["id"]: r["offering_id"]
+        for r in _batched_rows("documents", "id,offering_id,deleted_at", "id", doc_ids, "id")
+        if r.get("offering_id") and r.get("deleted_at") is None
+    }
+    offerings = sorted(reader_offerings | set(offering_of.values()))
+    course_of = {
+        r["id"]: r["course_id"]
+        for r in _batched_rows("course_offerings", "id,course_id", "id", offerings, "id")
+        if r.get("course_id")
+    }
+    courses = sorted(set(course_of.values()))
+    school_of = {r["id"]: r.get("school_id") for r in _batched_rows("courses", "id,school_id", "id", courses, "id")}
+    # A missing offering/course is a failed JOIN in SQL: it names no school, not the NULL one.
+    reader_schools = {school_of[course_of[o]] for o in reader_offerings if course_of.get(o) in school_of}
+    for chunk, docs in docs_of.items():
+        for d in docs:
+            course = course_of.get(offering_of.get(d, ""))
+            if course in school_of and school_of[course] in reader_schools:
+                passed.add(chunk)
+                break
+    return passed

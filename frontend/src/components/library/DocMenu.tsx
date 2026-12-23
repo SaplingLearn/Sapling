@@ -1,6 +1,6 @@
 "use client";
 /**
- * The dialog a row's "⋯" opens: Open, Rename, Download Notes, Move, Add to
+ * The dialog a row's "⋯" opens: Open, View original, Rename, Download Notes, Move, Add to
  * Folder, Type, Scan to Knowledge Graph, Move to Trash.
  *
  * Three things are not in the prototype's menu and are here deliberately:
@@ -9,10 +9,12 @@
  *    -document controls (`updateDocumentCategory`, `scanDocumentConcepts`).
  *    The redesign drops the detail panel they lived in, so they move to the
  *    closest matching spot, which is this menu (README §2.3).
- *  - The prototype's **Download** is a stub that only closes the menu. The
- *    uploaded file is not kept after processing — `document_uploads.file_data`
- *    is cleared at a terminal stage — so there is no original to hand back.
- *    It downloads the document's notes instead, and says so.
+ *  - The prototype's **Download** is a stub that only closes the menu. Sapling
+ *    keeps the uploaded file (#1087), so the item is **View original**:
+ *    shown only while the document has one (`has_original`), a link to
+ *    `GET /api/documents/doc/{id}/original` in a new tab. Older documents
+ *    have no original (their bytes were cleared after processing).
+ *    **Download Notes** opens the notes page, where the exports are.
  *  - The **summary and the key concepts** the pipeline extracted. v2 drops the
  *    preview panel they used to live in, and the prototype's menu does not
  *    show them — but they are the old Library's content, and the handoff is
@@ -23,9 +25,9 @@
 import React from "react";
 
 import type { DocFolder, Document as Doc } from "@/lib/types";
-import type { EnrolledCourse } from "@/lib/api";
+import { documentOriginalUrl, type EnrolledCourse } from "@/lib/api";
 import { LibraryDocNext } from "./LibraryDocNext";
-import { TYPE_ORDER, TYPES, courseLabel } from "./libraryModel";
+import { TYPE_ORDER, TYPES, courseLabelWithName } from "./libraryModel";
 import {
   ChevronRight, FolderIcon, Glyph, MENU_IN, MENU_OUT, MenuDivider, MenuScrim,
 } from "./primitives";
@@ -71,6 +73,9 @@ export function menuPositionFor(button: HTMLElement, section: HTMLElement): Menu
       origin: "top right",
     };
 }
+
+/** A plain action row (Rename, View original). */
+const ACTION_ITEM = "sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer";
 
 export type DocMenuSub = "course" | "folder" | "type" | null;
 
@@ -141,6 +146,7 @@ export function DocMenu(props: DocMenuProps) {
   } = props;
 
   const anim = closing ? MENU_OUT : MENU_IN;
+  const originalShown = doc.has_original === true;
   // A folder lives inside a course, so only this document's course offers any.
   const ownFolders = folders.filter(f => (f.course_id || null) === (doc.course_id || null));
 
@@ -207,14 +213,27 @@ export function DocMenu(props: DocMenuProps) {
             <span className="flex-1">Open</span>
             <ChevronRight size={12} />
           </button>
-          <button role="menuitem" className="sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer" onClick={onRename}>
+          {originalShown && (
+            <a
+              role="menuitem"
+              data-testid="library-doc-original"
+              href={documentOriginalUrl(doc.id)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(ACTION_ITEM, "no-underline")}
+              onClick={onClose}
+            >
+              View original<span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          )}
+          <button role="menuitem" className={ACTION_ITEM} onClick={onRename}>
             Rename
           </button>
           <button
             role="menuitem"
             className="sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer"
             onClick={onDownload}
-            title="The original file isn't kept after processing; this downloads the notes."
+            title="Opens the notes, where you can download them"
           >
             Download Notes
           </button>
@@ -226,7 +245,7 @@ export function DocMenu(props: DocMenuProps) {
             <>
               {courses.map(c => option(
                 c.course_id,
-                `${courseLabel(c)} · ${c.course_name}`,
+                courseLabelWithName(c),
                 doc.course_id === c.course_id,
                 () => onMoveCourse(c.course_id),
                 <span className={cn("w-[9px] h-[9px] rounded-[50%] box-border", c.color ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: c.color || "transparent" }} />,

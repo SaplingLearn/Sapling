@@ -182,7 +182,7 @@ def test_clipping_is_logged(caplog):
 def test_five_option_mcq_is_dropped_per_item_by_the_route():
     """The route, not a clip, decides a drifted MCQ: it is dropped on its
     own, never served truncated and never fatal to the rest of the quiz."""
-    from routes.quiz import _agent_question_to_wire
+    from services.quiz.wire import _agent_question_to_wire
 
     quiz = Quiz.model_validate({"questions": [
         _mcq(1),

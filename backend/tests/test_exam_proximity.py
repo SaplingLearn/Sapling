@@ -309,7 +309,7 @@ def test_an_attempt_insert_the_schema_refuses_is_not_retried_without_the_column(
 
     import pytest as _pytest
 
-    from routes.quiz import _insert_attempt
+    from services.quiz.attempts import _insert_attempt
 
     tbl = MagicMock()
     tbl.insert.side_effect = RuntimeError("PGRST204: column not found")
@@ -326,7 +326,7 @@ def test_an_insert_failure_unrelated_to_the_column_still_raises():
 
     import pytest as _pytest
 
-    from routes.quiz import _insert_attempt
+    from services.quiz.attempts import _insert_attempt
 
     tbl = MagicMock()
     tbl.insert.side_effect = RuntimeError("connection refused")

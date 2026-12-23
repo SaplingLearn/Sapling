@@ -32,7 +32,7 @@ def match_partners(room_id: str, body: MatchBody):
         # Names live on user_profiles (0024); resolve in bulk and decrypt.
         name_map = get_display_names(member_ids)
         members_with_graphs = [
-            {"user_id": uid, "name": name_map.get(uid, ""), "graph": get_graph(uid)}
+            {"user_id": uid, "name": name_map.get(uid, ""), "graph": get_graph(uid, others_view=True)}
             for uid in member_ids
         ]
 
@@ -79,11 +79,11 @@ def school_match(body: MatchBody):
     school_ids = [u["id"] for u in school_users or []]
     name_map = get_display_names(school_ids) if school_ids else {}
     members_with_graphs = [
-        {"user_id": uid, "name": name_map.get(uid, ""), "graph": get_graph(uid)}
+        {"user_id": uid, "name": name_map.get(uid, ""), "graph": get_graph(uid, others_view=True)}
         for uid in school_ids
     ]
 
-    requester_graph = get_graph(body.user_id)
+    requester_graph = get_graph(body.user_id, others_view=True)
     requester_name = get_display_name(body.user_id) or body.user_id
 
     all_members = [

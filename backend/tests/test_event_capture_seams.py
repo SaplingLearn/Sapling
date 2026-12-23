@@ -96,6 +96,7 @@ def test_event_taxonomy_is_pinned():
         "error.5xx",
         "auth.login",
         "auth.permission_denied",
+        "promo_card.claimed",
         "document.upload",
         "document.processed",
         "quiz.started",
@@ -234,20 +235,28 @@ def test_event_taxonomy_is_pinned():
         # (and the no-code pin) lives in test_social_rooms.py.
         "room.join_failed",
         # #640/#642 (ADR 0027): one row per typed-decision call. Emit
-        # coverage lives in test_decisions.py / test_tutor_router.py.
+        # coverage lives in test_decisions.py.
         # docs/safety/crisis-support.md: the crisis screen fired. Emit
         # coverage (and the no-content / no-PostHog pins) lives in
         # test_crisis_support_routes.py.
         "safety.crisis_support_shown",
-        # #115: the db_user_scope rollout signals. Emit coverage lives in
-        # test_db_user_scope.py.
+        # #115: the user-scope refusals. Emit coverage lives in
+        # test_db_user_scope.py and test_db_scope_report.py.
         "db.unscoped_query",
-        "db.rls_shadow_divergence",
         "db.rls_denied",
         # Finding M13: a 🔒 value refused at read. Emit coverage lives in
         # test_encryption_aad.py.
         "encryption.binding_mismatch",
         "encryption.legacy_refused",
+        # Sapling MCP (services/mcp/events.py). Emit coverage lives in
+        # test_mcp_foundation.py.
+        "mcp.connected",
+        "mcp.disconnected",
+        "mcp.scope_changed",
+        "mcp.tool_called",
+        # Both bug-report paths (services/issue_reports.py); covered in
+        # test_mcp_tools.py.
+        "issue_report.submitted",
     })
 
 
@@ -975,7 +984,7 @@ def test_quiz_started_dimensions_report_grounding_and_repetition(sink):
         mock.insert.return_value = []
         return mock
 
-    from routes.quiz import CourseMaterial
+    from services.quiz.grounding import CourseMaterial
 
     with (
         patch_quiz("table", side_effect=with_async_twins(factory)),
@@ -1022,7 +1031,7 @@ def test_ungrounded_generation_emits_rag_uncovered(sink):
     resolves but has zero indexed chunks — a different problem from a course
     whose material simply didn't match the concept."""
     from agents.quiz import Quiz, QuizQuestion
-    from routes.quiz import CourseMaterial
+    from services.quiz.grounding import CourseMaterial
 
     fake_quiz = Quiz(questions=[
         QuizQuestion(
@@ -1081,7 +1090,7 @@ def test_rag_uncovered_distinguishes_no_match_from_no_material(sink):
     """The two reasons need different fixes — index the course, versus look
     at why retrieval missed. Collapsing them would waste the signal."""
     from agents.quiz import Quiz, QuizQuestion
-    from routes.quiz import CourseMaterial
+    from services.quiz.grounding import CourseMaterial
 
     fake_quiz = Quiz(questions=[
         QuizQuestion(
@@ -1341,9 +1350,10 @@ SECRET_MESSAGE = "my very private question about recursion and my grades"
 
 
 def test_consume_pending_emits_session_started(sink):
-    import routes.learn as learn
+    from services.tutor.pending import _consume_pending
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
-    learn.PENDING_SESSIONS["sess-p1"] = {
+    PENDING_SESSIONS["sess-p1"] = {
         "user_id": "u1",
         "mode": "socratic",
         "topic": "Extremely Private Topic",
@@ -1352,7 +1362,7 @@ def test_consume_pending_emits_session_started(sink):
         "graph_update": {},
     }
     with patch_tutor("table"):
-        learn._consume_pending("sess-p1", "u1")
+        _consume_pending("sess-p1", "u1")
 
     events = _of_type(sink, "session.started")
     assert len(events) == 1

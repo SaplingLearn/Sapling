@@ -22,12 +22,13 @@ import type { CreateError } from "./useCreatePlan";
 import { Button } from "@/components/ui";
 
 /** A figure under the title; null until it is known (no guess in its place). */
-function Stat({ label, value, testId }: { label: string; value: number; testId: string }) {
+function Stat({ label, value, of, testId }: { label: string; value: number; of?: number; testId: string }) {
   return (
     <div className="min-w-0 pr-3.5 last:pr-0 [&+&]:border-l [&+&]:border-[color-mix(in_srgb,var(--sap-900)_12%,transparent)] [&+&]:pl-3.5">
       <dt className="text-xs font-semibold text-text-muted">{label}</dt>
       <dd className="m-0 mt-0.5 text-xl font-bold whitespace-nowrap text-text tabular-nums">
         <AnimatedNumber value={value} data-testid={testId} />
+        {of != null && <span className="text-sm font-semibold text-text-muted" data-testid={`${testId}-of`}> / {of}</span>}
       </dd>
     </div>
   );
@@ -84,7 +85,7 @@ export function PreviewCard(p: PreviewCardProps) {
         <span className={SECTION_LABEL}>Your plan</span>
         <h2 data-testid="new-plan-preview-title" className="h-serif m-0 mt-1.5 text-3xl leading-[1.15] text-text">{p.target.title}</h2>
         <dl className="m-0 mt-3.5 flex p-0">
-          <Stat label="Concepts" value={ids.length} testId="new-plan-stat-concepts" />
+          <Stat label="Concepts" value={ids.length} of={p.max} testId="new-plan-stat-concepts" />
           <Stat label="Sessions" value={p.count} testId="new-plan-stat-sessions" />
         </dl>
         {p.preview.failed && <p role="status" data-testid="new-plan-preview-failed" className="m-0 mt-3 text-sm text-text-muted">Couldn&apos;t update the preview</p>}

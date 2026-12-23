@@ -42,6 +42,18 @@ class Passage:
     doc_id: str | None = None
     similarity: float | None = None
     category: str | None = None
+    #: Where it came from (`provenance.SOURCE_KINDS`): course material, the
+    #: catalog, the reader's own notes or work, or a classmate's upload that
+    #: is not course material. None when the read could not tell (counted as
+    #: not course material, `provenance.key_source`).
+    source_kind: str | None = None
+
+    @property
+    def is_course_material(self) -> bool:
+        """A key written from this passage alone may count (Trov #172)."""
+        from services.grounding.provenance import KEY_SOURCE_KINDS
+
+        return self.source_kind in KEY_SOURCE_KINDS
 
 
 @dataclass(frozen=True)

@@ -208,7 +208,7 @@ def consent_clears(monkeypatch):
 @pytest.fixture
 def wipes(monkeypatch):
     calls = []
-    monkeypatch.setattr(account_bundle, "_wipe", lambda uid: calls.append(uid) or {})
+    monkeypatch.setattr(account_bundle, "_wipe", lambda uid, *keep: calls.append(uid) or {})
     return calls
 
 
@@ -300,6 +300,8 @@ def source_db() -> FakeDB:
             "deleted_at": None, "shareability": "course_material", "shareability_confidence": 0.9,
             "index_status": "indexed", "index_attempts": 1, "index_chunk_count": 4,
             "index_leased_at": "2026-11-01T00:00:00Z", "index_error": None,
+            # #1087: the kept original lives in the source environment's bucket.
+            "blob_sha256": "a" * 64,
         }],
         "course_chunks": [{"id": "chunk-1", "doc_id": "doc-1", "chunk_text": enc(A, "chunk")}],
         "enrollments": [
@@ -523,11 +525,13 @@ def test_strict_decrypt_refuses_wrong_key_ciphertext(use):
         account_bundle.export_account(UID)
 
 
-def test_soft_decrypt_would_have_shipped_the_ciphertext():
-    """Why the strict path exists: the app's read helper returns a wrong-key
-    value unchanged, which an export would have shipped as 'plaintext'."""
+def test_a_wrong_key_value_neither_ships_nor_passes_silently():
+    """Why the strict path exists: the app's read helper reads a wrong-key
+    value as None (Trov ticket 183; it used to hand it back unchanged, which an export
+    would have shipped as 'plaintext'). The export must not drop it quietly
+    either, so the strict path refuses."""
     ct = enc(KEY_C, "secret")
-    assert encryption.decrypt_if_present(ct) == ct
+    assert encryption.decrypt_if_present(ct) is None
     with pytest.raises(BundleError):
         account_bundle._decrypt_text(ct, "t.c", encryption.bind("notes", "body", "n-1"))
 
@@ -702,6 +706,8 @@ def test_round_trip_reencrypts_under_the_target_key_and_remaps_catalog(use, wipe
     assert doc["index_status"] == "pending"
     assert doc["index_attempts"] == 0 and doc["index_chunk_count"] is None
     assert doc["shareability"] == "course_material"
+    # The original stays in the source's bucket: the copy is not linked to one.
+    assert "blob_sha256" not in doc
     assert "course_chunks" not in d
     # Offerings remapped: existing one reused, the missing one created.
     assert doc["offering_id"] == DST_OFF_CS

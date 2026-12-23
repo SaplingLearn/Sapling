@@ -196,10 +196,6 @@ def world(monkeypatch):
         events_service, "log_event", lambda name, **kwargs: world.logged.append({"name": name, **kwargs}),
     )
 
-    async def per_process_limiter():
-        return False
-
-    monkeypatch.setattr(request_limits, "_astateless", per_process_limiter)
     monkeypatch.setattr(request_limits, "_rate_state", {})
     return world
 

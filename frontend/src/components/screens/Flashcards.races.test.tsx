@@ -24,10 +24,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, act, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const search = { qs: "" };
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(search.qs),
-}));
+vi.mock("next/navigation", async () => (await import("@/test-utils/mockNavigation")).navigation);
 
 vi.mock("@/context/UserContext", () => ({
   useUser: () => ({ userId: "u1", userReady: true }),
@@ -64,6 +61,13 @@ vi.mock("@/lib/api", () => ({
 
 vi.mock("@/lib/topicChecklistApi", () => ({
   getTopicChecklist: vi.fn(async () => ({ topics: [] })),
+  refreshTopicChecklist: vi.fn(),
+}));
+
+vi.mock("@/lib/studyApi", () => ({
+  getStudyDaily: vi.fn(async () => ({ goal_minutes: 30, today: "2026-11-12", days: [] })),
+  setStudyDailyGoal: vi.fn(),
+  getStudyNext: vi.fn(),
 }));
 
 // The real module's constants (the description's length limits) with every
@@ -114,7 +118,6 @@ function course(id: string, code: string, name: string): EnrolledCourse {
 /** Arrive as the Study hub sends a student: the URL the page reads on mount,
  *  and the live one `start` is consumed from. */
 function arriveAt(qs: string) {
-  search.qs = qs;
   window.history.replaceState(null, "", qs ? `/flashcards?${qs}` : "/flashcards");
 }
 
@@ -147,7 +150,7 @@ afterEach(() => {
 // ── helpers ───────────────────────────────────────────────────────────────
 
 /** From the home into the builder, with nothing ticked. */
-const openBuilder = async () => userEvent.click(await screen.findByRole("button", { name: /Build one by hand/ }));
+const openBuilder = async () => userEvent.click(await screen.findByRole("button", { name: "Build a set by hand" }));
 
 const card = (id: string, topic = "Bio") => ({ id, front: `Q-${id}`, back: `A-${id}`, topic, course_id: "c1" });
 

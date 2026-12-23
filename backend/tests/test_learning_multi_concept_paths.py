@@ -484,7 +484,7 @@ def test_the_key_backfill_ranks_a_combinations_passages_as_its_drafting_did(monk
         {"id": "c2", "chunk_index": 1, "chunk_text": "gradient descent follows the slope", "doc_id": "d"},
     ]
     monkeypatch.setattr(svc, "_source_rows", lambda docs: [{"id": "d"}])
-    monkeypatch.setattr(svc, "source_chunks", lambda doc: chunks)
+    monkeypatch.setattr(svc, "source_chunks", lambda doc, course_id=None: chunks)
     out = svc.key_check_passages(
         [{"concept_key": KEY, "source_document_ids": ["d"]}],
         {APEX: "Learning Rate", PRE: "Gradient Descent"},
@@ -493,7 +493,7 @@ def test_the_key_backfill_ranks_a_combinations_passages_as_its_drafting_did(monk
     out = svc.key_check_passages([{"concept_key": KEY, "source_document_ids": ["d"]}], {})
     assert [c["id"] for c in out[KEY]] == ["c1", "c2"]  # the keys stand in for the names
     gone = [chunks[0]]
-    monkeypatch.setattr(svc, "source_chunks", lambda doc: gone)
+    monkeypatch.setattr(svc, "source_chunks", lambda doc, course_id=None: gone)
     assert svc.key_check_passages([{"concept_key": KEY, "source_document_ids": ["d"]}], {})[KEY] == []
 
 

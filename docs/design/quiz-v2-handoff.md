@@ -29,8 +29,8 @@ that generates questions from the student's own library material (labelled by so
 general practice), judges whether each question is useful before serving it (spec §16), grades every
 type (deterministically or with the learning system's AI grader, with a "couldn't check" path), and
 sends every graded answer into the AI learning system (PR #866) as evidence, so mastery, review and
-misconceptions are the learning system's (in PR #985 that connection is switched off at
-`services/quiz_v2/wire.py::LEARNING_SYSTEM`; #1015 turns it on). The quiz awards no XP: it shows the mastery change after
+misconceptions are the learning system's (PR #985 shipped that connection switched off at
+`services/quiz_v2/wire.py::LEARNING_SYSTEM`; #1015 turned it on, and it is on today). The quiz awards no XP: it shows the mastery change after
 each answer (spec §9.4). Everything must pass the verification gate in spec §21.
 
 ## 1. Decisions you must not reopen (spec §0, §15)

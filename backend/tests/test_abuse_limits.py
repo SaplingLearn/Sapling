@@ -551,7 +551,7 @@ def test_ocr_unavailable_is_generic():
 
 
 def test_gradescope_upstream_failure_is_generic():
-    import services.gradescope_service as gs
+    from services.gradescope import client as gs
     from tests.split_patches import patch_gradescope
 
     with patch_gradescope("table"), \

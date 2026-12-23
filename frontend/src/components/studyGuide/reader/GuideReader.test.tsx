@@ -391,6 +391,12 @@ describe("the other blocks", () => {
 });
 
 describe("the check block", () => {
+  it("says Practice only for a guide whose checks do not count (Trov #176)", async () => {
+    await open({ ...fixtureGuide(), checks_count: false });
+    expect(within(block("s1-i8")).getByText("Practice only")).toBeInTheDocument();
+    expect(within(block("s1-i8")).queryByText("Counts toward mastery")).not.toBeInTheDocument();
+  });
+
   it("shows the nudge for a wrong pick, and keeps that first answer when another is picked", async () => {
     mocks.answerCheck.mockResolvedValueOnce(answer({ correct: false })).mockResolvedValueOnce(
       // Only the first answer counts: the server keeps it, and says this one did not.

@@ -21,16 +21,19 @@ const FIGURES: { key: keyof GuideCounts; one: string; many: string }[] = [
 ];
 
 /**
- * One guide on the home. The whole card opens it in the reader. Every card
- * has the same rows at the same heights, so a row of cards lines up.
+ * One guide on the Study guides page. The whole card opens it in the reader.
+ * Every card has the same rows at the same heights, so a row of cards lines up.
  */
 export function GuideCard({
-  guide, now, color,
+  guide, now, color, heading: Title = "h4",
 }: {
   guide: Guide;
   now: Date;
   /** The class's colour (`classColor`). */
   color: string;
+  /** The title's level: one under the list's label (the page's sections are
+   *  h3 under the Study sidebar's h1, so the cards are h4). */
+  heading?: "h3" | "h4";
 }) {
   return (
     <li className={s.cell}>
@@ -40,7 +43,7 @@ export function GuideCard({
         data-testid={`guides-card-${guide.id}`}
         data-status={guide.status}
       >
-        <h2 className={s.title} title={guide.title}>{guide.title}</h2>
+        <Title className={s.title} title={guide.title}>{guide.title}</Title>
         <Meta guide={guide} now={now} />
         <Room guide={guide} />
         <Figures guide={guide} />

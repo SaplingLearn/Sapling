@@ -19,9 +19,16 @@ afterEach(cleanup);
 const headCells = (root: HTMLElement) => Array.from(root.querySelectorAll("thead th")).map((th) => th.textContent);
 
 describe("admin skeletons", () => {
-  it("the console page keeps its top bar and loads the users table's real columns", () => {
+  it("the console page keeps its top bar and loads the home's cards", () => {
     render(<AdminConsoleSkeleton />);
     expect(screen.getByRole("heading", { name: "Admin Console" })).toBeTruthy();
+    const home = screen.getByTestId("admin-home-skeleton");
+    expect(home.getAttribute("aria-busy")).toBe("true");
+    expect(home.querySelectorAll(".card").length).toBe(8);
+  });
+
+  it("the users section keeps the table's real columns", () => {
+    render(<UsersTabSkeleton />);
     const users = screen.getByTestId("admin-users-skeleton");
     expect(headCells(users)).toEqual(["User", "Email", "Roles", "AI plan", "Last seen", "Joined", ""]);
     expect(users.getAttribute("aria-busy")).toBe("true");
@@ -48,12 +55,6 @@ describe("admin skeletons", () => {
       expect(region.querySelectorAll(".skeleton").length).toBeGreaterThan(0);
       cleanup();
     }
-  });
-
-  it("the console's tab strip has a label block per tab", () => {
-    render(<AdminConsoleSkeleton />);
-    // Admin.tsx `tabs`: users … feedback, Plans among them.
-    expect(screen.getByTestId("admin-skeleton").querySelectorAll("[aria-hidden] > div").length).toBe(11);
   });
 
   it("the plans skeleton keeps the spenders table's head row", () => {

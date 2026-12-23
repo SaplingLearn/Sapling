@@ -9,9 +9,9 @@ Pins the state machine routes/learn.py + services/tutor_sessions.py enforce:
 * Turns (/chat, /chat/stream, /action, /mode-switch) on an ended session
   answer 409 with the typed code ``SESSION_ENDED``.
 * /mode-switch persists ``sessions.mode``.
-* PENDING_SESSIONS is bounded (TTL + size cap) and a discard leaves a
-  tombstone, so a turn racing end/delete gets 409/404 instead of writing
-  messages for a session row that will never exist.
+* A discard leaves a tombstone, so a turn racing end/delete gets 409/404
+  instead of writing messages for a session row that will never exist (the
+  store's TTL and size cap are the SQL's, pinned in tests/integration/).
 * A ``turn_id`` makes a turn's writes idempotent and lets a re-send of an
   already-persisted turn replay instead of running twice.
 """
@@ -23,9 +23,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-import routes.learn as learn
 from main import app
-from services import tutor_sessions
 from tests.agent_run_fakes import run_result
 from tests.db_fakes import TableRegistry, with_async_twins
 from tests.split_patches import patch_tutor
@@ -103,7 +101,6 @@ def h():
             "tables": tables, "agent": agent, "log_event": log_event,
             "award": award, "streak": streak, "ach": ach,
         }
-    learn.PENDING_SESSIONS.pop(SESSION, None)
 
 
 def _end():
@@ -142,43 +139,6 @@ TURNS = [
 
 
 
-# ── PENDING_SESSIONS bounds ─────────────────────────────────────────────────
-
-@pytest.fixture
-def clean_pending():
-    saved = dict(tutor_sessions.PENDING_SESSIONS)
-    tutor_sessions.PENDING_SESSIONS.clear()
-    yield tutor_sessions.PENDING_SESSIONS
-    tutor_sessions.PENDING_SESSIONS.clear()
-    tutor_sessions.PENDING_SESSIONS.update(saved)
-
-
-def test_pending_entries_expire_after_the_ttl(clean_pending, monkeypatch):
-    clock = [1000.0]
-    monkeypatch.setattr(tutor_sessions, "_now", lambda: clock[0])
-    tutor_sessions.stash_pending("old", {"user_id": "u"})
-    clock[0] += tutor_sessions.PENDING_TTL_SECONDS + 1
-    tutor_sessions.stash_pending("new", {"user_id": "u"})
-    assert list(clean_pending) == ["new"]
-
-
-def test_pending_entries_are_capped_oldest_first(clean_pending, monkeypatch):
-    monkeypatch.setattr(tutor_sessions, "PENDING_MAX_ENTRIES", 3)
-    for sid in ("a", "b", "c", "d", "e"):
-        tutor_sessions.stash_pending(sid, {"user_id": "u"})
-    assert list(clean_pending) == ["c", "d", "e"]
-
-
-def test_tombstones_expire(monkeypatch):
-    clock = [5000.0]
-    monkeypatch.setattr(tutor_sessions, "_now", lambda: clock[0])
-    tutor_sessions.discard_pending("gone", user_id="u", reason="deleted")
-    assert tutor_sessions.discarded_reason("gone", "u") == "deleted"
-    assert tutor_sessions.discarded_reason("gone", "someone-else") is None
-    clock[0] += tutor_sessions.DISCARD_TOMBSTONE_TTL_SECONDS + 1
-    assert tutor_sessions.discarded_reason("gone", "u") is None
-
-
 # ── a turn racing end/delete of a pending session ───────────────────────────
 
 
@@ -193,7 +153,9 @@ TURN = "turn-0001-abcd"
 
 
 def test_turn_message_ids_are_session_scoped():
-    assert learn._turn_message_id("s1", TURN, "user") != learn._turn_message_id("s2", TURN, "user")
+    from services.tutor.messages import _turn_message_id
+
+    assert _turn_message_id("s1", TURN, "user") != _turn_message_id("s2", TURN, "user")
 
 
 

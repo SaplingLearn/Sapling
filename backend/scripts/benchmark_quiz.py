@@ -26,7 +26,7 @@ from services.rag_service import retrieve_chunks  # noqa: E402
 
 import asyncio  # noqa: E402
 from _raw_gemini import call_gemini_json  # noqa: E402  (benchmark-only helper, ADR 0024)
-from routes.quiz import _quiz_via_agent  # noqa: E402
+from services.quiz.generation import _quiz_via_agent  # noqa: E402
 from seed_quiz_fixture import FIXTURE_COURSE_ID, UPLOADER, seed_fixture_course  # noqa: E402
 
 # Judge uses a DIFFERENT (stronger) model than the quiz generator to avoid

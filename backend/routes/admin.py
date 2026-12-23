@@ -56,23 +56,7 @@ from services.auth_guard import require_admin, require_admin_recent, get_session
 from routes.admin_flags import record_flag_change
 from services.feature_flags import clear_feature_flags_cache, clear_user_roles_cache
 from services.users_search import paginate_users
-
-# Moved to services/admin/ (#118); re-exported so imports and patches of the
-# old names on this module keep working.
-from services.admin.allowlist import (  # noqa: F401  (re-export, #118)
-    _ALLOWLIST_COLUMNS,
-    _APPROVE_COLUMNS,
-    _IN_CHUNK,
-    _approve_waitlist,
-    _chunks,
-    _grant_linked_accounts,
-    _in_list,
-    _send_statuses,
-    _waitlist_rows,
-    _with_invite_status,
-)
-from services.admin.roles import _admin_user_count, _role_slug  # noqa: F401  (re-export, #118)
-from services.admin.users import _back_on_waitlist  # noqa: F401  (re-export, #118)
+from services.admin.roles import _role_slug
 
 logger = logging.getLogger(__name__)
 

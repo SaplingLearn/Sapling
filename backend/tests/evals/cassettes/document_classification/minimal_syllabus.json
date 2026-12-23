@@ -2,6 +2,6 @@
   "category": "syllabus",
   "confidence": 0.8,
   "is_syllabus": true,
-  "rationale": "Document lists weekly topics and a final exam date, which defines course schedule structure. It is a course outline with no answers or grades, so it is course-produced material.",
+  "rationale": "Document is a course outline with a weekly topic schedule and a final exam date, which defines course structure. It reads as an instructor-written outline rather than student notes, though it is very brief.",
   "shareability": "course_material"
 }

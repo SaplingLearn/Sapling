@@ -188,7 +188,10 @@ async function renewIfDue(
  * here; sending it back to /pending would trap it), a `?error=` landing,
  * whose sign-in box must open to say what went wrong, and a `?signin=` one,
  * which asks for the box: Onboarding sends a student there when its own page
- * believes it is signed out, and redirecting back would bounce between the two.
+ * believes it is signed out, and redirecting back would bounce between the two,
+ * and a `?home=` one, which is the app's own way back out: the shell's Sapling
+ * logo links there so a signed-in student can reach the landing, and sending
+ * it to /dashboard would make that link a no-op.
  *
  * The landing waits on /me only briefly (LANDING_ME_TIMEOUT_MS): a slow
  * backend shows the landing, with its "Open app", rather than holding it.
@@ -199,7 +202,7 @@ const LANDING_ME_TIMEOUT_MS = 1000
 
 async function landingForSignedIn(request: NextRequest): Promise<NextResponse> {
   const params = request.nextUrl.searchParams
-  if (params.has('error') || params.has('signin') || !API_URL) return NextResponse.next()
+  if (params.has('error') || params.has('signin') || params.has('home') || !API_URL) return NextResponse.next()
   if (detectHostConfigMismatch(request.nextUrl.hostname, API_URL)) return NextResponse.next()
   const presented = readSessionCookie(request)
   if (!presented) return NextResponse.next()

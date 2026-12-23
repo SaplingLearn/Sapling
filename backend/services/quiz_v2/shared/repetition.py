@@ -54,7 +54,7 @@ logger = logging.getLogger(__name__)
 RECENT_QUESTION_LIMIT = 15
 
 # How many past attempts to scan to fill that list. At the 10-question cap
-# (services/quiz_config.QUIZ_MAX_QUESTIONS) two attempts can already satisfy
+# (services/quiz/config.QUIZ_MAX_QUESTIONS) two attempts can already satisfy
 # the limit; 6 covers short quizzes and heavy repetition without turning a
 # generate into a large decrypt job.
 _ATTEMPT_SCAN_LIMIT = 6
@@ -63,7 +63,7 @@ _ATTEMPT_SCAN_LIMIT = 6
 class RecentQuestion(NamedTuple):
     """One previously-served item."""
 
-    #: Stable cross-attempt identity (services/quiz_identity.py).
+    #: Stable cross-attempt identity (services/quiz/identity.py).
     question_hash: str
     #: The readable stem, for the prompt. "Do not repeat <hash>" is
     #: unactionable for a model; it needs to see the question.

@@ -35,11 +35,13 @@ from services.http_cache import cached_json, conditional, make_etag
 from services.request_limits import enforce_abuse_limit
 from services.storage_service import upload_avatar
 from services.profile import (
+    NO_LISTED_SCHOOL,
     DeletionNotConfirmed,
     UserNotFound,
     achievements_view,
     cosmetics_catalog,
     export_account_data,
+    listed_school,
     owned_cosmetics_by_type,
     public_profile,
     replace_featured_achievements,
@@ -47,15 +49,8 @@ from services.profile import (
 from services.profile import delete_account as _delete_account
 from services.profile import users as _users
 from services.profile.full_export import stream_export
-from services.profile.achievements import _get_featured_achievements  # noqa: F401  (re-export, #118)
 from services.profile.cosmetics import _get_equipped_cosmetics
-from services.profile.users import (  # noqa: F401  (re-export, #118)
-    _PROFILE_COLS,
-    _SETTINGS_COLS,
-    _SETTINGS_ETAG_VERSION,
-    _get_user_roles,
-    _get_user_stats,
-)
+from services.profile.users import _SETTINGS_ETAG_VERSION, _get_user_roles
 
 router = APIRouter()
 
@@ -226,6 +221,10 @@ def update_profile(user_id: str, body: UpdateProfileBody, request: Request):
             body.location, bind=bind("user_profiles", "location", user_id))
     if body.website is not None:
         updates_profile["website"] = body.website
+    if "school_name" in body.model_fields_set:
+        # The school the student typed (🔒); null or "" clears it.
+        updates_profile["school_name"] = encrypt_if_present(
+            body.school_name, bind=bind("user_profiles", "school_name", user_id))
 
     if updates_profile:
         _get_or_create_profile(user_id)  # ensure a row exists to update
@@ -362,6 +361,9 @@ def update_settings(
     for field, allowed in _SETTINGS_CHECKS.items():
         if field in updates and updates[field] not in allowed:
             raise HTTPException(status_code=400, detail=f"Invalid {field}")
+    if updates.get("profile_visibility") == "school" and listed_school(user_id) is None:
+        raise HTTPException(status_code=422, detail={"code": NO_LISTED_SCHOOL, "message": (
+            "Your school isn't on Sapling yet, so nobody would see a school-only profile.")})
 
     if updates:
         updates["updated_at"] = datetime.now(timezone.utc).isoformat()
@@ -383,8 +385,7 @@ def update_settings(
             "offering_id", filters={"user_id": f"eq.{user_id}"}
         )
         for offering_id in {r["offering_id"] for r in enrollment_rows or []}:
-            background_tasks.add_task(
-                refresh_course_context, offering_id, user_id=user_id)
+            background_tasks.add_task(refresh_course_context, offering_id)
         # #629: the aggregates above are recomputed from scratch, so dropping
         # out of them is enough. RAG rows are not — an upload that already
         # landed in the shared course pool stays there until something flips

@@ -9,6 +9,7 @@ const PRIVATE = [
   ...SHELL_PREFIXES,
   '/onboarding',
   '/pending',
+  '/card',
   '/setting-up',
   '/auth/',
   '/api/',

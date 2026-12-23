@@ -20,7 +20,8 @@ from pydantic import BaseModel, Field
 from models import Id, LongText, ShortText
 
 from routes._errors import domain_status
-from services import abuse_limits, crisis_support
+from services import abuse_limits
+from services.crisis import support as crisis_support
 from services.auth_guard import require_self
 from services.request_limits import aenforce_abuse_limit
 from services.flashcards import (
@@ -46,20 +47,7 @@ from services.flashcards import (
     suggest_flashcard_set,
     update_flashcard_set,
 )
-from services.flashcards.cards import (  # noqa: F401  (re-export, #118)
-    _FSRS_LIST_COLS,
-    _LEGACY_LIST_COLS,
-    _loop_order,
-    _order_due_rows,
-)
 from services.flashcards.integrity import IntegrityRefused
-from services.flashcards.context import (  # noqa: F401  (re-export, #118)
-    _course_grounding,
-    _get_session_summary,
-)
-from services.flashcards.import_flow import (  # noqa: F401  (re-export, #118)
-    MAX_UPLOAD_BYTES as _MAX_UPLOAD_BYTES,
-)
 
 router = APIRouter()
 

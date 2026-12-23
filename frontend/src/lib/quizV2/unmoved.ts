@@ -23,6 +23,7 @@
 export type UnmovedReason =
   | "not_verified"
   | "lint_excluded"
+  | "practice_only"
   | "reported"
   | "farm_guarded"
   | "revealed"
@@ -37,6 +38,10 @@ const COPY: Record<UnmovedReason, string> = {
   not_verified: "This one didn't pass our checks, so it doesn't count towards your mastery.",
   // A132: the answer was available from a cue in the question.
   lint_excluded: "This question gave too much away, so it doesn't count towards your mastery.",
+  // Trov #175: only material the course itself produced writes keys that
+  // count. A question written from the student's own notes (or from no
+  // course material at all) is practice, and says so without blame.
+  practice_only: "This question wasn't written from your course's own material, so it's practice and doesn't count towards your mastery.",
   reported: "You reported this one, so it doesn't count towards your mastery.",
   // A100: the concept already counted inside the window. Said as "already",
   // never as a refusal — the practice was still worth doing.

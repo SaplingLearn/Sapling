@@ -85,6 +85,36 @@ def test_decrypt_if_present_legacy_plaintext_passthrough(caplog):
     assert any("decrypt" in rec.message.lower() for rec in caplog.records)
 
 
+def test_decrypt_if_present_ciphertext_under_another_key_is_none(caplog):
+    # Trov ticket 183: a v1-shaped value that does not open is ciphertext (a
+    # wrong key, a corrupt row), never plaintext: None, logged with its
+    # traceback, and the value itself never in the log.
+    import base64
+    import os
+
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    nonce = os.urandom(12)
+    foreign = base64.b64encode(nonce + AESGCM(os.urandom(32)).encrypt(nonce, b"secret", None)).decode()
+    with caplog.at_level("WARNING", logger="services.encryption"):
+        assert encryption.decrypt_if_present(foreign) is None
+    rec = next(r for r in caplog.records if "does not open" in r.getMessage())
+    assert rec.exc_info is not None
+    assert foreign not in rec.getMessage()
+
+
+def test_decrypt_if_present_unexpected_error_on_ciphertext_is_none(monkeypatch, caplog):
+    ct = encryption.encrypt("secret")
+
+    def boom(*a, **k):
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(encryption, "decrypt", boom)
+    with caplog.at_level("WARNING", logger="services.encryption"):
+        assert encryption.decrypt_if_present(ct) is None
+    assert any(r.exc_info and r.exc_info[0] is RuntimeError for r in caplog.records)
+
+
 # ── Nonce randomness ──────────────────────────────────────────────────────────
 
 def test_two_encryptions_of_same_value_differ():

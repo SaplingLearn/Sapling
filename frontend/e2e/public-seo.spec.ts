@@ -1,6 +1,8 @@
 /**
- * Public SEO surface (#169 #170 #187): the App Router special files resolve
- * and the careers slug page hard-404s. Pure HTTP asserts against the built
+ * Public SEO surface (#169 #170 #187): the App Router special files resolve,
+ * the careers slug page hard-404s, each page's link preview and structured
+ * data describe that page, and only the public site's host may be indexed.
+ * Pure HTTP asserts against the built
  * frontend — no auth, no DB dependence beyond the fixture baseline.
  */
 import { expect, test } from "./support/fixtures";
@@ -63,6 +65,48 @@ test("landing page ships social cards and a canonical URL (#169)", async ({ requ
   expect(html).toContain('rel="canonical"');
 });
 
+test("the landing page's title says what Sapling is", async ({ request }) => {
+  const html = await (await request.get("/")).text();
+  expect(html).toContain("<title>Sapling: AI study companion for college courses</title>");
+});
+
+test("a public page's link preview is its own, not the home page's", async ({ request }) => {
+  // Metadata merges shallowly: without its own openGraph a route served the
+  // root's, so /faq previewed as the home page at og:url "/".
+  const html = await (await request.get("/faq")).text();
+  expect(html).toContain("<title>FAQ · Sapling</title>");
+  expect(html).toMatch(/<meta property="og:title" content="FAQ · Sapling"/);
+  expect(html).toMatch(/<meta property="og:url" content="[^"]*\/faq"/);
+  expect(html).toContain('property="og:image"');
+});
+
+/** Every JSON-LD document in a page's raw HTML, parsed. */
+function jsonLd(html: string): Record<string, unknown>[] {
+  return [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map(
+    (m) => JSON.parse(m[1]) as Record<string, unknown>,
+  );
+}
+
+test("public pages carry structured data: who publishes the site, and the app on the landing", async ({
+  request,
+}) => {
+  const home = jsonLd(await (await request.get("/")).text()).map((d) => d["@type"]);
+  expect(home).toEqual(expect.arrayContaining(["Organization", "WebSite", "SoftwareApplication"]));
+
+  const about = jsonLd(await (await request.get("/about")).text()).map((d) => d["@type"]);
+  expect(about).toEqual(expect.arrayContaining(["Organization", "WebSite"]));
+  expect(about).not.toContain("SoftwareApplication");
+});
+
+test("a host that is not the public site is never indexed", async ({ request }) => {
+  // The E2E slot's own host (127.0.0.1) stands in for *.workers.dev: any host
+  // but saplinglearn.com answers noindex (src/lib/searchIndexing.ts).
+  for (const path of ["/", "/faq", "/robots.txt"]) {
+    const res = await request.get(path);
+    expect(res.headers()["x-robots-tag"], path).toBe("noindex, nofollow");
+  }
+});
+
 /**
  * The actual SSR guard (#344 review #5, retargeted for the v5 landing).
  *
@@ -81,9 +125,9 @@ test("landing page ships social cards and a canonical URL (#169)", async ({ requ
  * spec that notices.
  *
  * Assert on the RAW response body, before any JS runs. Note what is NOT
- * asserted: the wordmark and tagline are empty on the server because they
- * scramble in on the client, so `aria-label` on the h1 carries the accessible
- * name and is checked here in its place. The tree hero has no lede, so its
+ * asserted: the tagline is empty on the server because it types itself in on
+ * the client, and the wordmark is a drawing, so the h1's off-screen text (what
+ * Sapling is, in words) is checked here in their place. The tree hero has no lede, so its
  * crawlable text is the CTA; the constellation act's captions and the stage
  * below it (the study loop, the questions, the closing call to action) carry
  * the product claims.
@@ -93,8 +137,10 @@ test("the landing page's copy is in the server-rendered HTML (#344)", async ({ r
   expect(res.status()).toBe(200);
   const html = await res.text();
 
-  // the wordmark scrambles in client-side, so only its accessible name is server-rendered
-  expect(html, "the wordmark's accessible name must survive SSR").toContain('aria-label="Sapling"');
+  // the wordmark is a drawing, so the h1's words are its off-screen text
+  expect(html, "the h1's text must survive SSR").toMatch(
+    /<h1[^>]*><span class="sr-only">Sapling, the AI study companion for college courses<\/span>/,
+  );
 
   // the hero's CTA, then the constellation act's statement and its key
   expect(html).toContain("Join the beta");

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * #767: the showcase save on the Achievements screen.
+ * #767: the showcase save on the Achievements screen (the shelf).
  *
  * What these pin:
  *   - the save request fires once per edit, even under StrictMode (it used to
@@ -31,13 +31,9 @@ vi.mock("../ToastProvider", () => ({
 vi.mock("../Icon", () => ({
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
 }));
-// The grid, hero card and tabs are not under test here.
-vi.mock("./achievements/BadgeGrid", () => ({
-  BadgeGrid: () => null,
-  CAT_META: {},
-  CAT_ORDER: [],
-}));
-vi.mock("./achievements/HeroCard", () => ({ HeroCard: () => null }));
+// The grid is not under test here.
+vi.mock("./achievements/AllBadges", () => ({ AllBadges: () => null }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 
 vi.mock("@/lib/api", () => ({
   fetchAchievements: vi.fn(),
@@ -56,7 +52,7 @@ const mockedSave = vi.mocked(setFeaturedAchievements);
 function ach(id: string): Achievement {
   return {
     id, name: id.toUpperCase(), slug: id, description: null, icon: null,
-    category: "milestone", rarity: "common", is_secret: false, xp_reward: 0,
+    category: "mastery", rarity: "common", is_secret: false, xp_reward: 0,
     icon_url: null, sort_order: 0, status: "live",
   };
 }
@@ -104,7 +100,7 @@ describe("Achievements showcase save", () => {
     mockedSave.mockResolvedValue({ updated: true });
     await renderScreen(true);
 
-    fireEvent.click(screen.getByTestId("achievements-showcase-right-a1"));
+    fireEvent.keyDown(screen.getByTestId("achievements-shelf-a1"), { key: "ArrowRight" });
 
     await waitFor(() => expect(showcase()).toEqual(["a2", "a1"]));
     expect(mockedSave).toHaveBeenCalledTimes(1);

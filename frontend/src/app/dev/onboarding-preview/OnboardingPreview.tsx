@@ -44,6 +44,16 @@ const SAMPLE: Draft = {
   courses: [CATALOG[0], CATALOG[3]],
 };
 
+/** A student at a school Sapling has no catalog for: a typed school and typed courses. */
+const SAMPLE_OTHER: Draft = {
+  ...SAMPLE,
+  school: "other", schoolName: "University of Michigan",
+  courses: [
+    { id: "custom:chem%20130/general%20chemistry", course_code: "CHEM 130", course_name: "General Chemistry", custom: true },
+    { id: "custom:/writing%20seminar", course_code: "", course_name: "Writing Seminar", custom: true },
+  ],
+};
+
 const LABELS: Record<ScreenId, string> = {
   name: "Name", birthday: "Birthday", school: "School", studies: "Studies", courses: "Courses", tour: "Tour",
   features: "Features", terms: "Terms", privacy: "Privacy", connect: "Connect",
@@ -189,6 +199,9 @@ export default function OnboardingPreview() {
                 <MenuSeparator />
                 <MenuItem onSelect={() => { setAge13("ok"); setNotice(null); setDraft(d => ({ ...SAMPLE, screen: d.screen, done: d.done })); }}>
                   Sample answers
+                </MenuItem>
+                <MenuItem onSelect={() => { setAge13("ok"); setNotice(null); setDraft(d => ({ ...SAMPLE_OTHER, screen: d.screen, done: d.done })); }}>
+                  Sample answers: another school
                 </MenuItem>
                 <MenuItem onSelect={() => { setAge13("ok"); setNotice(null); setDraft(d => ({ ...EMPTY_DRAFT, screen: d.screen, done: d.done })); }}>
                   Empty answers

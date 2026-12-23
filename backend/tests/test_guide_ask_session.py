@@ -46,7 +46,7 @@ def _start(*, topic: str, nodes, agent=None, extra=None):
 
 
 def test_a_guide_ask_on_a_known_concept_teaches_it_from_the_first_turn(gate_on, seams):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     agent, _ = _routes._json_agent("Key idea: a loop repeats until its condition fails.")
     r, record_help = _start(topic="Loops", nodes=[{"id": "node-loops"}], agent=agent)
@@ -60,7 +60,7 @@ def test_a_guide_ask_on_a_known_concept_teaches_it_from_the_first_turn(gate_on, 
 
 
 def test_a_guide_ask_about_the_whole_guide_opens_an_open_teaching_session(gate_on, seams):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     agent, _ = _routes._json_agent("Happy to help with the guide.")
     r, _ = _start(topic="Control flow and functions", nodes=[], agent=agent)
@@ -72,7 +72,7 @@ def test_a_guide_ask_about_the_whole_guide_opens_an_open_teaching_session(gate_o
 
 def test_a_guide_ask_template_opener_promises_no_check_in(gate_on, seams):
     from learning.turn_shape import LOOP_GUIDE_ASK_OPENER, LOOP_PROBE_OPENER
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     seams.ai_budget.check.return_value = _routes.HARD
     agent = MagicMock()

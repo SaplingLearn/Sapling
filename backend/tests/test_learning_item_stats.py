@@ -284,7 +284,9 @@ def test_the_constants():
     assert (params.ITEM_STATS_EASY_P, params.ITEM_STATS_HARD_P, params.ITEM_STATS_LOW_DISCRIMINATION) == (
         0.90, 0.20, 0.20,
     )
-    assert params.ITEM_STATS_FLAGS == ("too_easy", "too_hard", "low_discrimination", "negative_discrimination")
+    assert params.ITEM_STATS_FLAGS == (
+        "too_easy", "too_hard", "low_discrimination", "negative_discrimination", "suspect_key",
+    )
     assert empty_stats()["flags"] == [] and empty_stats()["n"] == 0
 
 
@@ -326,6 +328,33 @@ def test_a_miskeyed_item_shows_negative_discrimination():
         ]
     k = item_statistics(rows)[(COURSE, "K")]
     assert k["discrimination"] < 0 and "negative_discrimination" in k["flags"]
+
+
+def test_a_key_the_numbers_suspect_is_flagged_never_held():
+    """Trov #174: the blind solve confirms a key agrees with its passages, not
+    that they are right. An item nearly nobody gets right (the p-value's
+    Wilson UPPER bound under the hard cut) that is not shown to separate
+    stronger students is `suspect_key`, a warning only."""
+    n = params.ITEM_STATS_MIN_N
+    low, high = wilson(1, n)
+    assert high < params.ITEM_STATS_HARD_P
+    # no discrimination measured: suspect
+    assert "suspect_key" in flags_for(n, 1 / n, 0, None, p_ci_high=high)
+    # a poor or negative correlation: suspect
+    assert "suspect_key" in flags_for(n, 1 / n, n, 0.05, p_ci_high=high)
+    # it discriminates well: a hard item, not a suspect key
+    assert "suspect_key" not in flags_for(n, 1 / n, n, 0.5, p_ci_high=high)
+    # the interval reaches the cut: not confident enough
+    assert "suspect_key" not in flags_for(n, 0.15, n, None, p_ci_high=wilson(5, n)[1])
+    # too few students, or no interval given (the old callers)
+    assert "suspect_key" not in flags_for(n - 1, 1 / n, 0, None, p_ci_high=high)
+    assert "suspect_key" not in flags_for(n, 1 / n, 0, None)
+
+
+def test_item_statistics_report_a_suspect_key():
+    rows = [_row(f"s{i}", "W", i == 0) for i in range(params.ITEM_STATS_MIN_N)]
+    stats = item_statistics(rows)[(COURSE, "W")]
+    assert stats["flags"] == ["too_hard", "suspect_key"]
 
 
 # ── the route ────────────────────────────────────────────────────────────────

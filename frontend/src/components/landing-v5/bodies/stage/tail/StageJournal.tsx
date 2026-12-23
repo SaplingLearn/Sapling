@@ -20,7 +20,7 @@
 import Link from 'next/link';
 import { useRef } from 'react';
 import { ENTER, useEntrance } from '@/components/landing-v5/kit/Entrance';
-import { D3, SENTENCE, WRAP } from '@/components/landing-v5/kit/typography';
+import { D3, SENTENCE, TOUCH_LINK, WRAP } from '@/components/landing-v5/kit/typography';
 import { fitOneLine } from '@/components/landing-v5/kit/oneLine';
 import { cn } from '@/lib/cn';
 import type { Post } from '@/lib/landing/content';
@@ -38,6 +38,7 @@ function AllStories({ className }: { className?: string }) {
         'group inline-flex items-center gap-2 rounded-xs text-lg font-semibold text-brand-forest underline decoration-brand-forest/35 underline-offset-4',
         '[transition:text-decoration-color_var(--dur)_var(--ease-out)] hover:decoration-brand-forest',
         'outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]',
+        TOUCH_LINK,
         className,
       )}
     >

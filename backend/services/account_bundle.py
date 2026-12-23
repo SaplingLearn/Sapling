@@ -52,11 +52,15 @@ checked or computed is done before `wipe_account_data`, and a failure after it
 converges on re-run, because every import starts with that wipe. Row ids are
 preserved — the target's copies of them were just wiped.
 
-Never copied: OAuth tokens, roles, social (rooms/friendships), telemetry
+Never copied: OAuth tokens, Sapling MCP grants (`mcp_connections`, `mcp_auth_codes`;
+the copied rows keep their provenance but not `mcp_connection_id`), uploaded
+originals (`documents.blob_sha256` is dropped: the object lives in the source
+environment's bucket; `document_blobs` / `document_blob_blocks` are per-school
+and global, never per-user), roles, social (rooms/friendships), telemetry
 (events/llm_usage), feedback/issue reports, gradescope links (credentials do not
 move), cosmetics (`equipped_*`/`featured_*` ids), `avatar_url` (storage buckets
-differ), `course_chunks`, `check_items`, in-flight staging (`document_uploads`,
-`gradescope_syncs`, `tutor_pending_sessions`: wiped, never bundled),
+differ), `course_chunks`, `check_items`, in-flight staging
+(`tutor_pending_sessions`: wiped, never bundled),
 `legal_acceptances` (kept by the wipe and never bundled: a consent record
 belongs to the account in the environment where it was given, never to another
 environment's account), the loop's per-environment bookkeeping
@@ -80,8 +84,6 @@ imported XP ledger, which is what `xp_service` treats them as (a cache of it).
 
 from __future__ import annotations
 
-import base64
-import binascii
 import json
 import logging
 import uuid
@@ -94,6 +96,12 @@ import httpx
 import config
 from db.connection import page_all, pg_quote_value, table
 from services import encryption
+from services.account_bundle_values import (  # the value walkers, pure
+    _looks_like_ciphertext,
+    _map_nested,
+    _strings,
+)
+from services.custom_courses import ensure_owned_course, set_owned_details, valid_credits
 from services.analytics_consent import clear_analytics_consent_cache
 from services.growth import level_for_xp
 from services.xp_service import idempotency_key as xp_idempotency_key
@@ -102,7 +110,10 @@ logger = logging.getLogger(__name__)
 
 #: 2: the learning loop's tables. A version-1 bundle carries none of them, and
 #: importing it would wipe the target's loop rows without replacing them.
-BUNDLE_VERSION = 2
+#: 3: owned courses (a student's typed courses, `catalog.courses[*].owned`). An
+#: older target would resolve one against its catalog by code, filing a
+#: private course's documents under a catalog course of the same code.
+BUNDLE_VERSION = 3
 
 
 class BundleError(ValueError):
@@ -166,20 +177,6 @@ NESTED_ENCRYPTED: dict[str, dict[str, dict[str, str]]] = {
         "reasoning_encrypted": "reasoning_encrypted",
     }},
 }
-
-# base64(nonce || ciphertext || tag): 12-byte nonce + 16-byte GCM tag at least.
-_MIN_CIPHERTEXT_BYTES = 12 + 16
-
-
-def _looks_like_ciphertext(value: str) -> bool:
-    if encryption.is_v2(value):
-        return True
-    try:
-        raw = base64.b64decode(value, validate=True)
-    except (binascii.Error, ValueError):
-        return False
-    return len(raw) >= _MIN_CIPHERTEXT_BYTES
-
 
 def _binding(table_name: str, column: str, row: dict, where: str) -> encryption.Binding:
     try:
@@ -258,19 +255,6 @@ def _encrypt(kind: str, value: Any, binding: encryption.Binding) -> Any:
     return encryption.encrypt_if_present(value, bind=binding)
 
 
-def _strings(value: Any, path: str, skip_keys: Iterable[str]) -> Iterator[tuple[str, str]]:
-    """(path, string) for every string in a JSON value, except under `skip_keys`."""
-    if isinstance(value, str):
-        yield path, value
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            if key not in skip_keys:
-                yield from _strings(item, f"{path}.{key}", skip_keys)
-    elif isinstance(value, list):
-        for i, item in enumerate(value):
-            yield from _strings(item, f"{path}[{i}]", skip_keys)
-
-
 def _assert_no_unlisted_ciphertext(table_name: str, row: dict, listed: Iterable[str]) -> None:
     """Refuse our ciphertext anywhere ENCRYPTED and NESTED_ENCRYPTED do not
     name — a top-level column, or a value inside a JSON column.
@@ -300,18 +284,6 @@ def _assert_no_unlisted_ciphertext(table_name: str, row: dict, listed: Iterable[
                 f"{table_name}.{path} holds ciphertext but is not in account_bundle.ENCRYPTED "
                 "or NESTED_ENCRYPTED; add it there before copying accounts"
             )
-
-
-def _map_nested(value: Any, keys: Iterable[str], fn) -> Any:
-    """`value` with `fn(key, v)` applied to every non-null value under `keys`."""
-    if isinstance(value, dict):
-        return {
-            k: (fn(k, v) if k in keys and v is not None else _map_nested(v, keys, fn))
-            for k, v in value.items()
-        }
-    if isinstance(value, list):
-        return [_map_nested(v, keys, fn) for v in value]
-    return value
 
 
 def _nested_binding(table_name: str, column: str, path: str, row: dict,
@@ -513,6 +485,18 @@ _DOCUMENT_INDEX_RESET = {
 # A generation run holding a guide on the source holds nothing here.
 _GUIDE_CLAIM_RESET = {"generating_at": None}
 
+# Sapling MCP provenance (20261212223706_mcp_connect.sql): which connection
+# made a row. Connections never travel (they are credentials of the source
+# environment, like oauth_tokens), so the copy keeps that the row came from
+# Claude (`source` / `origin`, `review_state`) and drops which grant made it;
+# the target's foreign key to mcp_connections would refuse it otherwise.
+_MCP_CONNECTION_TABLES = ("notes", "documents", "assignments")
+
+
+def _drop_mcp_connection(name: str, out: dict) -> None:
+    if name in _MCP_CONNECTION_TABLES and out.get("mcp_connection_id") is not None:
+        out["mcp_connection_id"] = None
+
 _IN_CHUNK = 50  # ids per `in.(…)` filter — keeps the query string bounded
 _INSERT_CHUNK = 200
 _DANGLING_SHOWN = 5  # dangling FK values quoted in a BundleError message
@@ -614,7 +598,10 @@ def _export_catalog(exported: dict[str, list[dict]]) -> dict:
     course_ids = {o["course_id"] for o in offerings} | (
         {r.get("course_id") for t in _COURSE_TABLES for r in exported.get(t, [])} - {None}
     )
-    courses = _select_in("courses", "id", course_ids, "id,course_code,course_name,school_id")
+    courses = _select_in(
+        "courses", "id", course_ids,
+        "id,course_code,course_name,school_id,owner_user_id,credits,description",
+    )
     missing = course_ids - {c["id"] for c in courses}
     if missing:
         raise BundleError(f"courses referenced but not found: {sorted(missing)}")
@@ -629,6 +616,12 @@ def _export_catalog(exported: dict[str, list[dict]]) -> dict:
                 "course_code": c["course_code"],
                 "course_name": c.get("course_name"),
                 "school_slug": schools.get(c.get("school_id")),
+                # A course the student typed: recreated on the target as
+                # theirs, never resolved against its catalog.
+                "owned": bool(c.get("owner_user_id")),
+                # what the student typed for their own course (the GPA weight)
+                **({"credits": c.get("credits"), "description": c.get("description")}
+                   if c.get("owner_user_id") else {}),
             }
             for c in courses
         },
@@ -744,16 +737,66 @@ def _validate(user_id: str, bundle: Any) -> None:
             raise BundleError(f"bundle {key} is not an object")
 
 
-def _resolve_courses(catalog: dict) -> dict[str, str]:
-    """source course id → target course id, by course_code (school slug breaks ties)."""
-    refs: dict[str, dict] = catalog["courses"]
+def _resolve_owned_courses(refs: dict[str, dict], user_id: str) -> dict[str, str]:
+    """source owned course id → the target student's owned course with the
+    same code + name (any case), created when they hold none
+    (`custom_courses.ensure_owned_course`, which survives a racing create).
+    Created before the wipe, which keeps them (`import_account`)."""
+    out: dict[str, str] = {}
+    for src_id, ref in sorted(refs.items()):
+        if not str(ref.get("course_name") or "").strip():
+            raise BundleError(f"owned course {src_id} has no name")
+        out[src_id] = ensure_owned_course(
+            user_id, ref.get("course_code") or "", ref["course_name"],
+        )
+    return out
+
+
+def _owned_course_details(catalog: dict, course_map: dict[str, str]) -> list[tuple[str, int | None, str | None]]:
+    """(target course, credits, description) for each owned course whose
+    bundle entry carries its details — an explicit null included, which
+    clears the target's — validated now (a bad bundle fails before anything
+    is changed) and written only once the copy is past its preflight
+    (`_apply_owned_details`)."""
+    out: list[tuple[str, int | None, str | None]] = []
+    for src_id, ref in sorted(catalog["courses"].items()):
+        if not (isinstance(ref, dict) and ref.get("owned")) or src_id not in course_map:
+            continue
+        if "credits" not in ref and "description" not in ref:
+            continue  # an older bundle: leave the target's details alone
+        try:
+            credits = valid_credits(ref.get("credits"))
+        except ValueError as exc:
+            raise BundleError(f"owned course {src_id} has invalid credits") from exc
+        out.append((course_map[src_id], credits, ref.get("description")))
+    return out
+
+
+def _apply_owned_details(user_id: str, details: list[tuple[str, int | None, str | None]]) -> None:
+    for course_id, credits, description in details:
+        set_owned_details(user_id, course_id, credits=credits, description=description)
+
+
+def _resolve_courses(catalog: dict, user_id: str | None = None) -> dict[str, str]:
+    """source course id → target course id, by course_code (school slug breaks
+    ties); an owned course is the target student's own (`_resolve_owned_courses`)."""
+    all_refs: dict[str, dict] = catalog["courses"]
+    owned = {k: r for k, r in all_refs.items() if isinstance(r, dict) and r.get("owned")}
+    owned_map: dict[str, str] = {}
+    if owned:
+        if not user_id:
+            raise BundleError("owned courses need the target account")
+        owned_map = _resolve_owned_courses(owned, user_id)
+    refs = {k: r for k, r in all_refs.items() if k not in owned}
     codes = sorted({r["course_code"] for r in refs.values()})
     found: dict[str, list[dict]] = {}
     for chunk in _chunks(codes, _IN_CHUNK):
         # Codes contain spaces ("CAS CS 111"): quote each for the in.() list.
         quoted = ",".join(pg_quote_value(c) for c in chunk)
         for row in table("courses").select(
-            "id,course_code,school_id", filters={"course_code": f"in.({quoted})"},
+            # Catalog courses only: a code a student typed is theirs alone.
+            "id,course_code,school_id",
+            filters={"course_code": f"in.({quoted})", "owner_user_id": "is.null"},
         ) or []:
             found.setdefault(row["course_code"], []).append(row)
     school_ids = {r.get("school_id") for rows in found.values() for r in rows} - {None}
@@ -772,7 +815,7 @@ def _resolve_courses(catalog: dict) -> dict[str, str]:
         raise BundleError(
             f"courses missing from {config.APP_ENV}'s catalog: {sorted(set(missing))}"
         )
-    return out
+    return {**out, **owned_map}
 
 
 def _offering_key(ref: dict, course_map: dict[str, str], src_id: str) -> tuple[str, str, str]:
@@ -913,11 +956,16 @@ def _target_row(name: str, row: dict, user_id: str, offering_map: dict, course_m
         out["course_id"] = course_map[src]
     if name == "documents":
         out.update(_DOCUMENT_INDEX_RESET)
+        # #1087: the kept original lives in THIS environment's bucket only,
+        # so the copy is not linked to one (the column is left out, which
+        # also imports into a target that does not have it yet).
+        out.pop("blob_sha256", None)
         # A soft-deleted document is never claimed by the sweeper anyway;
         # 'skipped' keeps it out of the admin unindexed list too.
         out["index_status"] = "skipped" if out.get("deleted_at") else "pending"
     if name == "study_guides" and out.get("generating_at") is not None:
         out.update(_GUIDE_CLAIM_RESET)
+    _drop_mcp_connection(name, out)
     for column, kind in ENCRYPTED.get(name, {}).items():
         if column in out:
             # Sealed AFTER the remaps: the binding names the target cell.
@@ -1005,12 +1053,12 @@ def _probe_columns(name: str, columns: Iterable[str]) -> None:
         ) from exc
 
 
-def _wipe(user_id: str) -> dict[str, int]:
+def _wipe(user_id: str, keep_courses: frozenset[str] = frozenset()) -> dict[str, int]:
     # Imported here, not at module level: the wipe pulls in the RAG/visibility
     # stack, which export (and this module's tests) do not need.
     from services.account_wipe import wipe_account_data
 
-    return wipe_account_data(user_id)
+    return wipe_account_data(user_id, keep_courses=keep_courses)
 
 
 def _achievements_by_slug(ach_rows: list, ach_slug_of: dict) -> dict[str, str]:
@@ -1065,6 +1113,23 @@ def _prepare_tables(
         user_id, prepared["xp_events"], ach_slug_of, ach_by_slug,
     )
     return prepared, achievements_skipped, xp_skipped
+
+
+def _undrafted_in_owned_courses(documents: list[dict], catalog: dict, offering_map: dict) -> None:
+    """Spec §13 A172: check items never travel, so a copied document of one of
+    the student's typed courses goes back to "never drafted"
+    (`check_items_status`/`_at` NULL) and draft on enable drafts it for the
+    target's copy of the course. Other documents keep their mark: a catalog
+    course's items are the class's, drafted from everyone's material."""
+    owned_courses = {k for k, r in catalog["courses"].items() if isinstance(r, dict) and r.get("owned")}
+    owned_offerings = {
+        offering_map[src] for src, ref in catalog["offerings"].items()
+        if isinstance(ref, dict) and ref.get("course") in owned_courses and src in offering_map
+    }
+    for row in documents:
+        if row.get("offering_id") in owned_offerings:
+            row["check_items_status"] = None
+            row["check_items_at"] = None
 
 
 def _check_bundle_fks(prepared: dict[str, list[dict]]) -> None:
@@ -1182,7 +1247,13 @@ def import_account(user_id: str, bundle: dict) -> dict[str, int]:
 
     catalog = bundle["catalog"]
     tables: dict[str, list] = bundle["tables"]
-    course_map = _resolve_courses(catalog)
+    course_map = _resolve_courses(catalog, user_id)
+    owned_details = _owned_course_details(catalog, course_map)
+    # The target's owned courses this copy fills: the wipe must keep them.
+    keep_courses = frozenset(
+        course_map[k] for k, r in catalog["courses"].items()
+        if isinstance(r, dict) and r.get("owned") and k in course_map
+    )
     _check_enrollment_collisions(catalog, course_map, tables.get("enrollments", []))
     offering_map = _resolve_offerings(catalog, course_map)
 
@@ -1194,15 +1265,18 @@ def import_account(user_id: str, bundle: dict) -> dict[str, int]:
     prepared, achievements_skipped, xp_skipped = _prepare_tables(
         tables, user_id, offering_map, course_map, ach_slug_of, ach_by_slug,
     )
+    _undrafted_in_owned_courses(prepared["documents"], catalog, offering_map)
     _check_bundle_fks(prepared)
 
     user_update = _target_user_update(bundle, prepared)
     profile = _target_profile(bundle, user_id)
     settings = _target_settings(bundle, user_id)
     _probe_target_schema(prepared, profile, settings, user_update)
+    # Past every preflight: only now change an existing owned course's details.
+    _apply_owned_details(user_id, owned_details)
 
     # ── Point of no return ──
-    _wipe(user_id)
+    _wipe(user_id, keep_courses)
 
     counts = _write_account(user_id, prepared, user_update, profile, settings)
     if achievements_skipped:

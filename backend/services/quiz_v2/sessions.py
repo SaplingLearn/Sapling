@@ -38,6 +38,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from services import grounding as base_grounding
 from services.quiz_v2 import (
     catalog,
     checking,
@@ -332,12 +333,12 @@ async def build(
         ):
             yield frame
     except QuizV2Error as exc:
-        # `.value`, not `str()`: a str-Enum's str() is "QuizV2ErrorCode.X",
-        # and the frontend maps the stable machine string.
+        # `.value`: a str-Enum's str() is "QuizV2ErrorCode.X"; the frontend maps the machine string.
         code = getattr(exc.code, "value", exc.code)
         await progress.fail(code, retryable=exc.retryable)
-        telemetry.generation_failed(
-            user_id=user_id, session_id=session_id, code=code)
+        detail = getattr(exc, "machine_detail", None) or {}
+        telemetry.generation_failed(user_id=user_id, session_id=session_id, code=code,
+                                    dropped=detail.get("dropped") if isinstance(detail, dict) else None)
         yield event("error", code=code, retryable=exc.retryable)
     except Exception:  # noqa: BLE001 - a spinner that never stops is worse
         logger.exception("quiz_v2: generation failed for %s", session_id)
@@ -793,7 +794,7 @@ async def _finish(round_: _Round, *, session_id: str, user_id: str, wanted: int,
                 # Nothing came back because the writer was unreachable, not
                 # because this mix cannot be written: worth trying again.
                 raise errors.generation_failed()
-            raise errors.not_enough_items(len(served))
+            raise errors.not_enough_items(len(served), outcome.counts)
 
     await asyncio.to_thread(
         store.update_session, session_id, user_id=user_id,
@@ -944,6 +945,11 @@ def _store_items(session_id: str, passed: list[checking.Checked], sources: dict,
                     "usefulness": result.usefulness,
                     "gate": candidate.gate_status,
                     "evidence_eligible": result.evidence_eligible,
+                    # Trov #175: what the key was written from. Only course
+                    # material counts (`items._commit` reads it); an item
+                    # with no source decided is ungrounded, never counted.
+                    "key_source": ((source.key_source if source else None)
+                                   or base_grounding.provenance.KEY_UNGROUNDED),
                     # §16.5: the "Why this question?" popover. Stored rather
                     # than recomputed at read time, because the signals it
                     # was judged on are the ones that existed when it was

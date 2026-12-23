@@ -10,13 +10,12 @@ Two layers (#117):
 
 1. An in-process slot (always): a second operation in THIS process is refused
    without any I/O.
-2. A Postgres lease (`services/pg_lease.py`, key ``account_op:<user id>``)
-   while the ``stateless_locks`` flag is on: a second operation on ANOTHER
-   replica (or uvicorn worker) is refused too. The lease is renewed while the
-   operation runs and expires ``ACCOUNT_OP_LEASE_TTL_S`` after a crashed
-   process stopped renewing it. With the flag off, or the database unable to
-   answer the claim (fail open, one warning per outage), the in-process slot
-   is the whole guard — what it always was.
+2. A Postgres lease (`services/pg_lease.py`, key ``account_op:<user id>``):
+   a second operation on ANOTHER replica (or uvicorn worker) is refused too.
+   The lease is renewed while the operation runs and expires
+   ``ACCOUNT_OP_LEASE_TTL_S`` after a crashed process stopped renewing it.
+   With the database unable to answer the claim (fail open, one warning per
+   outage), the in-process slot is the whole guard.
 
 Every operation re-starts from a wipe, so a run that slips past this guard
 (flag off on a multi-replica deploy, or a DB outage) still converges when

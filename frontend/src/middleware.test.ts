@@ -317,6 +317,11 @@ describe('middleware — only a definitive /me answer ends the session (#756)', 
     expect(res.headers.get('location')).toBeNull();
   });
 
+  it('a ?home= landing stays: the shell logo links there to get back out of the app', async () => {
+    const res = await run(json(200, { is_approved: true, onboarding_completed: true }), '/?home=1');
+    expect(res.headers.get('location')).toBeNull();
+  });
+
   it('the landing waits on /me for a second at most; the app routes keep 3 s', async () => {
     const delays = async (path: string) => {
       const spy = vi.spyOn(globalThis, 'setTimeout');

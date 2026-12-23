@@ -78,7 +78,7 @@ def test_real_agent_shape_retries_are_bounded_and_settle_usage_once(bad_rounds, 
         assert "done" not in types and types.count("retract") == 2
         assert completed == persisted == [] and incomplete == [usage]
         assert usage.input_tokens > 0 and usage.output_tokens > 0
-        # main's log privacy (services/log_privacy.install_exception_redaction,
+        # main's log privacy (services/observability/log_privacy.install_exception_redaction,
         # installed by every entry point and process-wide once any test has run
         # it) withholds a ModelRetry's text from a logged traceback; either way
         # the bounded retry is what the log names
@@ -298,7 +298,6 @@ def test_route_accounts_failed_primary_and_rescue_independently_once(rescue, mon
     )
     counted = MagicMock()
     monkeypatch.setattr(services.ai_budget, "count_tutor_call", counted)
-    setattr_loop(monkeypatch, "served_model_name", lambda *args: "function-loop")
 
     def record(result, **kwargs):
         bills.append((services.loop.continuation._requests_of(result), kwargs["feature"]))
@@ -369,7 +368,6 @@ def test_route_cancellation_keeps_only_known_primary_and_rescue_usage(when, monk
             services.ai_budget, "check", lambda *args, **kwargs: SimpleNamespace(level="ok")
         )
         monkeypatch.setattr(services.ai_budget, "count_tutor_call", MagicMock())
-        setattr_loop(monkeypatch, "served_model_name", lambda *args: "function-loop")
 
         def record(result, **kwargs):
             bills.append(services.loop.continuation._requests_of(result))

@@ -33,10 +33,8 @@ from agents.note_concepts import note_concepts_agent
 from agents.note_summary import note_summary_agent
 from agents.quiz import quiz_agent
 from agents.summary import summary_agent
-from routes.quiz import (
-    _agent_question_to_wire,
-    _resolve_model_pref as _resolve_quiz_model_pref,
-)
+from services.quiz.generation import _resolve_model_pref as _resolve_quiz_model_pref
+from services.quiz.wire import _agent_question_to_wire
 
 
 @pytest.fixture(autouse=True)
@@ -432,6 +430,33 @@ def test_env_module_registers_upload_pipeline_handlers_on_dispatch(e2e_seam):
     assert result.output.is_syllabus is False
     for task in ("classifier", "summary", "concepts"):
         assert task in providers._FUNCTION_HANDLERS
+
+
+def test_env_module_classifier_calls_a_students_own_notes_personal(e2e_seam):
+    """Trov #173: who wrote a document decides course_material. The scripted
+    classifier answers `personal_notes` when the upload says a student (or an
+    AI tool, for them) wrote it, read from the WRAPPED prompt the upload
+    pipeline sends, and keeps the instructor fixture shared."""
+    from agents.function_handlers_e2e import (
+        E2E_DOC_SHAREABILITY,
+        E2E_DOC_STUDENT_SHAREABILITY,
+    )
+    from services.prompt_safety import wrap_document_input
+
+    def classify(text: str):
+        with classifier_agent.override(model=model_for("classifier")):
+            return classifier_agent.run_sync(wrap_document_input(text), deps=_deps()).output
+
+    assert E2E_DOC_STUDENT_SHAREABILITY == "personal_notes"
+    assert classify("my notes from lecture 7\nbackprop = chain rule").shareability == (
+        E2E_DOC_STUDENT_SHAREABILITY
+    )
+    assert classify("ChatGPT summary of week 4\nmerge sort is n log n").shareability == (
+        E2E_DOC_STUDENT_SHAREABILITY
+    )
+    assert classify("Lecture 7: Backpropagation\nThe chain rule ...").shareability == (
+        E2E_DOC_SHAREABILITY
+    )
 
 
 def test_env_module_summary_handler_passes_real_output_schema(e2e_seam):
@@ -1442,41 +1467,6 @@ def test_loop_turn_body_and_question_survive_the_served_path_at_the_journeys_run
 
 # ── Typed decision seam / tutor router (#640, ADR 0027) ───────────────────
 #
-# Function mode turns the decision seam on automatically, and the tutor router
-# calls it on every chat turn — so the E2E module registers a `decision`
-# handler. Its answers must (a) validate against the real DecisionOutput
-# schema, (b) cover every router key, and (c) sit above the default floor so
-# the lane exercises the applied-answer path, not the defaults path.
-
-
-def _run_router_decision():
-    import asyncio
-
-    from agents.decision import decision_agent
-    from services import decisions, tutor_router
-
-    with decision_agent.override(model=model_for("decision")):
-        return asyncio.run(decisions.decide(
-            tutor_router.build_state("What is recursion?", []),
-            tutor_router.QUESTIONS, feature=tutor_router.FEATURE,
-            # What the router runs in function mode with the flag on.
-            backend=decisions.JEV,
-        ))
-
-
-def test_env_module_decision_handler_answers_every_router_key(e2e_seam):
-    result = _run_router_decision()
-
-    from agents.function_handlers_e2e import E2E_DECISION_ANSWERS
-    from services import tutor_router
-
-    assert result.backend == "function"
-    assert {a["key"] for a in E2E_DECISION_ANSWERS} == {q.key for q in tutor_router.QUESTIONS}
-    assert not any(a.defaulted for a in result.answers.values()), result.answers
-    assert result.value("complexity") == "medium"
-    assert result.value("needs_retrieval") is True
-
-
 def test_flashcard_set_suggest_runs_on_the_decision_handler_in_function_mode(e2e_seam, monkeypatch):
     """Describe-a-set (services/flashcards/suggest.py) asks the same seam about
     its own keys (c0, c1, ...), which the scripted answers do not cover: each
@@ -1505,51 +1495,6 @@ def test_flashcard_set_suggest_runs_on_the_decision_handler_in_function_mode(e2e
     assert out["concepts"] == [
         {"name": "Recursion", "course_id": "c1", "source": "named", "confidence": 1.0},
     ]
-
-
-def test_showcase_module_decision_handler_answers_every_router_key(monkeypatch):
-    """The gallery lane runs function mode too, so its handlers module needs
-    the same registration (the #484 lesson: a second handlers module is the
-    one that gets missed)."""
-    monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
-    monkeypatch.setenv("SAPLING_FUNCTION_HANDLERS", "agents.function_handlers_showcase")
-    sys.modules.pop("agents.function_handlers_showcase", None)
-    try:
-        result = _run_router_decision()
-        showcase = sys.modules["agents.function_handlers_showcase"]
-    finally:
-        sys.modules.pop("agents.function_handlers_showcase", None)
-
-    assert result.backend == "function"
-    assert not any(a.defaulted for a in result.answers.values()), result.answers
-    # ONE list shared through the side-effect-free fixtures module, not a
-    # hand-copied literal that can drift from the E2E module's.
-    import inspect
-
-    from agents._decision_fixtures import DECISION_ANSWERS
-
-    assert "DECISION_ANSWERS" in inspect.getsource(showcase)
-    assert "needs_retrieval" not in inspect.getsource(showcase)
-    assert result.value("complexity") == next(
-        a["value"] for a in DECISION_ANSWERS if a["key"] == "complexity")
-
-
-def test_e2e_decision_answers_are_the_shared_fixture():
-    import ast
-    from pathlib import Path
-
-    from agents._decision_fixtures import DECISION_ANSWERS
-
-    src = Path(__file__).resolve().parents[1] / "agents" / "function_handlers_e2e.py"
-    tree = ast.parse(src.read_text(encoding="utf-8"))
-    (assign,) = [n for n in tree.body if isinstance(n, ast.Assign)
-                 and any(getattr(t, "id", None) == "E2E_DECISION_ANSWERS" for t in n.targets)]
-    assert isinstance(assign.value, ast.Name) and assign.value.id == "DECISION_ANSWERS", (
-        "E2E_DECISION_ANSWERS must alias the shared fixture, not copy it")
-    assert {a["key"] for a in DECISION_ANSWERS} == {
-        "needs_retrieval", "needs_rewrite", "complexity",
-        "is_graded_work_request", "injection_attempt",
-    }
 
 
 # ── Topic checklist (#716) ────────────────────────────────────────────────

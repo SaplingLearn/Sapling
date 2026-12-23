@@ -93,8 +93,9 @@ def test_loop_arm_is_in_no_settings_api_field():
 
     from models import SettingsResponse, UpdateSettingsBody
     from routes import profile
+    from services.profile.users import _SETTINGS_COLS
 
-    assert "loop_arm" not in profile._SETTINGS_COLS
+    assert "loop_arm" not in _SETTINGS_COLS
     assert "loop_arm" not in inspect.getsource(profile)
     assert "loop_arm" not in SettingsResponse.model_fields
     assert "loop_arm" not in UpdateSettingsBody.model_fields

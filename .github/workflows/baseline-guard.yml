@@ -1,0 +1,47 @@
+name: Baseline guard
+
+# No ratchet baseline may grow in a PR (scripts/baseline_guard.py has the
+# file list and the rule): each ratchet stops new code from adding to its
+# baseline, but nothing stopped a branch from rewriting the baseline itself
+# (type_baseline.json went 361 -> 428 errors in #866).
+#
+# Escape hatch for a deliberate growth: the `baseline-growth-ok` label, with
+# the reason in the PR description. The check reads the label from the event
+# payload, so it also runs on `labeled`/`unlabeled`: adding the label re-runs
+# it (a manual re-run would replay the old payload, without the label).
+#
+# A workflow of its own, not a step in ci.yml, for that trigger: a label
+# event there would restart the whole backend job and, through ci.yml's
+# cancel-in-progress group, cancel the run already going.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: baseline-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: Baseline guard (no baseline grows)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge base with the base branch: full history, every branch.
+          fetch-depth: 0
+          persist-credentials: false
+      # The runner's own python3: the script is standard library only.
+      - name: No baseline grows against the merge base
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          GROWTH_OK: ${{ contains(github.event.pull_request.labels.*.name, 'baseline-growth-ok') }}
+        run: |
+          set -euo pipefail
+          args=(--base "origin/$BASE_REF")
+          if [ "$GROWTH_OK" = "true" ]; then args+=(--allow-growth); fi
+          python3 scripts/baseline_guard.py "${args[@]}"

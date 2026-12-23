@@ -1,7 +1,7 @@
 {
-  "category": "lecture_notes",
-  "confidence": 0.5,
+  "category": "other",
+  "confidence": 0.3,
   "is_syllabus": false,
-  "rationale": "Document is titled 'Lecture 1 notes' but contains only a placeholder page with no content, so the classification is uncertain. Shareability defaults to the more private bucket because the origin and ownership of the notes cannot be determined.",
-  "shareability": "personal_notes"
+  "rationale": "The document contains only a title 'Lecture 1 notes' and the line 'page intentionally left blank', with no substantive course content to classify. Shareability is unclear, so it is left null.](null)",
+  "shareability": null
 }

@@ -16,12 +16,12 @@ export function Presence({ show, children }: { show: boolean; children: React.Re
 
 /** The desktop chat history sidebar, sliding open and shut. Its content keeps
  *  its own width (tutor.module.css `.side`), so it is revealed, never squeezed. */
-export function SideSlide({ show, children }: { show: boolean; children: React.ReactNode }) {
+export function SideSlide({ show, children, testId = "tutor-side-slide" }: { show: boolean; children: React.ReactNode; testId?: string }) {
   const m = useMotionPresets();
   return (
     <AnimatePresence initial={false}>
       {show && (
-        <motion.div key="tutor-side" data-testid="tutor-side-slide" className="flex min-h-0 flex-none" {...m.collapseX}>
+        <motion.div key="tutor-side" data-testid={testId} className="flex min-h-0 flex-none" {...m.collapseX}>
           {children}
         </motion.div>
       )}

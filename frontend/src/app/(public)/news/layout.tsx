@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/seo';
 import React from 'react';
 
 /**
@@ -9,12 +10,12 @@ import React from 'react';
  * Each article under /news/[slug] exports its own `generateMetadata`, which
  * overrides this for that route.
  */
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: 'News',
   description:
     'The Sapling Journal: releases, the decisions behind them, and what we are learning about learning.',
-  alternates: { canonical: '/news' },
-};
+  path: '/news',
+});
 
 export default function NewsLayout({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
