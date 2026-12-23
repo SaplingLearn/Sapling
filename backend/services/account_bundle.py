@@ -96,6 +96,7 @@ import httpx
 import config
 from db.connection import page_all, pg_quote_value, table
 from services import encryption
+from services.account_bundle_errors import AccountNotFound, BundleError
 from services.account_bundle_values import (  # the value walkers, pure
     _looks_like_ciphertext,
     _map_nested,
@@ -114,21 +115,6 @@ logger = logging.getLogger(__name__)
 #: older target would resolve one against its catalog by code, filing a
 #: private course's documents under a catalog course of the same code.
 BUNDLE_VERSION = 3
-
-
-class BundleError(ValueError):
-    """The bundle cannot be produced or applied as asked (routes → 400).
-
-    Messages name tables, columns, row ids and catalog codes — never a value
-    from an encrypted column."""
-
-
-class AccountNotFound(LookupError):
-    """No live `users` row for this id in THIS environment (routes → 404)."""
-
-    def __init__(self, user_id: str):
-        super().__init__(f"account {user_id} does not exist in {config.APP_ENV}")
-        self.user_id = user_id
 
 
 # ── Encrypted-column map ─────────────────────────────────────────────────────

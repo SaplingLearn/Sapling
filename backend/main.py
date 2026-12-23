@@ -47,6 +47,7 @@ from routes.flags import router as flags_router
 from routes.admin import router as admin_router
 from routes.admin_analytics import router as admin_analytics_router
 from routes.admin_documents import router as admin_documents_router
+from routes.document_notes import router as document_notes_router
 from routes.document_originals import router as document_originals_router
 from routes.admin_check_items import router as admin_check_items_router
 from routes.admin_passkeys import router as admin_passkeys_router
@@ -656,6 +657,7 @@ app.include_router(auth_passkeys_router, prefix="/api/auth/passkeys", dependenci
 app.include_router(documents.router,   prefix="/api/documents")
 # #1087: a student's own uploaded original (documents.py is at its line cap).
 app.include_router(document_originals_router, prefix="/api/documents")
+app.include_router(document_notes_router, prefix="/api/documents")
 app.include_router(flashcards.router,  prefix="/api/flashcards", dependencies=nav_feature_gate("/api/flashcards"))
 app.include_router(study_guide.router, prefix="/api/study-guide", dependencies=nav_feature_gate("/api/study-guide"))
 app.include_router(study_router,       prefix="/api/study", dependencies=nav_feature_gate("/api/study"))
