@@ -5,18 +5,38 @@
  * hand-drawn outline, not a circle round it.
  *
  * The highlight ring is also a seam for the browser suite: the capture
- * recipes in `e2e/figma/recipes` wait for an `<animate>` inside the
- * highlighted node's group to know the highlight has landed.
+ * recipes in `e2e/figma/recipes` wait for it inside the highlighted node's
+ * group to know the highlight has landed.
  */
 
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render } from "@testing-library/react";
 import React from "react";
 import type { GraphEdge, GraphNode } from "@/lib/data";
 import { nodeBlobPath, wobbleFor } from "@/lib/graph/blobShape";
+import { __resetReducedMotionStoreForTests } from "@/lib/usePrefersReducedMotion";
 import { KnowledgeGraph2D } from "./KnowledgeGraph2D";
 
-afterEach(cleanup);
+const motion = { reduced: false, listeners: new Set<() => void>() };
+const setReduced = (on: boolean) => {
+  motion.reduced = on;
+  motion.listeners.forEach((tell) => tell());
+};
+beforeEach(() => {
+  motion.reduced = false;
+  motion.listeners.clear();
+  __resetReducedMotionStoreForTests();
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    get matches() { return query.includes("prefers-reduced-motion") && motion.reduced; },
+    addEventListener: (_: string, tell: () => void) => void motion.listeners.add(tell),
+    removeEventListener: (_: string, tell: () => void) => void motion.listeners.delete(tell),
+  }));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  __resetReducedMotionStoreForTests();
+});
 
 const node = (id: string, score: number, extra: Partial<GraphNode> = {}): GraphNode => ({
   id, name: id, subject: "Ling", color: "#3e6f8a", mastery_tier: "learning", mastery_score: score, course_id: "c1", ...extra,
@@ -78,8 +98,25 @@ describe("KnowledgeGraph2D — the highlight ring", () => {
     expect(fade.getAttribute("dur")).toBe(grow.getAttribute("dur"));
   });
 
-  it("keeps an `<animate>` inside the highlighted node's group, the browser suite's signal", () => {
-    // e2e/figma/recipes waits on exactly this selector.
+  it("rests where it is drawn with reduced motion, and follows the preference while mounted", () => {
+    for (const variant of [undefined, "orb", "constellation"] as const) {
+      setReduced(true);
+      const { container } = render(
+        <KnowledgeGraph2D nodes={NODES} edges={EDGES} width={600} height={480} highlightId="b" variant={variant} />,
+      );
+      const ring = () => group(container, "b").querySelector('[data-testid="graph-node-highlight"]')!;
+      expect(ring()).not.toBeNull();
+      expect(ring()).toHaveAttribute("opacity", "0.7");
+      expect(container.querySelector("animate, animateTransform")).toBeNull();
+      act(() => setReduced(false));
+      expect(ring().querySelector("animate")).not.toBeNull();
+      act(() => setReduced(true));
+      expect(container.querySelector("animate, animateTransform")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("pulses only the highlighted node's ring, in every variant", () => {
     const { container } = render(
       <KnowledgeGraph2D nodes={NODES} edges={EDGES} width={600} height={480} highlightId="b" />,
     );

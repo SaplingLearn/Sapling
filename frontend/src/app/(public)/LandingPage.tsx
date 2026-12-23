@@ -29,15 +29,14 @@ const HERO_CASCADE: ScrambleStep[] = [
  * The landing page: the intro, the nav, the tree hero, then the stage body
  * (landing-v5/bodies/stage: the semester's constellation, the study loop,
  * the dashboard reel, the map turning into Exam 2's study guide, the
- * journal, the answers and the call to action) and the footer. The page
- * runs none of the old scroll cinema, so useLanding keeps only the intro,
- * the nav and the sign-up state.
+ * journal, the answers and the call to action) and the footer. useLanding
+ * holds the intro and the sign-up state.
  *
  * The client half of `/`: page.tsx reads the journal on the server and
  * passes its latest three stories in as `posts`.
  */
 export function LandingPage({ posts }: { posts: Post[] }) {
-  const { rootRef, navRef, state, set, actions } = useLanding({ loadCounter: true, cascade: HERO_CASCADE, engine: false });
+  const { rootRef, state, set, actions } = useLanding({ loadCounter: true, cascade: HERO_CASCADE });
   // Lenis: the wheel glides the page (useSmoothScroll).
   useSmoothScroll();
 
@@ -121,9 +120,7 @@ export function LandingPage({ posts }: { posts: Post[] }) {
         />
       ) : (
         <Navbar
-          navRef={navRef}
           heroMounted={state.heroMounted}
-          exploring={state.exploring}
           theme={navTheme}
           onLogoClick={actions.scrollTop}
           onSignIn={isAuthenticated ? () => void openApp() : () => openSignIn('signin')}

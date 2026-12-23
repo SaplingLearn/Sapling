@@ -5,20 +5,17 @@
  * held in the window's corner; past a stacked hero it is the solid button
  * and Get Started has slid away.
  */
-import React, { useRef } from 'react';
+import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Navbar } from './Navbar';
 import { NAV_LIGHT } from './navTheme';
 
 function Page({ condensed = false }: { condensed?: boolean }) {
-  const navRef = useRef<HTMLElement | null>(null);
   return (
     <div>
       <Navbar
-        navRef={navRef}
         heroMounted
-        exploring={false}
         theme={NAV_LIGHT}
         onLogoClick={() => {}}
         onSignIn={() => {}}

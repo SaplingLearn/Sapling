@@ -185,7 +185,7 @@ export const RECIPES_CORE: RecipeBook = {
       await text(page, "Press Esc to exit");
       await waitGraph(page);
       await expect(
-        page.locator(`[data-testid="graph-node"][data-node-id="${NODE_RECURSION}"] animate`).first(),
+        page.locator(`[data-testid="graph-node"][data-node-id="${NODE_RECURSION}"] [data-testid="graph-node-highlight"]`).first(),
       ).toBeAttached();
     },
   },
