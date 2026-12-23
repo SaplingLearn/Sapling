@@ -398,6 +398,13 @@ def _spaced_hits(
     ]
 
 
+def _spaced_words(toks: list[AnswerToken], hit: tuple[int, int, Detector]) -> int:
+    """How many words a word-hyphen hit spans. Two ("read only" for "read-only")
+    turn up by chance, and a served hit is recorded as help on the item, so
+    served mode keeps those in answer position only."""
+    return sum(1 for t in toks if hit[0] <= t.start < hit[1] and t.value != "-")
+
+
 def _final_hits(text: str, toks: list[AnswerToken], rules: _Rules) -> list[tuple[int, int]]:
     hits = _answer_hits(toks, rules.answer) + _mixed_hits(text, toks, rules.mixed)
     if rules.spelled is not None:
@@ -550,7 +557,12 @@ def _view_hits(st: ServedText, rules: _Rules) -> list[tuple[int, int, Detector]]
     respelled = _spaced_hits(text, toks, rules, st.memo)
     if respelled:
         runs = spaced_runs(st)
-        hits += [h for h in respelled if not _inside_copy((h[0], h[1]), runs)]
+        hits += [
+            h
+            for h in respelled
+            if not _inside_copy((h[0], h[1]), runs)
+            and (_spaced_words(toks, h) > 2 or _answer_position(text, h[0], h[1]))
+        ]
     return hits
 
 

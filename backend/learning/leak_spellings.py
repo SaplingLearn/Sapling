@@ -37,7 +37,15 @@ from typing import NamedTuple
 
 from learning._unit_words import CUBED, MAX_FACTORS, POWER_WORDS, PREFIX_POWERS, SQUARED, UNITS
 from learning.checks import AnswerToken, answer_tokens, find_runs, written_value
-from learning.leak_answer import _WORD, _integer_phrase, _lemma_index, _lemma_run_hits, _memoised, _Word
+from learning.leak_answer import (
+    _MAX_VALUE_DIGITS,
+    _WORD,
+    _integer_phrase,
+    _lemma_index,
+    _lemma_run_hits,
+    _memoised,
+    _Word,
+)
 
 Span = tuple[int, int]
 
@@ -48,6 +56,9 @@ _RELATIONS = frozenset({"=", "≈"})
 _TIMES_WORDS = frozenset({"x", "times", "cdot", "ast"})
 _TIMES_SIGN = re.compile(r"[*×·⋅∙∗]")
 _BINDS = frozenset({"/", "^"})
+#: what makes the number before it one part of a longer expression
+_OPERATORS = _BINDS | {"+", "-", "*", "="}
+_MAX_EXPONENT_DIGITS = 4
 _SPOKEN_POWER = re.compile(r"\b(?:squared|cubed)\b", re.IGNORECASE)
 _SPOKEN_SIGNS = {"plus": "+", "minus": "-", "equals": "="}
 #: the end of a clause: no respelled answer runs across one ("First, order the
@@ -158,7 +169,7 @@ def _spoken_tokens(text: str, toks: list[AnswerToken]) -> list[AnswerToken]:
     i = 0
     while i < len(words):
         j, value = _integer_phrase(words, i, text)
-        if j > i:
+        if j > i and value < 10**_MAX_VALUE_DIGITS:  # str() of a huge int raises
             numbers[words[i].start] = (words[j - 1].end, str(value))
         i = max(j, i + 1)
     out: list[AnswerToken] = []
@@ -188,7 +199,7 @@ def _exponent_at(toks: list[AnswerToken], i: int) -> tuple[int, int]:
         return 1, i
     negative = i + 1 < len(toks) and toks[i + 1].value == "-"
     j = i + 1 + negative
-    if j < len(toks) and len(toks[j].value) == 1 and toks[j].value.isdigit():
+    if j < len(toks) and toks[j].value.isdigit() and len(toks[j].value) <= _MAX_EXPONENT_DIGITS:
         return (-1 if negative else 1) * int(toks[j].value), j + 1
     return 1, i
 
@@ -208,6 +219,8 @@ def _units_at(toks: list[AnswerToken], i: int) -> list[tuple[Units, int]]:
         if unit is None:
             break
         exponent, i = _exponent_at(toks, i + 1)
+        if i < len(toks) and toks[i].value == "^":
+            break  # an exponent this cannot read: not the unit alone
         exponents[unit] = exponents.get(unit, 0) + side * (prefix or exponent)
         if count > 1 or exponents[unit] != 1:
             found.append((frozenset((u, e) for u, e in exponents.items() if e), i))
@@ -253,7 +266,7 @@ def _scientific_key(toks: list[AnswerToken]) -> Decimal | None:
     if i >= len(toks) or not toks[i].number:
         return None
     value, last = written_value(values, i)
-    if last == i or not value or any(t.number for t in toks[last + 1 :]):
+    if last == i or not value or any(t.number or t.value in _OPERATORS for t in toks[last + 1 :]):
         return None
     return value
 
@@ -285,11 +298,13 @@ def _scaled(text: str, toks: list[AnswerToken], i: int, end: int) -> bool:
         before, gap = toks[i - 1], text[toks[i - 1].end : toks[i].start]
         if before.value in _BINDS | _TIMES_WORDS or _TIMES_SIGN.search(gap):
             return True
-        if before.number and not gap.strip():
+        if before.number and (not gap.strip() or gap == "("):  # "5(10^3)"
             return True
     if end >= len(toks):
         return False
     after, gap = toks[end], text[toks[end - 1].end : toks[end].start]
+    if after.number and gap == ")":  # "(10^3)5"
+        return True
     return after.value in _BINDS | _TIMES_WORDS or bool(_TIMES_SIGN.search(gap))
 
 

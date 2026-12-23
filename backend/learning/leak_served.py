@@ -163,8 +163,10 @@ def given_text(given: str) -> GivenText:
     tex = _given_view(lv.seen(given)) if lv.differs(given) else None
     rendered = lv.seen(given) if tex is not None else given
     as_math = lv.math_seen(given) if lv.has_math(given) else rendered
-    grams = _given_grams(as_math) | _given_grams(read_as_math(rendered))
-    math = GivenText(grams, (tex or raw).words)
+    readings = [(t, answer_tokens(t)) for t in (as_math, read_as_math(rendered))]
+    grams = set().union(*(_token_grams(toks) for _, toks in readings))
+    spaced = set().union(*(_token_grams(without_word_hyphens(t, toks)) for t, toks in readings))
+    math = GivenText(grams, (tex or raw).words, spaced=spaced)
     return raw._replace(tex=tex, math=math)
 
 

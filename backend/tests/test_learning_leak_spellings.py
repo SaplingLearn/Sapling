@@ -117,6 +117,12 @@ ORDINARY = [
     ("It travels 5 m in a second.", "5 m/s", None),
     ("Wait 5 seconds.", "5 s^2", None),
     ("Use 3.2 m s^-2 for the moon.", "9.8 m/s^2", None),
+    ("Is it 9.8 m/s^20 here?", "9.8 m s^-1", None),
+    ("Is it 9.8 m/s^x here?", "9.8 m s^-1", None),
+    # one part of a longer expression
+    ("Compare 6.022 x 10^23 with your expression.", "6.022e23 + x", None),
+    ("Try 5(10^3) instead.", "1000 m", "1000"),
+    ("Try (10^3)5 instead.", "1000 m", "1000"),
 ]
 
 
@@ -126,11 +132,37 @@ def test_ordinary_teaching_text_is_not_flagged(text, final, canonical):
     assert not _served(text, final, canonical), text
 
 
+@pytest.mark.parametrize(
+    "text, final",
+    [
+        ("Read only the first line of the file.", "read-only"),
+        ("To solve it, first order your terms by degree.", "first-order"),
+        ("This well known result helps here.", "well-known"),
+    ],
+)
+def test_two_ordinary_words_are_no_help_on_an_open_item(text, final):
+    """A served hit is recorded as help and costs the student credit, so two
+    words that only look like the compound count where an answer goes. The
+    guard on the item in hand still withholds them."""
+    assert not _served(text, final)
+    assert ScanSet.build([_item(final)], given="").stated(text) == []
+    assert _default(text, final)
+    stated = f"The answer is {final.replace('-', ' ')}."
+    assert _served(stated, final) and _default(stated, final)
+
+
+def test_a_huge_spoken_number_neither_raises_nor_matches():
+    text = "six x squared, " + "one hundred " * 2_300 + "x squared"
+    assert _default(text, "6x^2") and _served(text, "6x^2")
+    assert not _default("one hundred " * 2_300 + "x squared", "6x^2")
+
+
 def test_a_respelled_copy_of_the_prompt_is_no_leak():
     """Served mode's provenance reads word hyphens out on both sides."""
     given = "Is a first-order reaction faster than a zero-order one here?"
     copied = "Is a first order reaction faster than a zero order one here? Think about it."
     assert not _served(copied, "first-order reaction", given=given)
+    assert not _served(copied + " Think about $x$.", "first-order reaction", given=given)
     assert _served("So: first order reaction.", "first-order reaction", given=given)
     assert _served(copied, "first-order reaction", given="Which order is it?")
 
