@@ -126,8 +126,12 @@ THREE OPTIONS, all off in `plain` (the leak detector sets them):
   "2pi" → "2π", "Delta" → "Δ"), ">=" "<=" "!=" "->" "=>" are "≥" "≤" "≠"
   "→" "⇒", "infinity" / "inf" is "∞", "sqrt" is "√". Operator words ("sum",
   "int", "prod", "lim") are NOT symbols: a key "sum" must not match every
-  "\\sum". The fold reads plain text too (`folds`), which `has_tex` does not
-  say.
+  "\\sum". It also writes the Unicode spellings the A34 tokenizer cannot read
+  (#920): a vulgar fraction ("½" → "1/2", "2½" → "2 1/2", "¹⁄₂" → "1/2"), the
+  fraction and division slashes (U+2044, U+2215 → "/"), a superscript run
+  holding a letter ("xᵃ" → "x^a") and a letter with combining accents (its
+  composed letter). The fold reads plain text too (`folds`), which `has_tex`
+  does not say.
 
 SPANS. Every lexeme is one unit: each character it becomes carries the whole
 source span of that lexeme (learning.checks._normalised's convention), so a
@@ -164,6 +168,8 @@ also reads the source):
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from bisect import bisect_right
 from typing import NamedTuple
 
@@ -195,6 +201,7 @@ from learning.tex_tables import (  # noqa: F401
     _ENVIRONMENT_NAME,
     _FOLD,
     _FRACTIONS,
+    _FROM_SCRIPT,
     _HIDDEN_ARG,
     KATEX_MACROS,
     _LENGTH,
@@ -212,6 +219,7 @@ from learning.tex_tables import (  # noqa: F401
     _ROOT_INDEX,
     _SCRIPT_MARKS,
     _SIMPLE,
+    _SLASHES,
     _SPECIAL,
     _SWITCHES,
     _SYMBOLS,
@@ -221,10 +229,13 @@ from learning.tex_tables import (  # noqa: F401
     _THIN_SYMBOLS,
     _UNBRACED_MARK,
     _UNBRACED_MARKS,
+    _VULGAR_FRACTIONS,
     _WIDE_SPACES,
     _WORDS,
     _WRAPPERS,
 )
+
+_STACKED_SLASH = re.compile(rf"[/{_SLASHES}]")
 
 
 class Detexed(NamedTuple):
@@ -248,7 +259,7 @@ def has_math(text: str | None) -> bool:
 
 def folds(text: str | None) -> bool:
     """Whether `fold=True` would change `text` AS IT STANDS (it holds an ASCII
-    spelling of a math symbol). A text that holds TeX is folded after it is
+    or Unicode spelling of math the fold rewrites). A text that holds TeX is folded after it is
     rewritten: ask `has_tex` as well."""
     return bool(text) and _FOLD.search(text) is not None
 
@@ -653,9 +664,32 @@ _WORD_READERS = {
 }
 
 
+def _fold_piece(text: str, m: re.Match[str]) -> str:
+    """What one spelling `_FOLD` found in `text` is written as."""
+    found, kind = m.group(), m.lastgroup
+    if kind is None:
+        return _ASCII_SYMBOLS.get(found) or _ASCII_NAMES[found]
+    before, after = text[max(0, m.start() - 1) : m.start()], text[m.end() : m.end() + 1]
+    if kind == "slash":
+        return "/"
+    if kind == "script":
+        return "^" + found.translate(_FROM_SCRIPT)
+    if kind == "accented":
+        return unicodedata.normalize("NFC", found)
+    if kind == "vulgar":
+        fraction = _VULGAR_FRACTIONS[found]
+    else:  # "stacked": "¹⁄₂", or an exponent when it stands on a base ("x¹⁄₂")
+        top, bottom = _STACKED_SLASH.split(found)
+        fraction = f"{top.translate(_FROM_SCRIPT)}/{bottom.translate(_FROM_SCRIPT)}"
+        if before.isalpha() or before in (")", "]"):
+            return "^" + fraction
+    # set off from a digit or another fraction, as "\\tfrac" is: "2½" is "2 1/2"
+    return (" " if before.isnumeric() else "") + fraction + (" " if after.isdigit() and fraction[-1] != "/" else "")
+
+
 def _folded(seen: Detexed) -> Detexed:
-    """`fold`: the ASCII spellings of math in `seen.text` written as the
-    symbols, each symbol carrying the span of the whole spelling."""
+    """`fold`: the ASCII and Unicode spellings of math in `seen.text` written
+    as the tokenizer reads them, each carrying the span of the whole spelling."""
     text, spans = seen.text, seen.spans
     out: list[str] = []
     new_spans: list[tuple[int, int]] = []
@@ -664,7 +698,7 @@ def _folded(seen: Detexed) -> Detexed:
         a, b = m.span()
         out.append(text[last:a])
         new_spans.extend(spans[last:a])
-        symbol = _ASCII_SYMBOLS.get(m.group()) or _ASCII_NAMES[m.group()]
+        symbol = _fold_piece(text, m)
         out.append(symbol)
         new_spans.extend([(spans[a][0], spans[b - 1][1])] * len(symbol))
         last = b

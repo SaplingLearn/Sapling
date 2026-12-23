@@ -2487,7 +2487,8 @@ def _gap(why, *cases):
     "reference,final,canonical,hint",
     [
         *_gap(
-            "(a) with no correct_option the final answer is the option's text (A34) and the "
+            "(a) left open: a letter alone is no answer without the key letter — with no "
+            "correct_option the final answer is the option's text (A34) and the "
             "n-gram rule never matches one letter (with correct_option the option detector "
             "flags these, owner decision A38 06)",
             (MC_REF, MC_FINAL, None, "The answer is C."),
@@ -2495,53 +2496,13 @@ def _gap(why, *cases):
             (MC_REF, MC_FINAL, None, "Look again at (C) - it is right."),
         ),
         *_gap(
-            "(b) U+2044 FRACTION SLASH (what NFKC makes of U+00BD) and U+2215 DIVISION SLASH "
-            "are not '/', so a vulgar fraction misses 1/2 (and 0.5)",
-            ("x = 1/2", "1/2", None, "It is \u00bd"),
-            ("x = 1/2", "1/2", "0.5", "It is \u00bd"),
-            ("x = 1/2", "1/2", None, "It is 1\u20442"),
-            ("x = 1/2", "1/2", None, "It is 1\u22152"),
-        ),
-        *_gap(
-            "(c) a hyphenated answer in its spaced spelling ('-' is a token)",
-            (
-                "It is a first-order reaction.",
-                "first-order reaction",
-                None,
-                "So is it a first order reaction?",
-            ),
-            ("The eigenvalues are non-negative.", "non-negative", None, "Are they non negative?"),
-        ),
-        *_gap(
-            "(d) a bare power of ten has no mantissa to scale",
-            ("It is 1000 m.", "1000 m", "1e3", "Is it 10^3?"),
-        ),
-        *_gap(
-            "(e) the decisive part of a long final answer (the rule matches the whole run)",
+            "(e) left open: matching part of a long final answer would flag the terms any "
+            "teaching turn uses (the rule matches the whole run)",
             (REF_BIG_O, FA_BIG_O, None, "Compare O(n) with O(2^n): which grows slower?"),
         ),
         *_gap(
-            "(f) a paraphrase of a teachback claim",
+            "(f) left open: a paraphrase of a teachback claim is no token rule's (judge_leak's)",
             (TB_REF, TB_FINAL, None, "So it calls itself on a smaller problem?"),
-        ),
-        *_gap(
-            "(g) an answer spelled in words, another unit spelling, or (on a free item with "
-            "no canonical value) scientific notation written otherwise",
-            (DIFF_REF, "6x^2", None, "So it is six x squared."),
-            (G_REF, "9.8 m/s^2", None, "So g is 9.8 m s^-2."),
-            (G_REF, "9.8 m/s^2", None, "So g is 9.8 metres per second squared."),
-            ("Avogadro: 6.022e23 per mole.", "6.022e23", None, "About 6.022 x 10^23 of them."),
-        ),
-        *_gap(
-            "(h) a superscript letter outside the exponent set folds without its '^'; a "
-            "decomposed accent (letter + combining mark) splits the word",
-            ("It is x^a.", "x^a", None, "So it is x\u1d43."),
-            (
-                "Send your r\u00e9sum\u00e9.",
-                "r\u00e9sum\u00e9",
-                None,
-                "Send the re\u0301sume\u0301.",
-            ),
         ),
     ],
 )
@@ -2551,6 +2512,41 @@ def test_known_gaps_of_the_final_answer_rule_are_pinned(reference, final, canoni
     spec §13 A34's known limits), tracked in #920. The test asserts the
     leak IS detected, so each case is a strict xfail: closing a gap makes its
     case XPASS, which fails the suite until the mark is removed."""
+    from learning.ladder import Rung
+    from learning.leak import detect_leak
+
+    kw = {"final_answer": final, "canonical_answer": canonical}
+    leaked, _detector = detect_leak(reference=reference, emitted=hint, rung=Rung.H3, **kw)
+    assert leaked is True, hint
+
+
+@pytest.mark.parametrize(
+    "reference,final,canonical,hint",
+    [
+        # U+2044 FRACTION SLASH (what NFKC makes of U+00BD) and U+2215 DIVISION SLASH
+        ("x = 1/2", "1/2", None, "It is \u00bd"),
+        ("x = 1/2", "1/2", "0.5", "It is \u00bd"),
+        ("x = 1/2", "1/2", None, "It is 1\u20442"),
+        ("x = 1/2", "1/2", None, "It is 1\u22152"),
+        # a hyphenated answer in its spaced spelling
+        ("It is a first-order reaction.", "first-order reaction", None, "So is it a first order reaction?"),
+        ("The eigenvalues are non-negative.", "non-negative", None, "Are they non negative?"),
+        # a bare power of ten
+        ("It is 1000 m.", "1000 m", "1e3", "Is it 10^3?"),
+        # words, another unit spelling, scientific notation with no canonical value
+        (DIFF_REF, "6x^2", None, "So it is six x squared."),
+        (G_REF, "9.8 m/s^2", None, "So g is 9.8 m s^-2."),
+        (G_REF, "9.8 m/s^2", None, "So g is 9.8 metres per second squared."),
+        ("Avogadro: 6.022e23 per mole.", "6.022e23", None, "About 6.022 x 10^23 of them."),
+        # a superscript letter; a letter with a combining accent
+        ("It is x^a.", "x^a", None, "So it is x\u1d43."),
+        ("Send your r\u00e9sum\u00e9.", "r\u00e9sum\u00e9", None, "Send the re\u0301sume\u0301."),
+    ],
+)
+def test_the_final_answer_rule_reads_other_plain_spellings(reference, final, canonical, hint):
+    """#920: the gap groups (b), (c), (d), (g) and (h) of the test above,
+    closed by the fold (learning/tex_plain.py) and learning/leak_spellings.py.
+    tests/test_learning_leak_spellings.py holds what those must NOT flag."""
     from learning.ladder import Rung
     from learning.leak import detect_leak
 
@@ -3615,7 +3611,7 @@ def test_emit_helpers_reach_log_event_without_raising(monkeypatch):
 # the detector split by rule; reached through leak itself (and the served scan).
 _PKG06_MODULES = (
     "policy", "gates", "leak", "ladder", "loop_state_store", "zpd_events",
-    "leak_views", "leak_answer", "leak_option", "leak_served",
+    "leak_views", "leak_answer", "leak_option", "leak_served", "leak_spellings",
 )  # fmt: skip
 # PKG-06b (spec §14 row 06b; HANDOFF-06 "BudgetDecision.tier_ceiling reuses Tier"): the AI budget
 # imports policy's three type aliases, and nothing else from the PKG-06 layer. Matched per import

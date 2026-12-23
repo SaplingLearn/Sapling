@@ -130,7 +130,7 @@ the raw view.
 INVARIANTS.
 
 1. EXACT SUPERSET. The raw view is the detector as it was before A173, rule
-   for rule, on the text, `given` and keys as written, and nothing takes a
+   for rule (plus the added hits of OTHER PLAIN SPELLINGS below), on the text, `given` and keys as written, and nothing takes a
    raw hit away: every verdict, detector name (the raw view's, by its
    precedence, whenever it fires), `leak_spans` span, `served_leaked` and
    `confront_text_states_answer` verdict the detector made before A173 it
@@ -144,8 +144,8 @@ INVARIANTS.
    answer, and three red-team reviews (#920) each found answers a student
    sees in source a rule had called hidden, so no raw hit is dismissed.
 2. IDENTITY. When no input — the emitted text, the reference, the final
-   answer, the option text, `given` — holds TeX or an ASCII spelling the fold
-   rewrites (leak_views.differs), no other view is read: verdicts and spans
+   answer, the option text, `given` — holds TeX or an ASCII or Unicode spelling
+   the fold rewrites (leak_views.differs), no other view is read: verdicts and spans
    are exactly the raw view's. With an ASCII spelling but no TeX, the folded
    view only adds hits.
 3. No new exception. A final answer that renders to no answer token switches
@@ -164,10 +164,19 @@ is emphasis ("$\\mathbf{A}x = b$" is a pick of A in strict mode): accepted
 over-matches. A word key is matched in the math view only where the text sets
 it as a word.
 
+OTHER PLAIN SPELLINGS (#920; learning/leak_spellings.py). In every view the
+final answer also counts when its words differ only by a word hyphen ("first
+order reaction"), its power is said in words ("six x squared"), its compound
+unit is written another way ("9.8 m s^-2") or its value is written with
+another exponent form ("6.022 x 10^23", a bare "10^3"). Closed rules that only
+add hits; that module states each and what it leaves alone. Unicode fractions,
+slashes, superscript letters and combining accents are the fold's (tex_plain).
+
 MODULES. The detector is split by rule; every name callers use is importable
 from learning.leak: learning/leak_option.py (the option rule, WITHHELD),
 learning/leak_answer.py (the final answer, its numbers in other notations,
-token runs up to inflection), learning/leak_served.py (served mode's text
+token runs up to inflection), learning/leak_spellings.py (the final answer in
+other plain spellings), learning/leak_served.py (served mode's text
 preparation: answer position, provenance, `GivenText`, `ServedText`,
 `served_text`), learning/leak_views.py (how each view reads a text and a
 key). This module builds the rules per view and judges.
@@ -222,7 +231,9 @@ from learning.leak_served import (  # noqa: F401  (re-exported: the served-mode 
     _quantifies_given,
     given_text,
     served_text,
+    spaced_runs,
 )
+from learning.leak_spellings import SpacedKey, SpelledKey, spaced_hits, spaced_key, spelled_hits, spelled_key
 
 Detector = Literal["none", "ngram", "final_answer", "option"]
 
@@ -250,6 +261,9 @@ class _Rules(NamedTuple):
     # number "2 1/2" states this value (None: the raw view, or no number).
     mixed: Fraction | None = None
     bounded: bool = False
+    # The answer (and, strict, the option's text) in another plain spelling (#920)
+    spelled: SpelledKey | None = None
+    option_spaced: SpacedKey | None = None
 
 
 def _view_rules(
@@ -267,7 +281,17 @@ def _view_rules(
     n, grams = _reference_grams(reference)
     option_run = answer_run(option_text) if strict and option_text else ()
     numeric = _numeric(final_answer, answer, bounded=rendered) if strict else None
-    rules = _Rules(grams, n, answer, option, strict, option_run, numeric)
+    rules = _Rules(
+        grams,
+        n,
+        answer,
+        option,
+        strict,
+        option_run,
+        numeric,
+        spelled=spelled_key(final_answer, answer.magnitude),
+        option_spaced=spaced_key(option_text) if option_run else None,
+    )
     if not rendered:
         return rules
     return rules._replace(mixed=_mixed_target(answer, numeric), bounded=True)
@@ -361,8 +385,30 @@ def _rules(
     return _ItemRules(raw, tex, False, inputs)
 
 
+def _spaced_hits(
+    text: str, toks: list[AnswerToken], rules: _Rules, memo: dict
+) -> list[tuple[int, int, Detector]]:
+    """The final answer's and the option text's word-hyphen variants (leak_spellings)."""
+    keys = [("final_answer", rules.spelled.spaced if rules.spelled else None), ("option", rules.option_spaced)]
+    return [
+        (a, b, detector)
+        for detector, key in keys
+        if key is not None
+        for a, b in spaced_hits(text, toks, key, strict=rules.strict, memo=memo)
+    ]
+
+
+def _spaced_words(toks: list[AnswerToken], hit: tuple[int, int, Detector]) -> int:
+    """How many words a word-hyphen hit spans. Two ("read only" for "read-only")
+    turn up by chance, and a served hit is recorded as help on the item, so
+    served mode keeps those in answer position only."""
+    return sum(1 for t in toks if hit[0] <= t.start < hit[1] and t.value != "-")
+
+
 def _final_hits(text: str, toks: list[AnswerToken], rules: _Rules) -> list[tuple[int, int]]:
     hits = _answer_hits(toks, rules.answer) + _mixed_hits(text, toks, rules.mixed)
+    if rules.spelled is not None:
+        hits += spelled_hits(text, toks, rules.spelled)
     if rules.strict:
         hits += _numeric_hits(text, toks, rules.numeric, bounded=rules.bounded)
         hits += _lemma_run_hits(toks, rules.answer.run)
@@ -423,7 +469,7 @@ def _states_hits(text: str, rules: _Rules) -> list[tuple[int, int, Detector]]:
     option = _option_hits(text, rules.option, strict=True) + _option_text_hits(toks, rules)
     return [(a, b, "option") for a, b in option] + [
         (a, b, "final_answer") for a, b in _final_hits(text, toks, rules)
-    ]
+    ] + _spaced_hits(text, toks, rules, {})
 
 
 def _rendered_view(st: ServedText, rules: _ItemRules) -> tuple[ServedText, _Rules] | None:
@@ -489,6 +535,8 @@ def _view_hits(st: ServedText, rules: _Rules) -> list[tuple[int, int, Detector]]
             ]
     toks = st.toks
     final = _answer_hits(toks, rules.answer) + _mixed_hits(text, toks, rules.mixed, st.memo)
+    if rules.spelled is not None:
+        final += spelled_hits(text, toks, rules.spelled, st.memo)
     if rules.strict:
         final += _numeric_hits(
             text, toks, rules.numeric, words=False, bounded=rules.bounded, memo=st.memo
@@ -505,7 +553,17 @@ def _view_hits(st: ServedText, rules: _Rules) -> list[tuple[int, int, Detector]]
     )
     option += _option_text_hits(toks, rules, st.lemma_index)
     hits += [(a, b, "option") for a, b in option]
-    return [h for h in hits if not _inside_copy((h[0], h[1]), st.runs)]
+    hits = [h for h in hits if not _inside_copy((h[0], h[1]), st.runs)]
+    respelled = _spaced_hits(text, toks, rules, st.memo)
+    if respelled:
+        runs = spaced_runs(st)
+        hits += [
+            h
+            for h in respelled
+            if not _inside_copy((h[0], h[1]), runs)
+            and (_spaced_words(toks, h) > 2 or _answer_position(text, h[0], h[1]))
+        ]
+    return hits
 
 
 def _served_hits(text: str, rules: _ItemRules, given: str) -> list[tuple[int, int, Detector]]:
@@ -631,8 +689,9 @@ def _view_verdict(emitted: str, rules: _Rules) -> LeakVerdict:
     if rules.grams & _ngrams(tokens(emitted), rules.n):
         return LeakVerdict(True, "ngram")
     toks = answer_tokens(emitted)
-    if _final_hits(emitted, toks, rules):
+    respelled = _spaced_hits(emitted, toks, rules, {})
+    if _final_hits(emitted, toks, rules) or any(d == "final_answer" for _, _, d in respelled):
         return LeakVerdict(True, "final_answer")
-    if _option_hits(emitted, rules.option, strict=rules.strict) or _option_text_hits(toks, rules):
+    if _option_hits(emitted, rules.option, strict=rules.strict) or _option_text_hits(toks, rules) or respelled:
         return LeakVerdict(True, "option")
     return LeakVerdict(False, "none")

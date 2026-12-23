@@ -19,7 +19,7 @@ from typing import NamedTuple
 from learning import leak_views as lv
 from learning import params
 from learning.checks import AnswerToken, answer_tokens
-from learning.leak_answer import _TOKEN, _lemma_index, _number_word_values
+from learning.leak_answer import _TOKEN, _lemma_index, _memoised, _number_word_values
 from learning.leak_option import (
     _ARROW,
     _CLAUSE_BREAK,
@@ -32,6 +32,7 @@ from learning.leak_option import (
     _WEAK_KEYWORDS,
     _option_folded,
 )
+from learning.leak_spellings import without_word_hyphens
 from learning.tex_plain import read_as_math
 
 
@@ -83,8 +84,12 @@ def _quantifies_given(text: str, end: int, given_words: set[str]) -> bool:
 
 def _given_grams(given: str) -> set[tuple[str, ...]]:
     """The LEAK_PROVENANCE_MIN_TOKENS-grams of `given`'s answer tokens."""
+    return _token_grams(answer_tokens(given))
+
+
+def _token_grams(toks: list[AnswerToken]) -> set[tuple[str, ...]]:
     n = params.LEAK_PROVENANCE_MIN_TOKENS
-    theirs = [t.value for t in answer_tokens(given)]
+    theirs = [t.value for t in toks]
     return {tuple(theirs[i : i + n]) for i in range(len(theirs) - n + 1)}
 
 
@@ -137,10 +142,20 @@ class GivenText(NamedTuple):
     # view — its spans as math — and of the whole of it read as math (a plain
     # prompt's "PV = nRT" is "P V =n R T" there). None: not built.
     math: GivenText | None = None
+    # `grams` with the word hyphens of `given` left out (#920): a copy of the
+    # prompt's "first-order reaction" spelled "first order reaction" is still a
+    # copy. None: the same as `grams`.
+    spaced: set[tuple[str, ...]] | None = None
 
 
 def _given_view(given: str) -> GivenText:
-    return GivenText(_given_grams(given), {w.lower() for w in re.findall(r"[A-Za-z]{3,}", given)})
+    toks = answer_tokens(given)
+    spaced = without_word_hyphens(given, toks)
+    return GivenText(
+        _token_grams(toks),
+        {w.lower() for w in re.findall(r"[A-Za-z]{3,}", given)},
+        spaced=None if spaced is toks else _token_grams(spaced),
+    )
 
 
 def given_text(given: str) -> GivenText:
@@ -148,8 +163,10 @@ def given_text(given: str) -> GivenText:
     tex = _given_view(lv.seen(given)) if lv.differs(given) else None
     rendered = lv.seen(given) if tex is not None else given
     as_math = lv.math_seen(given) if lv.has_math(given) else rendered
-    grams = _given_grams(as_math) | _given_grams(read_as_math(rendered))
-    math = GivenText(grams, (tex or raw).words)
+    readings = [(t, answer_tokens(t)) for t in (as_math, read_as_math(rendered))]
+    grams = set().union(*(_token_grams(toks) for _, toks in readings))
+    spaced = set().union(*(_token_grams(without_word_hyphens(t, toks)) for t, toks in readings))
+    math = GivenText(grams, (tex or raw).words, spaced=spaced)
     return raw._replace(tex=tex, math=math)
 
 
@@ -179,6 +196,8 @@ class ServedText(NamedTuple):
     # The math view (A173): the text's math spans read as math, against
     # `given` read as math. None when the text opens no math span.
     math: ServedText | None = None
+    # What a word-hyphen hit's provenance is judged against (`GivenText.spaced`).
+    spaced_grams: set[tuple[str, ...]] = frozenset()  # type: ignore[assignment]
 
 
 def _view_text(text: str, given: GivenText) -> ServedText:
@@ -197,7 +216,18 @@ def _view_text(text: str, given: GivenText) -> ServedText:
         lemma_index=_lemma_index(toks),
         ngram_sets={},
         memo={},
+        spaced_grams=given.grams if given.spaced is None else given.spaced,
     )
+
+
+def spaced_runs(st: ServedText) -> list[tuple[int, int]]:
+    """`st.runs`, word hyphens left out on both sides (#920)."""
+
+    def build() -> list[tuple[int, int]]:
+        toks = without_word_hyphens(st.text, st.toks)
+        return _copied_runs(st.text, "", toks=toks, grams=st.spaced_grams)
+
+    return _memoised(st.memo, ("spaced runs", id(st.spaced_grams)), build)
 
 
 def served_text(text: str, given: GivenText | str, *, views: lv.TextViews | None = None) -> ServedText:
@@ -214,7 +244,8 @@ def served_text(text: str, given: GivenText | str, *, views: lv.TextViews | None
         tex = _view_text(views.seen.text, given.tex or given)._replace(origin=views.seen.spans)
     elif given.tex is not None:  # the same text, judged against `given` as rendered
         runs = _copied_runs(text, "", toks=raw.toks, grams=given.tex.grams)
-        tex = raw._replace(runs=runs, given_words=given.tex.words)
+        spaced = given.tex.grams if given.tex.spaced is None else given.tex.spaced
+        tex = raw._replace(runs=runs, given_words=given.tex.words, spaced_grams=spaced)
     else:
         tex = None
     math = None
