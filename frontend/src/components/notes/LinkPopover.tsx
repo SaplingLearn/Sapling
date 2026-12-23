@@ -138,7 +138,7 @@ function LinkCard({ card, links, onCopied, readOnly }: {
       onMouseEnter={links.holdCard}
       onMouseLeave={links.hideSoon}
       data-testid="notes-link-card"
-      className="absolute z-9 mt-1 max-w-80 h-10 pl-3 pr-1 flex items-center gap-1 rounded-md bg-bg-panel border border-border shadow-md text-text-muted"
+      className="absolute z-9 mt-1 max-w-80 py-0.75 pl-3 pr-1 flex items-center gap-1 rounded-md bg-bg-panel border border-border shadow-md text-text-muted"
       style={{ left: card.x, top: card.y }}
     >
       <Icon d={GLOBE} />
