@@ -27,6 +27,7 @@ import { IS_TEST_MODE } from "@/lib/testMode";
 import { bleedBox, NO_BLEED, type Bleed } from "./bleed";
 import { renderTooltip, TOOLTIP_OFFSET } from "./NodeTooltip";
 import { GraphZoomControls } from "./GraphZoomControls";
+import { useElementRefs } from "./useElementRefs";
 import styles from "./graph.module.css";
 import { FOLLOW_GAP, followForce, followersOf, restFloor, type FreeNodes, type Tether } from "./graphFollow";
 // The follow physics' pure parts are tested where they always were imported from.
@@ -514,6 +515,9 @@ function KnowledgeGraph2DImpl({
   // `mastery` mode's per-edge gradients are in user space, so their endpoints
   // ride the same per-tick writes as the lines they paint.
   const gradElsRef = React.useRef(new Map<number, SVGLinearGradientElement>());
+  const nodeRefFor = useElementRefs(nodeElsRef);
+  const edgeRefFor = useElementRefs(edgeElsRef);
+  const gradRefFor = useElementRefs(gradElsRef);
   const tooltipRef = React.useRef<HTMLDivElement>(null);
   const [tooltipPos, setTooltipPos] = React.useState({ x: 0, y: 0 });
 
@@ -1380,10 +1384,7 @@ function KnowledgeGraph2DImpl({
           <defs>
             <linearGradient
               id={gradId}
-              ref={(el) => {
-                if (el) gradElsRef.current.set(i, el);
-                else gradElsRef.current.delete(i);
-              }}
+              ref={gradRefFor(i)}
               gradientUnits="userSpaceOnUse"
               x1={x1}
               y1={y1}
@@ -1396,10 +1397,7 @@ function KnowledgeGraph2DImpl({
           </defs>
         )}
         <line
-          ref={(el) => {
-            if (el) edgeElsRef.current.set(i, el);
-            else edgeElsRef.current.delete(i);
-          }}
+          ref={edgeRefFor(i)}
           data-testid="graph-edge"
           x1={x1}
           y1={y1}
@@ -1437,10 +1435,7 @@ function KnowledgeGraph2DImpl({
     return (
       <g
         key={n.id}
-        ref={(el) => {
-          if (el) nodeElsRef.current.set(n.id, el);
-          else nodeElsRef.current.delete(n.id);
-        }}
+        ref={nodeRefFor(n.id)}
         data-testid="graph-node"
         data-node-id={n.id}
         transform={`translate(${n.x}, ${n.y})`}
