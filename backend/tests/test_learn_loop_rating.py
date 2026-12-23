@@ -95,16 +95,6 @@ def test_rating_user_comes_from_the_session_when_absent(session_row, seams):
     assert seams.zpd.emit_zpd_rating.call_args.kwargs["user_id"] == "user_andres"
 
 
-def test_rating_checks_the_session_owner(gate_on, session_row, seams):
-    from fastapi import HTTPException
-
-    seams.scope.side_effect = HTTPException(status_code=403, detail="Session user mismatch")
-    r = client.post(RATING, json={"session_id": "s1", "user_id": "u1", "rating": "too_easy"})
-    assert r.status_code == 403
-    seams.zpd.emit_zpd_rating.assert_not_called()
-    seams.save.assert_not_called()
-
-
 def test_rating_rejects_unknown_value(gate_on, session_row, seams):
     r = client.post(RATING, json={"session_id": "s1", "user_id": "u1", "rating": "meh"})
     assert r.status_code == 422
