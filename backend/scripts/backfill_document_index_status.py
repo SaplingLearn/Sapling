@@ -13,9 +13,10 @@ in course_chunks:
                                        stored terminal state (#758): visible on
                                        the admin list, never retried
 
-No embedding and no re-classification: re-indexing a document that is already
-indexed would re-run a non-deterministic classifier over a settled privacy
-decision (#630), and pay for it.
+No embedding and no re-classification, so it needs neither ANTHROPIC_API_KEY nor
+GEMINI_API_KEY. Re-indexing a document that is already indexed would gain
+nothing. The `pending` rows it writes are embedded later, by the sweeper or
+scripts/backfill_document_chunks.py, and that needs a Gemini key.
 
 It touches ONLY rows still on the migration default — `index_status='skipped'`
 with `index_attempts=0`. Anything the new code has written is left alone,

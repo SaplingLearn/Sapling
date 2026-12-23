@@ -76,3 +76,25 @@ def test_same_text_across_courses_stays_separate():
     assert len(upserts) == 2
     assert len({u["id"] for u in upserts}) == 2
     assert sorted(deletes) == ["legacy-a", "legacy-b"]
+
+
+def test_a_missing_total_does_not_end_the_read_after_one_full_page(monkeypatch):
+    """#599: `select_with_count` reports total=0 when Content-Range is missing.
+    The old loop stopped on `offset >= total`, i.e. after the first full page,
+    and the run then deduped 1000 of 5000 rows and called it done."""
+    from scripts import dedupe_course_chunks as script
+
+    stored = [{"id": f"{n:05d}"} for n in range(5000)]
+    reads = []
+
+    class _Table:
+        def select_with_count(self, columns="*", filters=None, order=None, limit=None, offset=0):
+            reads.append((filters, order))
+            return stored[offset:offset + limit], 0
+
+    monkeypatch.setattr(script, "table", lambda name: _Table())
+
+    assert script.fetch_document_rows() == stored
+    # The #629 exclusion and a unique order on every page.
+    assert set(map(str, reads)) == {
+        str(({"category": "neq.catalog", "visibility": "eq.shared"}, "id.asc"))}

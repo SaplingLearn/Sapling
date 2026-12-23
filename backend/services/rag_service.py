@@ -22,6 +22,7 @@ from agents._providers import model_mode
 from db.connection import pg_quote_value, rpc, table
 from db.scope import runs_as_service
 from services import embedding_cache
+from services.chunk_origin import UNKNOWN_ORIGIN, ChunkOrigin
 from services.chunk_visibility import SHARED, record_contributors, shared_in_reader_school
 from services.encryption import bind, decrypt_if_present, encrypt_if_present
 from services.events_service import log_event
@@ -42,7 +43,6 @@ _DEFAULT_MIN_SIMILARITY = 0.55  # a retrieved chunk's default similarity floor
 _OWNER_READ_TRIES = 2  # tries of the per-uploader cap's owner read before it degrades
 _CHUNKS_TABLE = "course_chunks"
 _CATALOG_CATEGORY = "catalog"  # the BU course-catalog partition (scripts/ingest_catalog.py)
-_CURRENT_SEMESTER = "current"  # the semester a document chunk is stored under
 _EMBED_MODEL = "gemini-embedding-001"
 _DOCUMENT_TASK = "RETRIEVAL_DOCUMENT"  # the task type every indexed chunk is embedded under
 # The id and dimension live in db/chunk_ids (no SDK import) so the rich
@@ -1043,6 +1043,7 @@ def _chunk_records(
     *,
     visibility: str,
     category: str,
+    origin: ChunkOrigin = UNKNOWN_ORIGIN,
 ) -> list[dict]:
     """One course_chunks record per unique chunk id, first occurrence kept
     (Postgres rejects an upsert payload that hits the same row twice)."""
@@ -1064,9 +1065,7 @@ def _chunk_records(
             "embedding":   None,
             "category":    category,
             "visibility":  visibility,
-            "semester":    _CURRENT_SEMESTER,
-            "section_id":  None,
-            "school":      "",
+            **origin._asdict(),  # semester, school, section_id
         }
     return list(records_by_id.values())
 
@@ -1197,6 +1196,7 @@ def index_document_chunks_detailed(
     *,
     visibility: str,
     category: str,
+    origin: ChunkOrigin = UNKNOWN_ORIGIN,
 ) -> ChunkIndexResult:
     """Embed and upsert document chunks to course_chunks.
 
@@ -1239,7 +1239,7 @@ def index_document_chunks_detailed(
         return ChunkIndexResult(upserted=0, total=0)
 
     records = _chunk_records(
-        course_code, doc_id, uploader_id, chunks, visibility=visibility, category=category
+        course_code, doc_id, uploader_id, chunks, visibility=visibility, category=category, origin=origin
     )
     # #1087: only a SHARED pass writes the embedding cache. The cache has no
     # owner, so the account wipe and purge could never find a vector derived
