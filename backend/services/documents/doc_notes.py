@@ -236,10 +236,10 @@ def _esc(s: str) -> str:
 
 # ── Block chrome ──────────────────────────────────────────────────────────
 #
-# Every block the editor inserts carries three things besides its content: a
-# remove button, sometimes a mono-caps label, and the CONTROL that opens or
-# edits it. `frontend/src/lib/notes/blocks.ts` is the source of truth; the
-# strings below are its `X`, `H()` and action bars verbatim.
+# Every block the editor inserts carries two things besides its content: a
+# remove handle and the CONTROL that opens or edits it.
+# `frontend/src/lib/notes/blocks.ts` is the source of truth; the strings below
+# are its `REMOVE_HANDLE`, `TABLE_BAR` and other action bars verbatim.
 #
 # A model writes a block's content reliably and its chrome unreliably, and the
 # chrome is what makes the block work. A `qa` written without its
@@ -247,28 +247,28 @@ def _esc(s: str) -> str:
 # `.qa-a { display: none }` and reveals it only under `.blk[data-open="1"]`, so
 # the answer is generated, saved, and permanently invisible with nothing on
 # screen to reveal it. A `toggle` without its arrow cannot be collapsed, and a
-# `table` without its Edit button cannot gain or lose a row.
+# `table` without its bar cannot gain or lose a row.
 #
 # Asking the prompt for the boilerplate does not fix this: it is a lot of exact
 # markup to reproduce on every block of every document, and a single slip
 # ships another half-dead block. So the prompt asks for the CONTENT shape and
 # the chrome is put back here, deterministically, where it cannot drift.
-_BLK_X = ('<button class="blk-x" contenteditable="false" data-act="del" '
-          'title="Remove" aria-label="Remove block">×</button>')
+_HANDLE = ('<button class="blk-handle" contenteditable="false" data-act="del" '
+           'title="Remove" aria-label="Remove block">×</button>')
 _QA_BAR = ('<div class="tbl-bar" contenteditable="false">'
            '<button class="sbtn" data-act="open">Show Answer</button></div>')
 _TG_ARROW = ('<button class="tg-arrow" contenteditable="false" data-act="open" '
              'aria-label="Show or hide">▶</button>')
-_TBL_EDIT = ('<button class="tbl-edit" contenteditable="false" '
-             'data-act="tedit">Edit</button>')
 _TBL_BAR = ('<div class="tbl-bar" contenteditable="false">'
-            '<button class="sbtn" data-act="row">+ Row</button>'
-            '<button class="sbtn" data-act="col">+ Column</button>'
-            '<button class="sbtn" data-act="delrow">− Row</button>'
-            '<button class="sbtn" data-act="delcol">− Column</button>'
+            '<button class="sbtn" data-act="rowabove" aria-label="Insert row above">Row above</button>'
+            '<button class="sbtn" data-act="rowbelow" aria-label="Insert row below">Row below</button>'
+            '<button class="sbtn" data-act="colleft" aria-label="Insert column left">Column left</button>'
+            '<button class="sbtn" data-act="colright" aria-label="Insert column right">Column right</button>'
+            '<button class="sbtn" data-act="delrow" aria-label="Delete this row">Delete row</button>'
+            '<button class="sbtn" data-act="delcol" aria-label="Delete this column">Delete column</button>'
             '<span style="flex:1"></span>'
-            '<button class="sbtn tbl-del" data-act="del">Delete table</button>'
-            '<button class="sbtn tbl-done" data-act="tedit">Done</button></div>')
+            '<button class="sbtn tbl-del" data-act="del" aria-label="Delete table">Delete table</button>'
+            '</div>')
 
 
 def _block_end(html: str, start: int) -> int:
@@ -301,23 +301,18 @@ def _insert_at(block: str, marker: str, fragment: str) -> str:
 def _restore_chrome(block: str, kind: str) -> str:
     """One block, with whatever chrome its kind requires put back."""
     head = block.index(">") + 1  # just past the block's own opening tag
-    if 'class="blk-x"' not in block:
-        block = block[:head] + _BLK_X + block[head:]
-        head += len(_BLK_X)
+    # `blk-x` is the handle's name in older notes; the editor upgrades it.
+    if 'class="blk-handle"' not in block and 'class="blk-x"' not in block:
+        block = block[:head] + _HANDLE + block[head:]
 
     if kind == "qa":
-        if 'class="blk-h"' not in block:
-            label = '<div class="blk-h" contenteditable="false">Practice Question</div>'
-            block = block[:head] + label + block[head:]
         if 'data-act="open"' not in block:
             block = _insert_at(block, '<div class="qa-a"', _QA_BAR)
     elif kind == "toggle":
         if 'data-act="open"' not in block:
             block = _insert_at(block, '<div class="tg-title"', _TG_ARROW)
     elif kind == "table":
-        if 'data-act="tedit"' not in block:
-            block = block[:head] + _TBL_EDIT + block[head:]
-        if 'data-act="row"' not in block and "</table>" in block:
+        if 'class="tbl-bar"' not in block and "</table>" in block:
             block = block.replace("</table>", "</table>" + _TBL_BAR, 1)
     return block
 

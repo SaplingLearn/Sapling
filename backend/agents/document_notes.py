@@ -37,7 +37,7 @@ _BLOCK_GUIDE = (
     "For an inline equation inside a paragraph use:\n"
     '  <span class="imath" contenteditable="false" data-tex="LATEX"></span>\n'
     "For a table use:\n"
-    '  <div class="blk" data-blk="table" data-edit="0">'
+    '  <div class="blk" data-blk="table">'
     '<table><thead><tr><th>…</th></tr></thead>'
     "<tbody><tr><td>…</td></tr></tbody></table></div>\n"
     "For a collapsible worked example use:\n"

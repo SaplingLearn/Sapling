@@ -24,6 +24,7 @@ import { exportHTML, exportMarkdown, download, fileBase, printPDF } from "@/lib/
 import { editedLabel, useDocumentNotes } from "@/lib/notes/useDocumentNotes";
 import { highlightAllCode } from "@/lib/notes/codeHighlight";
 import { useClovChat, type ClovMessage } from "@/lib/notes/useClovChat";
+import { normalizeLegacyBlocks } from "@/lib/notes/legacyBlocks";
 import { syncTableBarState } from "@/lib/notes/tableKeys";
 import { useNoteBlocks } from "@/lib/notes/useNoteBlocks";
 import { useNoteEditor } from "@/lib/notes/useNoteEditor";
@@ -91,27 +92,6 @@ function insertInlineMath(root: HTMLElement | null): HTMLElement | null {
   return span;
 }
 
-/**
- * Strip the old Edit-mode gate out of a document being loaded.
- *
- * A document saved before 2026-12-22 carries `data-edit` on the table's
- * block and `contenteditable="false"` on the `<table>` itself, plus the Edit
- * and Done buttons that gate used. CSS cannot undo an attribute: a document
- * read back under that markup would stay permanently uneditable without
- * this, which is the opposite of what "no edit mode" means. The current
- * builder (`BLOCKS.table()`) never emits any of it, so this only has
- * anything to do on an old document, and only has to run once, on load.
- */
-function normalizeLegacyTables(root: HTMLElement): void {
-  root.querySelectorAll<HTMLElement>('.blk[data-blk="table"]').forEach(blk => {
-    blk.removeAttribute("data-edit");
-    blk.querySelector("table")?.removeAttribute("contenteditable");
-    blk.querySelector(".tbl-edit")?.remove();
-    blk.querySelector(".tbl-done")?.remove();
-    syncTableBarState(blk);
-  });
-}
-
 export function Notes({ documentId }: { documentId: string }) {
   const router = useRouter();
   const toast = useNotesToast();
@@ -171,7 +151,7 @@ export function Notes({ documentId }: { documentId: string }) {
     const ed = editorRef.current;
     if (!ed) return;
     ed.innerHTML = html;
-    normalizeLegacyTables(ed);
+    normalizeLegacyBlocks(ed);
   }, []);
 
   const notes = useDocumentNotes({

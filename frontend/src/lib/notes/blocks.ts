@@ -83,6 +83,20 @@ export function matrixOutput(values: string[]): { out: string; note: string } {
   };
 }
 
+/** A table's row and column controls. Exported so a table saved with older
+ *  controls can be given these (`legacyBlocks.ts`); the backend copies them
+ *  onto a generated table (`doc_notes.py`). */
+export const TABLE_BAR = '<div class="tbl-bar" contenteditable="false">'
+  + '<button class="sbtn" data-act="rowabove" aria-label="Insert row above">Row above</button>'
+  + '<button class="sbtn" data-act="rowbelow" aria-label="Insert row below">Row below</button>'
+  + '<button class="sbtn" data-act="colleft" aria-label="Insert column left">Column left</button>'
+  + '<button class="sbtn" data-act="colright" aria-label="Insert column right">Column right</button>'
+  + '<button class="sbtn" data-act="delrow" aria-label="Delete this row">Delete row</button>'
+  + '<button class="sbtn" data-act="delcol" aria-label="Delete this column">Delete column</button>'
+  + '<span style="flex:1"></span>'
+  + '<button class="sbtn tbl-del" data-act="del" aria-label="Delete table">Delete table</button>'
+  + '</div>';
+
 export const BLOCKS = {
   /** A centred display equation, opened empty so the palette offers itself. */
   math: (tex = "") =>
@@ -116,16 +130,7 @@ export const BLOCKS = {
     return '<div class="blk" data-blk="table">' + REMOVE_HANDLE
       + `<div class="blk-body"><table><thead><tr>${h.map(c => `<th>${c}</th>`).join("")}</tr></thead>`
       + `<tbody>${r.map(row => `<tr>${row.map(c => `<td>${c || "<br>"}</td>`).join("")}</tr>`).join("")}</tbody>`
-      + '</table></div><div class="tbl-bar" contenteditable="false">'
-      + '<button class="sbtn" data-act="rowabove" aria-label="Insert row above">Row above</button>'
-      + '<button class="sbtn" data-act="rowbelow" aria-label="Insert row below">Row below</button>'
-      + '<button class="sbtn" data-act="colleft" aria-label="Insert column left">Column left</button>'
-      + '<button class="sbtn" data-act="colright" aria-label="Insert column right">Column right</button>'
-      + '<button class="sbtn" data-act="delrow" aria-label="Delete this row">Delete row</button>'
-      + '<button class="sbtn" data-act="delcol" aria-label="Delete this column">Delete column</button>'
-      + '<span style="flex:1"></span>'
-      + '<button class="sbtn tbl-del" data-act="del" aria-label="Delete table">Delete table</button>'
-      + `</div></div>${TAIL}`;
+      + `</table></div>${TABLE_BAR}</div>${TAIL}`;
   },
 
   /**
