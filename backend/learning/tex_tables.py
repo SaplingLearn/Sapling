@@ -226,8 +226,41 @@ _ASCII_NAMES = {
     **{name: letter for name, letter in _GREEK.items() if not name.startswith("var")},
     **{name: symbol for name, symbol in _ASCII_SYMBOLS.items() if name.isalpha()},
 }
+# The Unicode spellings of math the A34 tokenizer cannot read (#920).
+#: one character that is a whole fraction ("⅟" is a numerator with its slash)
+_VULGAR_FRACTIONS = {
+    "½": "1/2", "⅓": "1/3", "⅔": "2/3", "¼": "1/4", "¾": "3/4", "⅕": "1/5", "⅖": "2/5",
+    "⅗": "3/5", "⅘": "4/5", "⅙": "1/6", "⅚": "5/6", "⅐": "1/7", "⅛": "1/8", "⅜": "3/8",
+    "⅝": "5/8", "⅞": "7/8", "⅑": "1/9", "⅒": "1/10", "↉": "0/3", "⅟": "1/",
+}  # fmt: skip
+_SLASHES = "\u2044\u2215"  # FRACTION SLASH, DIVISION SLASH
+_SUPERSCRIPT_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+_SUBSCRIPT_DIGITS = "₀₁₂₃₄₅₆₇₈₉"
+#: superscript letters (the tokenizer reads only "ⁿ" and "ⁱ" as an exponent) → their letters
+_SUPERSCRIPT_LETTERS = dict(
+    zip(
+        "ᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷˣʸᶻᴬᴮᴰᴱᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᴿᵀᵁⱽᵂᵅᵝᵞᵟᵋᶿᵠᵡ",
+        "abcdefghjklmoprstuvwxyzABDEGHIJKLMNOPRTUVWαβγδεθφχ",
+        strict=True,
+    )
+)
+_FROM_SCRIPT = str.maketrans(
+    {
+        **_SUPERSCRIPT_LETTERS,
+        **dict(zip(_SUPERSCRIPT_DIGITS + _SUBSCRIPT_DIGITS + "⁺⁻⁼⁽⁾ⁿⁱ", "01234567890123456789+-=()ni", strict=True)),
+    }
+)
+_LETTERS_UP = "".join(_SUPERSCRIPT_LETTERS)
+_OTHERS_UP = _SUPERSCRIPT_DIGITS + "⁺⁻⁼⁽⁾ⁿⁱ"
+# Every run below starts where no run of the same characters precedes it, so a
+# long run is read once, never from each of its characters.
 _FOLD = re.compile(
     r"(?<![^\W\d_])(?<!lim )(?:"
     + "|".join(sorted(_ASCII_NAMES, key=len, reverse=True))
     + r")(?![^\W\d_])|>=|<=|!=|->|=>"
+    + rf"|(?P<vulgar>[{''.join(_VULGAR_FRACTIONS)}])"
+    + rf"|(?<![{_OTHERS_UP}{_LETTERS_UP}])(?P<stacked>[{_SUPERSCRIPT_DIGITS}]+[/{_SLASHES}][{_SUBSCRIPT_DIGITS}]+)"
+    + rf"|(?P<slash>[{_SLASHES}])"
+    + rf"|(?<![{_OTHERS_UP}{_LETTERS_UP}])(?P<script>[{_OTHERS_UP}]*[{_LETTERS_UP}][{_OTHERS_UP}{_LETTERS_UP}]*)"
+    + r"|(?P<accented>[^\W\d_][\u0300-\u036f]+)"
 )

@@ -183,7 +183,8 @@ but not yet alone. The layer decides how much help a turn may give.
 | `backend/learning/tex_plain.py` | pure (listed) | LaTeX source read as the plain math a student sees rendered, with source spans (A173): what the leak detector's rendered and math views read. Stdlib only; never raises. |
 | `backend/learning/tex_spans.py` | pure (listed) | A text's math spans, paired as remark-math pairs them (A173): what `tex_plain` reads as math. |
 | `backend/learning/leak_option.py`, `leak_answer.py`, `leak_served.py` | pure (listed) | The leak detector's option rule, final-answer rule (numbers, inflections) and served-mode text preparation (provenance, answer position); `leak.py` re-exports their names (A173 split). |
-| `backend/learning/tex_tables.py` | pure (listed) | The tables `tex_plain` reads (control words, KaTeX macros, patterns, ASCII folds). |
+| `backend/learning/tex_tables.py` | pure (listed) | The tables `tex_plain` reads (control words, KaTeX macros, patterns, ASCII and Unicode folds). |
+| `backend/learning/leak_spellings.py` | pure (listed) | The final answer in another plain spelling: word hyphens, spoken powers, compound units, scientific notation, a bare power of ten (#920). Closed rules that only add hits to the leak detector's; its unit names are `_unit_words.py`. |
 | `backend/learning/leak_views.py` | pure (listed) | How the leak detector's views read a text and a key (rendered, math, looks-like-math) (A173). |
 | `backend/learning/stem_match.py` | pure (listed) | Does a pasted text quote a posed item's stem (A125)? |
 | `backend/learning/help_ledger.py` | IO | Per-student help rows: what was served, the help floor, open poses (A93). |

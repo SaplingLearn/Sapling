@@ -456,7 +456,7 @@ def test_the_module_is_pure_stdlib():
     its own tables (learning/tex_tables.py), which import `re` alone
     (learning.params would be allowed; it is not needed)."""
     allowed = {
-        tex_plain: {"__future__", "bisect", "typing", "learning.tex_spans", "learning.tex_tables"},
+        tex_plain: {"__future__", "bisect", "re", "typing", "unicodedata", "learning.tex_spans", "learning.tex_tables"},
         tex_tables: {"__future__", "re"},
         tex_spans: {"__future__", "bisect", "re", "typing"},
     }
