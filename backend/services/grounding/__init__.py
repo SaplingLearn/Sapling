@@ -96,7 +96,7 @@ from services.grounding.offerings import (
     enrolled_course_by_name,
     offering_ids_for,
 )
-from services.grounding.passages import aread_passages, read_passages
+from services.grounding.passages import aread_passages, course_chunk_coverage, read_passages
 from services.grounding.spec import DocumentRead, GroundingSpec, LearnerRead, PassageRead
 
 __all__ = [
@@ -123,6 +123,7 @@ __all__ = [
     "aoffering_ids_for",
     "aread_passages",
     "askills",
+    "course_chunk_coverage",
     "course_for",
     "enrolled_course_by_name",
     "gather",
