@@ -14,6 +14,12 @@ import { Menu } from "@/components/ui";
 | --- | --- | --- | --- |
 | `checked` | `boolean` |  |  |
 
+### MenuLabel
+
+| Prop | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `className`? | `string` |  |  |
+
 ### MenuSeparator
 
 | Prop | Type | Default | Notes |
@@ -71,5 +77,6 @@ import { Menu } from "@/components/ui";
 - Closed
 - Radio Choice
 - Checkbox Choices
+- Labelled Group
 
 Source: `frontend/src/components/ui/Menu.tsx`. The preview is a static render of its Storybook stories, styled by `components/bundle.css`; build with the classes it shows.

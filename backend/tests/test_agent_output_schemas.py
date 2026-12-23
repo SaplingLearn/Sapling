@@ -142,6 +142,10 @@ EXPECTED_STRUCTURED_AGENTS = {
     "syllabus_extraction_agent",
 }
 EXPECTED_TEXT_AGENTS = {
+    # The notes page's two: one writes the editor's HTML (a document, not a
+    # record — a schema would only wrap the same string), the other is a chat.
+    "document_notes_agent",
+    "document_notes_chat_agent",
     "note_chat_agent",
     "ocr_vision_agent",
     # The section writer answers in text because its items (models/study_guide.py)

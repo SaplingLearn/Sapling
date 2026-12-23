@@ -94,7 +94,7 @@ from services.documents.library import (  # noqa: F401  (re-export, #118)
     list_user_documents, read_owned_document, restore_document, soft_delete_document,
     update_document_row,
 )
-from services.documents import folders as folders_service, library_api, take_original
+from services.documents import blank, folders as folders_service, library_api, take_original
 from services.documents.page_count import page_count_of
 from services.documents.stream import abandon_upload, spawn_upload_post_roll, upload_event_stream
 
@@ -523,6 +523,13 @@ def scan_course_concepts(course_id: str, request: Request, body: ScanConceptsBod
         return _scan_concepts_for_course(user_id, course_id)
     except ConceptScanFailed as e:
         raise HTTPException(status_code=500, detail=e.detail) from e
+
+
+@router.post("/blank")
+async def create_blank_document(request: Request, body: dict = Body(...)):
+    """Make an empty document to write notes in ("New Document")."""
+    user_id = await _session_or_self(body.get("user_id"), request)
+    return await blank.create_for_request(user_id, body)
 
 
 # -- folders ----------------------------------------------------------------

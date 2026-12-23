@@ -96,6 +96,7 @@ import httpx
 import config
 from db.connection import page_all, pg_quote_value, table
 from services import encryption
+from services.account_bundle_errors import AccountNotFound, BundleError
 from services.account_bundle_values import (  # the value walkers, pure
     _looks_like_ciphertext,
     _map_nested,
@@ -116,21 +117,6 @@ logger = logging.getLogger(__name__)
 BUNDLE_VERSION = 3
 
 
-class BundleError(ValueError):
-    """The bundle cannot be produced or applied as asked (routes → 400).
-
-    Messages name tables, columns, row ids and catalog codes — never a value
-    from an encrypted column."""
-
-
-class AccountNotFound(LookupError):
-    """No live `users` row for this id in THIS environment (routes → 404)."""
-
-    def __init__(self, user_id: str):
-        super().__init__(f"account {user_id} does not exist in {config.APP_ENV}")
-        self.user_id = user_id
-
-
 # ── Encrypted-column map ─────────────────────────────────────────────────────
 #
 # Derived from `encryption.ENCRYPTED_COLUMNS` (the one 🔒 inventory) for every
@@ -148,6 +134,7 @@ JSON = "json"
 _ENCRYPTED_TABLES = (
     "user_profiles", "assignments", "topic_checklists", "documents", "notes", "flashcards",
     "sessions", "messages", "study_guides", "quiz_attempts", "quiz_responses", "quiz_context",
+    "document_notes",
     "misconceptions", "learning_prequestions", "learning_self_explanations",
     "tutor_artifacts", "plans",
     # Quiz v2 (docs/design/quiz-v2.md §3).
@@ -329,6 +316,9 @@ SPECS: tuple[_Spec, ...] = (
     _Spec("document_folders"),
     # Before enrollments: enrollments.syllabus_doc_id references documents.
     _Spec("documents"),
+    # The editable notes page for a document; keyed BY the document, so it
+    # follows it. Row ids are preserved, so document_id travels unchanged.
+    _Spec("document_notes", order="document_id"),
     _Spec("enrollments"),
     _Spec("gradebook_categories", key="enrollment_id", parent="enrollments"),
     _Spec("assignments", key="enrollment_id", parent="enrollments"),

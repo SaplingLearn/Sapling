@@ -46,6 +46,8 @@ History:
   * 2026-11-30 tutor_artifacts (the Tutor's lesson artifacts, spec §13 A154)
     joins bucket A the same way: its policies and grant ship in
     20261130225430_tutor_artifacts.sql.
+  * 2026-12-22 document_notes (the Library's editable notes) joins bucket A the
+    same way: its policies and grant ship in 20261125065039_document_notes.sql.
 """
 import json
 import sys
@@ -94,7 +96,7 @@ BUCKETS = {
         "issue_reports", "user_achievements", "user_cosmetics", "user_roles", "xp_events",
         "friend_requests", "friendships",
         "flashcard_sets",
-        "document_folders",
+        "document_folders", "document_notes",
         "flashcard_sets", "course_concept_exclusions", "tutor_artifacts",
     ],
     "B_via_parent": [

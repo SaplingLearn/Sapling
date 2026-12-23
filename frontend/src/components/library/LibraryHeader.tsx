@@ -44,6 +44,7 @@ export interface LibraryHeaderProps {
   searchRef: React.RefObject<HTMLInputElement | null>;
   fileRef: React.RefObject<HTMLInputElement | null>;
   onFiles: (files: File[]) => void;
+  onNewDocument: () => void;
   onNewFolder: () => void;
   sort: SortKey;
   onSort: (s: SortKey) => void;
@@ -59,6 +60,8 @@ export interface LibraryHeaderProps {
   menuClosing: boolean;
   /** Disabled until the student is enrolled in something to upload into. */
   canUpload: boolean;
+  /** A course is in scope, so a new document has an offering to key on. */
+  canNewDocument: boolean;
 }
 
 /**
@@ -91,17 +94,32 @@ function GuidesButton() {
 }
 
 /** The upload menu's rows: Upload Documents, Upload Folder, New Folder. */
-const MENU_ITEM = "sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer";
+const MENU_ITEM = "sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer";
 const UPLOAD_GREEN = "#445D22";
 
 export function LibraryHeader(props: LibraryHeaderProps) {
   const {
-    query, onQuery, searchRef, fileRef, onFiles, onNewFolder,
-    sort, onSort, type, onType, typeCounts, scopedCount, menu, onMenu, menuClosing, canUpload,
+    query, onQuery, searchRef, fileRef, onFiles, onNewDocument, onNewFolder,
+    sort, onSort, type, onType, typeCounts, scopedCount, menu, onMenu, menuClosing, canUpload, canNewDocument,
   } = props;
   const menuAnim = menuClosing ? MENU_OUT : MENU_IN;
   // Picks a whole folder; its files are sorted like any other pick.
   const folderRef = React.useRef<HTMLInputElement>(null);
+
+  // Escape closes whichever header menu is open. The design handoff binds
+  // Escape only inside text inputs, so a menu opened by keyboard could be
+  // dismissed only by clicking its scrim — which is a mouse-only exit from a
+  // keyboard-reachable control. One listener covers all three menus because
+  // they share `menu`/`onMenu`, and it closes through the same exit animation
+  // a scrim click does.
+  React.useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopPropagation(); onMenu(null); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [menu, onMenu]);
 
   return (
     <header className="relative z-20 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both] [grid-column:1] [grid-row:1] flex items-center gap-4 mb-6 max-md:flex-wrap max-md:gap-y-3">
@@ -154,7 +172,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
             >
               <Glyph name="upload" size={14} />
               Upload
-              <span className="w-px h-4.5 mt-0 mr-0.5 mb-0 ml-1.5 bg-[rgba(255,255,255,0.3)]" />
+              <span className="w-px h-4.5 mt-0 mr-0.5 mb-0 ml-1.5 bg-[color-mix(in_srgb,_var(--text-on-fill)_30%,_transparent)]" />
               <Glyph name="chevronDown" size={11} />
             </button>
 
@@ -185,7 +203,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
             {menu === "upload" && (
               <>
                 <MenuScrim onClick={() => onMenu(null)} />
-                <div role="menu" className="absolute right-0 z-31 w-59 [transform-origin:top_right] max-md:right-auto max-md:left-0 max-md:[transform-origin:top_left] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ top: CONTROL_H + 6, animation: menuAnim }}>
+                <div role="menu" className="absolute right-0 z-31 w-59 [transform-origin:top_right] max-md:right-auto max-md:left-0 max-md:[transform-origin:top_left] bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] p-1.5 flex flex-col gap-px" style={{ top: CONTROL_H + 6, animation: menuAnim }}>
                   <button
                     role="menuitem" data-testid="library-upload-documents"
                     className={MENU_ITEM}
@@ -211,6 +229,30 @@ export function LibraryHeader(props: LibraryHeaderProps) {
                     Upload Folder
                   </button>
                   <MenuDivider />
+                  {/* A document keys on a course offering (`documents.offering_id`
+                      is NOT NULL since 0025), so a blank one needs a course the
+                      same way an upload does — the upload dialog asks for one,
+                      and at "All Documents" there is nobody to ask. */}
+                  <button
+                    role="menuitem"
+                    data-testid="library-new-document"
+                    disabled={!canNewDocument}
+                    title={canNewDocument ? "New Document" : "Open a course first: a document belongs to one"}
+                    className={cn(
+                      "flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left",
+                      canNewDocument ? "sapHoverMenu text-ink-800 cursor-pointer" : "text-ink-400 cursor-not-allowed",
+                    )}
+                    onClick={onNewDocument}
+                  >
+                    <svg
+                      width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--brand-forest)"
+                      strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"
+                    >
+                      <path d="M6 3h8l4 4v14H6z" />
+                      <path d="M14 3v4h4" />
+                    </svg>
+                    New Document
+                  </button>
                   <button role="menuitem" className={MENU_ITEM} onClick={onNewFolder}>
                     <FolderIcon size={16} />
                     New Folder

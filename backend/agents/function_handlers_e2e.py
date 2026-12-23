@@ -41,7 +41,7 @@ from agents._providers import set_function_stream_delay_ms
 # tests drop this module from `sys.modules` and import it again to register
 # them afresh. So each import of the facade runs every handler module again.
 for _module in (
-    "_common", "quiz", "documents", "study_tools", "check_items", "item_checks", "grader",
+    "_common", "quiz", "documents", "document_notes", "study_tools", "check_items", "item_checks", "grader",
     "decisions", "loop_tutor", "topic_checklist", "study_guide", "artifacts", "quiz_v2",
 ):
     sys.modules.pop(f"agents.e2e_handlers.{_module}", None)
@@ -83,6 +83,10 @@ from agents.e2e_handlers.quiz import (
     _e2e_written_kind,
     _e2e_written_question,
     _quiz_handler,
+)
+from agents.e2e_handlers.document_notes import (
+    E2E_DOCUMENT_NOTES,
+    E2E_DOCUMENT_NOTES_REPLY,
 )
 from agents.e2e_handlers.documents import (
     E2E_CONCEPT_DESCRIPTION,

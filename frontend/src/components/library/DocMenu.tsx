@@ -1,7 +1,7 @@
 "use client";
 /**
- * The dialog a row's "⋯" opens: Rename, Move, Add to Folder, Type, Scan to
- * Knowledge Graph, Move to Trash.
+ * The dialog a row's "⋯" opens: Open, View original, Rename, Download Notes, Move, Add to
+ * Folder, Type, Scan to Knowledge Graph, Move to Trash.
  *
  * Three things are not in the prototype's menu and are here deliberately:
  *
@@ -14,6 +14,7 @@
  *    shown only while the document has one (`has_original`), a link to
  *    `GET /api/documents/doc/{id}/original` in a new tab. Older documents
  *    have no original (their bytes were cleared after processing).
+ *    **Download Notes** opens the notes page, where the exports are.
  *  - The **summary and the key concepts** the pipeline extracted. v2 drops the
  *    preview panel they used to live in, and the prototype's menu does not
  *    show them — but they are the old Library's content, and the handoff is
@@ -27,7 +28,9 @@ import type { DocFolder, Document as Doc } from "@/lib/types";
 import { documentOriginalUrl, type EnrolledCourse } from "@/lib/api";
 import { LibraryDocNext } from "./LibraryDocNext";
 import { TYPE_ORDER, TYPES, courseLabelWithName } from "./libraryModel";
-import { FolderIcon, Glyph, MENU_IN, MENU_OUT, MenuDivider, MenuScrim } from "./primitives";
+import {
+  ChevronRight, FolderIcon, Glyph, MENU_IN, MENU_OUT, MenuDivider, MenuScrim,
+} from "./primitives";
 import { cn } from "@/lib/cn";
 
 /** Where the dialog sits, in the scroll section's own coordinates. */
@@ -72,7 +75,7 @@ export function menuPositionFor(button: HTMLElement, section: HTMLElement): Menu
 }
 
 /** A plain action row (Rename, View original). */
-const ACTION_ITEM = "sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer";
+const ACTION_ITEM = "sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer";
 
 export type DocMenuSub = "course" | "folder" | "type" | null;
 
@@ -85,7 +88,9 @@ export interface DocMenuProps {
   sub: DocMenuSub;
   onSub: (s: DocMenuSub) => void;
   onClose: () => void;
+  onOpen: () => void;
   onRename: () => void;
+  onDownload: () => void;
   onMoveCourse: (courseId: string | null) => void;
   onMoveFolder: (folderId: string | null) => void;
   onType: (c: Doc["category"]) => void;
@@ -100,7 +105,8 @@ export interface DocMenuProps {
  * v2 removes; they are kept here rather than lost.
  *
  * A concept's description is markdown in the old panel. Here it is the plain
- * name, with the description as its tooltip — the dialog is 240px wide.
+ * name — the dialog is 240px wide, and the description belongs on the Notes
+ * page, which is a click away under Open.
  */
 function DocumentFacts({ doc }: { doc: Doc }) {
   const concepts = doc.concept_notes ?? [];
@@ -123,7 +129,7 @@ function DocumentFacts({ doc }: { doc: Doc }) {
               <span
                 key={`${c.name}-${i}`}
                 title={c.description || undefined}
-                className="inline-flex items-center h-5.5 py-0 px-2 rounded-sm bg-[#EBF0E1] text-leaf-800 text-[12.5px] font-semibold"
+                className="inline-flex items-center h-5.5 py-0 px-2 rounded-sm bg-leaf-50 text-leaf-800 text-sm font-semibold"
               >{c.name}</span>
             ))}
           </div>
@@ -135,8 +141,8 @@ function DocumentFacts({ doc }: { doc: Doc }) {
 
 export function DocMenu(props: DocMenuProps) {
   const {
-    doc, position, closing, courses, folders, sub, onSub, onClose, onRename,
-    onMoveCourse, onMoveFolder, onType, onScan, scanState, onTrash,
+    doc, position, closing, courses, folders, sub, onSub, onClose, onOpen, onRename,
+    onDownload, onMoveCourse, onMoveFolder, onType, onScan, scanState, onTrash,
   } = props;
 
   const anim = closing ? MENU_OUT : MENU_IN;
@@ -148,12 +154,12 @@ export function DocMenu(props: DocMenuProps) {
     <button
       role="menuitem"
       aria-expanded={sub === key}
-      className="sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer w-full"
+      className="sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer w-full"
       onClick={() => onSub(sub === key ? null : key)}
     >
       <span className="flex-1">{label}</span>
       <span className={cn("inline-flex", sub === key ? "[transform:rotate(180deg)]" : "[transform:none]")}>
-        <Glyph name="chevronDown" size={11} fill="#6F6857" />
+        <Glyph name="chevronDown" size={11} fill="var(--text-muted)" />
       </span>
     </button>
   );
@@ -169,12 +175,12 @@ export function DocMenu(props: DocMenuProps) {
       key={key}
       role="menuitemradio"
       aria-checked={on}
-      className="sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-[8px] [background:transparent] [font-family:inherit] [font-weight:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base text-left cursor-pointer"
+      className="sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] [font-family:inherit] [font-weight:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base text-left cursor-pointer"
       onClick={pick}
     >
       {icon}
       <span className="flex-1">{label}</span>
-      <Glyph name="check" size={12} fill="#445D22" style={{ opacity: on ? 1 : 0 }} />
+      <Glyph name="check" size={12} fill="var(--brand-forest)" style={{ opacity: on ? 1 : 0 }} />
     </button>
   );
 
@@ -191,13 +197,22 @@ export function DocMenu(props: DocMenuProps) {
         role="dialog"
         aria-label="Document details"
         data-testid="library-doc-menu"
-        className="absolute z-31 w-60 bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] flex flex-col overflow-y-auto" style={{ transformOrigin: position.origin, animation: anim, right: position.right, top: position.top, bottom: position.bottom, maxHeight: position.maxHeight }}
+        className="absolute z-31 w-60 bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] flex flex-col overflow-y-auto" style={{ transformOrigin: position.origin, animation: anim, right: position.right, top: position.top, bottom: position.bottom, maxHeight: position.maxHeight }}
       >
         <div className="p-1.5 flex flex-col gap-px">
           {/* The actions are menus inside the dialog (its facts and next steps
               between them are not menu items), so every menuitem has the
               parent ARIA requires. `display: contents` keeps the layout. */}
           <div role="menu" aria-label="Document actions" className="contents">
+          {/* Open leads: it is the row's own double-click, named. */}
+          <button
+            role="menuitem"
+            className="sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer text-brand-forest"
+            onClick={onOpen}
+          >
+            <span className="flex-1">Open</span>
+            <ChevronRight size={12} />
+          </button>
           {originalShown && (
             <a
               role="menuitem"
@@ -214,6 +229,14 @@ export function DocMenu(props: DocMenuProps) {
           <button role="menuitem" className={ACTION_ITEM} onClick={onRename}>
             Rename
           </button>
+          <button
+            role="menuitem"
+            className="sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer"
+            onClick={onDownload}
+            title="Opens the notes, where you can download them"
+          >
+            Download Notes
+          </button>
 
           <MenuDivider />
 
@@ -225,14 +248,14 @@ export function DocMenu(props: DocMenuProps) {
                 courseLabelWithName(c),
                 doc.course_id === c.course_id,
                 () => onMoveCourse(c.course_id),
-                <span className={cn("w-[9px] h-[9px] rounded-[50%] box-border", c.color ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: c.color || "transparent" }} />,
+                <span className={cn("w-2 h-2 rounded-[50%] box-border", c.color ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: c.color || "transparent" }} />,
               ))}
               {option(
                 "none",
                 "No Course",
                 !doc.course_id,
                 () => onMoveCourse(null),
-                <span className="w-[9px] h-[9px] rounded-[50%] bg-transparent border-[1.5px] border-dashed border-ink-400 box-border" />,
+                <span className="w-2 h-2 rounded-[50%] bg-transparent border-[1.5px] border-dashed border-ink-400 box-border" />,
               )}
             </>,
           )}
@@ -261,14 +284,14 @@ export function DocMenu(props: DocMenuProps) {
               TYPES[c].label,
               doc.category === c,
               () => onType(c),
-              <span className="w-[9px] h-[9px] rounded-[2px] box-border" style={{ background: TYPES[c].color }} />,
+              <span className="w-2 h-2 rounded-xs box-border" style={{ background: TYPES[c].color }} />,
             )),
           )}
 
           <button
             role="menuitem"
             data-testid="library-detail-scan"
-            className={cn("sapHoverMenu", "flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left", scanState === "scanning" ? "cursor-default" : "cursor-pointer")}
+            className={cn("sapHoverMenu", "flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left", scanState === "scanning" ? "cursor-default" : "cursor-pointer")}
             onClick={onScan}
             disabled={scanState === "scanning"}
             title="Extend this course's concept graph from this document"
@@ -290,7 +313,7 @@ export function DocMenu(props: DocMenuProps) {
           <button
             role="menuitem"
             data-testid="library-detail-delete"
-            className="sapHoverDanger flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base text-left cursor-pointer text-[#A8443F] font-bold"
+            className="sapHoverDanger flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base text-left cursor-pointer text-err font-bold"
             onClick={onTrash}
           >
             Move to Trash
