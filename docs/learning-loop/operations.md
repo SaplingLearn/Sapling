@@ -413,7 +413,7 @@ guide: [docs/e2e-exploration.md](../e2e-exploration.md).
 
 - **Tutor turns without course material (#636):** every planned model turn that
   searches the course's material logs one `learn.turn_grounding` event
-  (`backend/services/loop/context.py::_log_turn_grounding`): grounded,
+  (`backend/services/loop/turn_grounding.py::log_turn_grounding`): grounded,
   ungrounded or failed, and why. `GET /api/admin/analytics/tutor-grounding`
   (`backend/services/admin/analytics/tutor_grounding.py`) gives the counts and
   rate per course beside the chunks each course has indexed. No screen yet.

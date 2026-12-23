@@ -12,16 +12,15 @@ from agents.loop_tutor import (
     tier_run_kwargs,
     variant_run_args,
 )
-from services import events_service
-from services.grounding import course_chunk_coverage
 from services.tutor import _get_catalog_chunk, _get_course_info
 from services.graph_context import build_graph_context_block
 from services.prompt_safety import wrap_untrusted
-from services.rag_service import Retrieval, chunks_for_ids, format_rag_context, retrieve_chunks_detailed
+from services.rag_service import chunks_for_ids, format_rag_context, retrieve_chunks_detailed
 
 from services.loop.constants import (
     _CATALOG_HEADER, _OWN_DESCRIPTION_HEADER, _OWN_DESCRIPTION_LABEL, _SOURCE_HEADER, _SOURCE_LABEL,
 )
+from services.loop.turn_grounding import log_turn_grounding
 
 
 # ── Context and run assembly ───────────────────────────────────────────────
@@ -80,7 +79,7 @@ def _context_blocks(
             if out is not None:
                 out["materials_grounded"] = True
     if context.rag_k:
-        _log_turn_grounding(got, user_id=user_id, course_id=course_id, bu_code=bu_code, described=described)
+        log_turn_grounding(got, user_id=user_id, course_id=course_id, bu_code=bu_code, described=described)
     if context.source_chunks and item is not None:
         ids = list(item.source_chunk_ids or [])[: context.source_chunks]
         rows = chunks_for_ids(ids, user_id=user_id) if ids else []
@@ -99,69 +98,6 @@ def _context_blocks(
             if out is not None:
                 out["concepts"] = concepts  # the activity trail's "Checked what you've mastered"
     return blocks
-
-
-# ── Whether the turn had course material (#636) ────────────────────────────
-
-#: `category` of a BU catalog row in `course_chunks`: a course description,
-#: not course material.
-_CATALOG_CATEGORY = "catalog"
-
-
-def _ungrounded_reason(got: Retrieval | None, material_chunks: int | None) -> str:
-    """Why a turn that asked for course passages ran without any. The quiz's
-    words (`quiz.rag_uncovered`, services/quiz/grounding.py) where it has one."""
-    if got is None:
-        return "course_unresolved"
-    if got.failed:
-        return "retrieval_failed"
-    if got.skipped:
-        return "retrieval_off"
-    if material_chunks is None:
-        return "coverage_unknown"
-    return "no_match_for_concept" if material_chunks else "no_chunks_for_course"
-
-
-def _log_turn_grounding(
-    got: Retrieval | None, *, user_id: str, course_id: str, bu_code: str | None, described: bool
-) -> None:
-    """One `learn.turn_grounding` per planned model turn that searches the
-    course's material (teach turns and the opener): grounded, ungrounded or
-    failed, and why. Telemetry only: the prompt is the same either way.
-
-    The turns that ran grounded are counted too, or the ungrounded ones would
-    have no denominator. A turn that does not search (a hint or feedback turn,
-    which gets its item's own passages, or one whose material is withheld)
-    logs nothing. `got` None: the course has no chunk partition to search.
-
-    A catalog row can rank into the results, but it only describes the course,
-    so it neither grounds the turn nor counts as the course having material;
-    `course_description` says a description was in the prompt. Course chunks
-    are counted only when a search that ran found none (one bounded read)."""
-    rows = [r for r in got.chunks if r.get("chunk_text")] if got is not None else []
-    material = [r for r in rows if r.get("category") != _CATALOG_CATEGORY]
-    course_chunks = None
-    if bu_code and got is not None and not (material or got.failed or got.skipped):
-        course_chunks = course_chunk_coverage(bu_code, user_id, include_catalog=False)
-    outcome, reason = "grounded", None
-    if not material:
-        outcome = "failed" if got is not None and got.failed else "ungrounded"
-        reason = _ungrounded_reason(got, course_chunks)
-    events_service.log_event(
-        "learn.turn_grounding",
-        # the server's fact about a turn, not the student's activity: the usage
-        # rollups leave "system" out, or every such turn would count twice
-        category=events_service.SYSTEM_CATEGORY,
-        user_id=user_id,
-        payload={
-            "course_id": course_id or None,
-            "outcome": outcome,
-            "reason": reason,
-            "k_chunks": len(material),
-            "course_chunks": course_chunks,
-            "course_description": described or len(rows) > len(material),
-        },
-    )
 
 
 # ── A failed course-material retrieval (spec §13 A128) ─────────────────────

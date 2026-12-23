@@ -1,6 +1,6 @@
 """#636: a tutor turn that ran without course material is countable per course.
 
-The event (`learn.turn_grounding`, services/loop/context.py) and the staff
+The event (`learn.turn_grounding`, services/loop/turn_grounding.py) and the staff
 report over it (GET /api/admin/analytics/tutor-grounding).
 """
 from __future__ import annotations
@@ -17,6 +17,7 @@ from main import app
 from services import events_service
 from services.grounding import passages
 from services.loop import context as loop_context
+from services.loop import turn_grounding
 from services.rag_service import Retrieval
 
 QUERY = "what is a treap, in my own secret words"
@@ -39,7 +40,7 @@ def _run(got, *, counted=0, course_id="c1", code="CS111", context=TEACH, catalog
     with patch.object(loop_context, "_get_course_info", return_value=info), \
          patch.object(loop_context, "_get_catalog_chunk", return_value=catalog), \
          patch.object(loop_context, "retrieve_chunks_detailed", return_value=got) as retrieve, \
-         patch.object(loop_context, "course_chunk_coverage", return_value=counted) as count:
+         patch.object(turn_grounding, "course_chunk_coverage", return_value=counted) as count:
         blocks = loop_context._context_blocks(
             user_id="u1", course_id=course_id, user_message=QUERY, context=context, item=None)
     if retrieve.called:

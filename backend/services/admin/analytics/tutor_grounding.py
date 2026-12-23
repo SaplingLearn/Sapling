@@ -2,7 +2,7 @@
 backend/services/admin/analytics/tutor_grounding.py
 
 Per-course material coverage for staff (#636): of the tutor turns that searched
-a course's material (`learn.turn_grounding`, services/loop/context.py), how many
+a course's material (`learn.turn_grounding`, services/loop/turn_grounding.py), how many
 ran with it, how many without and why, beside how many chunks the course has
 indexed now. Behind ``GET /api/admin/analytics/tutor-grounding``. Ids, course
 codes and counts only.
