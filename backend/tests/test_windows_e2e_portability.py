@@ -9,7 +9,11 @@ run on Windows from CI — so what CAN be checked on Linux is checked here:
   into a lock that does not lock (blocker 6 was exactly that: `flock -n` is
   exit 127 on Git Bash, which every call site read as "the lock is free");
 * the shims in scripts/lib/local-common.sh take their Windows branch when
-  `cygpath` is on PATH (a stub here) and are no-ops without it (blockers 2, 3);
+  `cygpath` is on PATH (a stub here) and are no-ops without it (blockers 2, 3).
+  The package.json scripts' own cmd.exe safety is held by
+  frontend/scripts/with_env.test.ts;
+* teardown (scripts/e2e-down.sh) stops a server recorded by its Windows pid,
+  with `taskkill` and `netstat` stubbed (blocker 5);
 * ratchets: no lane script calls `flock` outside locks.sh, and nothing on the
   lane hardcodes the POSIX-only `venv/bin/python` again.
 
@@ -208,8 +212,8 @@ class TestGitBashShims:
         assert "[unset]" in result.stdout
 
     def test_the_npm_script_shell_points_at_bash_on_git_bash(self, tmp_path):
-        """npm would otherwise run package.json's build:test through cmd.exe,
-        which cannot read its POSIX `VAR=value` prefixes (blocker 2)."""
+        """npm would otherwise run package.json's scripts through cmd.exe
+        (blocker 2)."""
         result = self._source('set_npm_script_shell; echo "[$npm_config_script_shell]"',
                               path=self._stub_cygpath(tmp_path))
 
@@ -245,9 +249,49 @@ class TestGitBashShims:
         assert "[unset]" in result.stdout
 
 
+class TestTeardown:
+    """scripts/e2e-down.sh, as Git Bash would run it: no process group to
+    signal, and a frontend.pid that holds a WINDOWS pid (the port's owner),
+    which bash's own `kill` cannot see."""
+
+    # Past Linux's pid ceiling (2^22), so `kill -0` fails here as it does there.
+    WINPID = "99999999"
+
+    def _down(self, tmp_path: Path, listening: str):
+        bindir, state = tmp_path / "bin", tmp_path / "state"
+        bindir.mkdir()
+        state.mkdir()
+        (state / "frontend.pid").write_text(self.WINPID + "\n")
+        # Native Windows programs end their lines in CRLF.
+        (bindir / "netstat").write_text(
+            "#!/bin/sh\n"
+            f"printf '  TCP    0.0.0.0:3102    0.0.0.0:0    LISTENING    {listening}\\r\\n'\n"
+        )
+        (bindir / "taskkill").write_text(f'#!/bin/sh\necho "$*" >>"{tmp_path}/killed"\n')
+        for stub in bindir.iterdir():
+            stub.chmod(0o755)
+        result = _bash(
+            "scripts/e2e-down.sh --apps-only",
+            path=f"{bindir}:/usr/bin:/bin",
+            env={"E2E_SLOT_LOCKED": "1", "E2E_SLOT": "2", "E2E_STATE_DIR": str(state),
+                 "E2E_LOCK_DIR": str(tmp_path)},
+        )
+        assert result.returncode == 0, result.stderr
+        assert not (state / "frontend.pid").exists()
+        killed = tmp_path / "killed"
+        return killed.read_text() if killed.exists() else ""
+
+    def test_a_server_recorded_by_its_windows_pid_is_stopped(self, tmp_path):
+        assert f"//PID {self.WINPID}\n" in self._down(tmp_path, listening=self.WINPID)
+
+    def test_a_stale_pid_that_no_longer_owns_the_port_is_left_alone(self, tmp_path):
+        assert self._down(tmp_path, listening="4242") == ""
+
+
 # The scripts the local E2E lane is made of.
 LANE = [
     "scripts/e2e-cycle.sh",
+    "scripts/e2e-shards.sh",
     "scripts/e2e-up.sh",
     "scripts/e2e-down.sh",
     "scripts/lib/e2e-slot.sh",
