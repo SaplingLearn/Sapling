@@ -44,8 +44,8 @@ APPS_ONLY=0
 
 # Stop the process group recorded in a PID file: SIGTERM, wait up to 10s for a
 # graceful exit, then SIGKILL. Tolerates stale/missing PID files.
-stop_tracked() { # name pidfile
-  local name="$1" pidfile="$2" pid
+stop_tracked() { # name pidfile port
+  local name="$1" pidfile="$2" port="$3" pid winpid
   [ -f "$pidfile" ] || return 0
   pid="$(cat "$pidfile" 2>/dev/null)"
   if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
@@ -67,14 +67,25 @@ stop_tracked() { # name pidfile
     # POSIX path, so it never fires on Linux.
     if kill -0 "$pid" 2>/dev/null && command -v taskkill >/dev/null 2>&1; then
       echo "  still running — taskkill /T (no setsid on this platform)"
-      taskkill //T //F //PID "$pid" >/dev/null 2>&1 || true
+      # $pid is Git Bash's own number for the process; taskkill wants Windows'.
+      winpid="$(cat "/proc/$pid/winpid" 2>/dev/null)"
+      taskkill //T //F //PID "${winpid:-$pid}" >/dev/null 2>&1 || true
     fi
+  # The other Windows case: e2e-up.sh recorded the port's owner, a WINDOWS pid.
+  # Bash's `kill -0` only knows its own pids, so it calls a live server dead,
+  # and teardown used to leave it holding the port (#532 blocker 5). Ask the
+  # port instead: a pid that still owns it is the server we recorded, never an
+  # unrelated process that was given a stale number. Always empty on Linux.
+  elif [ -n "$pid" ] && [ "$(windows_port_owner "$port")" = "$pid" ]; then
+    echo "▶ Stopping $name (Windows pid $pid, taskkill /T)…"
+    taskkill //T //F //PID "$pid" >/dev/null 2>&1 \
+      || echo "  ⚠ taskkill failed — pid $pid may still hold :$port"
   fi
   rm -f "$pidfile"
 }
 
-stop_tracked "frontend (next start)" "$E2E_DIR/frontend.pid"
-stop_tracked "backend (uvicorn)" "$E2E_DIR/backend.pid"
+stop_tracked "frontend (next start)" "$E2E_DIR/frontend.pid" "$FRONTEND_PORT"
+stop_tracked "backend (uvicorn)" "$E2E_DIR/backend.pid" "$BACKEND_PORT"
 
 [ "$APPS_ONLY" = "1" ] && exit 0
 
