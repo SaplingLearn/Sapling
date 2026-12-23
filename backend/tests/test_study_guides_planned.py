@@ -177,6 +177,22 @@ def test_a_regenerate_plans_again_with_the_new_lectures_and_todays_skills(world,
         (None if e.title == "Pointers" else e.title, e.tier, e.weight) for e in expected]
 
 
+def test_a_guide_on_a_topic_stays_on_it_when_it_is_written_again(world, monkeypatch):  # noqa: F811
+    """#1032: a plan would bring back every concept of its materials."""
+    old = _written_guide()
+    stored = {**old.model_dump(mode="json"), "scope_label": "Recursion", "topic": "Recursion"}
+    world.guide(status="ready", generated_at=MADE_AT, scope_kind="course", exam_id=None, content=encrypt_json(stored))
+    _with_new_lecture(world)
+    script = Script(monkeypatch, outline=_outline(_planned("Base cases"), _planned("The call stack"), _planned("Unwinding")))
+
+    run(_follow(world, "regenerate"))
+
+    (call,) = script.outline_calls
+    assert call["planned"] is None and (call["low"], call["high"]) == (3, 5)
+    content = world.content()
+    assert (content.topic, content.scope_label, content.plan) == ("Recursion", "Recursion", None)
+
+
 def test_an_update_keeps_a_section_only_for_the_concept_it_teaches(world, monkeypatch):  # noqa: F811
     old = _written_guide()  # s1 Recursion, s2 Control Flow, both written
     stored = {**old.model_dump(mode="json"), "plan": [

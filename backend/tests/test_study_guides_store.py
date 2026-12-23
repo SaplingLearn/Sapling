@@ -158,7 +158,7 @@ def _at_rest(content: GuideContent) -> dict:
     """The content as stored: what is sent, and the marks that are not."""
     return {
         **content.model_dump(mode="json"),
-        **{name: getattr(content, name) for name in ("last_section_number", "materials_read_at")},
+        **{name: getattr(content, name) for name in ("last_section_number", "materials_read_at", "topic")},
         "plan": None if content.plan is None else [entry.model_dump(mode="json") for entry in content.plan],
     }
 

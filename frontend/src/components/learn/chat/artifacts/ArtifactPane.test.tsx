@@ -54,6 +54,17 @@ function pane(over: Partial<React.ComponentProps<typeof ArtifactPane>> = {}) {
   return props;
 }
 
+describe("an open lesson's head", () => {
+  it("says when it was not written from the course's material, and nothing when it was", () => {
+    const sheet: Artifact = { kind: "sheet", id: "made:s1", title: "Quantum sheet", takeaways: ["One."], columns: [], rows: [], traps: [], general: true };
+    pane({ artifacts: [sheet], openId: sheet.id });
+    expect(screen.getByText(LESSON_COPY.general)).toBeTruthy();
+    cleanup();
+    pane({ artifacts: [{ ...sheet, general: false }], openId: sheet.id });
+    expect(screen.queryByText(LESSON_COPY.general)).toBeNull();
+  });
+});
+
 describe("the list", () => {
   it("lists what exists in the pane's order, each as a tile with its kind unless the title says it", () => {
     const p = pane();

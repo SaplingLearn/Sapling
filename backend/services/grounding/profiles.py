@@ -87,6 +87,28 @@ def study_guide_section(query: str, document_ids: Sequence[str]) -> GroundingSpe
     return GroundingSpec(feature=STUDY_GUIDE, passages=study_guide_passages(query, document_ids))
 
 
+#: Documents one topic is looked for in, and the passages read of each.
+TOPIC_DOCUMENTS = 100
+TOPIC_PASSAGES_PER_DOCUMENT = 2
+
+
+def study_guide_topic(topic: str, material_ids: Sequence[str]) -> GroundingSpec:
+    """What each of the class's documents says on ``topic``, for choosing the
+    ones a guide on it is made from (`services/tutor_artifacts/guides.py`):
+    its summary and key concepts, and its own passages closest to the topic."""
+    ids = tuple(material_ids)[-TOPIC_DOCUMENTS:]
+    return GroundingSpec(
+        feature=STUDY_GUIDE,
+        documents=replace(_DOCUMENTS, material_ids=ids, max_sources=TOPIC_DOCUMENTS,
+                          per_source_chars=None, total_chars=None),
+        passages=replace(
+            _PASSAGES, query=topic, scope="documents", include_shared=False, document_ids=ids,
+            k=TOPIC_PASSAGES_PER_DOCUMENT * TOPIC_DOCUMENTS,
+            k_per_document=TOPIC_PASSAGES_PER_DOCUMENT, max_chars=SECTION_PASSAGE_CHARS,
+        ),
+    )
+
+
 # ── Flashcards (services/flashcards/context.py) ───────────────────────────────
 #
 # Up to 50 of the course's documents, newest first, summary and concept notes

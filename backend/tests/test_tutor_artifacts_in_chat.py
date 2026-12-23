@@ -26,7 +26,7 @@ from pydantic_ai.models.function import FunctionModel
 from agents.artifact_request import MESSAGE_HEADER, ArtifactAsk, artifact_request_agent, student_message
 from models.study_guide import GuideOptions, MaterialOption, ScopeOption
 from models.tutor_artifact import BODIES, CHAT_KINDS, KINDS, REF_KINDS, FlashcardsRef, GuideRef, PracticeRef
-from services import encryption, integrity_guard
+from services import encryption, grounding, integrity_guard
 from services.llm_budget import LLMBudgetExceeded
 from services.prompt_safety import UNTRUSTED_BEGIN_PREFIX
 from services.study_guides import GuideInvalid, GuideRateLimited
@@ -418,23 +418,51 @@ _OPTIONS = GuideOptions(
 )
 
 
+def _said(*passages, failed=False, **notes) -> grounding.Grounding:
+    """d1 is on arrays and d2 on recursion, by their notes; `passages` are (doc, text, similarity)."""
+    docs = notes or {"d1": "Arrays", "d2": "Recursion"}
+    return grounding.Grounding(
+        sources=tuple(grounding.SourceDoc(id=d, file_name=f"{d}.pdf", label="", body=n, notes=((n, ""),))
+                      for d, n in docs.items()),
+        passages=tuple(grounding.Passage(id=f"c{i}", text=text, doc_id=doc, similarity=sim)
+                       for i, (doc, text, sim) in enumerate(passages)),
+        diagnostics=grounding.Diagnostics(passages_failed=failed, passages_skipped=not passages and not failed),
+    )
+
+
+_SAID = _said()
+
+
 @pytest.fixture
 def study(monkeypatch):
     """Study's own maker, stood in: what it was asked to create, or what it raises."""
-    seen: dict = {"made": [], "raise": None}
+    seen: dict = {"made": [], "raise": None, "topics": [], "specs": [], "said": _SAID}
 
     async def options(user_id, course_id, semester):
         assert (user_id, course_id, semester) == (ME, COURSE, None)
         return _OPTIONS
 
-    async def create(user_id, request):
+    async def create(user_id, request, *, topic=""):
         if seen["raise"]:
             raise seen["raise"]
         seen["made"].append(request)
+        seen["topics"].append(topic)
         return "guide-1"
+
+    async def gathered(user_id, course_id, spec):
+        """What each document says on the topic, as the grounding base reads it."""
+        seen["specs"].append(spec)
+        return seen["said"]
+
+    class Courses:
+        async def aselect(self, columns, filters=None, limit=None):
+            assert filters == {"id": f"eq.{COURSE}"}
+            return [{"course_name": "Introduction to Algorithms", "course_code": "CAS CS 330"}]
 
     monkeypatch.setattr(guides, "aget_options", options)
     monkeypatch.setattr(guides, "acreate_guide", create)
+    monkeypatch.setattr(guides.grounding, "agather", gathered)
+    monkeypatch.setattr(guides, "table", lambda name: Courses())
     return seen
 
 
@@ -448,7 +476,11 @@ def test_a_study_guide_is_made_by_studys_own_maker_and_stored_as_a_reference(wor
     bind = encryption.bind("tutor_artifacts", "content", {"id": stored["id"]})
     assert encryption.decrypt_json_column(stored["content"], bind=bind) == {"guide_id": "guide-1"}
     assert world.charged == ["tutor-artifact"]  # Study's create limit is its maker's own
-    assert "study guide" in out.note
+    assert "study guide" in out.note and "whole course" not in out.note
+    assert study["topics"] == [""] and study["specs"] == []
+    # asked in a chat on a concept, it is still the course's guide: the student named no topic
+    out = chat.respond(ME, COURSE, SESSION, "make me a study guide", Ask("guide", ""), concept_id="n-stack")
+    assert out.payload["title"] == "Study guide" and study["topics"] == ["", ""]
 
 
 def test_a_study_guide_for_an_exam_is_for_that_exam(world, study):
@@ -456,7 +488,93 @@ def test_a_study_guide_for_an_exam_is_for_that_exam(world, study):
     [request] = study["made"]
     assert (request.scope_kind, request.scope_id, request.material_ids) == ("exam", "ex-2", ["d2"])
     assert out.payload["title"] == "Study guide: Midterm 2"
-    assert guides.pick_scope(_OPTIONS, "recursion").kind == "course"  # no exam of that name: the course
+    assert study["topics"] == [""] and study["specs"] == []
+
+
+def test_a_title_is_an_exam_only_when_the_topic_means_one():
+    homework = ScopeOption(kind="assignment", id="hw-3", title="Homework 3: Recursion", due_date=None,
+                           suggested_material_ids=[])
+    options = GuideOptions(scopes=[*_OPTIONS.scopes, homework], materials=[])
+    picked = {t: getattr(guides.pick_scope(options, t), "id", None)
+              for t in ("Midterm 2", "homework 3", "Homework 3: Recursion", "recursion", "")}
+    assert picked == {"Midterm 2": "ex-2", "homework 3": "hw-3", "Homework 3: Recursion": "hw-3",
+                      "recursion": None, "": None}
+
+
+def test_a_study_guide_on_a_topic_is_scoped_to_it(world, study):
+    """#1032: it used to be the whole course's guide, the topic thrown away."""
+    world.rows["study_guides"] = [{"id": "guide-1", "user_id": ME}]
+    out = chat.respond(ME, COURSE, SESSION, "a study guide on recursion", Ask("guide", "Recursion"))
+    [request] = study["made"]
+    assert (request.scope_kind, request.scope_id, request.material_ids) == ("course", None, ["d2"])
+    assert study["topics"] == ["Recursion"]
+    assert (out.payload["title"], out.payload["topic"]) == ("Study guide: Recursion", "Recursion")
+    [listed] = store.list_artifacts(ME, COURSE)
+    assert listed["topic"] == "Recursion"
+
+
+def test_a_documents_own_passages_can_put_it_on_the_topic(world, study):
+    study["said"] = _said(("d1", "Amortized cost of a doubling array.", 0.58), ("d2", "Stack frames.", 0.57))
+    chat.respond(ME, COURSE, SESSION, "study guide on amortized cost", Ask("guide", "Amortized Cost"))
+    assert study["made"][0].material_ids == ["d1"]
+    [spec] = study["specs"]
+    assert spec.passages.document_ids == ("d1", "d2") and spec.passages.include_shared is False
+
+
+def test_a_topic_none_of_the_files_covers_makes_no_guide_and_says_why(world, study):
+    study["said"] = _said(("d1", "Arrays hold items in order.", 0.61), ("d2", "Recursion calls itself.", 0.6))
+    out = chat.respond(ME, COURSE, SESSION, "study guide on the French Revolution", Ask("guide", "French Revolution"))
+    assert out.payload["status"] == "failed" and out.payload["reason"] == "off_topic"
+    assert "none of them covers that topic" in out.note and "French" not in out.note
+    assert study["made"] == [] and world.rows["tutor_artifacts"] == []
+
+
+def test_a_read_that_failed_is_not_an_answer_that_nothing_covers_it(world, study):
+    study["said"] = _said(failed=True)
+    out = chat.respond(ME, COURSE, SESSION, "study guide on graphs", Ask("guide", "Graphs"))
+    assert out.payload["reason"] == "error" and study["made"] == []
+
+
+def test_a_topic_guide_with_no_file_to_read_says_that_instead(world, study, monkeypatch):
+    study["said"] = grounding.Grounding()
+    out = chat.respond(ME, COURSE, SESSION, "study guide on recursion", Ask("guide", "Recursion"))
+    assert out.payload["reason"] == "no_materials"
+
+    async def empty(*_):
+        return GuideOptions(scopes=[_OPTIONS.scopes[0]], materials=[])
+
+    monkeypatch.setattr(guides, "aget_options", empty)
+    out = chat.respond(ME, COURSE, SESSION, "study guide on recursion", Ask("guide", "Recursion"))
+    assert out.payload["reason"] == "no_materials" and study["made"] == []
+
+
+@pytest.mark.parametrize("topic", ["Final Exam", "Everything", "Algorithms", "CS 330", "cs330"])
+def test_the_class_or_an_exam_it_does_not_list_is_the_whole_course_and_says_so(world, study, topic):
+    out = chat.respond(ME, COURSE, SESSION, f"a study guide for {topic}", Ask("guide", topic))
+    [request] = study["made"]
+    assert (request.scope_kind, request.material_ids, study["topics"]) == ("course", ["d1", "d2"], [""])
+    assert out.payload["title"] == "Study guide" and "It covers the whole course" in out.note
+
+
+def test_the_reply_is_told_when_a_lesson_is_not_from_the_course(world, monkeypatch):
+    """The student hears which of the two they got, and a topic the course
+    does not cover is not shown as made on the concept it was matched to."""
+    asked = []
+
+    def make(also):
+        def _make(req):
+            asked.append(req.asked)
+            return {**_row("sheet", topic=req.asked if also else req.topic), "also": also}
+        return _make
+
+    ask = Ask("sheet", "Recursion", asked="Quantum Recursion")
+    _with_maker(monkeypatch, "sheet", make("general"))
+    out = chat.respond(ME, COURSE, SESSION, "cheat sheet on quantum recursion", ask)
+    assert "from general knowledge of the subject, not from their course's files" in out.note
+    assert out.payload["concept"] is None and "also" not in out.payload["row"] and asked == ["Quantum Recursion"]
+    _with_maker(monkeypatch, "sheet", make(None))
+    out = chat.respond(ME, COURSE, SESSION, "cheat sheet on recursion", ask)
+    assert "general knowledge" not in out.note and out.payload["concept"]["name"] == "Recursion"
 
 
 @pytest.mark.parametrize(("raised", "reason"), [

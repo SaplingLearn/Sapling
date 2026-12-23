@@ -91,7 +91,7 @@ export interface ChatArtifactRow {
 /** Why an asked-for artifact was not made (the reply says so in words too). */
 export type ChatArtifactFailure =
   | 'limited' | 'full' | 'refused' | 'withheld' | 'unavailable' | 'no_materials'
-  | 'no_concept' | 'not_enrolled' | 'budget' | 'error';
+  | 'off_topic' | 'no_concept' | 'not_enrolled' | 'budget' | 'error';
 export type LoopTurnArtifact =
   | { status: 'made'; kind: ChatArtifactKind; label: string; id: string; title: string; topic: string;
       /** The course concept it was made on, when one matched. */

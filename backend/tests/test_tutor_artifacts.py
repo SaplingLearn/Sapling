@@ -158,10 +158,11 @@ def db(monkeypatch):
     fake.rows["courses"] = [{"id": "course-cs", "course_code": "CAS CS 111"}]
     monkeypatch.setattr(grounding_passages, "table", fake.table)
     fake.retrievals = []
+    fake.chunks = [{"id": "c1", "chunk_text": "Recursion needs a base case.", "similarity": 0.74}]
 
     def retrieve(query, course_id=None, k=5, *args, **kwargs):
         fake.retrievals.append({"query": query, "course_id": course_id, "k": k, **kwargs})
-        return rag_service.Retrieval(chunks=[{"id": "c1", "chunk_text": "Recursion needs a base case."}])
+        return rag_service.Retrieval(chunks=fake.chunks)
 
     monkeypatch.setattr(rag_service, "retrieve_chunks_detailed", retrieve)
     monkeypatch.setattr(generation, "record_agent_usage", lambda result, **_: result)
@@ -254,6 +255,49 @@ def test_a_failed_retrieval_writes_without_passages(db, guard, writer, monkeypat
     writer.answers.append(E2E_TUTOR_ARTIFACTS["example"])
     assert _make().status_code == 200
     assert "COURSE PASSAGES" not in writer.prompts[0]
+
+
+# ── written from the course, or not (#1032) ─────────────────────────────────
+
+
+#: The best chunks a CS course has for a topic it never mentions: over
+#: retrieval's 0.55 floor, about something else.
+_NEARBY = [{"id": "c1", "chunk_text": "Recursion needs a base case.", "similarity": 0.61},
+           {"id": "c2", "chunk_text": "A quantum of memory is a page.", "similarity": 0.58}]
+
+
+def test_a_topic_the_course_covers_is_written_from_its_passages(db, guard, writer):
+    db.chunks = [{"id": "c1", "chunk_text": "A recursive call needs a base case.", "similarity": 0.6}]
+    writer.answers.append(E2E_TUTOR_ARTIFACTS["sheet"])
+    r = _make(kind="sheet", topic="Recursion")
+    assert "COURSE PASSAGES:\nA recursive call needs a base case." in writer.prompts[0]
+    made = r.json()["artifact"]
+    assert made["content"]["source"] == "course" and made["also"] is None
+
+
+@pytest.mark.parametrize("chunks", [_NEARBY, []])
+def test_an_off_syllabus_topic_is_written_without_the_course_and_says_so(db, guard, writer, chunks):
+    db.chunks = chunks
+    writer.answers.append({**E2E_TUTOR_ARTIFACTS["sheet"], "source": "course"})  # never the writer's word
+    r = _make(kind="sheet", topic="Quantum Computing")
+    assert r.status_code == 200, r.text
+    assert "COURSE PASSAGES" not in writer.prompts[0] and "base case" not in writer.prompts[0]
+    made = r.json()["artifact"]
+    assert made["content"]["source"] == "general" and made["also"] == "general"
+    [listed] = store.list_artifacts(ME, "course-cs")  # and the pane still knows after a reload
+    assert listed["content"]["source"] == "general"
+
+
+def test_the_course_is_searched_for_what_was_asked_not_the_concept_it_was_matched_to(db, guard, writer):
+    """"Quantum Computing" is matched to the course's "Computing", whose
+    passages would then look on topic."""
+    db.chunks = [{"id": "c1", "chunk_text": "Computing is running a program.", "similarity": 0.63}]
+    writer.answers += [E2E_TUTOR_ARTIFACTS["sheet"], E2E_TUTOR_ARTIFACTS["sheet"]]
+    off = _make(kind="sheet", topic="Computing", asked="Quantum Computing").json()["artifact"]
+    assert db.retrievals[-1]["query"] == "Quantum Computing" and "COURSE PASSAGES" not in writer.prompts[0]
+    assert off["topic"] == "Quantum Computing" and "asked for: Quantum Computing" in writer.prompts[0]
+    on = _make(kind="sheet", topic="Computing", asked="computing").json()["artifact"]
+    assert on["topic"] == "Computing" and "COURSE PASSAGES" in writer.prompts[1]
 
 
 def test_an_answer_that_does_not_fit_goes_back_once_with_the_problem(db, guard, writer):

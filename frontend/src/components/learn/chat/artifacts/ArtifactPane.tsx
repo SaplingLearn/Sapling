@@ -19,6 +19,7 @@ import { Icon } from "@/components/Icon";
 import { isSessionArtifact, KIND, sortArtifacts, storedIdOf, type Artifact, type ArtifactKind } from "./model";
 import { ArtifactView, type ArtifactLinks } from "./ArtifactView";
 import { ArtifactTile } from "./ArtifactTile";
+import { LESSON_COPY } from "./lessonCopy";
 import { PANEL_W as PANE_W } from "../../tutor/panelWidth";
 import { SECTION_LABEL } from "../../tutor/sectionLabel";
 import { PaneSwap } from "./PaneSwap";
@@ -159,12 +160,13 @@ function PaneHead({ pad, label, title, line, copy, copyKey, viewing, canDock, wi
 }
 
 /** The pane's title, and the kind's line where the title doesn't carry it (a
- *  course file). Today's plan has none in the head: its view opens on its own
+ *  course file), or that a lesson is not from the course's material. Today's plan has none in the head: its view opens on its own
  *  "Today's plan" (board 2 has one title), so `name` (the scroll region's) is
  *  the only place the pane says it. */
 function headOf(open: Artifact | null): { title: string; name: string; line: string | null } {
   if (!open) return { title: PANE_COPY.heading, name: PANE_COPY.heading, line: null };
-  return { title: open.kind === "plan" ? "" : open.title, name: open.title, line: open.kind === "material" ? KIND.material.line : null };
+  const line = open.kind === "material" ? KIND.material.line : "general" in open && open.general ? LESSON_COPY.general : null;
+  return { title: open.kind === "plan" ? "" : open.title, name: open.title, line };
 }
 
 /** The gallery's grid: as many columns of at least a tile's width as fit

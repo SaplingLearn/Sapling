@@ -125,7 +125,7 @@ def _own(user_id: str, guide_id: str) -> dict[str, str]:
 
 #: `GuideContent` fields kept out of every dump (they are never sent) that
 #: are stored all the same.
-_STORED_ONLY = ("last_section_number", "materials_read_at", "plan")
+_STORED_ONLY = ("last_section_number", "materials_read_at", "plan", "topic")
 
 
 def _encrypt_content(content: GuideContent, guide_id: str, column: str = "content") -> str:
