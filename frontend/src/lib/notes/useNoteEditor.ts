@@ -42,8 +42,6 @@ export interface NoteEditor {
   /** Insert markup at the caret, replacing an empty paragraph if that is where we are. */
   insertHTML: (html: string) => void;
   insertCode: () => void;
-  applyLink: (url: string) => void;
-  removeLink: () => void;
   /** Put the caret back where it was before the toolbar took focus. */
   restore: () => void;
   /** The selected text, or "". */
@@ -79,18 +77,6 @@ function blockFor(ed: HTMLElement, node: Node | null): HTMLElement | null {
  */
 function isEmptyBlock(block: HTMLElement | null): boolean {
   return !!block && !block.textContent?.trim();
-}
-
-/** A link as typed, given https when it names no scheme; "" if it is no address. */
-export function withScheme(href: string): string {
-  if (/^(https?:|mailto:)/.test(href)) return href;
-  try {
-    const u = new URL(`//${href}`, window.location.href);
-    u.protocol = "https:";
-    return u.href;
-  } catch {
-    return "";
-  }
 }
 
 export function useNoteEditor(input: NoteEditorInput): NoteEditor {
@@ -217,32 +203,8 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
     changeRef.current();
   }, [readOnly, restore, selectedText, changeRef]);
 
-  /**
-   * Link the captured selection to `url`. The UI that collects the URL is
-   * LinkPopover, not `window.prompt`: the native dialog is modal, unstyled,
-   * and — because it blocks the page — it drops the selection the link is
-   * meant to wrap. The popover leaves the range alone, so `exec` can restore
-   * it here exactly as every other command does.
-   *
-   * A bare `example.com` is assumed https; anything already carrying a
-   * scheme we accept is left as the author typed it.
-   */
-  const applyLink = React.useCallback((url: string) => {
-    if (readOnly) return;
-    const href = url.trim();
-    if (!href) return;
-    const target = withScheme(href);
-    if (target) exec("createLink", target);
-  }, [readOnly, exec]);
-
-  /** Unlink the captured selection. */
-  const removeLink = React.useCallback(() => {
-    if (readOnly) return;
-    exec("unlink");
-  }, [readOnly, exec]);
-
   return {
-    formats, canApplyStyle, exec, formatBlock, insertHTML, insertCode, applyLink, removeLink,
+    formats, canApplyStyle, exec, formatBlock, insertHTML, insertCode,
     restore, selectedText, sync, lastRange,
   };
 }

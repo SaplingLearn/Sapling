@@ -1,143 +1,154 @@
 "use client";
 /**
- * The link widget: a small panel that collects a URL for the captured
- * selection.
- *
- * It replaces `window.prompt`, which was wrong three ways — it is the
- * browser's chrome rather than Sapling's, it blocks the page, and dismissing
- * it collapses the very selection the link is supposed to wrap.
- *
- * `onMouseDown` is swallowed on the panel for the same reason the selection
- * bubble swallows it: pressing anything in here must not move focus out of
- * the editor and lose the range. The input is the one exception — it *has* to
- * take focus — which is why the editor's range is captured before this opens
- * and restored by `exec` when Apply runs.
+ * The two things a link in the notes shows: the panel that makes or edits
+ * one, and the card that hovering one brings up. `useNoteLinks` decides when
+ * and where; both sit in the box around the editor, so they scroll with it.
  */
 import React from "react";
 
-export interface LinkPopoverProps {
-  /**
-   * Where to sit and what to show, or null when the widget is closed. It
-   * takes its own open guard — the way MathPalette does — so the page can
-   * render it unconditionally.
-   */
-  anchor: LinkAnchor | null;
-  onApply: (url: string) => void;
-  onRemove: () => void;
-  onCancel: () => void;
-}
+import { shownAddress } from "@/lib/notes/links";
+import type { LinkCardState, LinkPanelState, NoteLinks } from "./useNoteLinks";
 
-export interface LinkAnchor { x: number; y: number; href: string; editing: boolean }
+const FIELD = "w-full h-9 py-0 px-2.5 rounded-sm border border-border-strong bg-bg text-ink-800 [font-family:inherit] text-base outline-none focus:border-c-sky aria-invalid:border-err";
+const LABEL = "block mb-1 text-sm font-semibold text-text-muted";
+const QUIET = "sapHoverWarmerInk h-8 flex items-center gap-1.5 py-0 px-2 border-0 rounded-sm [background:transparent] text-text-dim [font-family:inherit] text-md font-semibold cursor-pointer";
 
-/**
- * Where the popover sits for the live selection, and whether that selection
- * is already inside a link. Returns null when there is nothing to anchor to.
- *
- * It lives here rather than in `Notes` because it is the widget's own
- * geometry, and because keeping it out of that component keeps it under the
- * complexity ratchet.
- */
-export function linkAnchorAt(section: HTMLElement | null): LinkAnchor | null {
-  const sel = window.getSelection();
-  if (!section || !sel || sel.rangeCount === 0) return null;
-  const r = sel.getRangeAt(0).getBoundingClientRect();
-  const box = section.getBoundingClientRect();
-  const node = sel.anchorNode;
-  const el = node instanceof Element ? node : node?.parentElement ?? null;
-  const anchorEl = el?.closest("a");
-  return {
-    // Clamped the way the selection bubble is, so the panel never hangs off
-    // either edge of the column.
-    x: Math.min(Math.max(r.left + r.width / 2 - box.left, 230), box.width - 230),
-    y: Math.max(r.top - box.top - 52, 70),
-    href: anchorEl?.getAttribute("href") ?? "",
-    editing: !!anchorEl,
-  };
-}
-
-export function LinkPopover({ anchor, onApply, onRemove, onCancel }: LinkPopoverProps) {
-  if (!anchor) return null;
+function Icon({ d }: { d: string }) {
   return (
-    <LinkPanel
-      key={`${anchor.x},${anchor.y},${anchor.href}`}
-      anchor={anchor} onApply={onApply} onRemove={onRemove} onCancel={onCancel}
-    />
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+const GLOBE = "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2M2 8h12M8 2c2 1.8 2.6 3.8 2.6 6S10 12.2 8 14M8 2C6 3.8 5.4 5.8 5.4 8S6 12.2 8 14";
+const COPY = "M6 5.5h6.5V13H6zM3.5 10.5V3H10";
+const TRASH = "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5";
+
+export function LinkPopover({ links, onCopied, readOnly }: {
+  links: NoteLinks;
+  onCopied: (ok: boolean) => void;
+  readOnly: boolean;
+}) {
+  if (links.panel) return <LinkPanel key={links.panel.id} panel={links.panel} links={links} />;
+  if (links.card) return <LinkCard card={links.card} links={links} onCopied={onCopied} readOnly={readOnly} />;
+  return null;
+}
+
+function LinkPanel({ panel, links }: { panel: LinkPanelState; links: NoteLinks }) {
+  const { close, apply, remove } = links;
+  const [url, setUrl] = React.useState(panel.href);
+  const [text, setText] = React.useState(panel.text);
+  const [invalid, setInvalid] = React.useState(false);
+  const boxRef = React.useRef<HTMLFormElement>(null);
+  const urlRef = React.useRef<HTMLInputElement>(null);
+  const errorId = React.useId();
+
+  React.useEffect(() => {
+    urlRef.current?.focus({ preventScroll: true });
+    urlRef.current?.select();
+    // Opened on the last visible line, it would start below the fold.
+    boxRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+
+  React.useEffect(() => {
+    const away = (e: MouseEvent) => {
+      if (!boxRef.current?.contains(e.target as Node)) close();
+    };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [close]);
+
+  return (
+    <form
+      ref={boxRef}
+      role="dialog"
+      aria-label={panel.editing ? "Edit link" : "Add link"}
+      data-testid="notes-link-popover"
+      noValidate
+      onSubmit={e => {
+        e.preventDefault();
+        if (!apply(url, text)) { setInvalid(true); urlRef.current?.focus(); }
+      }}
+      onKeyDown={e => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); }
+      }}
+      className="absolute z-9 mt-1.5 mb-3 w-80 p-3 flex flex-col gap-3 rounded-md bg-bg-panel border border-border shadow-lg"
+      style={{ left: panel.x, top: panel.y }}
+    >
+      <label>
+        <span className={LABEL}>Link</span>
+        <input
+          ref={urlRef}
+          value={url}
+          onChange={e => { setUrl(e.target.value); setInvalid(false); }}
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="Paste a link"
+          aria-invalid={invalid || undefined}
+          aria-describedby={errorId}
+          data-testid="notes-link-url"
+          className={FIELD}
+        />
+        <span id={errorId} role="status" className="block text-sm text-err">
+          {invalid && "Enter a web or email address, like example.com"}
+        </span>
+      </label>
+      {panel.asksText && (
+        <label>
+          <span className={LABEL}>Text</span>
+          <input
+            value={text}
+            onChange={e => setText(e.target.value)}
+            autoComplete="off"
+            placeholder="Same as the link"
+            data-testid="notes-link-text"
+            className={FIELD}
+          />
+        </label>
+      )}
+      <div className="flex items-center justify-between">
+        {panel.editing ? (
+          <button type="button" onClick={remove} data-testid="notes-link-remove" className={QUIET}>
+            <Icon d={TRASH} />
+            Remove link
+          </button>
+        ) : <span />}
+        <button
+          type="submit"
+          disabled={!url.trim()}
+          data-testid="notes-link-apply"
+          className="sapHoverForest h-8 py-0 px-3 border-0 rounded-sm bg-brand-forest text-sidenav-fg [font-family:inherit] text-md font-bold cursor-pointer disabled:bg-bg-subtle disabled:text-ink-400 disabled:cursor-default"
+        >{panel.editing ? "Save" : "Add link"}</button>
+      </div>
+    </form>
   );
 }
 
-/** Keyed on the anchor so each opening starts with a fresh input value. */
-function LinkPanel({ anchor, onApply, onRemove, onCancel }: LinkPopoverProps & { anchor: LinkAnchor }) {
-  const { x, y, href: initial, editing } = anchor;
-  const [url, setUrl] = React.useState(initial);
-  const inputRef = React.useRef<HTMLInputElement>(null);
-
-  // Open with the caret in the box and any existing href selected, so typing
-  // replaces it the way an address bar does.
-  React.useEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    el.focus();
-    el.select();
-  }, []);
-
-  const submit = () => {
-    const next = url.trim();
-    if (next) onApply(next);
+function LinkCard({ card, links, onCopied, readOnly }: {
+  card: LinkCardState; links: NoteLinks; onCopied: (ok: boolean) => void; readOnly: boolean;
+}) {
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(card.href); onCopied(true); } catch { onCopied(false); }
+    links.dropCard();
   };
-
   return (
     <div
-      onMouseDown={e => {
-        // Let the input keep its own mouse handling; swallow everywhere else.
-        if (e.target !== inputRef.current) e.preventDefault();
-      }}
-      role="dialog"
-      aria-label={editing ? "Edit link" : "Add link"}
-      data-testid="notes-link-popover"
-      className="absolute [transform:translateX(-50%)] z-9 flex items-center gap-1.5 p-1.5 rounded-md bg-bg-panel border border-border-strong [box-shadow:var(--shadow-lg)]"
-      style={{ left: x, top: y }}
+      onMouseDown={e => e.preventDefault()}
+      onMouseEnter={links.holdCard}
+      onMouseLeave={links.hideSoon}
+      data-testid="notes-link-card"
+      className="absolute z-9 mt-1 max-w-80 h-10 pl-3 pr-1 flex items-center gap-1 rounded-md bg-bg-panel border border-border shadow-md text-text-muted"
+      style={{ left: card.x, top: card.y }}
     >
-      <input
-        ref={inputRef}
-        value={url}
-        onChange={e => setUrl(e.target.value)}
-        onKeyDown={e => {
-          if (e.key === "Enter") { e.preventDefault(); submit(); }
-          if (e.key === "Escape") { e.preventDefault(); onCancel(); }
-        }}
-        type="url"
-        inputMode="url"
-        spellCheck={false}
-        placeholder="Paste or type a link"
-        aria-label="Link URL"
-        data-testid="notes-link-url"
-        className="w-62 h-8.5 py-0 px-2.5 rounded-md border border-border-strong bg-bg text-ink-800 [font-family:inherit] text-base outline-none focus:border-brand-forest"
-      />
-      <button
-        onClick={submit}
-        disabled={!url.trim()}
-        data-testid="notes-link-apply"
-        className="sapHoverForest h-8.5 py-0 px-3 border-0 rounded-md bg-brand-forest text-sidenav-fg [font-family:inherit] text-base font-bold cursor-pointer disabled:bg-bg-subtle disabled:text-ink-400 disabled:cursor-default"
-      >{editing ? "Update" : "Add"}</button>
-      {editing && (
-        <button
-          onClick={onRemove}
-          title="Remove link"
-          data-testid="notes-link-remove"
-          className="sapHoverWarmerInk h-8.5 py-0 px-2.5 border-0 rounded-md [background:transparent] text-text-muted [font-family:inherit] text-base font-semibold cursor-pointer"
-        >Remove</button>
-      )}
-      <button
-        onClick={onCancel}
-        aria-label="Cancel"
-        title="Cancel"
-        data-testid="notes-link-cancel"
-        className="sapHoverWarmerInk w-8.5 h-8.5 grid place-items-center border-0 rounded-md [background:transparent] text-text-muted cursor-pointer"
-      >
-        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
-          <path d="M3 3l8 8M11 3l-8 8" />
-        </svg>
+      <Icon d={GLOBE} />
+      <span title={card.href} className="min-w-0 mx-1 truncate text-md text-text-dim">{shownAddress(card.href)}</span>
+      <button type="button" onClick={() => void copy()} aria-label="Copy link" title="Copy link" data-testid="notes-link-copy" className={QUIET}>
+        <Icon d={COPY} />
       </button>
+      {!readOnly && (
+        <button type="button" onClick={links.editHovered} data-testid="notes-link-edit" className={QUIET}>Edit</button>
+      )}
     </div>
   );
 }

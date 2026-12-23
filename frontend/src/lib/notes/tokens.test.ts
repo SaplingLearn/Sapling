@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { exportHTML } from "./export";
 import { PALETTE, nextColor } from "./graphs";
 import { highlightColor, tokenValues } from "./tokens";
-import { withScheme } from "./useNoteEditor";
 
 const root = document.documentElement;
 afterEach(() => root.removeAttribute("style"));
@@ -38,18 +37,5 @@ describe("a new expression's colour", () => {
 
   it("does not repeat the look of a row saved with the old values", () => {
     expect(nextColor(["#445D22", "#2E5F96"])).toBe(PALETTE[2]);
-  });
-});
-
-describe("a typed link", () => {
-  it("is https when it names no scheme", () => {
-    expect(withScheme("example.com/a?b=1")).toBe("https://example.com/a?b=1");
-    expect(withScheme("http://example.com")).toBe("http://example.com");
-    expect(withScheme("mailto:a@example.com")).toBe("mailto:a@example.com");
-  });
-
-  it("is refused when it is no address", () => {
-    expect(withScheme("javascript:alert(1)")).toBe("");
-    expect(withScheme("two words")).toBe("");
   });
 });

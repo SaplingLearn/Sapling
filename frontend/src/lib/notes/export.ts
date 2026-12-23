@@ -43,6 +43,7 @@ export function exportHTML(editor: HTMLElement, title: string, meta: string): st
     + "table{border-collapse:collapse;width:100%}"
     + "td,th{border:1px solid var(--ink-200);padding:6px 10px;text-align:left}"
     + "pre{background:var(--code-bg);color:var(--code-fg);padding:14px;border-radius:8px;overflow:auto}"
+    + "a{color:var(--c-sky)}"
     + ".math{text-align:center;margin:12px 0}.blk{margin:16px 0}svg{max-width:100%;height:auto}"
     + ".fc-back,.qa-a{border-top:1px dashed var(--ink-200);padding-top:8px}"
     + ".fc-face,.qa-a{display:block!important;transform:none!important}</style></head>"

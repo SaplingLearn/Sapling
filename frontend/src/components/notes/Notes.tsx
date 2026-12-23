@@ -38,9 +38,10 @@ import { NotesLoadError, NotesTitle } from "./NotesDocHead";
 import { NotesHeader, type HeaderMenu } from "./NotesHeader";
 import { NotesSkeleton } from "./NotesSkeleton";
 import { NotesToast, useNotesToast } from "./NotesToast";
-import { LinkAnchor, LinkPopover, linkAnchorAt } from "./LinkPopover";
+import { LinkPopover } from "./LinkPopover";
 import { SelectionBubble } from "./SelectionBubble";
 import { NotesToolbar, type ToolbarMenu } from "./NotesToolbar";
+import { useNoteLinks } from "./useNoteLinks";
 import { useNotesMenus } from "./useNotesMenus";
 import { useNotesSelection } from "./useNotesSelection";
 import { cn } from "@/lib/cn";
@@ -105,6 +106,7 @@ export function Notes({ documentId }: { documentId: string }) {
   const titleRef = React.useRef<HTMLDivElement>(null);
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const sectionRef = React.useRef<HTMLElement>(null);
+  const linkBoxRef = React.useRef<HTMLDivElement>(null);
   const leftRef = React.useRef<HTMLDivElement>(null);
   const barRef = React.useRef<HTMLDivElement>(null);
   const rightRef = React.useRef<HTMLDivElement>(null);
@@ -258,14 +260,6 @@ export function Notes({ documentId }: { documentId: string }) {
     toast.flash(anchor ? "Added below your cursor" : "Added to the end of your notes");
   }, [editor.lastRange, notes, toast]);
 
-  // ── the link widget ─────────────────────────────────────────────────────
-  // Opened from the toolbar's Link button (and Ctrl+K). The range is already
-  // captured by the editor hook, so this only has to decide where the panel
-  // sits and whether it is editing a link that is already there.
-  const [link, setLink] = React.useState<LinkAnchor | null>(null);
-
-  const openLink = () => setLink(linkAnchorAt(sectionRef.current));
-
   // ── the selection bubble ────────────────────────────────────────────────
   const selection = useNotesSelection({
     editorRef,
@@ -288,6 +282,11 @@ export function Notes({ documentId }: { documentId: string }) {
       sel?.collapseToEnd();
       notes.touch();
     },
+  });
+
+  // ── links ───────────────────────────────────────────────────────────────
+  const links = useNoteLinks({
+    editorRef, boxRef: linkBoxRef, editor, readOnly: notes.final, onOpen: selection.hide,
   });
 
   // The header row used to measure itself here — the header's width against
@@ -443,7 +442,7 @@ export function Notes({ documentId }: { documentId: string }) {
                   exec={editor.exec}
                   insertHTML={editor.insertHTML}
                   insertCode={editor.insertCode}
-                  insertLink={openLink}
+                  insertLink={() => links.open()}
                   insertEquation={() => {
                     editor.restore();
                     const el = insertInlineMath(editorRef.current);
@@ -493,6 +492,7 @@ export function Notes({ documentId }: { documentId: string }) {
                       editedAt={notes.editedAt}
                     />
 
+                    <div ref={linkBoxRef} className="relative">
                     <div
                       ref={editorRef}
                       data-notes=""
@@ -516,8 +516,13 @@ export function Notes({ documentId }: { documentId: string }) {
                           math.open(eq, posAt(eq, e.clientX, e.clientY));
                           return;
                         }
+                        if (links.onClick(e)) return;
                         blocks.onClick(e);
                       }}
+                      onPaste={links.onPaste}
+                      onMouseDown={links.onMouseDown}
+                      onMouseOver={links.onMouseOver}
+                      onMouseOut={links.onMouseOut}
                       onMouseUp={selection.show}
                       onKeyUp={selection.show}
                       onKeyDown={e => {
@@ -545,12 +550,18 @@ export function Notes({ documentId }: { documentId: string }) {
                         // all along without anything bound to it.
                         if (e.key === "k" && (e.ctrlKey || e.metaKey)) {
                           e.preventDefault();
-                          openLink();
+                          links.open();
                         }
                       }}
                       aria-label="Notes editor"
                       className="min-h-150"
                     />
+                    <LinkPopover
+                      links={links}
+                      readOnly={notes.final}
+                      onCopied={ok => toast.flash(ok ? "Link copied" : "Couldn't copy the link")}
+                    />
+                    </div>
                   </>
                 )}
               </div>
@@ -567,12 +578,6 @@ export function Notes({ documentId }: { documentId: string }) {
               preview={math.preview}
             />
 
-            <LinkPopover
-                anchor={link}
-                onApply={url => { editor.applyLink(url); setLink(null); notes.touch(); }}
-                onRemove={() => { editor.removeLink(); setLink(null); notes.touch(); }}
-                onCancel={() => setLink(null)}
-            />
             {selection.bubble && (
               <SelectionBubble
                 x={selection.bubble.x}
