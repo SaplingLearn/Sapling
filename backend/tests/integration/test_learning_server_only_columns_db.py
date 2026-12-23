@@ -59,6 +59,7 @@ LOCKED_UPDATES = [
     "UPDATE sessions SET loop_brief = 'forged' WHERE id = 'soc-sess-a'",
     "UPDATE sessions SET plan_id = NULL WHERE id = 'soc-sess-a'",
     f"UPDATE messages SET activity_json = 'forged' WHERE id = '{MSG}'",
+    f"UPDATE messages SET image_ids = ARRAY['a-classmates'] WHERE id = '{MSG}'",
     "UPDATE documents SET check_items_status = 'done', check_items_at = now() WHERE id = 'soc-doc-a'",
 ]
 
@@ -68,6 +69,8 @@ LOCKED_INSERTS = [
     f"INSERT INTO sessions (id, user_id, mode, topic, close_json) VALUES ('soc-sess-new', '{A}', 'socratic', 't', 'x')",
     "INSERT INTO messages (session_id, role, content, activity_json) "
     "VALUES ('soc-sess-a', 'assistant', 'x', 'forged')",
+    "INSERT INTO messages (session_id, role, content, image_ids) "
+    "VALUES ('soc-sess-a', 'user', 'x', ARRAY['a-classmates'])",
     f"INSERT INTO documents (id, user_id, offering_id, file_name, category, check_items_status) "
     f"VALUES ('soc-doc-new', '{A}', 'soc-off', 'b.pdf', 'other', 'done')",
 ]

@@ -51,7 +51,7 @@ describe("MessageBox", () => {
     fireEvent.keyDown(field, { key: "Enter", isComposing: true });
     expect(onSend).not.toHaveBeenCalled();
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(onSend).toHaveBeenCalledWith("recursion", []);
+    expect(onSend).toHaveBeenCalledWith("recursion", [], []);
   });
 
   it("grows with what is typed, up to eight lines, then scrolls inside", () => {

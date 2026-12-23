@@ -4,4 +4,4 @@
 // backend/config.py holds the same two values (a backend test reads
 // this file, so the two cannot drift). Change one only with the text it dates.
 export const TERMS_VERSION = "2026-12-12";
-export const PRIVACY_VERSION = "2026-11-16";
+export const PRIVACY_VERSION = "2026-12-22";

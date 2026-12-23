@@ -50,8 +50,7 @@ from models import ChatBody
 from services.tutor import save_message_sync as save_message
 from services.tutor import _turn_message_id
 from services.tutor_sessions import get_pending
-from services.tutor_activity import TurnActivity, attached_row, context_rows
-from services.tutor_attachments import AttachedDocument, attached_documents, attachment_context
+from services.tutor_activity import TurnActivity, context_rows
 from services import events_service
 from services.agent_events import SaplingEvent
 from services.check_item_service import get_check_item
@@ -109,6 +108,7 @@ from services.loop.context import (
     _RETRIEVAL_FAILED_VALUE,
     _RETRIEVAL_KEY,
 )
+from services.loop.turn_carries import TurnCarries
 from services.loop.continuation import _requests_of, _template_feedback
 from services.loop.served import (
     _item_check_kwargs,
@@ -206,7 +206,7 @@ def _credit_for(entry: dict) -> dict:
     return {"credit": credit}
 
 
-class _LoopTurn:
+class _LoopTurn(TurnCarries):
     """One loop turn, shared by the JSON and streamed paths.
 
     Built BEFORE the budget is read (phase, band, ceiling); `plan(decision)`
@@ -229,10 +229,6 @@ class _LoopTurn:
     # Server text placed before the student's words (an [ACTION: ...] line,
     # the opener's cue, Sapling's note on an artifact the message asked for).
     instruction: str | None
-    # The Library files the student attached to this message (services/tutor_attachments.py);
-    # none on a turn that carries none (an action, an answer, the opener).
-    attached: tuple[AttachedDocument, ...] = ()
-
     @property
     def activity(self) -> TurnActivity:
         """This turn's activity trail (services/tutor_activity.py), made on
@@ -279,8 +275,7 @@ class _LoopTurn:
         self.arm = _arm_for(body.user_id, request)
         self.offering_id, self.course_id = scope or _session_scope(body.session_id, body.user_id)
         self.state = state if state is not None else _load_loop_state(body.session_id)
-        # the Library files the student attached to this message: their own, or a 404
-        self.attached = tuple(attached_documents(body.user_id, getattr(body, "document_ids", None)))
+        self.load_carried(body)  # files and screenshots: their own, or a 404
         self._derive(verdict)
 
     def _derive(self, verdict: str | None) -> None:
@@ -772,9 +767,7 @@ class _LoopTurn:
             context = context._replace(rag_k=0, source_chunks=LOOP_SOURCE_CHUNKS_MAX)
             context_item = self.pq_item
             extra_blocks.append(prequestion_answer_block(self.pq_item.reference_answer))
-        attached = attachment_context(self.user_id, self.attached, self.message)
-        if attached.block:
-            extra_blocks.append(attached.block)  # the student's attached files, as data
+        self.attach_carried(self.message, extra_blocks)
         self.agent, self.assembled, self.run_kwargs, self.deps = _prepare_loop_run(
             user_id=self.user_id,
             session_id=self.session_id,
@@ -802,6 +795,7 @@ class _LoopTurn:
             nonce=nonce,
             focus_block=plan_focus_block(self.focus[0]) if self.focus else None,
             extra_blocks=extra_blocks,
+            image_tokens=self.image_tokens,
             out=assembly,
         )
         self.retrieval_failed = assembly.get("retrieval") == "failed"
@@ -814,7 +808,6 @@ class _LoopTurn:
             mistake=self.confront_line is not None,
         ):
             self.activity.add(row)
-        self.activity.add(attached_row(attached.items))
         self.deps.loop_leak = self._leak_guard()  # N1: the validator's guard
 
     def _confront_line(self) -> str | None:
@@ -1158,7 +1151,8 @@ class _LoopTurn:
         user_row_id, reply_row_id = _turn_row_ids(self.kind, self.session_id, self.observer_body)
         if self.persist_user_row:
             save_message(self.session_id, "user", self.message, message_id=user_row_id,
-                         document_ids=[d.id for d in self.attached] or None)
+                         document_ids=[d.id for d in self.attached] or None,
+                         image_ids=self.mark_carried_sent())
         trail = self.activity.rows()  # what the tutor did, kept with its reply
         save_message(self.session_id, "assistant", reply, merged or None, message_id=reply_row_id,
                      activity=trail or None)

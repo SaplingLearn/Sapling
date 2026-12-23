@@ -19,9 +19,11 @@ type CourseProps = React.ComponentProps<typeof ChatCourse>;
 type OnType = CourseProps["onType"];
 
 /** Wireframe T1: type to start a chat, or pick what to learn. */
-export function LoopHome({ onType, attach, courses, onCourse, busy, courseId, nodes, plans }: {
+export function LoopHome({ onType, attach, screenshotUser, courses, onCourse, busy, courseId, nodes, plans }: {
   onType: OnType;
   attach: AttachSource;
+  /** Whose screenshots the box can carry (components/chat/Screenshots.tsx). */
+  screenshotUser?: string | null;
   courses: EnrolledCourse[];
   onCourse: (id: string) => void;
   busy: boolean;
@@ -30,7 +32,7 @@ export function LoopHome({ onType, attach, courses, onCourse, busy, courseId, no
   plans: Plans;
 }) {
   return (
-    <HomeSlot onType={onType} attach={attach}
+    <HomeSlot onType={onType} attach={attach} screenshotUser={screenshotUser}
       courses={courses} onCourse={onCourse}
       startWith={weakestConcept(nodes)}
       busy={busy}
@@ -40,11 +42,13 @@ export function LoopHome({ onType, attach, courses, onCourse, busy, courseId, no
 }
 
 /** A course's page: its chats, its plans, its concepts and its material. */
-export function LoopCourse({ course, onType, busy, sessions, nodes, edges, conceptsLoading, materials,
+export function LoopCourse({ course, onType, screenshotUser, busy, sessions, nodes, edges, conceptsLoading, materials,
   libraryHref, onRetrySessions, onRetryMaterials, onRetryConcepts, onOpen, plans,
 }: {
   course: EnrolledCourse;
   onType: OnType;
+  /** Whose screenshots the box can carry (components/chat/Screenshots.tsx). */
+  screenshotUser?: string | null;
   busy: boolean;
   sessions: TutorSessionRow[];
   nodes: GraphNode[];
@@ -61,7 +65,7 @@ export function LoopCourse({ course, onType, busy, sessions, nodes, edges, conce
 }) {
   return (
     <div className={tutorStyles.scroll}>
-      <ChatCourse onType={onType} busy={busy}
+      <ChatCourse onType={onType} screenshotUser={screenshotUser} busy={busy}
         course={course} color={courseColor(course)}
         sessions={sessions}
         concepts={nodes.filter((n) => !n.is_subject_root)} conceptsLoading={conceptsLoading} edges={edges}

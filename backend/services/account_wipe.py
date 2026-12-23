@@ -33,6 +33,7 @@ Deleted (directly, or through the FK cascades noted):
 * graph_nodes → graph_edges, node_mastery_events, note_concepts
 * xp_events, user_achievements
 * tutor_pending_sessions (in-flight work, never bundled)
+* tutor_screenshots (environment-local bytes, never bundled)
 * the learning loop, every row the student owns (owner decision: erase):
   learner_state, misconceptions (→ misconception_attempts), posttest_poses,
   posttest_skips, quiz_evidence_claims, learning_reveals, check_item_reports,
@@ -114,6 +115,13 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     ("course_concept_exclusions", "id"),
     # The Tutor's lesson artifacts (§13 A154): study data, wiped and bundled.
     ("tutor_artifacts", "id"),
+    # Screenshots attached to tutor messages. Wiped, never copied: the bytes
+    # live in this environment's bucket, so a copied row would name an object
+    # the target has no way to read. A transcript that travels keeps its text
+    # and simply shows no pictures (services/tutor_screenshots.py's live-row
+    # check makes a dangling id read as "no screenshot", never as an error).
+    # Before `sessions`, whose messages name these ids.
+    ("tutor_screenshots", "id"),
     # The Tutor's plans (plan_sessions cascade): study data, wiped and
     # bundled. Before the sessions their plan sessions name (that FK is SET
     # NULL, so either order works; this one leaves nothing to null).
@@ -469,6 +477,23 @@ def _delete_owned_courses(user_id: str, keep: frozenset[str]) -> int:
     return deleted
 
 
+def _delete_screenshot_files(user_id: str) -> None:
+    """The bucket objects of the student's tutor screenshots.
+
+    Never raises: a wipe that cannot reach Storage still has account data to
+    delete, and a leftover object is storage spent, not a row anyone can read
+    — the row naming it is gone a moment later, and the account purge sweeps
+    the prefix again.
+    """
+    from services import storage_service, tutor_screenshots  # lazy: Storage is not the wipe's business
+
+    try:
+        paths = tutor_screenshots.stored_paths(user_id)
+        storage_service.delete_objects(storage_service.TUTOR_SCREENSHOT_BUCKET, paths)
+    except Exception:  # noqa: BLE001 — see the docstring
+        logger.warning("[account-wipe] could not delete %s's screenshot files", user_id, exc_info=True)
+
+
 def wipe_account_data(user_id: str, *, keep_courses: Iterable[str] = ()) -> dict[str, int]:
     """Delete `user_id`'s account data and reset its counters; keep the account.
 
@@ -489,6 +514,11 @@ def wipe_account_data(user_id: str, *, keep_courses: Iterable[str] = ()) -> dict
     # order also never leaves an enrollment pointing at a deleted document.
     counts["assignments"] = _enrollment_assignments(user_id)
     counts["enrollments"] = _delete_owned("enrollments", user_id)
+    # Before the rows that name them: the paths are only readable while the
+    # `tutor_screenshots` rows stand. Unlike the avatar (which the wipe keeps,
+    # with the profile), these rows ARE study data and go, so their objects
+    # must go with them or nothing ever reclaims them.
+    _delete_screenshot_files(user_id)
     counts.update(_wipe_documents(user_id))
     counts.update(_erase_loop_records(user_id))
     for name, key in _USER_TABLES:

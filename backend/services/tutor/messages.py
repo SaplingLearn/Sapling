@@ -91,7 +91,7 @@ async def _load_message_history(
     # +1 row of headroom so excluding this turn's own user row (#761) cannot
     # shrink the window below the bound.
     rows = await table("messages").aselect(
-        "id,role,content",
+        "id,role,content,image_ids",
         filters={"session_id": f"eq.{session_id}"},
         order="created_at.desc",
         limit=max_messages + 1,
@@ -112,7 +112,7 @@ def _load_message_history_sync(
     assembly (routes/learn_loop.py), which builds its history in sync code.
     The same bounded read and the same conversion (`_history_from_rows`)."""
     rows = table("messages").select(
-        "id,role,content",
+        "id,role,content,image_ids",
         filters={"session_id": f"eq.{session_id}"},
         order="created_at.desc",
         limit=max_messages + 1,
@@ -120,6 +120,30 @@ def _load_message_history_sync(
     return _history_from_rows(
         rows, session_id, exclude_id, max_messages=max_messages, max_chars=max_chars,
     )
+
+
+def _screenshot_notes(rows: list | None) -> dict[str, str]:
+    """`{screenshot id: its history block}` for every screenshot the history's
+    rows carried — one read for the whole window. Empty when none did, so a
+    session without screenshots makes no extra query."""
+    ids = [i for r in rows or [] for i in (r.get("image_ids") or []) if i]
+    if not ids:
+        return {}
+    from services.tutor_screenshots import remembered_notes  # lazy: only sessions with images
+
+    return remembered_notes(ids)
+
+
+def _screenshot_records(row: dict, records: dict[str, str]) -> str:
+    """What one stored user row contributes to the history for the
+    screenshots it carried: their records, under the framing that says the
+    image itself is no longer attached. "" when it carried none."""
+    carried = [records[i] for i in (row.get("image_ids") or []) if i in records]
+    if not carried:
+        return ""
+    from services.tutor_screenshots import history_block  # lazy, as above
+
+    return "\n\n" + history_block(carried)
 
 
 def _history_from_rows(
@@ -138,6 +162,7 @@ def _history_from_rows(
     reversed, so what is returned is the oldest-first window pydantic-ai's
     ``message_history`` expects.
     """
+    records = _screenshot_notes(rows)
     # Newest-first, spending both budgets; reversed at the end.
     newest_first: list = []
     chars = 0
@@ -152,27 +177,34 @@ def _history_from_rows(
         )
         if not content:
             continue
+        # A user row's screenshot records are part of what this turn costs,
+        # so they are measured with its text, not added behind the budget.
+        remembered = _screenshot_records(r, records) if raw_role == "user" else ""
         text = str(content)
         # The newest kept row is never dropped for the character budget: a
         # turn with no history answers worse than one with a short history.
-        if newest_first and chars + len(text) > max_chars:
+        if newest_first and chars + len(text) + len(remembered) > max_chars:
             break
         if raw_role == "user":
-            newest_first.append(ModelRequest(parts=[UserPromptPart(content=text)]))
+            # The screenshots this message carried are gone from the context
+            # by now — only this turn held the pixels. Their records stand in
+            # for them, which is what makes a session with a screenshot in it
+            # still coherent five turns later (services/tutor_screenshots.py).
+            newest_first.append(ModelRequest(parts=[UserPromptPart(content=text + remembered)]))
         elif raw_role in ("assistant", "model"):
             newest_first.append(ModelResponse(parts=[TextPart(content=text)]))
         else:
             # Drop (legacy 'system' rows have no equivalent in Pydantic AI's
             # role taxonomy) — and do not charge the budget for them.
             continue
-        chars += len(text)
+        chars += len(text) + len(remembered)
     newest_first.reverse()
     return newest_first
 
 
 def _message_row(
     session_id: str, role: str, content: str, graph_update, message_id, activity: list | None = None,
-    document_ids: list[str] | None = None,
+    document_ids: list[str] | None = None, image_ids: list[str] | None = None,
 ) -> dict:
     row = {
         "id": message_id or str(uuid.uuid4()),
@@ -188,6 +220,11 @@ def _message_row(
     if document_ids:
         # the Library files a student's message carried (services/tutor_attachments.py): ids only
         row["document_ids"] = list(document_ids)
+    if image_ids:
+        # the screenshots it carried (services/tutor_screenshots.py): ids only.
+        # The pixels are not stored on the message and are never replayed into
+        # a later turn; the history reads each one's text record instead.
+        row["image_ids"] = list(image_ids)
     return row
 
 
@@ -223,18 +260,24 @@ async def save_message(
 
 def save_message_sync(
     session_id: str, role: str, content: str, graph_update: dict = None,
-    *, message_id: str | None = None, activity: list | None = None, document_ids: list[str] | None = None,
+    *, message_id: str | None = None, activity: list | None = None,
+    document_ids: list[str] | None = None, image_ids: list[str] | None = None,
 ) -> None:
     """`save_message` for sync callers (`_consume_pending`, which runs in the
     threadpool, and the learning loop's turn). ``message_id``: as
     `save_message`'s — a turn-derived id makes the write idempotent (#866 B4).
     ``activity``: the reply's activity trail (services/tutor_activity.py).
-    ``document_ids``: the Library files a student's message carried."""
+    ``document_ids``: the Library files a student's message carried.
+    ``image_ids``: the screenshots it carried."""
     raise_if_discarded(session_id)
-    row = _message_row(session_id, role, content, graph_update, message_id, activity, document_ids)
-    if "activity_json" in row:
-        # messages.activity_json is server-only (20261206190000 unit): a reply with a
-        # trail is the loop turn's, on the session its handler checked is the caller's.
+    row = _message_row(
+        session_id, role, content, graph_update, message_id, activity, document_ids, image_ids,
+    )
+    if "activity_json" in row or "image_ids" in row:
+        # Both columns are server-only (20261206190000 unit; 20261214164254), and a row
+        # with either is the loop turn's, on the session its handler checked is the
+        # caller's. The history reads the records image_ids names with no owner filter
+        # (`remembered_notes`), so a student's token must never write that column.
         with service_scope():
             _write_message(row, message_id)
     else:

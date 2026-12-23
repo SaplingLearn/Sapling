@@ -78,6 +78,8 @@ FOLDER_ID = "rich-matrix-folder-a"
 FOLDER_NAME = "MATRIX-FOLDER-0d5e only A filed this"
 #: A lesson artifact the Tutor made for A (the Tutor's artifacts pane, §13 A154).
 ARTIFACT_ID = "rich-matrix-artifact-a"
+#: A screenshot A attached to a tutor message (the rich seed has none).
+SCREENSHOT_ID = "rich-matrix-screenshot-a"
 ARTIFACT_TOPIC = "MATRIX-ARTIFACT-5e2d only A asked for this sheet"
 #: A check question in A's seeded study guide (db/seed_local_rich
 #: GUIDE_CS_MIDTERM, "rich-guide-cs-f25-mid"; "s3-i3" is its other one). The
@@ -163,6 +165,10 @@ _SESSION = "SELECT id::text FROM sessions WHERE user_id = %(a)s ORDER BY id LIMI
 _ATTEMPT = "SELECT id::text FROM quiz_attempts WHERE user_id = %(a)s ORDER BY id LIMIT 1"
 _DOCUMENT = "SELECT id::text FROM documents WHERE user_id = %(a)s ORDER BY id LIMIT 1"
 _NODE = "SELECT id::text FROM graph_nodes WHERE user_id = %(a)s ORDER BY id LIMIT 1"
+_SCREENSHOT = (
+    "SELECT id::text FROM tutor_screenshots WHERE user_id = %(a)s "
+    "AND deleted_at IS NULL ORDER BY id LIMIT 1"
+)
 _ASSIGNMENT = (
     "SELECT a.id::text FROM assignments a JOIN enrollments e ON e.id = a.enrollment_id "
     "WHERE e.user_id = %(a)s ORDER BY a.id LIMIT 1"
@@ -213,6 +219,13 @@ ID_SOURCES: dict[str, IdSource] = {
     "scope_id": _owned(_ASSIGNMENT),        # the exam or assignment a study guide is for
     "material_ids": _owned(_DOCUMENT, many=True),  # the documents a study guide is made from
     "document_ids": _owned(_DOCUMENT, many=True),  # the files a tutor message attaches (the composer's "+")
+    # ...and the pictures it attaches (the composer's camera). Exactly the
+    # same property to prove: `attached_screenshots` refuses the WHOLE turn
+    # 404 when any id is not the caller's own live row, and the read and the
+    # remove answer the same 404 — which must be indistinguishable from the
+    # answer for an id that never existed.
+    "image_ids": _owned(_SCREENSHOT, many=True),
+    "image_id": _owned(_SCREENSHOT),  # GET/DELETE /api/learn/loop/screenshot/{id}
     "category_id": _owned(
         "SELECT c.id::text FROM gradebook_categories c JOIN enrollments e "
         "ON e.id = c.enrollment_id WHERE e.user_id = %(a)s ORDER BY c.id LIMIT 1"
@@ -472,18 +485,23 @@ BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/learn/chat"): {"message": "matrix probe", "quiz_question_index": 0},
     ("POST", "/api/learn/loop/chat"): {"message": "matrix probe", "quiz_question_index": 0},
     ("POST", "/api/learn/loop/chat/stream"): {"message": "matrix probe", "quiz_question_index": 0},
-    # learning loop: the quiz-ask session that names A's attempt. Attached files
-    # ride only a just_ask chat's first message, so this body carries none; A's
-    # files are probed on the chat turns above, and a chat start naming them is
-    # tests/test_tutor_attachments.py's (404, no chat opened)
+    # learning loop: the quiz-ask session that names A's attempt. Attached
+    # files AND screenshots ride only a just_ask chat's first message, so this
+    # body carries neither; A's are probed on the chat turns above, and a chat
+    # start naming them is tests/test_tutor_attachments.py's and
+    # tests/test_tutor_screenshots.py's (404, no chat opened)
     ("POST", "/api/learn/start-session"):
-        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0, "document_ids": []},
+        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0,
+         "document_ids": [], "image_ids": []},
     ("POST", "/api/learn/start-session/stream"):
-        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0, "document_ids": []},
+        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0,
+         "document_ids": [], "image_ids": []},
     ("POST", "/api/learn/loop/start-session"):
-        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0, "document_ids": []},
+        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0,
+         "document_ids": [], "image_ids": []},
     ("POST", "/api/learn/loop/start-session/stream"):
-        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0, "document_ids": []},
+        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0,
+         "document_ids": [], "image_ids": []},
     ("POST", "/api/learn/loop/report"): {"surface": "review", "reason": "unclear"},
     ("POST", "/api/learn/loop/review/answer"): {"kind": "flashcard", "rating": 3},
     ("POST", "/api/learn/chat/stream"): {"message": "matrix probe", "quiz_question_index": 0},

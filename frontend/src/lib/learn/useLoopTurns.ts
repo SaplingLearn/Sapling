@@ -68,7 +68,7 @@ export interface LoopTurns {
   /** A check the server activated (a teach turn's done.check, or "Check me"). */
   applyActivated: (check: LoopCheckItem | null | undefined) => void;
   runTurn: (run: (h: StreamChatHandlers) => Promise<LoopTurnResult>, options?: RunTurnOptions) => Promise<LoopTurnResult | null>;
-  send: (text: string, files?: ChatMsg["attachments"]) => void;
+  send: (text: string, files?: ChatMsg["attachments"], imageIds?: readonly string[]) => void;
   stop: () => void;
   retryTurn: (m: ChatMsg) => void;
 }
@@ -293,7 +293,7 @@ export function useLoopTurns(input: LoopTurnsInput): LoopTurns {
     setPendingGrade, setAttempt, setHint, setCheckNote, setStartCrisis, artifactTurn, trailTurn,
   ]);
 
-  const send = (text: string, files?: ChatMsg["attachments"]) => {
+  const send = (text: string, files?: ChatMsg["attachments"], imageIds: readonly string[] = []) => {
     // A budget pause does not stop a message: the server screens it for a crisis
     // before any budget or rate limit, so a paused student in crisis still gets
     // the support card (docs/safety/crisis-support.md). Anything else the pause
@@ -302,15 +302,30 @@ export function useLoopTurns(input: LoopTurnsInput): LoopTurns {
     // would be lost (F7).
     if (!sessionId || starting || scopeLoading || pendingGrade || hintBusy) return;
     focusAfterRef.current = "turn"; // a check the turn poses takes focus first
-    const userMsg = asMsg("user", text, files?.length ? { attachments: files } : undefined);
-    push(userMsg);
-    void runTurn((h) => streamLoopChat(sessionId, core.userId, text, h, ...(files?.length ? [files.map((f) => f.id)] : [])), {
-      retryText: text,
-      onPaused: () => {
-        setMessages((prev) => prev.filter((m) => m.id !== userMsg.id));
-        seedDraft(text);
-      },
+    const userMsg = asMsg("user", text, {
+      ...(files?.length ? { attachments: files } : {}),
+      // The thumbnails under the bubble are drawn from the ids the turn
+      // carries; the server knows their sizes, and the bubble does not need them.
+      ...(imageIds.length ? { screenshots: imageIds.map((id) => ({ id })) } : {}),
     });
+    push(userMsg);
+    // Only what there is goes on the wire: a plain message is still the
+    // four-argument call it has always been.
+    const docIds = files?.map((f) => f.id) ?? [];
+    void runTurn(
+      (h) => (imageIds.length
+        ? streamLoopChat(sessionId, core.userId, text, h, docIds, imageIds)
+        : docIds.length
+          ? streamLoopChat(sessionId, core.userId, text, h, docIds)
+          : streamLoopChat(sessionId, core.userId, text, h)),
+      {
+        retryText: text,
+        onPaused: () => {
+          setMessages((prev) => prev.filter((m) => m.id !== userMsg.id));
+          seedDraft(text);
+        },
+      },
+    );
   };
 
   const stop = () => streamAbortRef.current?.abort();
@@ -322,7 +337,9 @@ export function useLoopTurns(input: LoopTurnsInput): LoopTurns {
     if (!text || streamingText !== null || !sessionId || starting || scopeLoading || pendingGrade || hintBusy) return;
     setMessages((prev) => dropInterruptedTurn(prev, m.id, text));
     if (core.composerRef.current?.value === text) seedDraft("");
-    send(text, messages.findLast((u) => u.role === "user" && u.content === text)?.attachments); // with the files it carried
+    // with the files AND screenshots it carried
+    const was = messages.findLast((u) => u.role === "user" && u.content === text);
+    send(text, was?.attachments, was?.screenshots?.map((sh) => sh.id) ?? []);
   };
 
   return { applyActivated, runTurn, send, stop, retryTurn };

@@ -11,6 +11,9 @@ import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@
 import { Icon } from "../../Icon";
 import { COMPOSER_FIELD, ComposerCard, ROUND_QUIET, RoundSend, useAutoGrow } from "@/components/chat/ComposerFrames";
 import { AttachButton, AttachedChips, useAttached, type AttachedFile, type AttachSource } from "@/components/chat/AttachPicker";
+import {
+  ScreenshotButton, ScreenshotThumbs, imageFilesOf, useScreenshots,
+} from "@/components/chat/Screenshots";
 import { dotColor } from "../tutor/sessions";
 
 /** One course in the box's course menu. `name` is the course's full name when
@@ -68,37 +71,58 @@ function CoursePicker({ course, testId }: { course: BoxCourse; testId?: string }
   );
 }
 
-export function MessageBox({ placeholder, busy, onSend, course, attach, testId }: {
+export function MessageBox({ placeholder, busy, onSend, course, attach, screenshotUser, testId }: {
   placeholder: string;
   busy: boolean;
-  /** What was typed, and the Library files picked for it: the chat starts with them. */
-  onSend: (text: string, files: readonly AttachedFile[]) => void;
+  /** What was typed, the Library files picked for it, and the screenshots
+   *  pasted, dropped or picked: the chat starts with all of them. */
+  onSend: (text: string, files: readonly AttachedFile[], imageIds: readonly string[]) => void;
   /** The course menu beside Send (New session's). */
   course?: BoxCourse | null;
   /** The "+": the Library files the first message can carry. */
   attach?: AttachSource | null;
+  /** Whose screenshots the first message can carry; unset, it carries none
+   *  (components/chat/Screenshots.tsx). */
+  screenshotUser?: string | null;
   testId?: string;
 }) {
   const [text, setText] = useState("");
   const attached = useAttached();
+  const shots = useScreenshots(screenshotUser ?? "");
+  const takesShots = !!screenshotUser;
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(fieldRef, text);
-  const ready = !busy && !!text.trim();
+  const ready = !busy && !!text.trim() && !shots.uploading;
   const send = () => {
     const t = text.trim();
-    if (!t || busy) return;
-    onSend(t, attached.picked);
+    // A screenshot still uploading has no id yet: Send waits for it.
+    if (!t || busy || shots.uploading) return;
+    onSend(t, attached.picked, shots.ids);
   };
   return (
     <ComposerCard testId={testId}
-      head={<AttachedChips files={attached.picked} onRemove={attached.remove} />}
-      left={attach && <AttachButton source={attach} picked={attached.picked} onToggle={attached.toggle} className={ROUND_QUIET} />}
+      head={(
+        <><AttachedChips files={attached.picked} onRemove={attached.remove} />
+          <ScreenshotThumbs shots={shots.shots} onRemove={shots.remove} /></>
+      )}
+      left={(
+        <>
+          {attach && <AttachButton source={attach} picked={attached.picked} onToggle={attached.toggle} className={ROUND_QUIET} />}
+          {takesShots && <ScreenshotButton onPick={shots.add} disabled={busy || shots.full} className={ROUND_QUIET} />}
+        </>
+      )}
       field={(
         <textarea
           ref={fieldRef} aria-label="Message" rows={2} value={text} placeholder={placeholder} data-testid={testId ? `${testId}-input` : undefined}
           className={cn(COMPOSER_FIELD, "pt-4 text-lg")}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
+          onPaste={takesShots ? (e) => {
+            const files = imageFilesOf(e.clipboardData);
+            if (!files.length) return;
+            e.preventDefault();
+            shots.add(files);
+          } : undefined}
         />
       )}
       right={(

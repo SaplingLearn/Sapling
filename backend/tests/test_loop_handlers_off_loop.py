@@ -113,6 +113,20 @@ ROUTES = [
     ("/close", {"user_id": USER, "session_id": "s1"}),
 ]
 
+#: Async loop handlers this harness cannot drive, with the reason and where
+#: they ARE covered. It posts a JSON body, so a multipart upload and a GET
+#: or DELETE are out of its shape — not out of the rule.
+#:
+#: The screenshot routes (services/loop/images.py): the upload runs
+#: `normalise` and its row write through `asyncio.to_thread`, the read and
+#: the remove do the same with their PostgREST calls, and
+#: tests/test_tutor_screenshots.py drives the upload with a ticker
+#: coroutine to prove the loop stays live across the encode.
+UNDRIVABLE = {
+    "/screenshot",              # multipart, not JSON
+    "/screenshot/{image_id}",   # GET and DELETE
+}
+
 
 @pytest.fixture
 def blocked(monkeypatch):
@@ -140,7 +154,7 @@ def test_every_async_loop_handler_is_listed():
     async_paths = {
         r.path for r in learn_loop.router.routes if inspect.iscoroutinefunction(r.endpoint)
     }
-    assert async_paths == {path for path, _ in ROUTES}
+    assert async_paths == {path for path, _ in ROUTES} | UNDRIVABLE
 
 
 @pytest.mark.parametrize("path, body", ROUTES, ids=[p for p, _ in ROUTES])

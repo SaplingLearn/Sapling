@@ -365,6 +365,14 @@ NOT_WALKED: dict[str, str] = {
     # Follow-up: seed a canary quiz v2 session + item in db/seed_sec_personas
     # and map `item_id`, so this read is walked like the rest.
     "/api/quiz/v2/items/{item_id}/source": "no persona has a quiz v2 item to name (not seeded yet)",
+    # The body is a stored image, so there is nothing in it this walk can
+    # read: it scans responses for the canary MARKERS, and a WebP carries
+    # no text to find. The property that matters here is ownership — that
+    # the route answers 404, not 200, for a screenshot that is not the
+    # caller's — and that is proven by id in tests/cross_user_matrix.py
+    # (`image_id`), which runs B against A's real rows.
+    "/api/learn/loop/screenshot/{image_id}": "image bytes: no marker a scan can read; "
+                                             "ownership is proven in the cross-user matrix",
     "/api/journal/{slug}": "public /news article: published non-user content (journal_articles); "
                            "the list GET /api/journal is walked",
 }

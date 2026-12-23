@@ -244,6 +244,32 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "sessions.loop_brief is server-only; filter: id + user_id",
     ("services/tutor/messages.py", "save_message_sync", "service_scope"):
         "messages.activity_json is server-only; only a loop turn's reply carries it, on a session its handler checked",
+    ("services/tutor_screenshots.py", "_insert", "runs_as_service"):
+        "every tutor_screenshots column is server-decided (the bucket path, the dimensions, the "
+        "model-written record); tutor_screenshots is service-only, and the row is the caller's own",
+    ("services/tutor_screenshots.py", "_own_screenshots", "runs_as_service"):
+        "tutor_screenshots is service-only; every read filters on the caller's user_id, which the "
+        "handler has checked is the session's",
+    ("services/tutor_screenshots.py", "remembered_notes", "runs_as_service"):
+        "tutor_screenshots is service-only; the ids come from messages.image_ids (server-only) of "
+        "a session whose ownership the handler has checked",
+    ("services/tutor_screenshots.py", "mark_used", "service_scope"):
+        "stamps used_at on the caller's own screenshots, which the turn just read as theirs; "
+        "tutor_screenshots is service-only",
+    ("services/tutor_screenshots.py", "_forget", "service_scope"):
+        "marks deleted_at on rows the caller already proved are theirs (the composer's Remove, "
+        "through one_screenshot) or that the sweep owns; tutor_screenshots is service-only",
+    ("services/tutor_screenshots.py", "sweep_unused", "runs_as_service"):
+        "the orphan sweep runs for no student at all: it reads every uploader's rows that no "
+        "turn ever carried, so there is no user scope it could run under",
+    ("services/tutor_screenshots.py", "sweep_retired", "runs_as_service"):
+        "the retention sweep runs for no student at all, like the orphan sweep beside it: "
+        "it reads every uploader's rows past the retention window, so there is no user "
+        "scope it could run under",
+    ("services/tutor_screenshots.py", "forget_all", "runs_as_service"):
+        "the admin screenshot lever acts ON a student rather than as one: an operator with no "
+        "session of the target's cannot read their rows under their scope, and the route "
+        "(routes/admin_accounts.py) is require_admin_recent + confirm + the per-account lock",
     ("services/plans/store.py", "set_session_started", "service_scope"):
         "sessions.plan_id is server-only; the tutor session was just opened for the plan's owner",
     ("services/plans/store.py", "release_session_start", "service_scope"):

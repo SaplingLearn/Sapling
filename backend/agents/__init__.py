@@ -142,6 +142,37 @@ LOOP_LIMITS = UsageLimits(
     total_tokens_limit=40_000,
 )
 
+
+def loop_limits_for_images(image_tokens: int) -> UsageLimits:
+    """LOOP_LIMITS for a turn carrying screenshots: the same request and tool
+    bounds, with the token ceiling raised by what the images cost.
+
+    `total_tokens_limit` is checked against the run's CUMULATIVE usage before
+    every request (pydantic_ai `UsageLimits.check_before_request`), and a turn's
+    image blocks are resent on each one, so a ceiling sized for text alone is
+    spent by the images rather than by the tutor. Four screenshots at
+    `tutor_screenshots.MAX_EDGE` square are ~13.1k tokens, which on the third
+    request is already past 40,000: the student would get the degraded turn for
+    attaching the number of pictures the composer offers them.
+
+    So the images get their own room, `request_limit` times over because that
+    is how often they are sent, and the text budget stays exactly what it was.
+    This is a backstop, not a spend control — what a turn may cost is bounded
+    by `request_limit`, `tool_calls_limit` and the student's AI budget, none of
+    which this moves. `image_tokens` of 0 (no screenshots, or none readable)
+    returns LOOP_LIMITS itself.
+    """
+    if image_tokens <= 0:
+        return LOOP_LIMITS
+    # Both are Optional on UsageLimits: no ceiling stays no ceiling, and a
+    # run with no request cap still gets room for one request's images.
+    total, requests = LOOP_LIMITS.total_tokens_limit, LOOP_LIMITS.request_limit or 1
+    return UsageLimits(
+        request_limit=LOOP_LIMITS.request_limit,
+        tool_calls_limit=LOOP_LIMITS.tool_calls_limit,
+        total_tokens_limit=None if total is None else total + image_tokens * requests,
+    )
+
 # Learning loop PKG-09 (spec §3.4 tool-less shape, mirrors GRADER_LIMITS): the
 # session-close agent is ONE structured run with no tools. tool_calls_limit=0 is
 # belt-and-braces — a regression that registers a tool fails loudly instead of
@@ -161,5 +192,6 @@ __all__ = [
     "CONTINUATION_LIMITS",
     "GRADER_LIMITS",
     "LOOP_LIMITS",
+    "loop_limits_for_images",
     "CLOSE_LIMITS",
 ]

@@ -17,6 +17,7 @@ export { Switch } from "./Switch";
 export { StatusDot, type StatusTone } from "./StatusDot";
 export { Tooltip } from "./Tooltip";
 export { PanelModal, type PanelModalProps } from "./PanelModal";
+export { ImageLightbox, useLightbox, LIGHTBOX_TRIGGER, type LightboxImage } from "./ImageLightbox";
 export { Menu, MenuTrigger, MenuContent, MenuItem, MenuCheckboxItem, MenuRadioGroup, MenuRadioItem, MenuGroup, MenuSeparator, CheckBox } from "./Menu";
 export { fieldClass } from "./field";
 export { Popover, PopoverTrigger, PopoverAnchor, PopoverClose, PopoverContent, type PopoverContentProps } from "./Popover";

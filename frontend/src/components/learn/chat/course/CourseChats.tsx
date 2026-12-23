@@ -32,17 +32,20 @@ function ChatRow({ row, course, onOpen }: { row: TutorSessionRow; course: Enroll
 }
 
 /** The ask box, a row of its own under the plan: starts a chat from what is typed. */
-export function CourseAsk({ code, busy, onType, attach }: {
+export function CourseAsk({ code, busy, onType, attach, screenshotUser }: {
   code: string;
   busy: boolean;
   /** What the student typed: starts a chat named for it (with the files picked for it). */
-  onType: (text: string, files?: readonly AttachedFile[]) => void;
+  onType: (text: string, files?: readonly AttachedFile[], imageIds?: readonly string[]) => void;
+  /** Whose screenshots the box can carry (components/chat/Screenshots.tsx). */
+  screenshotUser?: string | null;
   /** The box's "+": the course's Library files. */
   attach?: AttachSource | null;
 }) {
   return (
     <CourseSection label={COURSE_PAGE_COPY.startChat} labelId="chat-course-ask">
-      <MessageBox placeholder={COURSE_PAGE_COPY.ask(code)} busy={busy} onSend={onType} attach={attach} testId="chat-home-box" />
+      <MessageBox placeholder={COURSE_PAGE_COPY.ask(code)} busy={busy} onSend={onType} attach={attach}
+        screenshotUser={screenshotUser} testId="chat-home-box" />
     </CourseSection>
   );
 }

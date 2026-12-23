@@ -78,6 +78,7 @@ BUCKETS: dict[str, frozenset[str]] = {
         "rate_limit_hits", "feature_flags_version",  # #117
         "app_leases",  # #117 wave 3 (stateless_locks)
         "tutor_pending_sessions",  # #117 stateless_tutor_sessions
+        "tutor_screenshots",  # 20261214164254_tutor_screenshots.sql
         # Quiz v2 (docs/design/quiz-v2.md §3): the student's quizzes are
         # read and written only by the backend, as quiz_attempts is.
         "quiz_v2_sessions", "quiz_v2_items", "quiz_v2_item_responses",

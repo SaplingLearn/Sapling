@@ -19,6 +19,7 @@ from services.tutor_activity import (
     artifact_started,
 )
 from services.tutor_attachments import attached_documents
+from services.tutor_screenshots import attached_screenshots
 from services.tutor_artifacts import artifact_making, decide_artifact, might_ask_artifact, respond_artifact
 
 from services.loop.flags import _ACTION_PROMPTS
@@ -182,6 +183,7 @@ async def _open_chat(body: StartSessionBody, request: Request, message: str) -> 
         mode=body.mode,
         use_shared_context=body.use_shared_context,
         document_ids=body.document_ids,
+        image_ids=body.image_ids,
     )
 
 
@@ -222,8 +224,10 @@ async def start_session_stream(body: StartSessionBody, request: Request):
     first = _first_message(body)
     if first is not None:
         await aenforce_abuse_limit(abuse_limits.TUTOR_TURN, body.user_id)
-        # a file that is not the student's own refuses the start before any chat opens
+        # a file or screenshot that is not the student's own refuses the start
+        # before any chat opens
         await asyncio.to_thread(attached_documents, body.user_id, body.document_ids)
+        await asyncio.to_thread(attached_screenshots, body.user_id, body.image_ids)
         chat_body = await _open_chat(body, request, first)
         # #117: building the turn reads the session's state; off the event loop
         return _sse(await asyncio.to_thread(

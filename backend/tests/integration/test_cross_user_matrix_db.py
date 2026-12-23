@@ -115,6 +115,12 @@ def matrix_world(_reset_between_tests, db_conn, seeded_user):
         "id": m.FOLDER_ID, "user_id": m.USER_A, "course_id": m.COURSE_SHARED,
         "name": m.FOLDER_NAME,
     })
+    # A screenshot of A's (the seed has none): what `image_id(s)` probes. No
+    # bucket object behind it: B must be refused before the bytes are read.
+    table("tutor_screenshots").insert({
+        "id": m.SCREENSHOT_ID, "user_id": m.USER_A, "storage_path": f"{m.USER_A}/matrix.webp",
+        "media_type": "image/webp", "width": 2, "height": 2, "byte_size": 1,
+    })
     from services import encryption
 
     # A lesson artifact the Tutor made for A (the seed has none): what
@@ -179,6 +185,7 @@ _A_ROWS: dict[str, str] = {
     "flashcard_sets": _OWN.format(table="flashcard_sets", col="user_id"),
     "document_folders": _OWN.format(table="document_folders", col="user_id"),
     "tutor_artifacts": _OWN.format(table="tutor_artifacts", col="user_id"),
+    "tutor_screenshots": _OWN.format(table="tutor_screenshots", col="user_id"),
     "study_guides": _OWN.format(table="study_guides", col="user_id"),
     "graph_nodes": _OWN.format(table="graph_nodes", col="user_id"),
     "graph_edges": _OWN.format(table="graph_edges", col="user_id"),

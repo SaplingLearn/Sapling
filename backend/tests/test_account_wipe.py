@@ -20,7 +20,7 @@ U, OTHER = "user_wipe", "user_keep"
 
 WIPED = (
     "enrollments", "documents", "document_folders", "notes", "flashcards", "flashcard_sets",
-    "course_concept_exclusions", "tutor_artifacts", "plans", "sessions", "study_guides", "quiz_attempts", "quiz_context", "graph_nodes", "xp_events",
+    "course_concept_exclusions", "tutor_artifacts", "tutor_screenshots", "plans", "sessions", "study_guides", "quiz_attempts", "quiz_context", "graph_nodes", "xp_events",
     # quiz v2 (docs/design/quiz-v2.md §3)
     "quiz_v2_sessions", "quiz_v2_source_sets",
     "user_achievements", "tutor_pending_sessions",
@@ -201,6 +201,7 @@ def _seed_user(db, uid, *, n=1):
         db.add("sessions", id=f"{p}-ses{i}", user_id=uid)
         db.add("messages", id=f"{p}-msg{i}", session_id=f"{p}-ses{i}")
         db.add("tutor_artifacts", id=f"{p}-art{i}", user_id=uid, session_id=f"{p}-ses{i}")
+        db.add("tutor_screenshots", id=f"{p}-shot{i}", user_id=uid, storage_path=f"{uid}/{i}.png")
         db.add("plans", id=f"{p}-plan{i}", user_id=uid)
         db.add("plan_sessions", plan_id=f"{p}-plan{i}", idx=1, session_id=f"{p}-ses{i}")
         db.add("study_guides", id=f"{p}-sg{i}", user_id=uid)
@@ -281,7 +282,7 @@ def test_wipes_the_scope_and_keeps_everything_else(db):
     assert counts == {
         "assignments": 2, "enrollments": 2, "documents": 2, "document_folders": 2, "course_chunks": 2,
         "course_chunk_contributors": 0, "notes": 2, "flashcards": 2, "flashcard_sets": 2,
-        "course_concept_exclusions": 2, "tutor_artifacts": 2, "plans": 2,
+        "course_concept_exclusions": 2, "tutor_artifacts": 2, "tutor_screenshots": 2, "plans": 2,
         "sessions": 2,
         "study_guides": 2, "quiz_attempts": 2, "quiz_context": 2,
         "quiz_v2_sessions": 2, "quiz_v2_source_sets": 2,
@@ -549,6 +550,10 @@ WIPED_NOT_BUNDLED = {
         "quarantine they reached is held on the item, not in the report"
     ),
     "ai_tutor_daily_calls": "per-day tutor-call counts this environment's daily cap reads",
+    "tutor_screenshots": (
+        "a screenshot's bytes live in THIS environment's bucket, so a copied row "
+        "would name an object the target cannot read; the transcript travels without pictures"
+    ),
 }
 
 
@@ -562,6 +567,7 @@ def test_wiped_but_not_bundled_tables_are_exactly_the_named_exceptions():
     for name in (
         "tutor_pending_sessions",
         "ai_tutor_daily_calls", "learning_evidence_operations", "check_item_reports",
+        "tutor_screenshots",
     ):
         assert f"`{name}`" in exception, f"CLAUDE.md's wipe-not-bundle exception omits {name}"
 

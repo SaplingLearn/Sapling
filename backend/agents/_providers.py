@@ -66,18 +66,16 @@ AgentTask = Literal[
     "quiz_context",
     "concept_scan", "concept_describe", "concept_edges", "concept_prune",
     "ocr_vision",
+    "screenshot_note",  # a tutor message's screenshot, as text
     "topic_checklist",
-    # Learning loop series (spec §2 slots): check-item generation (PKG-04).
-    "check_items",
+    "check_items",  # Learning loop series (spec §2 slots): check-item generation (PKG-04).
     # The drafted items' alignment check: rubric vs question, concept tag (§13 A119).
     "check_items_verify",
     # The drafted items' key check: a blind independent solve, and the
-    # free-text key match on the same slot (§13 A124).
-    "check_items_solve",
+    "check_items_solve",  # free-text key match on the same slot (§13 A124).
     # The quiz's item gates (§13 A145): the A119 concept check, the A124 blind
     # solve and key match, run on generated quiz questions on a model other
-    # than the quiz writer's.
-    "quiz_check",
+    "quiz_check",  # than the quiz writer's.
     # The rubric grader and its one second opinion (PKG-05; spec §3.5, A22).
     "grader", "grader_second",
     # The typed decision seam's closed judgments (PKG-05b; spec §3.6, A24).
@@ -118,8 +116,7 @@ _DEFAULTS: dict[AgentTask, str] = {
     "syllabus": "claude-haiku-5-5",
     # Quiz generation is a single-shot non-streaming call where the agent
     # pulls structured graph data via tools, so the bulk of the value is in
-    # tool wiring, not raw model strength.
-    "quiz": "claude-haiku-5-5",
+    "quiz": "claude-haiku-5-5",  # tool wiring, not raw model strength.
     # Chat tutor runs on the step-up model: it streams a multi-turn
     # pedagogical conversation where reasoning depth and instruction following
     # drive perceived quality (the role gemini-2.5-pro held, PR #73/#74).
@@ -150,9 +147,10 @@ _DEFAULTS: dict[AgentTask, str] = {
     "concept_edges": "claude-haiku-5-5",
     # Which graph entries are course logistics or another subject, not concepts.
     "concept_prune": "claude-haiku-5-5",
-    # Page-image OCR (handwritten/scanned coursework). Must be a
-    # vision-capable model; every Claude model takes image input.
+    # The two that READ an image, so both must be vision-capable (every Claude
+    # model takes image input): scanned coursework, and a tutor screenshot.
     "ocr_vision": "claude-haiku-5-5",
+    "screenshot_note": "claude-haiku-5-5",
     # The typed decision seam's LLM backend (services/decisions.py, ADR 0027):
     # a handful of yes/no / choice / ordered-scale judgments per call, short
     # structured output, latency-sensitive. This is the `flash_lite` decision
@@ -275,6 +273,7 @@ _GEMINI_FALLBACKS: dict[AgentTask, str | None] = {
     "concept_edges": "gemini-2.5-flash",
     "concept_prune": "gemini-2.5-flash",
     "ocr_vision": "gemini-2.5-flash",
+    "screenshot_note": "gemini-2.5-flash",
     "decision": "gemini-2.5-flash-lite",
     # Learning loop (see above): each slot's Gemini-era default.
     "check_items": "gemini-2.5-flash-lite",
@@ -445,6 +444,7 @@ _ANTHROPIC_EFFORT: dict[AgentTask, Literal["low", "medium", "high"]] = {
     "concept_edges": "medium",
     "concept_prune": "medium",
     "ocr_vision": "medium",
+    "screenshot_note": "medium",
     "decision": "low",
     # Learning-loop slots, on Claude since 2026-11-19, their Claude eval pass
     # (A111) recorded at these levels; levels by ADR 0030's mapping: the slots

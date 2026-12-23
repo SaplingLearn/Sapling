@@ -298,7 +298,13 @@ class TestLifespanWiresEnsureBucketExists:
                 # Entering the context triggers the lifespan startup.
                 pass
 
-        m.assert_called_once()
+        # The lifespan bootstraps more than one bucket now (the private
+        # tutor-screenshots one too), so find THIS bucket's call rather than
+        # assuming it is the only one — what this pins is the avatars
+        # bucket's settings, not how many buckets exist.
+        from config import STORAGE_BUCKET as _AVATARS
+        avatars = [c for c in m.call_args_list if c.args[0] == _AVATARS]
+        assert len(avatars) == 1, m.call_args_list
         # Verify the lifespan passes the settings the bucket actually needs:
         # public for unauthenticated <img src> reads, MAX_AVATAR_SIZE for the
         # size cap, and the MIME types of EVERYTHING stored in it. The bucket
@@ -310,7 +316,7 @@ class TestLifespanWiresEnsureBucketExists:
         from services.storage_service import (
             ALLOWED_CONTENT_TYPES, ICON_CONTENT_TYPES,
         )
-        args = m.call_args
+        args = avatars[0]
         assert args.args[0] == STORAGE_BUCKET
         assert args.kwargs["public"] is True
         assert args.kwargs["file_size_limit"] == MAX_AVATAR_SIZE
@@ -362,7 +368,12 @@ class TestBucketBootstrapCoversIcons:
             with TestClient(app):
                 pass
 
-        bootstrap = set(m.call_args.kwargs["allowed_mime_types"])
+        # The avatars bucket's list specifically: the icons live there, and
+        # the lifespan also bootstraps the tutor-screenshots bucket, whose
+        # list is deliberately the four an image block may be.
+        from config import STORAGE_BUCKET as _AVATARS
+        [avatars] = [c for c in m.call_args_list if c.args[0] == _AVATARS]
+        bootstrap = set(avatars.kwargs["allowed_mime_types"])
         missing = ICON_CONTENT_TYPES - bootstrap
         assert not missing, (
             f"validate_icon accepts {sorted(missing)} but the bucket bootstrap "

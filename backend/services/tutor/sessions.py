@@ -14,7 +14,7 @@ import httpx
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
-from db.connection import like_literal, pg_quote_value, rpc, table
+from db.connection import like_literal, page_all, pg_quote_value, rpc, table
 from db.scope import runs_as_service
 from models import SESSION_NAME_MAX, EndSessionBody, RenameSessionBody
 from services import events_service
@@ -29,6 +29,7 @@ from services.tutor.messages import message_activity
 from services.tutor.summary_line import summary_line
 from services.tutor_artifacts import akinds_by_session
 from services.tutor_attachments import message_attachments
+from services.tutor_screenshots import forget_many, message_screenshots
 from services.tutor_sessions import (
     SESSION_NOT_FOUND as _SESSION_NOT_FOUND,
     aget_pending,
@@ -453,6 +454,27 @@ def _erase_session_text(user_id: str, session_id: str) -> None:
     rpc(_SESSION_TEXT_ERASE, {"p_user_id": user_id, "p_session_id": session_id})
 
 
+def _forget_session_screenshots(user_id: str, session_id: str) -> None:
+    """The pictures this session's messages carried, deleted with it.
+
+    Same reason as `_erase_session_text` above, and the stronger case: a
+    screenshot is composer-scoped, so once these messages go nothing names it
+    and the orphan sweep never will either (it only takes uploads no turn
+    carried). Without this a deleted conversation leaves every photograph the
+    student took of their own work in the bucket for good.
+
+    Before the messages go, because they are what names the ids, and it RAISES
+    on a failure, as `_erase_session_text` does: the session is still there, so
+    the retry finishes the job. Going on would delete the only record of which
+    pictures to delete, and tell the student they were gone.
+    """
+    rows = page_all(
+        table("messages"), "id,image_ids",
+        filters={"session_id": f"eq.{session_id}", "image_ids": "not.is.null"}, order="id",
+    )
+    forget_many(user_id, [i for r in rows for i in (r.get("image_ids") or [])])
+
+
 def delete_session(session_id: str, request: Request, user_id: str | None = None):
     if user_id:
         require_self(user_id, request)
@@ -492,6 +514,7 @@ def delete_session(session_id: str, request: Request, user_id: str | None = None
     # The loop's teach-prompt text goes FIRST (C8): a failure answers 500 with
     # the row still there, so the retry still owns the session and erases it.
     _erase_session_text(user_id, session_id)
+    _forget_session_screenshots(user_id, session_id)
     table("messages").delete({"session_id": f"eq.{session_id}"})
     table("sessions").delete({"id": f"eq.{session_id}"})
     return {"deleted": True}
@@ -555,21 +578,26 @@ async def resume_session(session_id: str, request: Request):
     session["course_id"] = await run_in_threadpool(offering_course_id, session.get("offering_id"))
 
     msgs = await table("messages").aselect(
-        "id,role,content,created_at,activity_json,document_ids",
+        "id,role,content,created_at,activity_json,document_ids,image_ids",
         filters={"session_id": f"eq.{session_id}"},
         order="created_at.asc",
     )
     attached = await run_in_threadpool(message_attachments, user_id, msgs)
+    shots = await run_in_threadpool(message_screenshots, user_id, msgs)
     return {
         "session": session,
         "messages": [
             {
-                **{k: v for k, v in m.items() if k not in ("activity_json", "document_ids")},
+                **{k: v for k, v in m.items()
+                   if k not in ("activity_json", "document_ids", "image_ids")},
                 "content": decrypt_if_present(m["content"], bind=bind("messages", "content", session_id)),
                 # the tutor's activity trail of a reply (present only when it kept one)
                 **message_activity(m),
                 # the Library files a student's message carried (present only then)
                 **({"attachments": attached[m["id"]]} if m["id"] in attached else {}),
+                # the screenshots it carried; the client draws each from
+                # GET /api/learn/loop/screenshot/{id} (present only then)
+                **({"screenshots": shots[m["id"]]} if m["id"] in shots else {}),
             } for m in msgs
         ],
     }

@@ -73,7 +73,7 @@ describe("the default composer (owner, 2026-12-05: one rounded card, a round sen
     fireEvent.keyDown(field, { key: "Enter", isComposing: true });
     expect(onSend).not.toHaveBeenCalled();
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(onSend).toHaveBeenCalledWith("line one", []);
+    expect(onSend).toHaveBeenCalledWith("line one", [], []);
     expect((field as HTMLTextAreaElement).value).toBe("");
   });
 
@@ -137,7 +137,7 @@ describe("answer: an open written check (owner, 2026-12-06: the normal composer)
     expect(send).toBeDisabled();
     type("6");
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(onSend).toHaveBeenCalledWith("6", []);
+    expect(onSend).toHaveBeenCalledWith("6", [], []);
   });
 
   it("the field, then Hint and Skip where + sits, Send at the far right", () => {

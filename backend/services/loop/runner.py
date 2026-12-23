@@ -81,7 +81,7 @@ async def _run_turn_json(turn: _LoopTurn) -> dict:
         recorded = False
         with capture_run_messages() as messages:
             try:
-                result = await turn.agent.run(turn.assembled, usage=usage, **turn.run_kwargs)
+                result = await turn.agent.run(turn.prompt, usage=usage, **turn.run_kwargs)
             except UnexpectedModelBehavior:
                 logger.warning("Loop tool run ended without a structured turn", exc_info=True)
                 turn.record_usage(UnfinishedRun(usage))
@@ -298,7 +298,7 @@ async def _stream_turn(turn: _LoopTurn):
     try:
         async for ev in stream_structured_turn(
             agent=turn.agent,
-            user_message=turn.assembled,
+            user_message=turn.prompt,
             run_kwargs={**turn.run_kwargs, "usage": usage},
             deps=turn.deps,
             on_complete=turn.complete,

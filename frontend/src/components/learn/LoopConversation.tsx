@@ -19,12 +19,13 @@ const NO_MESSAGES: ChatMsg[] = [];
 
 export function LoopConversation({ messages, composerRef, composer, onSend, onDraft, afterMessage, turnFoot,
   head, tail, streamingText, streamingActivity, onOpenActivity, onStop, onRetry, disabled, answer, attach,
+  screenshotUser,
   draftSeed, draftSeedKey, footer, sessionKey, loading = false,
 }: {
   messages: ChatMsg[];
   composerRef: React.RefObject<HTMLTextAreaElement | null>;
   composer: ComposerSpec;
-  onSend: (text: string, files?: ChatMsg["attachments"]) => void;
+  onSend: (text: string, files?: ChatMsg["attachments"], imageIds?: readonly string[]) => void;
   onDraft?: (text: string) => void;
   afterMessage: (m: ChatMsg) => React.ReactNode;
   turnFoot: React.ComponentProps<typeof ChatPanel>["turnFoot"];
@@ -39,6 +40,8 @@ export function LoopConversation({ messages, composerRef, composer, onSend, onDr
   disabled: boolean;
   answer?: ComposerAnswer;
   attach?: AttachSource;
+  /** Whose screenshots the composer takes and a sent message shows (ChatPanel). */
+  screenshotUser?: string | null;
   draftSeed: string;
   draftSeedKey: number;
   /** A wrapped-up session: the read-only bar (ReadOnlyBar) stands where the composer was. */
@@ -67,6 +70,7 @@ export function LoopConversation({ messages, composerRef, composer, onSend, onDr
         placeholder={composer.placeholder}
         answer={answer}
         attach={attach}
+        screenshotUser={screenshotUser}
         // Z08: code serves class material verbatim here (a check pose, an H2
         // passage, a worked sibling, a reference): drawn inert, never a live link
         markdown="inert"

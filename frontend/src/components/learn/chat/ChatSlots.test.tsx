@@ -90,7 +90,7 @@ describe("New session", () => {
     expect(p.onType).not.toHaveBeenCalled(); // nothing typed
     fireEvent.change(box, { target: { value: "  recursion for the midterm " } });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(p.onType).toHaveBeenCalledWith("recursion for the midterm", []);
+    expect(p.onType).toHaveBeenCalledWith("recursion for the midterm", [], []);
   });
 
   it("the box has the + (the course's Library files), and no + without the Library", () => {
@@ -172,7 +172,7 @@ describe("New session", () => {
     const box = within(screen.getByTestId("chat-home-box")).getByRole("textbox");
     fireEvent.change(box, { target: { value: "How do hash tables resize?" } });
     fireEvent.click(screen.getByTestId("chat-home-box-send"));
-    expect(p.onType).toHaveBeenCalledWith("How do hash tables resize?", []);
+    expect(p.onType).toHaveBeenCalledWith("How do hash tables resize?", [], []);
   });
 
   it("holds every start while busy", () => {

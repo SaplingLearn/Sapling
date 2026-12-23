@@ -216,7 +216,7 @@ def _retract(reason: str) -> SaplingEvent:
 
 async def _relay_structured_run(
     agent: Any,
-    user_message: str,
+    user_message: Any,  # str, or a sequence of image blocks then the text
     run_kwargs: dict,
     deps: Any,
     queue: asyncio.Queue,
@@ -458,7 +458,7 @@ async def _structured_failure_events(
 async def stream_structured_turn(
     *,
     agent: Any,
-    user_message: str,
+    user_message: Any,  # str, or a sequence of image blocks then the text
     run_kwargs: dict,
     deps: Any,
     on_complete: Callable[[str, dict, list], dict | None],

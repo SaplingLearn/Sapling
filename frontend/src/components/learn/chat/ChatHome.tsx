@@ -25,7 +25,8 @@ export const CHAT_HOME_COPY = {
 const noClock = () => () => {};
 
 export function ChatHome({
-  firstName, course, startWith, busy, courseId, nodes, onPick, onType, attach, waiting = false, children,
+  firstName, course, startWith, busy, courseId, nodes, onPick, onType, attach, screenshotUser,
+  waiting = false, children,
 }: {
   firstName: string | null;
   /** The course the box starts in (its picker). */
@@ -38,7 +39,9 @@ export function ChatHome({
   /** A pill: New plan with its exam or concept picked. */
   onPick: (pick: PlanPick) => void;
   /** What the student typed: starts a chat, the text its first message (with the files picked for it). */
-  onType: (text: string, files?: readonly AttachedFile[]) => void;
+  onType: (text: string, files?: readonly AttachedFile[], imageIds?: readonly string[]) => void;
+  /** Whose screenshots the box can carry (components/chat/Screenshots.tsx). */
+  screenshotUser?: string | null;
   /** The box's "+": the Library files the chat can start with. */
   attach?: AttachSource | null;
   /** The home is laid out but not shown yet: what sits under the box is still
@@ -85,7 +88,8 @@ export function ChatHome({
       <div className={cn("pt-3.5", TUTOR_GUTTER)}>
         <div className="mx-auto flex max-w-215 flex-col gap-3.5">
           <div className="flex flex-col gap-2">
-            <MessageBox placeholder={CHAT_HOME_COPY.placeholder} busy={busy} onSend={onType} course={course} attach={attach} testId="chat-home-box" />
+            <MessageBox placeholder={CHAT_HOME_COPY.placeholder} busy={busy} onSend={onType} course={course} attach={attach}
+              screenshotUser={screenshotUser} testId="chat-home-box" />
             <Suggestions items={intents.map((i) => ({ id: i.id, label: i.title, go: () => pick(i) }))} disabled={busy} center />
           </div>
           {children}

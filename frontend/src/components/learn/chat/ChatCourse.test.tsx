@@ -216,7 +216,7 @@ describe("the chats", () => {
     expect(box.getAttribute("placeholder")).toBe("Ask Clov about CS 112…");
     fireEvent.change(box, { target: { value: "heaps" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(p.onType).toHaveBeenCalledWith("heaps", []);
+    expect(p.onType).toHaveBeenCalledWith("heaps", [], []);
   });
 
   it("its box has the + over the course's files, and a picked file starts the chat with it", async () => {
@@ -228,7 +228,7 @@ describe("the chats", () => {
     expect(screen.getByTestId("tutor-attach-upload").getAttribute("href")).toBe(`/library?return=${encodeURIComponent(`/learn?course=${CS112}&view=course`)}`);
     fireEvent.change(within(box).getByRole("textbox"), { target: { value: "what is in this?" } });
     fireEvent.click(screen.getByTestId("chat-home-box-send"));
-    expect(p.onType).toHaveBeenCalledWith("what is in this?", [{ id: "d1", name: "Lecture 4.pdf" }]);
+    expect(p.onType).toHaveBeenCalledWith("what is in this?", [{ id: "d1", name: "Lecture 4.pdf" }], []);
   });
 
   it("lists the course's chats with their day and line (no All chats: the sidebar lists them)", () => {

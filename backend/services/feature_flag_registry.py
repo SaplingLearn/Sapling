@@ -191,6 +191,30 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "account still holds after its delete could not remove them. "
             "Global: per-user rules and rollouts do not apply.", False,
             kind="control", owner="andres"),
+    # The tutor screenshots' orphan sweep (services/tutor_screenshot_sweeper.py),
+    # resolved globally at the start of every pass. Seeded "on" by
+    # 20261222050703_screenshot_sweep_flag.sql; switching it off (or
+    # SAPLING_FLAG_SCREENSHOT_SWEEP=off) is the kill switch. It deletes bucket
+    # objects every pass, which is why it has a switch at all; what it can
+    # reach is only uploads no turn ever carried. Server-only.
+    FlagDef("screenshot_sweep", ("off", "on"),
+            "Hourly job: delete the tutor screenshots a student uploaded in the "
+            "composer and never sent. Global: per-user rules and rollouts do not "
+            "apply.", False,
+            kind="control", owner="andres"),
+    # Its twin, and the only thing that makes the screenshot store SHRINK on
+    # its own: a screenshot a student SENT is transcript, so nothing else
+    # takes it until they delete the session or the account. OFF by default
+    # and seeded by no migration — SENT_RETENTION_DAYS is a product decision,
+    # and /api/admin/analytics/screenshot-storage is the number that says
+    # when. Its own flag, separate from the orphan sweep, so it can be turned
+    # on and watched without touching that one. Server-only.
+    FlagDef("screenshot_retention", ("off", "on"),
+            "Hourly job: delete the tutor screenshots a student SENT once they are "
+            "past SENT_RETENTION_DAYS. The student loses a thumbnail in an old "
+            "conversation, never the tutor's memory of it (that is the text record, "
+            "which this leaves). Global: per-user rules and rollouts do not apply.",
+            False, kind="control", owner="andres"),
     # Admin passkeys (services/admin_passkeys/): the admin console's second
     # factor. On: every admin route needs a passkey check (a tap) within
     # ADMIN_PASSKEY_WINDOW_SECONDS, destructive ones within

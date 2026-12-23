@@ -72,6 +72,7 @@ on:
       - 'backend/config.py'
       - 'backend/db/*.py'
       - 'backend/models/__init__.py'
+      - 'backend/models/limits.py'
       # the loop's teach step makes and offers artifacts in the chat
       # (services/tutor_artifacts), which reach flashcards, study, RAG and
       # extraction; a study guide is made by Study's own maker (study_guides)

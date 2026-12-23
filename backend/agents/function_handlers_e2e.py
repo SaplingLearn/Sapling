@@ -209,6 +209,7 @@ from agents.e2e_handlers.loop_tutor import (
     E2E_LOOP_SELF_EXPLAIN_ACK_PATTERN,
     E2E_LOOP_TUTOR_REPLY,
     E2E_LOOP_TUTOR_TURN,
+    E2E_SCREENSHOT_NOTE,
     _activity_request,
     _loop_tutor_handler,
     _slot,

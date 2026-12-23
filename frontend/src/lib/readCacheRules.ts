@@ -62,6 +62,7 @@ export const WRITE_RULES: readonly WriteRule[] = [
   rule(`POST /api/learn/chat(?:/stream)?`, [], "a tutor turn"),
   rule(`POST /api/learn/loop/(?:start-session|close)`, SESSION_LISTS, "a loop session opens or closes"),
   rule(`POST /api/learn/loop/.+`, [], "a loop turn, check, review or retention answer"),
+  rule(`DELETE /api/learn/loop/screenshot/${ID}`, [], "a screenshot removed from the composer, before it is sent"),
   rule(`POST /api/quiz/attempts/${ID}/answer`, [], "one quiz answer (the submit drops)"),
   rule(
     `(?:POST /api/quiz/v2/(?:items/${ID}/(?:answer|hint|skip|self-assess|report|dialogue)|sessions/${ID}/(?:start|retry))|PATCH /api/quiz/v2/sessions/${ID}/progress)`,

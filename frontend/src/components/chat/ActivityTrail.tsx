@@ -22,7 +22,8 @@ import { expandable, type TutorActivityItem, type TutorActivityKind, type TutorA
 import styles from "./ActivityTrail.module.css";
 
 /** What a row's item opens beside the chat (a source or a concept is never opened). */
-export type OpenableActivityItem = Exclude<TutorActivityItem, { kind: "source" | "concept" }>;
+export type OpenableActivityItem =
+  Exclude<TutorActivityItem, { kind: "source" | "concept" | "screenshot" }>;
 
 export const THINKING_COPY = "Thinking…";
 
@@ -33,6 +34,7 @@ const KIND_ICON: Record<TutorActivityKind, string> = {
   passages: "art-doc",
   answer: "check",
   files: "search",
+  image: "image",
   mastery: "art-check",
   artifact: "sparkle",
   thinking: "art-bulb",
@@ -40,6 +42,7 @@ const KIND_ICON: Record<TutorActivityKind, string> = {
 
 const ITEM_ICON: Record<TutorActivityItem["kind"], string> = {
   material: "art-doc",
+  screenshot: "image",
   source: "art-doc",
   concept: "art-check",
   artifact: "sparkle",
@@ -78,7 +81,9 @@ function ItemLine({ item, onOpen }: { item: TutorActivityItem; onOpen?: (item: O
     </>
   );
   const hidden = useHiddenArtifactKinds();
-  if (item.kind === "source" || item.kind === "concept" || !onOpen || hidden.has(kindOf(item))) return <li className={TRAIL_LINE}>{body}</li>;
+  // A screenshot opens nothing: it is already on the screen, in the student's own bubble.
+  if (item.kind === "source" || item.kind === "concept" || item.kind === "screenshot"
+      || !onOpen || hidden.has(kindOf(item))) return <li className={TRAIL_LINE}>{body}</li>;
   return (
     <li className="min-w-0">
       <button type="button" data-testid={`tutor-activity-item-${item.id}`} title={item.name} onClick={() => onOpen(item)}

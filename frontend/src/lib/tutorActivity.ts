@@ -25,10 +25,13 @@ export type TutorActivityItem =
   | { kind: 'material'; id: string; name: string; detail: string | null }
   | { kind: 'source'; name: string; detail: string | null }
   | { kind: 'concept'; name: string; detail: string | null }
-  | { kind: 'artifact'; id: string; artifact_kind: string; name: string };
+  | { kind: 'artifact'; id: string; artifact_kind: string; name: string }
+  /** A screenshot the turn looked at (backend services/tutor_screenshots.py). */
+  | { kind: 'screenshot'; id: string; name: string; detail: string | null };
 
 export type TutorActivityKind =
-  | 'plan' | 'mistake' | 'course' | 'passages' | 'files' | 'mastery' | 'answer' | 'artifact' | 'thinking';
+  | 'plan' | 'mistake' | 'course' | 'passages' | 'files' | 'image' | 'mastery' | 'answer' | 'artifact'
+  | 'thinking';
 
 export interface TutorActivityRow {
   id: string;

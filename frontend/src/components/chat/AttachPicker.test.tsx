@@ -143,7 +143,7 @@ describe("the composer's +", () => {
     fireEvent.click(screen.getByTestId("tutor-attach-file-d2"));
     fireEvent.change(field, { target: { value: "explain this" } });
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(onSend).toHaveBeenCalledWith("explain this", [{ id: "d2", name: "Recursion notes.md" }]);
+    expect(onSend).toHaveBeenCalledWith("explain this", [{ id: "d2", name: "Recursion notes.md" }], []);
     expect(screen.queryByTestId("tutor-attached")).toBeNull();
   });
 
@@ -208,7 +208,7 @@ describe("the Tutor's message box (home and course page)", () => {
     expect(screen.getByTestId("chat-home-box").contains(screen.getByTestId("tutor-attached-d1"))).toBe(true);
     fireEvent.change(screen.getByTestId("chat-home-box-input"), { target: { value: "what is in this?" } });
     fireEvent.click(screen.getByTestId("chat-home-box-send"));
-    expect(onSend).toHaveBeenCalledWith("what is in this?", [{ id: "d1", name: "Lecture 3 - Stacks.pdf" }]);
+    expect(onSend).toHaveBeenCalledWith("what is in this?", [{ id: "d1", name: "Lecture 3 - Stacks.pdf" }], []);
   });
 });
 

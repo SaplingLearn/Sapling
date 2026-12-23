@@ -241,6 +241,18 @@ def attached_row(items: list[dict]) -> dict | None:
                 count=len(items), words=("file", "files"), items=items)
 
 
+def screenshots_row(items: list[dict]) -> dict | None:
+    """"Looked at your screenshots · 2 screenshots": the screenshots the
+    student attached to this message, each a `screenshot` item
+    (services/tutor_screenshots.py); None when none was read. A separate row
+    from `attached_row` because it is a different thing to have done — the
+    turn SAW these, where a file it only read passages of."""
+    if not items:
+        return None
+    return _row("screenshots", "image", DONE, "Looked at your screenshots",
+                count=len(items), words=("screenshot", "screenshots"), items=items)
+
+
 # ── What the turn read before the model ran (its plan, its context) ───────
 
 

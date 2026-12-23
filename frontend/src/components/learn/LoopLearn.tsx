@@ -285,12 +285,12 @@ export function LoopLearn() {
   const plans = usePlanPages({ userId, courses: listedCourses, courseId, nodes: graph.nodes, edges: graph.edges, setView: shell.setView, closeDrawer, showCourse,
     openSession: (id) => { markShell(id, "plan"); openRow({ id, topic: "", courseId: null, startedAt: "", open: true, kind: "plan" }); } });
   /** A chat (Tutor hierarchy): what was typed is its first message, shown at once (`openChat`). */
-  const startChat = (text: string, files?: ChatMsg["attachments"]) => {
+  const startChat = (text: string, files?: ChatMsg["attachments"], imageIds: readonly string[] = []) => {
     const said = text.trim();
     if (!said) return;
     shell.setView("session");
     closeDrawer();
-    void opening.start(said, () => flow.openChat(said, deepLink.mode, files), files);
+    void opening.start(said, () => flow.openChat(said, deepLink.mode, files, imageIds), files, imageIds);
   };
   /** A plan-less loop session on `topic` (a `?topic=` link): the open one of its kind is wrapped up first. */
   const startSession = (topic: string, closeCurrent = false) => flow.newSession({ closeCurrent, topic, mode: deepLink.mode });
@@ -577,11 +577,11 @@ export function LoopLearn() {
     guessCardOpen: prompts.guessCardOpen, explainDraft: prompts.explainDraft,
     selfExplainOpen: !!prompts.selfExplain, paused,
   }));
-  const onComposerSend = (t: string, files?: ChatMsg["attachments"]) => {
+  const onComposerSend = (t: string, files?: ChatMsg["attachments"], imageIds: readonly string[] = []) => {
     if (composer.target === "claim") claim?.send(t);
     else if (composer.target === "probe") void answers.submitProbe(false, t);
     else if (composer.target === "check") void checks.submitAttempt(false, t);
-    else turns.send(t, files);
+    else turns.send(t, files, imageIds);
   };
   const onComposerDraft = composer.target === "claim" ? claim?.draft
     : composer.target === "probe" ? (t: string) => probe.setDraft((d) => ({ ...d, answer: t }))
@@ -606,6 +606,9 @@ export function LoopLearn() {
           onHint={() => void checks.askHint()} inComposer />,
       })}
       attach={composer.target === "chat" ? attachSourceOf(lists.materials, courseId, listedCourses, libraryVisible, sessionId ? tutorSessionHref(sessionId) : tutorHomeHref(courseId)) : undefined}
+      // Screenshots ride a chat message, like the Library files beside them
+      // (chat/Screenshots.tsx); the other composer targets are answer boxes.
+      screenshotUser={composer.target === "chat" ? userId : undefined}
       draftSeed={chat.draft.text} draftSeedKey={chat.draft.key}
       // wrapped up: the read-only bar a reopened session shows, with the way on
       footer={sessionClosed ? <ReadOnlyBar {...wrappedUpBar({ plan: planOnScreen, sessionIndex: planSessionN, busy: sessionTransitionBusy,
@@ -672,7 +675,7 @@ export function LoopLearn() {
   );
 
   const renderCourse = (c: EnrolledCourse) => (
-    <LoopCourse course={c} onType={startChat} busy={!courseId || sessionTransitionBusy}
+    <LoopCourse course={c} onType={startChat} screenshotUser={userId} busy={!courseId || sessionTransitionBusy}
       sessions={sessionRows.filter((r) => r.courseId === c.course_id)}
       nodes={railGraph.nodes} edges={railGraph.edges} conceptsLoading={graphState.loading}
       materials={courseMaterials(c.course_id)}
@@ -701,7 +704,7 @@ export function LoopLearn() {
   const renderPage = (): React.ReactNode => {
     const pageable = !picker.sessionsError && !noCourses;
     if (view === "home" && pageable) {
-      return <LoopHome onType={startChat} attach={attachSourceOf(lists.materials, courseId, listedCourses, libraryVisible, tutorHomeHref(courseId))}
+      return <LoopHome onType={startChat} screenshotUser={userId} attach={attachSourceOf(lists.materials, courseId, listedCourses, libraryVisible, tutorHomeHref(courseId))}
         courses={listedCourses ?? []} onCourse={switchCourse}
         busy={anyOf(!courseId, sessionTransitionBusy, openSessions === null)}
         courseId={courseId} nodes={railGraph.nodes} plans={plans} />;

@@ -193,8 +193,10 @@ _LOOP_SESSION_COLUMNS = frozenset({
 AUTHENTICATED_COLUMNS_EXCEPT: dict[tuple[str, str], frozenset[str]] = {
     ("sessions", "INSERT"): _LOOP_SESSION_COLUMNS,
     ("sessions", "UPDATE"): _LOOP_SESSION_COLUMNS,
-    ("messages", "INSERT"): frozenset({"activity_json"}),
-    ("messages", "UPDATE"): frozenset({"activity_json"}),
+    # + image_ids (20261214164254_tutor_screenshots.sql): the history reads the
+    # records it names with no owner filter, so only the server may write it.
+    ("messages", "INSERT"): frozenset({"activity_json", "image_ids"}),
+    ("messages", "UPDATE"): frozenset({"activity_json", "image_ids"}),
     # + the MCP provenance (20261212223706_mcp_connect.sql): who made the row
     # is the server's to say; its trigger also resets them on a student insert.
     ("documents", "INSERT"): frozenset({
@@ -494,6 +496,7 @@ BACKEND_RPCS = frozenset({
     "llm_cost_per_active_user_weekly",  # routes/admin_analytics.py (#119, 20261108213311)
     "match_course_chunks",           # services/rag_service.py
     "materialize_tutor_session",     # services/tutor_sessions.py (#117, stateless_tutor_sessions)
+    "tutor_screenshot_storage",      # routes/admin_analytics.py (20261222183000)
     "promo_card_claim",              # services/promo_cards/claims.py (/card launch cards, 20261210224323)
     "promo_card_preview",            # services/promo_cards/cards.py (20261210224323)
     # Learning loop (all service_role-only, spec §13 A148)

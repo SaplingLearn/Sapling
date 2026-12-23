@@ -19,6 +19,8 @@ export interface ChatStart {
   fromNoteId?: string | null;
   /** The Library files the first message carries (the box's "+"). */
   documentIds?: readonly string[];
+  /** The screenshots it carries (chat/Screenshots.tsx). */
+  imageIds?: readonly string[];
 }
 
 export type ChatStartResult = LoopTurnResult & { session_id?: string | null };
@@ -33,4 +35,5 @@ export const streamChatStart = (start: ChatStart, handlers: StreamChatHandlers =
     ...(start.mode && (LOOP_DEEP_LINK_MODES as readonly string[]).includes(start.mode) ? { mode: start.mode } : {}),
     ...(start.fromNoteId ? { from_note_id: start.fromNoteId } : {}),
     ...(start.documentIds?.length ? { document_ids: start.documentIds } : {}),
+    ...(start.imageIds?.length ? { image_ids: start.imageIds } : {}),
   }, handlers, LOOP_STREAM) as Promise<ChatStartResult>;

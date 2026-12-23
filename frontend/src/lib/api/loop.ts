@@ -1,4 +1,4 @@
-import { fetchJSON } from './client';
+import { API_URL, fetchJSON } from './client';
 import { type ChatResult, consumeChatStream, type StreamChatHandlers } from './stream';
 import type { WithCrisisSupport } from '@/lib/crisisSupport';
 import type { LoopBudgetNotice } from '@/lib/loopBudget';
@@ -403,10 +403,50 @@ export const approveLoopPlan = (sessionId: string, userId: string, conceptIds: s
 /** #866 K10: a loop turn's `done` is its saved result, kept when Stop comes after it. */
 export const LOOP_STREAM = { keepDoneOnStop: true };
 
-export const streamLoopChat = (sessionId: string, userId: string, message: string, handlers: StreamChatHandlers = {}, documentIds: readonly string[] = []) =>
+export const streamLoopChat = (
+  sessionId: string, userId: string, message: string, handlers: StreamChatHandlers = {},
+  documentIds: readonly string[] = [], imageIds: readonly string[] = [],
+) =>
   consumeChatStream(
-    '/api/learn/loop/chat/stream', { session_id: sessionId, user_id: userId, message, ...(documentIds.length ? { document_ids: documentIds } : {}) }, handlers, LOOP_STREAM,
+    '/api/learn/loop/chat/stream', {
+      session_id: sessionId, user_id: userId, message,
+      ...(documentIds.length ? { document_ids: documentIds } : {}),
+      ...(imageIds.length ? { image_ids: imageIds } : {}),
+    }, handlers, LOOP_STREAM,
   ) as Promise<LoopTurnResult>;
+
+/** One screenshot for a tutor message, uploaded before the message that names
+ *  it (chat/Screenshots.tsx). The answer is the id the turn sends as
+ *  `image_ids`, with the stored size — the server normalises every image to at
+ *  most 1568 px on its long edge, so this is rarely what was picked.
+ *
+ *  Not through `fetchJSON`: it sets `Content-Type: application/json`, and a
+ *  multipart body needs the browser to set the type WITH its boundary
+ *  (lib/api/documents.ts::uploadDocument does the same for the same reason). */
+export const uploadScreenshot = async (
+  userId: string, file: File,
+): Promise<{ id: string; width: number; height: number }> => {
+  const body = new FormData();
+  body.append('user_id', userId);
+  body.append('file', file);
+  const res = await fetch(`${API_URL}/api/learn/loop/screenshot`, {
+    method: 'POST', body, credentials: 'include',
+  });
+  if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+  return res.json();
+};
+
+/** Forget one screenshot — the composer's Remove, and the only way a student
+ *  takes a picture back. Without it Remove was local only: the thumbnail left
+ *  the composer and the bytes stayed until the orphan sweep came for them.
+ *
+ *  Best effort by design: the caller has already dropped the thumbnail, and a
+ *  failure here leaves an upload the sweep will take. Never surfaced. */
+export const deleteScreenshot = (userId: string, imageId: string): Promise<void> =>
+  fetchJSON<void>(
+    `/api/learn/loop/screenshot/${encodeURIComponent(imageId)}?user_id=${encodeURIComponent(userId)}`,
+    { method: 'DELETE' },
+  ).catch(() => undefined);
 
 /** The attempt box's ONLY submit path (spec §13 A16): an explicit answer, never a chat message. */
 export const streamLoopCheckAnswer = (

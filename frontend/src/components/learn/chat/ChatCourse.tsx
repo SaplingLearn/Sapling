@@ -60,7 +60,7 @@ function useStudyConcepts(concepts: GraphNode[], edges: readonly GraphEdge[], co
 
 export function ChatCourse({
   course, color, sessions, concepts, conceptsLoading, edges = NO_EDGES, materials, libraryHref, busy,
-  onRetrySessions, onRetryMaterials, onRetryConcepts, onOpen, onLearn, onType, onAllPlans, onNewPlan, onStartPlanSession,
+  onRetrySessions, onRetryMaterials, onRetryConcepts, onOpen, onLearn, onType, screenshotUser, onAllPlans, onNewPlan, onStartPlanSession,
 }: {
   course: EnrolledCourse;
   /** The course's dot colour, as the sidebar paints it. */
@@ -80,7 +80,9 @@ export function ChatCourse({
   onOpen: (row: TutorSessionRow) => void;
   onLearn: (concept: { id: string; name: string }) => void;
   /** What the student typed: starts a session named for it (with the Library files picked for it). */
-  onType: (text: string, files?: readonly AttachedFile[]) => void;
+  onType: (text: string, files?: readonly AttachedFile[], imageIds?: readonly string[]) => void;
+  /** Whose screenshots the box can carry (components/chat/Screenshots.tsx). */
+  screenshotUser?: string | null;
   /** Plans (board 10), every plan in every course (the finished plans' links): tutor/planPages.tsx. */
   onAllPlans: () => void;
   /** New plan (board 9) for a course (default: the Tutor's current one). */
@@ -134,7 +136,7 @@ export function ChatCourse({
         {/* Each column's sections arrive in order, once, on first show. */}
         <motion.div variants={m.list.container} initial="hidden" animate="shown" className="flex min-w-0 flex-col gap-7.5">
           <CourseHead course={course} color={color} />
-          <CourseAsk code={code} busy={busy} onType={onType}
+          <CourseAsk code={code} busy={busy} onType={onType} screenshotUser={screenshotUser}
             attach={{ documents: materials, courseId, courses: [course], uploadHref: filesHref }} />
           <CoursePlan read={plans} courseId={courseId} code={code} skillById={skillById} nameOf={nameOf}
             onAllPlans={onAllPlans} onNewPlan={newPlan} onStartSession={onStartPlanSession} />

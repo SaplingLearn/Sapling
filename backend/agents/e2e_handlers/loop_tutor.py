@@ -307,3 +307,28 @@ register_function_handler(
         "open_misconception_keys": E2E_CLOSE_MISCONCEPTIONS,
     }),
 )
+
+
+# ── the screenshot record (agents/screenshot_note.py) ───────────────────
+#
+# Written once per upload, and what every turn AFTER the owning one reads in
+# place of the picture. It lives beside the tutor handlers because that is
+# whose memory it becomes.
+#
+# The constant continues the upload fixture's gradient-descent theme so a
+# screenshot sent in a seeded session reads coherently. Asserted by
+# tests/test_e2e_function_handlers.py and frontend/e2e/learn-screenshots.spec.ts;
+# keep the three in sync.
+E2E_SCREENSHOT_NOTE = (
+    "[e2e-function-model] Deterministic screenshot record: a worked gradient "
+    "descent problem. The page reads \"Compute the update for w after one step "
+    "with learning rate 0.1\", and the student has written the update rule "
+    "under it, with the final line circled."
+)
+
+
+def _screenshot_note_handler(messages, info) -> ModelResponse:
+    return ModelResponse(parts=[TextPart(content=E2E_SCREENSHOT_NOTE)])
+
+
+register_function_handler("screenshot_note", _screenshot_note_handler)

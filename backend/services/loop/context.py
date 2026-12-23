@@ -3,7 +3,7 @@ graph blocks, the A128 materials notice, and `_prepare_loop_run`.
 """
 from __future__ import annotations
 
-from agents import LOOP_LIMITS
+from agents import loop_limits_for_images
 from agents.deps import SaplingDeps
 from agents.loop_tutor import (
     assemble_turn_message,
@@ -163,6 +163,7 @@ def _prepare_loop_run(
     nonce: str | None = None,
     focus_block: str | None = None,
     extra_blocks: list[str] | None = None,
+    image_tokens: int = 0,
     out: dict | None = None,
 ) -> tuple:
     """One loop run's agent, user message, run kwargs and deps. `user_message`
@@ -175,8 +176,11 @@ def _prepare_loop_run(
     `focus_block` (teach turns only) is the plan concept's
     untrusted block (`plan_focus_block`), first among the context blocks.
     `extra_blocks` (spec §13 A138: the prequestion's answer block) follow the
-    context blocks. `out` receives what the context assembly found (A128:
-    `retrieval: "failed"`)."""
+    context blocks. `image_tokens` is what this turn's attached screenshots
+    cost per request (`tutor_screenshots.ScreenshotTurn.tokens`): the run's
+    token ceiling makes room for them so the images cannot spend the tutor's
+    budget (`agents.loop_limits_for_images`). `out` receives what the context
+    assembly found (A128: `retrieval: "failed"`)."""
     deps = SaplingDeps(
         user_id=user_id,
         course_id=course_id or None,
@@ -210,7 +214,7 @@ def _prepare_loop_run(
     run_kwargs = {
         "deps": deps,
         "message_history": message_history,
-        "usage_limits": LOOP_LIMITS,
+        "usage_limits": loop_limits_for_images(image_tokens),
         **tier_run_kwargs(tier, tool_choice=context.tool_choice),
         **variant_run_args(True),
     }

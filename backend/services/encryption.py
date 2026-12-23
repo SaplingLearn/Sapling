@@ -262,6 +262,9 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     *_cols("flashcards", {"front": TEXT, "back": TEXT}),
     # The Tutor's lesson artifacts (services/tutor_artifacts/store.py mints the id first).
     *_cols("tutor_artifacts", {"title": TEXT, "topic": TEXT, "content": JSON}),
+    # A screenshot's text record, the memory later turns read in place of the
+    # image (services/tutor_screenshots.py mints the id first).
+    ColumnSpec("tutor_screenshots", "note"),
     *_cols("study_guides", {"content": JSON, "previous_content": JSON, "answers": JSON}),
     # The Tutor's plans: the student's note for the tutor
     # (services/plans/store.py mints the id first).

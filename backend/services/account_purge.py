@@ -306,7 +306,12 @@ def _tombstone_messages(user_id: str) -> int:
 
 
 def _delete_files(user_id: str) -> None:
-    """The avatar and the issue-report screenshots, before the rows naming them go."""
+    """The avatar and the issue-report screenshots, before the rows naming them go.
+
+    The tutor screenshots are NOT here: the wipe this purge ran first deletes
+    both their objects and their rows (account_wipe._delete_screenshot_files),
+    because those rows are study data and the wipe takes them on its own.
+    """
     storage_service.delete_objects(storage_service.STORAGE_BUCKET, storage_service.avatar_paths(user_id))
     # screenshot_urls is client-supplied too: only paths under the student's
     # own upload prefix (`<user id>/<uuid>.<ext>`, storage_service.upload_issue_screenshot) go.

@@ -18,7 +18,7 @@ target the module that LOOKS UP the name now (``patch_loop`` in
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from models import (
     ActionBody,
     ChatBody,
@@ -220,6 +220,40 @@ async def chat(body: ChatBody, request: Request):
 @same_doc(loop_service.chat_stream)
 async def chat_stream(body: ChatBody, request: Request):
     return await loop_service.chat_stream(body, request)
+
+
+# The composer's screenshots (services/tutor_screenshots.py). The upload runs a
+# vision model to write the image's record, so it is a model route: its own
+# hourly budget, then the A20 rate limit. The read and the remove run no
+# model, so they carry no budget, but they carry a rate limit of their own
+# (`TUTOR_SCREENSHOT_READ`): the read pulls a whole image through a worker
+# and the remove costs an indexed read even when it 404s, and neither was
+# bounded by anything. The abuse budget ALONE, not `_rate_limited` — the
+# A20 limiter it adds counts llm_usage rows and belongs to routes that run
+# a model, which these two do not. None of the three takes student-written text, so
+# none is crisis-screened — what a student photographs is screened as the
+# material it is, by the turn that carries it.
+@router.post("/screenshot", dependencies=_rate_limited(abuse_limits.TUTOR_SCREENSHOT_UPLOAD))
+@same_doc(loop_service.upload_screenshot)
+async def upload_screenshot(
+    request: Request, user_id: str = Form(...), file: UploadFile = File(...),
+):
+    return await loop_service.upload_screenshot(user_id, file, request)
+
+
+@router.get("/screenshot/{image_id}", dependencies=[_charged(abuse_limits.TUTOR_SCREENSHOT_READ)])
+@same_doc(loop_service.read_screenshot)
+async def read_screenshot(request: Request, image_id: str, user_id: str = Query(...)):
+    return await loop_service.read_screenshot(user_id, image_id, request)
+
+
+# The composer's Remove. Runs no model, so it carries no budget, and it
+# deletes only the caller's own screenshot, so the gate is the whole of
+# its authorisation — the limit below is about cost, not reach.
+@router.delete("/screenshot/{image_id}", dependencies=[_charged(abuse_limits.TUTOR_SCREENSHOT_READ)])
+@same_doc(loop_service.delete_screenshot)
+async def delete_screenshot(request: Request, image_id: str, user_id: str = Query(...)):
+    return await loop_service.delete_screenshot(user_id, image_id, request)
 
 
 # crisis support: a crisis answer leaves the item posed and ungraded (no claim, no evidence)

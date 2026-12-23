@@ -10,7 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from models import ATTACHED_DOCUMENTS_MAX, CHAT_MESSAGE_MAX, SESSION_NAME_MAX
+from models import (
+    ATTACHED_DOCUMENTS_MAX,
+    ATTACHED_SCREENSHOTS_MAX,
+    CHAT_MESSAGE_MAX,
+    SESSION_NAME_MAX,
+)
+from services.tutor_screenshots import MAX_EDGE, MAX_UPLOAD_BYTES
 
 INPUT_LIMITS_TS = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "inputLimits.ts"
 
@@ -26,6 +32,13 @@ def _ts_constant(name: str) -> int:
     ("CHAT_MESSAGE_MAX", CHAT_MESSAGE_MAX),
     ("SESSION_NAME_MAX", SESSION_NAME_MAX),
     ("ATTACHED_FILES_MAX", ATTACHED_DOCUMENTS_MAX),
+    ("ATTACHED_SCREENSHOTS_MAX", ATTACHED_SCREENSHOTS_MAX),
+    # The composer shrinks a picture to MAX_EDGE and refuses one still past
+    # MAX_UPLOAD_BYTES (lib/screenshotShrink.ts). Both have to be the
+    # server's numbers: too high and the upload 413s after the work, too
+    # low and a picture is shrunk further than it needed to be.
+    ("SCREENSHOT_MAX_BYTES", MAX_UPLOAD_BYTES),
+    ("SCREENSHOT_MAX_EDGE", MAX_EDGE),
 ])
 def test_the_frontend_twin_matches_the_backend_bound(frontend: str, backend: int):
     assert _ts_constant(frontend) == backend

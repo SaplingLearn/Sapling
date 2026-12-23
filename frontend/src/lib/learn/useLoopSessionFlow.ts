@@ -122,7 +122,7 @@ export interface LoopSessionFlow {
   /** A plan-less loop session on `topic`, and its check-in. */
   newSession: (request?: Omit<StartAsk, "first">) => Promise<void>;
   /** A chat's start: one stream opens the chat and answers its first message. */
-  openChat: (said: string, mode?: string, files?: ChatMsg["attachments"]) => Promise<void>;
+  openChat: (said: string, mode?: string, files?: ChatMsg["attachments"], imageIds?: readonly string[]) => Promise<void>;
   loadSessions: () => Promise<void>;
   doClose: () => Promise<void>;
   /** The start card's "Try again" repeats the last start. */
@@ -334,10 +334,12 @@ export function useLoopSessionFlow(input: LoopSessionFlowInput): LoopSessionFlow
   }, [userId, beginStart, nextProbe, adoptStarted, startFailed, listStarted, gen, setStarting]);
 
   /** A chat's start: one stream opens the chat and answers its first message (tutor/chatStart.ts). */
-  const openChat = useCallback(async (said: string, mode?: string, files?: ChatMsg["attachments"]) => {
+  const openChat = useCallback(async (
+    said: string, mode?: string, files?: ChatMsg["attachments"], imageIds: readonly string[] = [],
+  ) => {
     const s = await beginStart({ topic: said, mode, first: said });
     if (!s) return;
-    await runChatStart({ userId, courseId: s.courseId, topic: s.title, message: said, mode, fromNoteId: s.fromNoteId, ...(files?.length ? { documentIds: files.map((f) => f.id) } : {}) }, s.cardShown, {
+    await runChatStart({ userId, courseId: s.courseId, topic: s.title, message: said, mode, fromNoteId: s.fromNoteId, ...(files?.length ? { documentIds: files.map((f) => f.id) } : {}), ...(imageIds.length ? { imageIds } : {}) }, s.cardShown, {
       runTurn: turns.runTurn, interceptCrisis, startFailed: (err) => startFailed(err, s.cardShown),
       onSession: (sid) => {
         if (s.g !== gen.current || !adoptStarted({ session_id: sid, initial_message: "" }, true)) return false;

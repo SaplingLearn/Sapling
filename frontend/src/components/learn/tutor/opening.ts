@@ -45,13 +45,20 @@ export function useOpening(sessionId: string | null) {
   const shown = mine ? o : null;
 
   /** Run a chat's start on `said`, what the student typed: its first message
-   *  and its name (`files`: the Library files that message carries). */
-  const start = <T,>(said: string, run: () => Promise<T>, files?: ChatMsg["attachments"]): Promise<T> => {
+   *  and its name (`files`: the Library files that message carries;
+   *  `imageIds`: the screenshots it carries). */
+  const start = <T,>(
+    said: string, run: () => Promise<T>, files?: ChatMsg["attachments"], imageIds: readonly string[] = [],
+  ): Promise<T> => {
     if (pending) return run(); // a start is under way: `run` starts nothing
     const key = ++starts;
     setO({
       key, from: sessionId, sid: null, pending: true,
-      said: { id: `opening-${key}-said`, role: "user", content: said, still: true, ...(files?.length ? { attachments: files } : {}) },
+      said: {
+        id: `opening-${key}-said`, role: "user", content: said, still: true,
+        ...(files?.length ? { attachments: files } : {}),
+        ...(imageIds.length ? { screenshots: imageIds.map((id) => ({ id })) } : {}),
+      },
       row: { id: "", topic: said, courseId: null, startedAt: "", open: true },
     });
     // opened, refused, failed or overtaken: the start is over either way

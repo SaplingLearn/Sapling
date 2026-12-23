@@ -158,6 +158,7 @@ same calls run against fixed, deterministic handlers.
 | [w3-handoffs.md](w3-handoffs.md) | W3.4 / W8.5: Learn ↔ Study ↔ Quiz CTA copy + deep links (`learningHandoffs.ts`); hide_* safe |
 | [w8-tutor-chat-port-map.md](w8-tutor-chat-port-map.md) | the chat-first Tutor (once behind `tutor_chat`, now always on): which design screen is which file, and where each artifact's data comes from |
 | [w3-5-learner-minimap-spike.md](w3-5-learner-minimap-spike.md) | W3.5a: learner-constructed mini-map (wrap-up stub; never mastery / graph_edges) |
+| [screenshots.md](screenshots.md) | screenshots in a tutor message: the image on the turn that owns it, its text record on every turn after |
 | [data-model.md](data-model.md) | every learning table and SQL function: columns, what is append-only, what is encrypted, who writes it |
 | [invariants.md](invariants.md) | the rules you must not break, why, and which test enforces each |
 | [operations.md](operations.md) | switches (the loop is always on; the flags that remain), model slots and cost, migrations and their rollout order, the release verifier, every test lane with its command, running locally with real models |

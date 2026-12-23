@@ -456,3 +456,109 @@ def upload_achievement_icon(achievement_id: str, file_bytes: bytes, content_type
             detail=f"Icon upload failed (Supabase {resp.status_code}): {body_text or 'no body'}",
         )
     return f"{SUPABASE_URL}/storage/v1/object/public/{STORAGE_BUCKET}/{path}"
+
+
+# ── Tutor screenshots ───────────────────────────────────────────────────────
+# A screenshot a student attaches to a tutor message. Private bucket,
+# service-role write and read-back, and the caller stores the returned PATH:
+# these are the student's own coursework, so nothing here is ever a public URL
+# or a signed one. The bytes are read back twice — once to build the owning
+# turn's image block, once to serve the student their own thumbnail — and both
+# reads go through the backend, which checks the row's user_id first
+# (services/tutor_screenshots.py).
+
+TUTOR_SCREENSHOT_BUCKET = "tutor-screenshots"
+SCREENSHOT_STORE_FAILED_DETAIL = "Couldn't save the screenshot. Please try again."
+
+
+def _screenshot_bucket_url() -> str:
+    # db.connection's URL, not config's: the same one the issue-report
+    # screenshots upload against, so one env var moves every private bucket.
+    from db.connection import SUPABASE_URL as DB_SUPABASE_URL
+
+    return f"{DB_SUPABASE_URL}/storage/v1/object/{TUTOR_SCREENSHOT_BUCKET}"
+
+
+def _screenshot_url(path: str) -> str:
+    return f"{_screenshot_bucket_url()}/{path}"
+
+
+def _screenshot_headers() -> dict[str, str]:
+    from db.connection import SUPABASE_KEY
+
+    return {"apikey": SUPABASE_KEY, "Authorization": f"Bearer {SUPABASE_KEY}"}
+
+
+async def upload_tutor_screenshot(user_id: str, file_bytes: bytes, content_type: str) -> str:
+    """Store one normalised screenshot and return its storage path.
+
+    The caller (`services/tutor_screenshots.py`) has already sniffed, bounded
+    and re-encoded the bytes, so the content type here is the one the stored
+    object really is; the extension comes from it, never from a filename.
+    """
+    path = f"{user_id}/{uuid.uuid4()}.{IMAGE_EXTENSION[content_type]}"
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.put(
+                _screenshot_url(path),
+                content=file_bytes,
+                headers={**_screenshot_headers(), "Content-Type": content_type},
+            )
+    except httpx.HTTPError as exc:
+        logger.warning(
+            "upload_tutor_screenshot: Supabase storage unreachable user=%s error=%s",
+            user_id, type(exc).__name__,
+        )
+        raise HTTPException(status_code=502, detail=SCREENSHOT_STORE_FAILED_DETAIL) from None
+    if resp.status_code not in (200, 201):
+        # The upstream status and body go to the log only (the generic text
+        # keeps the bucket, the URL and the service key out of the response).
+        logger.warning(
+            "upload_tutor_screenshot: Supabase storage rejected upload "
+            "user=%s status=%d body=%s",
+            user_id, resp.status_code, (resp.text or "").strip()[:500],
+        )
+        raise HTTPException(status_code=502, detail=SCREENSHOT_STORE_FAILED_DETAIL)
+    return path
+
+
+def _screenshot_bytes(resp) -> bytes | None:
+    if resp.status_code != 200:
+        logger.warning(
+            "read_tutor_screenshot: Supabase storage refused read status=%d", resp.status_code,
+        )
+        return None
+    return resp.content
+
+
+async def read_tutor_screenshot(path: str) -> bytes | None:
+    """The stored screenshot's bytes, or None when it cannot be read.
+
+    None rather than a raise: a turn whose image is unreadable still runs on
+    the screenshot's text record (the whole point of keeping one), and a
+    thumbnail that cannot be fetched is a missing picture, not a failed page.
+    """
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.get(_screenshot_url(path), headers=_screenshot_headers())
+    except httpx.HTTPError as exc:
+        logger.warning(
+            "read_tutor_screenshot: Supabase storage unreachable error=%s", type(exc).__name__,
+        )
+        return None
+    return _screenshot_bytes(resp)
+
+
+def read_tutor_screenshot_sync(path: str) -> bytes | None:
+    """:func:`read_tutor_screenshot` for a sync caller. The loop assembles a
+    turn in sync code that FastAPI already runs in the threadpool
+    (`services/loop/turn.py::plan`), so the blocking read there is on a worker
+    thread, not the event loop."""
+    try:
+        resp = httpx.get(_screenshot_url(path), headers=_screenshot_headers(), timeout=30.0)
+    except httpx.HTTPError as exc:
+        logger.warning(
+            "read_tutor_screenshot: Supabase storage unreachable error=%s", type(exc).__name__,
+        )
+        return None
+    return _screenshot_bytes(resp)

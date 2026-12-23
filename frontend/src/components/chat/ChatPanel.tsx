@@ -15,6 +15,9 @@ import { ActivityTrail, ThinkingRow, type OpenableActivityItem } from "./Activit
 import { useFollowBottom } from "./followBottom";
 import { useStreamKeys } from "./streamKeys";
 import { AttachButton, AttachedChips, SentFiles, useAttached, type AttachedFile, type AttachSource } from "./AttachPicker";
+import {
+  ScreenshotButton, ScreenshotThumbs, SentScreenshots, imageFilesOf, useScreenshots, type SentShot,
+} from "./Screenshots";
 import type { TutorActivityRow } from "@/lib/tutorActivity";
 
 export type { ComposerAnswer } from "./ComposerFrames";
@@ -84,12 +87,15 @@ export interface ChatMsg {
   materialsGrounded?: boolean;
   /** The Library files the student's message carried (chat/AttachPicker.tsx). */
   attachments?: readonly AttachedFile[];
+  /** The screenshots it carried (chat/Screenshots.tsx). */
+  screenshots?: readonly SentShot[];
 }
 
 interface ChatPanelProps {
   messages: ChatMsg[];
-  /** A message, and the Library files picked for it with "+". */
-  onSend: (text: string, files: readonly AttachedFile[]) => void;
+  /** A message, the Library files picked for it with "+", and the ids of the
+   *  screenshots pasted, dropped or picked for it (chat/Screenshots.tsx). */
+  onSend: (text: string, files: readonly AttachedFile[], imageIds: readonly string[]) => void;
   disabled?: boolean;
   placeholder?: string;
   // Optional seed for the input. Bump `draftSeedKey` to apply.
@@ -123,6 +129,10 @@ interface ChatPanelProps {
   tail?: React.ReactNode;
   /** The composer's "+": the Library files a message can carry (chat/AttachPicker.tsx). */
   attach?: AttachSource;
+  /** Whose screenshots these are. Set, the composer takes a pasted, dropped or
+   *  picked image and a sent message shows the ones it carried; unset, there
+   *  are no screenshots on this surface at all (chat/Screenshots.tsx). */
+  screenshotUser?: string | null;
   /** A muted line over the composer. */
   note?: string | null;
   /** What is typed in the composer, as it is typed (a written answer's draft). */
@@ -165,6 +175,7 @@ export function ChatPanel({
   head,
   tail,
   attach,
+  screenshotUser,
   note,
   onDraft,
   maxLength = CHAT_MESSAGE_MAX,
@@ -202,7 +213,8 @@ export function ChatPanel({
   const { streamKey, keyOf } = useStreamKeys(messages, isStreaming, sessionKey);
   const row = (key: string, msg: ChatMsg, extra?: { foot?: React.ReactNode; after?: React.ReactNode }) => (
     <React.Fragment key={key}>
-      <Message m={msg} onRetry={onRetry} markdown={markdown} onOpenActivity={onOpenActivity} foot={extra?.foot} />
+      <Message m={msg} onRetry={onRetry} markdown={markdown} onOpenActivity={onOpenActivity} foot={extra?.foot}
+        screenshotUser={screenshotUser} />
       {extra?.after}
     </React.Fragment>
   );
@@ -251,6 +263,7 @@ export function ChatPanel({
         onStop={onStop}
         composerRef={composerRef}
         attach={attach}
+        screenshotUser={screenshotUser}
         note={note}
         onDraft={onDraft}
         maxLength={maxLength}
@@ -268,7 +281,7 @@ export function ChatIndent({ children }: { children: React.ReactNode }) {
 }
 
 interface ChatInputBarProps {
-  onSend: (text: string, files: readonly AttachedFile[]) => void;
+  onSend: (text: string, files: readonly AttachedFile[], imageIds: readonly string[]) => void;
   disabled?: boolean;
   placeholder: string;
   draftSeed?: string;
@@ -282,6 +295,7 @@ interface ChatInputBarProps {
   maxLength: number;
   describedBy?: string;
   answer?: ComposerAnswer;
+  screenshotUser?: string | null;
 }
 
 const ChatInputBar = React.memo(function ChatInputBar({
@@ -294,6 +308,7 @@ const ChatInputBar = React.memo(function ChatInputBar({
   onStop,
   composerRef,
   attach,
+  screenshotUser,
   note,
   onDraft,
   maxLength,
@@ -302,6 +317,9 @@ const ChatInputBar = React.memo(function ChatInputBar({
 }: ChatInputBarProps) {
   const [text, setText] = useState<string>(draftSeed ?? "");
   const attached = useAttached();
+  // An open written check is answered, not chatted at: no screenshots on it.
+  const shots = useScreenshots(answer ? "" : (screenshotUser ?? ""));
+  const takesShots = !!screenshotUser && !answer;
   const barRef = useRef<HTMLDivElement>(null);
   const ownInputRef = useRef<HTMLTextAreaElement>(null);
   const inputRef = composerRef ?? ownInputRef;
@@ -331,16 +349,19 @@ const ChatInputBar = React.memo(function ChatInputBar({
 
   const submit = () => {
     const trimmed = text.trim();
-    if (!trimmed || disabled) return;
+    // A screenshot still uploading has no id yet, so sending now would send
+    // the message without it. Send simply waits (it is disabled below).
+    if (!trimmed || disabled || shots.uploading) return;
     refocus.current = !!barRef.current?.contains(document.activeElement);
-    onSend(trimmed, attached.picked);
+    onSend(trimmed, attached.picked, shots.ids);
     attached.clear();
+    shots.clear();
     setText("");
     onDraft?.("");
   };
 
   useAutoGrow(inputRef, text);
-  const ready = !disabled && !!text.trim();
+  const ready = !disabled && !!text.trim() && !shots.uploading;
 
   const field = (
     <textarea
@@ -357,6 +378,14 @@ const ChatInputBar = React.memo(function ChatInputBar({
           submit();
         }
       }}
+      onPaste={takesShots ? (e) => {
+        // How a screenshot usually arrives. Only an image is taken — pasted
+        // text keeps falling through to the field untouched.
+        const files = imageFilesOf(e.clipboardData);
+        if (!files.length) return;
+        e.preventDefault();
+        shots.add(files);
+      } : undefined}
       disabled={disabled}
       placeholder={placeholder}
       className={COMPOSER_FIELD}
@@ -367,18 +396,33 @@ const ChatInputBar = React.memo(function ChatInputBar({
   const stop = streaming && onStop ? <RoundStop onStop={onStop} /> : null;
   // "+": Library files picked for this message, shown as chips above the field
   const plus = attach && <AttachButton source={attach} picked={attached.picked} onToggle={attached.toggle} className={ROUND_QUIET} />;
+  // The camera beside it: the third way to attach a screenshot, for anyone not
+  // pasting or dropping one (chat/Screenshots.tsx).
+  const camera = takesShots && (
+    <ScreenshotButton onPick={shots.add} disabled={disabled || shots.full} className={ROUND_QUIET} />
+  );
 
   return (
     // The card floats on the page at the foot of the conversation; the log
     // fades out under its top edge. The column's side padding stays on this
     // element (e2e/tutor-layout.spec.ts lines it up with the log's).
-    <div ref={barRef} data-testid="tutor-composer" className={cn("relative flex shrink-0 flex-col gap-2 pt-1 pb-5", CHAT_COLUMN)}>
+    <div ref={barRef} data-testid="tutor-composer" className={cn("relative flex shrink-0 flex-col gap-2 pt-1 pb-5", CHAT_COLUMN)}
+      onDragOver={takesShots ? (e) => { if (imageFilesOf(e.dataTransfer).length) e.preventDefault(); } : undefined}
+      onDrop={takesShots ? (e) => {
+        const files = imageFilesOf(e.dataTransfer);
+        if (!files.length) return;
+        e.preventDefault();
+        shots.add(files);
+      } : undefined}>
       <span aria-hidden className={cn("pointer-events-none absolute inset-x-0 bottom-full h-6", styles.fade)} />
       {note && <span className="px-1 text-sm text-text-muted" data-testid="tutor-composer-note">{note}</span>}
       {/* An open written check: the same card, its Hint (and Skip) where "+" sits. */}
       <ComposerCard testId={answer ? "loop-answer-box" : undefined} graded={answer?.graded} field={field}
-        left={answer ? <>{answer.hint}{answer.skip}</> : plus}
-        head={answer ? undefined : <AttachedChips files={attached.picked} onRemove={attached.remove} />}
+        left={answer ? <>{answer.hint}{answer.skip}</> : <>{plus}{camera}</>}
+        head={answer ? undefined : (
+          <><AttachedChips files={attached.picked} onRemove={attached.remove} />
+            <ScreenshotThumbs shots={shots.shots} onRemove={shots.remove} /></>
+        )}
         right={stop ?? <RoundSend testId="tutor-send" ready={ready} onClick={submit} disabled={!ready} />} />
     </div>
   );
@@ -492,6 +536,7 @@ const Message = React.memo(function Message({
   markdown = "rich",
   onOpenActivity,
   foot,
+  screenshotUser,
 }: {
   m: ChatMsg;
   onRetry?: (m: ChatMsg) => void;
@@ -500,6 +545,8 @@ const Message = React.memo(function Message({
   onOpenActivity?: (item: OpenableActivityItem) => void;
   /** Quiet lines under the turn's text (ChatPanel's `turnFoot`). */
   foot?: React.ReactNode;
+  /** Whose screenshots a sent message's are (ChatPanel's `screenshotUser`). */
+  screenshotUser?: string | null;
 }) {
   const isUser = m.role === "user";
   if (m.crisisSupport && !isUser) {
@@ -518,6 +565,9 @@ const Message = React.memo(function Message({
           {m.content}
         </div>
         <SentFiles files={m.attachments} hidden={m.visuallyHidden} />
+        {screenshotUser && (
+          <SentScreenshots userId={screenshotUser} shots={m.screenshots} hidden={m.visuallyHidden} />
+        )}
       </>
     );
   }

@@ -121,6 +121,8 @@ const paths: Record<string, string | IconSpec> = {
   "art-plan": { d: "M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5", strokeWidth: 2.2 },
   "art-map": { d: "M6 5.5v3M18 7.5v3M12 16.5v3M7 7.5l10 1.5M7 8l4.5 9M17 10l-4 7", strokeWidth: 2.2 },
   "art-doc": { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6", strokeWidth: 2.2 },
+  // A screenshot a student attached to a tutor message (chat/Screenshots.tsx).
+  image: { d: "M4 5h16v14H4zM4 16l4.5-4.5 3 3L15 11l5 5M15.5 8.5h.01", strokeWidth: 2.2 },
   "art-cards": { d: "M4 7h13v13H4zM8 3h12v12", strokeWidth: 2.2 },
   "art-notes": { d: "M5 4h13v16H5zM9 8h5M9 12h5", strokeWidth: 2.2 },
   "art-bulb": { d: "M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z", strokeWidth: 2.2 },
