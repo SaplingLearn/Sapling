@@ -92,7 +92,7 @@ function ScopeSwitcher({
     <div className="relative shrink-0">
       <button
         data-testid="library-course-switcher"
-        className="sapHoverWarmer inline-flex items-center gap-3 h-10 -ml-3 py-0 px-3 border-0 rounded-[12px] [background:transparent] font-serif text-[24px] font-semibold tracking-[-0.01em] text-ink-800 whitespace-nowrap cursor-pointer"
+        className="sapHoverWarmer inline-flex items-center gap-3 h-10 -ml-3 py-0 px-3 border-0 rounded-md [background:transparent] font-serif text-2xl font-semibold tracking-[-0.01em] text-ink-800 whitespace-nowrap cursor-pointer"
         onClick={() => onOpen(!open)}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -102,19 +102,19 @@ function ScopeSwitcher({
           <span className={cn("w-3.5 h-3.5 rounded-[50%] box-border shrink-0", dotColor ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: dotColor || "transparent" }} />
         )}
         {title}
-        <Glyph name="chevronDown" size={13} fill="#6F6857" />
+        <Glyph name="chevronDown" size={13} fill="var(--text-muted)" />
       </button>
       {open && (
         <>
           <MenuScrim onClick={() => onOpen(false)} />
-          <div role="listbox" className="absolute left-0 top-12.5 z-31 w-70 [transform-origin:top_left] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ animation: closing ? MENU_OUT : MENU_IN }}>
+          <div role="listbox" className="absolute left-0 top-12.5 z-31 w-70 [transform-origin:top_left] bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] p-1.5 flex flex-col gap-px" style={{ animation: closing ? MENU_OUT : MENU_IN }}>
             {options.map(o => (
               <React.Fragment key={o.id}>
                 {o.trash && <MenuDivider />}
                 <button
                   role="option"
                   aria-selected={o.on}
-                  className={cn("sapHoverMenu", "flex items-start gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [font:inherit] text-left cursor-pointer", o.on ? "[background:#F2F6EE]" : "[background:transparent]")}
+                  className={cn("sapHoverMenu", "flex items-start gap-2.5 py-2 px-2.5 border-0 rounded-sm [font:inherit] text-left cursor-pointer", o.on ? "[background:var(--sap-50)]" : "[background:transparent]")}
                   onClick={o.pick}
                 >
                   <span className="flex-1 min-w-0">
@@ -122,13 +122,13 @@ function ScopeSwitcher({
                       {o.trash ? (
                         // The can, drawn at a size its strokes survive, in the
                         // dot's 9px slot so the label and sub-line stay aligned.
-                        <span className="relative w-[9px] h-[9px] shrink-0">
+                        <span className="relative w-2 h-2 shrink-0">
                           <span className="absolute -left-0.5 -top-0.5">
                             <TrashIcon size={13} />
                           </span>
                         </span>
                       ) : (
-                        <span className={cn("w-[9px] h-[9px] rounded-[50%] box-border shrink-0", o.color ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: o.color || "transparent" }} />
+                        <span className={cn("w-2 h-2 rounded-[50%] box-border shrink-0", o.color ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: o.color || "transparent" }} />
                       )}
                       {o.id}
                     </span>
@@ -176,11 +176,11 @@ function FolderActions({ onRename, onDelete }: { onRename: () => void; onDelete:
   return (
     <div className="flex gap-1">
       <button
-        className="sapHoverTint h-8 py-0 px-2.5 border-0 rounded-[8px] [background:transparent] text-brand-forest [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold cursor-pointer"
+        className="sapHoverTint h-8 py-0 px-2.5 border-0 rounded-sm [background:transparent] text-brand-forest [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold cursor-pointer"
         onClick={onRename}
       >Rename</button>
       <button
-        className="sapHoverDanger h-8 py-0 px-2.5 border-0 rounded-[8px] [background:transparent] text-[#A8443F] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold cursor-pointer"
+        className="sapHoverDanger h-8 py-0 px-2.5 border-0 rounded-sm [background:transparent] text-err [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold cursor-pointer"
         onClick={onDelete}
       >Delete Folder</button>
     </div>
@@ -212,17 +212,17 @@ function TrashButton({ active, over, onPick, onOver, onLeave, onDrop }: {
     <button
       type="button"
       data-testid="library-trash"
-      className={cn("sapHoverWarmer", "inline-flex items-center gap-1.5 h-10 py-0 px-3.5 border-0 rounded-[12px] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] whitespace-nowrap shrink-0 cursor-pointer", over ? "[box-shadow:inset_0_0_0_1.5px_#597536]" : "shadow-none", active ? "font-bold" : "font-normal")}
+      className={cn("sapHoverWarmer", "inline-flex items-center gap-1.5 h-10 py-0 px-3.5 border-0 rounded-md text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base whitespace-nowrap shrink-0 cursor-pointer", over ? "[box-shadow:inset_0_0_0_var(--sp-1)_var(--brand-forest-bright)]" : "shadow-none", active ? "font-bold" : "font-normal")}
       onClick={onPick}
       onDragOver={onOver}
       onDragLeave={onLeave}
       onDrop={onDrop}
       aria-pressed={active}
       aria-label="Trash"
-      style={{ background: over ? "#DCE8CE" : active ? "#EDE9E0" : "transparent" }}
+      style={{ background: over ? "var(--sap-100)" : active ? "var(--bg-soft)" : "transparent" }}
     >
       <svg
-        width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#6F6857"
+        width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)"
         strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"
         aria-hidden="true" className="block shrink-0"
       >
@@ -250,7 +250,7 @@ function EmptyTrash({ confirm, onClick }: { confirm: boolean; onClick: () => voi
       <button
         data-testid="library-empty-trash"
         onClick={onClick}
-        className={cn("h-9 py-0 px-3.5 border-0 rounded-[9px] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold whitespace-nowrap cursor-pointer", confirm ? "bg-[#A8443F]" : "bg-[#F1D9D6]", confirm ? "text-accent-fg" : "text-[#A8443F]")}
+        className={cn("h-9 py-0 px-3.5 border-0 rounded-md [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold whitespace-nowrap cursor-pointer", confirm ? "bg-err" : "bg-[#F1D9D6]", confirm ? "text-accent-fg" : "text-err")}
       >{confirm ? "Click Again to Empty Trash" : "Empty Trash"}</button>
     </>
   );
@@ -267,7 +267,7 @@ export function LibraryScopeBar(props: LibraryScopeBarProps) {
   } = props;
 
   return (
-    <div className="relative z-10 flex items-center gap-3 pb-3.5 border-b border-b-[rgba(42,39,31,0.10)] min-h-9.5">
+    <div className="relative z-10 flex items-center gap-3 pb-3.5 border-b border-b-border min-h-9.5">
       {folderRenaming ? (
         <input
           autoFocus
@@ -279,7 +279,7 @@ export function LibraryScopeBar(props: LibraryScopeBarProps) {
           }}
           onBlur={onFolderRenameCommit}
           aria-label="Folder name"
-          className="h-9 py-0 px-2.5 border-[1.5px] border-brand-forest-bright rounded-[8px] bg-bg-panel font-serif text-2xl font-semibold text-ink-800 outline-none"
+          className="h-9 py-0 px-2.5 border-[1.5px] border-brand-forest-bright rounded-sm bg-bg-panel font-serif text-2xl font-semibold text-ink-800 outline-none"
         />
       ) : (
         <ScopeSwitcher
@@ -311,7 +311,7 @@ export function LibraryScopeBar(props: LibraryScopeBarProps) {
       {courseScanLabel && !isTrash && (
         <button
           data-testid="library-course-scan"
-          className={cn("sapHoverTint", "inline-flex items-center gap-[7px] h-9 py-0 px-3 border border-[rgba(42,39,31,0.14)] rounded-[9px] [background:#FDFCF9] text-leaf-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold whitespace-nowrap", courseScanning ? "cursor-default text-ink-400" : "cursor-pointer")}
+          className={cn("sapHoverTint", "inline-flex items-center gap-1.5 h-9 py-0 px-3 border border-border-strong rounded-md [background:var(--bg-panel)] text-leaf-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold whitespace-nowrap", courseScanning ? "cursor-default text-ink-400" : "cursor-pointer")}
           onClick={onCourseScan}
           disabled={courseScanning}
           title={`Extend the concept graph for ${courseScanLabel}`}

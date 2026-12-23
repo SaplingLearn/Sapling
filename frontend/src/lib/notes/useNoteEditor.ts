@@ -81,6 +81,18 @@ function isEmptyBlock(block: HTMLElement | null): boolean {
   return !!block && !block.textContent?.trim();
 }
 
+/** A link as typed, given https when it names no scheme; "" if it is no address. */
+export function withScheme(href: string): string {
+  if (/^(https?:|mailto:)/.test(href)) return href;
+  try {
+    const u = new URL(`//${href}`, window.location.href);
+    u.protocol = "https:";
+    return u.href;
+  } catch {
+    return "";
+  }
+}
+
 export function useNoteEditor(input: NoteEditorInput): NoteEditor {
   const { editorRef, onChange, afterInsert, readOnly } = input;
   const [formats, setFormats] = React.useState<Formats>(NO_FORMATS);
@@ -219,7 +231,8 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
     if (readOnly) return;
     const href = url.trim();
     if (!href) return;
-    exec("createLink", /^(https?:|mailto:)/.test(href) ? href : `https://${href}`);
+    const target = withScheme(href);
+    if (target) exec("createLink", target);
   }, [readOnly, exec]);
 
   /** Unlink the captured selection. */

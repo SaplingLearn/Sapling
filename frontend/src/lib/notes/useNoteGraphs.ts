@@ -10,7 +10,7 @@
 import React from "react";
 
 import {
-  CHART_DATA, DEFAULT_EXPRS, PALETTE, W, H, compile, compose, esc, fmt,
+  CHART_DATA, DEFAULT_EXPRS, PALETTE, W, H, compile, compose, esc, fmt, nextColor,
   parseView, renderChart, renderLegend, renderPlot, snap, viewAttr, zoomView,
   type ChartFreeze, type ChartKind, type ChartModel, type ChartRow,
   type PlotModel, type PlotRow, type Trace, type View,
@@ -495,7 +495,7 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
 
     const addExpression = (block: HTMLElement) => {
       const used = [...block.querySelectorAll<HTMLElement>(".pl-row")].map(r => r.dataset.c);
-      const color = PALETTE.find(p => !used.includes(p)) ?? PALETTE[used.length % PALETTE.length];
+      const color = nextColor(used);
       block.querySelector(".pl-list")?.insertAdjacentHTML("beforeend", exprRow("", color));
       const inputs = block.querySelectorAll<HTMLInputElement>(".pl-expr");
       inputs[inputs.length - 1]?.focus();

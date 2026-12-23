@@ -8,6 +8,9 @@
  * Ported from `exportHTML` / `exportMD` in `designs/Sapling Notes.dc.html`.
  */
 
+import assets from "./exportAssets.json";
+import { tokenValues } from "./tokens";
+
 /** The chrome that only makes sense while editing. */
 const EDITOR_ONLY = [
   ".blk-handle", ".tbl-bar", ".g-head", ".g-side",
@@ -33,17 +36,19 @@ export function exportHTML(editor: HTMLElement, title: string, meta: string): st
   copy.querySelectorAll(EDITOR_ONLY).forEach(n => n.remove());
   copy.querySelectorAll("[contenteditable]").forEach(n => n.removeAttribute("contenteditable"));
   const t = esc(title);
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${t}</title>`
-    + '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">'
+  const page = `<!doctype html><html><head><meta charset="utf-8"><title>${t}</title>`
+    + `<link rel="stylesheet" href="${assets.katexStylesheet}">`
     + "<style>body{font-family:Georgia,serif;max-width:760px;margin:48px auto;padding:0 24px;"
-    + "line-height:1.6;color:#1A1814}h1,h2,h3{line-height:1.2}"
+    + "line-height:1.6;color:var(--ink-800)}h1,h2,h3{line-height:1.2}"
     + "table{border-collapse:collapse;width:100%}"
-    + "td,th{border:1px solid #DDD6C8;padding:6px 10px;text-align:left}"
-    + "pre{background:#1F2419;color:#E8EDE0;padding:14px;border-radius:8px;overflow:auto}"
+    + "td,th{border:1px solid var(--ink-200);padding:6px 10px;text-align:left}"
+    + "pre{background:var(--code-bg);color:var(--code-fg);padding:14px;border-radius:8px;overflow:auto}"
     + ".math{text-align:center;margin:12px 0}.blk{margin:16px 0}svg{max-width:100%;height:auto}"
-    + ".fc-back,.qa-a{border-top:1px dashed #CCC;padding-top:8px}"
+    + ".fc-back,.qa-a{border-top:1px dashed var(--ink-200);padding-top:8px}"
     + ".fc-face,.qa-a{display:block!important;transform:none!important}</style></head>"
-    + `<body><h1>${t}</h1><p style="color:#6F6857">${esc(meta)}</p>${copy.innerHTML}</body></html>`;
+    + `<body><h1>${t}</h1><p style="color:var(--text-muted)">${esc(meta)}</p>${copy.innerHTML}</body></html>`;
+  // The tokens live in our stylesheet, which the file leaves behind.
+  return page.replace("<style>", `<style>${tokenValues(page)}`);
 }
 
 /** The inline text of a node, as Markdown. */

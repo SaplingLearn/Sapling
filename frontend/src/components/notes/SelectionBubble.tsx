@@ -27,20 +27,20 @@ export function SelectionBubble(props: SelectionBubbleProps) {
     <div
       onMouseDown={e => e.preventDefault()}
       data-testid="notes-selection-bubble"
-      className="absolute [transform:translateX(-50%)] z-8 flex items-center gap-0.5 p-1 rounded-[12px] bg-ink-800 [box-shadow:0_10px_24px_rgba(25,37,11,0.25)]" style={{ left: x, top: y }}
+      className="absolute [transform:translateX(-50%)] z-8 flex items-center gap-0.5 p-1 rounded-md bg-ink-800 [box-shadow:var(--shadow-lg)]" style={{ left: x, top: y }}
     >
       <button
-        className="sapHoverOnDark h-8.5 border-0 rounded-[9px] [background:transparent] text-sidenav-fg [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base cursor-pointer flex items-center gap-[7px] pt-0 pr-3 pb-0 pl-2 font-bold"
+        className="sapHoverOnDark h-8.5 border-0 rounded-md [background:transparent] text-sidenav-fg [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base cursor-pointer flex items-center gap-1.5 pt-0 pr-3 pb-0 pl-2 font-bold"
         onClick={onAsk}
       >
-        <Glyph name="clov" size={16} fill="#A9D18E" />
+        <Glyph name="clov" size={16} fill="var(--sap-300)" />
         Ask Clov
       </button>
-      <button className="sapHoverOnDark h-8.5 py-0 px-3 border-0 rounded-[9px] [background:transparent] text-sidenav-fg [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold cursor-pointer" onClick={onExplain}>Explain</button>
-      <button className="sapHoverOnDark h-8.5 py-0 px-3 border-0 rounded-[9px] [background:transparent] text-sidenav-fg [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold cursor-pointer" onClick={onImprove}>Improve Wording</button>
-      <span className="w-px h-5 my-0 mx-0.5 bg-[rgba(255,255,255,0.2)]" />
+      <button className="sapHoverOnDark h-8.5 py-0 px-3 border-0 rounded-md [background:transparent] text-sidenav-fg [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold cursor-pointer" onClick={onExplain}>Explain</button>
+      <button className="sapHoverOnDark h-8.5 py-0 px-3 border-0 rounded-md [background:transparent] text-sidenav-fg [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold cursor-pointer" onClick={onImprove}>Improve Wording</button>
+      <span className="w-px h-5 my-0 mx-0.5 bg-[color-mix(in_srgb,_var(--text-on-fill)_20%,_transparent)]" />
       <button
-        className="sapHoverOnDark w-8.5 h-8.5 grid place-items-center border-0 rounded-[9px] [background:transparent] cursor-pointer"
+        className="sapHoverOnDark w-8.5 h-8.5 grid place-items-center border-0 rounded-md [background:transparent] cursor-pointer"
         onClick={onHighlight}
         title="Highlight"
         aria-label="Highlight"

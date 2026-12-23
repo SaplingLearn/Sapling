@@ -12,8 +12,25 @@
 export const W = 720;
 export const H = 420;
 
-/** The series colours, in the order a new expression takes them. */
-export const PALETTE = ["#445D22", "#2E5F96", "#B4562C", "#7B4B99", "#A8456B", "#207878"];
+/**
+ * The series colours, in the order a new expression takes them. Tokens, not
+ * values: SVG paint takes `var()`, and an export writes the values out
+ * beside the drawing (`tokenValues` in ./tokens).
+ */
+export const PALETTE = [
+  "var(--brand-forest)", "var(--c-sky)", "var(--c-rust)",
+  "var(--c-plum)", "var(--c-rose)", "var(--c-teal)",
+];
+
+/**
+ * The colour a new expression takes: the first one no row wears. A note saved
+ * before the palette was tokens holds the old values, which were handed out
+ * in this same order, so such a row counts as wearing its position's colour.
+ */
+export function nextColor(used: (string | undefined)[]): string {
+  const worn = used.map((c, i) => (c && PALETTE.includes(c) ? c : PALETTE[i % PALETTE.length]));
+  return PALETTE.find(p => !worn.includes(p)) ?? PALETTE[used.length % PALETTE.length];
+}
 
 /** The functions and constants an expression may use. */
 const F: Record<string, number | ((...a: number[]) => number)> = {
@@ -216,10 +233,10 @@ export function renderPlot(
 
   let g = "";
   for (let x = Math.ceil(X(0) / minor) * minor; x <= X(W); x += minor) {
-    g += `<line x1="${PX(x).toFixed(1)}" y1="0" x2="${PX(x).toFixed(1)}" y2="${H}" stroke="#F3F0EA"/>`;
+    g += `<line x1="${PX(x).toFixed(1)}" y1="0" x2="${PX(x).toFixed(1)}" y2="${H}" stroke="var(--ink-50)"/>`;
   }
   for (let y = Math.ceil(Y(H) / minor) * minor; y <= Y(0); y += minor) {
-    g += `<line x1="0" y1="${PY(y).toFixed(1)}" x2="${W}" y2="${PY(y).toFixed(1)}" stroke="#F3F0EA"/>`;
+    g += `<line x1="0" y1="${PY(y).toFixed(1)}" x2="${W}" y2="${PY(y).toFixed(1)}" stroke="var(--ink-50)"/>`;
   }
 
   // The axes stay on screen when the origin is panned off it, so the numbers
@@ -229,7 +246,7 @@ export function renderPlot(
 
   for (let x = Math.ceil(X(0) / step) * step; x <= X(W); x += step) {
     const px = PX(x);
-    g += `<line x1="${px.toFixed(1)}" y1="0" x2="${px.toFixed(1)}" y2="${H}" stroke="#E4DFD3"/>`;
+    g += `<line x1="${px.toFixed(1)}" y1="0" x2="${px.toFixed(1)}" y2="${H}" stroke="var(--ink-200)"/>`;
     if (Math.abs(x) > step / 2) {
       const ty = ax + 15 > H - 4 ? ax - 6 : ax + 15;
       g += `<text x="${px.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" `
@@ -238,7 +255,7 @@ export function renderPlot(
   }
   for (let y = Math.ceil(Y(H) / step) * step; y <= Y(0); y += step) {
     const py = PY(y);
-    g += `<line x1="0" y1="${py.toFixed(1)}" x2="${W}" y2="${py.toFixed(1)}" stroke="#E4DFD3"/>`;
+    g += `<line x1="0" y1="${py.toFixed(1)}" x2="${W}" y2="${py.toFixed(1)}" stroke="var(--ink-200)"/>`;
     if (Math.abs(y) > step / 2) {
       const left = ay - 6 < 20;
       g += `<text x="${(left ? ay + 6 : ay - 6).toFixed(1)}" y="${(py + 4).toFixed(1)}" `
@@ -246,9 +263,9 @@ export function renderPlot(
     }
   }
   g += `<line x1="0" y1="${PY(0).toFixed(1)}" x2="${W}" y2="${PY(0).toFixed(1)}" `
-    + 'stroke="#6F6857" stroke-width="1.2"/>'
+    + 'stroke="var(--text-muted)" stroke-width="1.2"/>'
     + `<line x1="${PX(0).toFixed(1)}" y1="0" x2="${PX(0).toFixed(1)}" y2="${H}" `
-    + 'stroke="#6F6857" stroke-width="1.2"/>';
+    + 'stroke="var(--text-muted)" stroke-width="1.2"/>';
 
   const compiled = rows.map(r => ({ ...r, ...compile(r.src) }));
   let points = "";
@@ -307,10 +324,10 @@ export function renderPlot(
       const tw = t.length * 7.6 + 16;
       const tx = Math.min(W - tw - 4, b.px + 12);
       const ty = Math.max(4, b.py - 34);
-      g += `<circle cx="${b.px.toFixed(1)}" cy="${b.py.toFixed(1)}" r="5" fill="#FFFFFF" `
+      g += `<circle cx="${b.px.toFixed(1)}" cy="${b.py.toFixed(1)}" r="5" fill="var(--bg-panel)" `
         + `stroke="${b.c}" stroke-width="2.5" pointer-events="none"/>`
         + `<g pointer-events="none"><rect x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" `
-        + `width="${tw.toFixed(1)}" height="24" rx="6" fill="#1A1814" opacity="0.88"/>`
+        + `width="${tw.toFixed(1)}" height="24" rx="6" fill="var(--ink-800)" opacity="0.88"/>`
         + `<text x="${(tx + 8).toFixed(1)}" y="${(ty + 16).toFixed(1)}" class="pl-tip">${t}</text></g>`;
     }
   }
@@ -399,7 +416,7 @@ export function renderChart(
           + `${(cy + r * Math.sin(a1)).toFixed(1)}Z`;
       starts.push(a0 + Math.PI / 2);
       ends.push(a1 + Math.PI / 2);
-      g += `<path class="ch-hit" d="${p}" fill="${c}" stroke="#FFFFFF" stroke-width="2" `
+      g += `<path class="ch-hit" d="${p}" fill="${c}" stroke="var(--bg-panel)" stroke-width="2" `
         + `data-tip="${esc(l)}: ${fmt(v)} (${Math.round(fr * 100)}%)"/>`;
       const ly = cy - data.length * 16 + i * 32;
       g += `<rect x="440" y="${ly.toFixed(1)}" width="14" height="14" rx="4" fill="${c}"/>`
@@ -430,7 +447,7 @@ export function renderChart(
 
   for (let y = lo; y <= hi + step / 2; y += step) {
     g += `<line x1="${CHART_PAD.l}" y1="${sy(y).toFixed(1)}" x2="${W - CHART_PAD.r}" `
-      + `y2="${sy(y).toFixed(1)}" stroke="${Math.abs(y) < step / 2 ? "#8A8372" : "#EFEBE2"}"/>`
+      + `y2="${sy(y).toFixed(1)}" stroke="${Math.abs(y) < step / 2 ? "var(--ink-400)" : "var(--ink-100)"}"/>`
       + `<text x="${CHART_PAD.l - 10}" y="${(sy(y) + 4).toFixed(1)}" text-anchor="end" `
       + `class="pl-num">${fmt(+y.toPrecision(10))}</text>`;
   }
@@ -462,14 +479,14 @@ export function renderChart(
         const c0 = my - m * mx;
         g += `<line x1="${sx(xLo).toFixed(1)}" y1="${sy(m * xLo + c0).toFixed(1)}" `
           + `x2="${sx(xHi).toFixed(1)}" y2="${sy(m * xHi + c0).toFixed(1)}" `
-          + 'stroke="#B8873F" stroke-width="2" stroke-dasharray="6 5"/>'
+          + 'stroke="var(--c-amber)" stroke-width="2" stroke-dasharray="6 5"/>'
           + `<text x="${W - CHART_PAD.r}" y="${CHART_PAD.t - 8}" text-anchor="end" `
           + `class="pl-lab">y = ${fmt(m)}x ${c0 < 0 ? "−" : "+"} ${fmt(Math.abs(c0))}</text>`;
       }
     }
     xs.forEach((x, i) => {
       g += `<circle class="ch-hit ch-drag" data-i="${i}" cx="${sx(x).toFixed(1)}" `
-        + `cy="${sy(values[i]).toFixed(1)}" r="7" fill="#445D22" fill-opacity="0.88" `
+        + `cy="${sy(values[i]).toFixed(1)}" r="7" fill="var(--brand-forest)" fill-opacity="0.88" `
         + `data-tip="(${fmt(x)}, ${fmt(values[i])})"/>`;
     });
     return {
@@ -498,17 +515,17 @@ export function renderChart(
       const w = Math.min(64, bw * 0.62);
       g += `<rect class="ch-hit ch-drag" data-i="${i}" x="${(cxs[i] - w / 2).toFixed(1)}" `
         + `y="${Math.min(y0, y1).toFixed(1)}" width="${w.toFixed(1)}" `
-        + `height="${Math.max(1, Math.abs(y1 - y0)).toFixed(1)}" rx="5" fill="#445D22" `
+        + `height="${Math.max(1, Math.abs(y1 - y0)).toFixed(1)}" rx="5" fill="var(--brand-forest)" `
         + `data-tip="${esc(l)}: ${fmt(v)}"/>`
         + `<rect class="ch-grip" x="${(cxs[i] - 11).toFixed(1)}" y="${(y1 - 3).toFixed(1)}" `
         + 'width="22" height="6" rx="3"/>';
     });
   } else {
     g += `<path d="${data.map(([, v], i) => (i ? "L" : "M") + cxs[i].toFixed(1) + "," + sy(v).toFixed(1)).join("")}" `
-      + 'fill="none" stroke="#445D22" stroke-width="2.8" stroke-linejoin="round"/>';
+      + 'fill="none" stroke="var(--brand-forest)" stroke-width="2.8" stroke-linejoin="round"/>';
     data.forEach(([l, v], i) => {
       g += `<circle class="ch-hit ch-drag" data-i="${i}" cx="${cxs[i].toFixed(1)}" `
-        + `cy="${sy(v).toFixed(1)}" r="6" fill="#FFFFFF" stroke="#445D22" stroke-width="2.5" `
+        + `cy="${sy(v).toFixed(1)}" r="6" fill="var(--bg-panel)" stroke="var(--brand-forest)" stroke-width="2.5" `
         + `data-tip="${esc(l)}: ${fmt(v)}"/>`;
     });
   }

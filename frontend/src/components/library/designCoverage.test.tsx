@@ -65,6 +65,7 @@ vi.mock("@/lib/studyGuide/api", () => ({ listGuides: vi.fn(async () => ({ guides
 
 import { getCourses, getDocuments, type EnrolledCourse } from "@/lib/api";
 import { getDocumentNotes } from "@/lib/notesApi";
+import { snap } from "../notes/__fixtures__/tokenSnap";
 import { Library } from "./Library";
 import { Notes } from "../notes/Notes";
 import { ToastProvider } from "../ToastProvider";
@@ -274,11 +275,11 @@ function sourceText(): string {
   return files.map(f => fs.readFileSync(f, "utf8")).join("\n");
 }
 
-// `SQUEEZE` is the design's 380ms easing, named once so the toolbar's eleven
+// `SQUEEZE` is the design's 380ms easing on its token, named once so the toolbar's eleven
 // transitions cannot drift apart; expand it back out before comparing.
 const SOURCE = sourceText()
   .replace(/\s+/g, " ")
-  .replace(/\$\{SQUEEZE\}/g, "380ms cubic-bezier(0.3, 0.7, 0.2, 1)")
+  .replace(/\$\{SQUEEZE\}/g, "var(--dur-slow) var(--ease)")
   .replace(/` \+ `/g, "");
 
 const isColor = (v: string) => /^(#[0-9A-Fa-f]{3,8}|rgba?\([^)]*\))$/.test(v.trim());
@@ -297,7 +298,16 @@ function carriedAsClasses(p: string, v: string): boolean {
   return ok(toClasses(camel, v)) || ok(toClasses(camel, v, { strict: true }));
 }
 
+/**
+ * A declaration is carried as the handoff wrote it, or on its design token:
+ * tokenSnap.ts is the table between the two, and nothing else counts.
+ */
 function carried(have: Set<string>, haveSets: Set<string>, p: string, v: string): boolean {
+  const token = snap(p, v);
+  return carriedAs(have, haveSets, p, v) || (token !== v && carriedAs(have, haveSets, p, token));
+}
+
+function carriedAs(have: Set<string>, haveSets: Set<string>, p: string, v: string): boolean {
   if (have.has(norm(p, v))) return true;
   if (carriedAsClasses(p, v)) return true;
   if (/^(transition|animation)$/.test(p) && haveSets.has(asSet(v))) return true;

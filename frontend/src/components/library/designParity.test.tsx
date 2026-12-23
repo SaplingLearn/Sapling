@@ -249,7 +249,8 @@ describe("the design's measurements are the rebuild's", () => {
     await renderNotes();
     const title = screen.getByTestId("notes-title");
     // Tailwind classes now, not inline styles — twStyle reads both.
-    expect(twStyle(title).fontSize).toBe("40px");
+    expect(title.className).toContain("[font-size:var(--note-fs-doc)]");
+    expect(NOTES_CSS).toMatch(/--note-fs-doc: 40px/);
     expect(twStyle(title).fontWeight).toBe("600");
     expect(twStyle(title).letterSpacing).toBe("-0.02em");
     expect(twStyle(title).fontFamily).toContain("--font-serif");
@@ -557,11 +558,11 @@ describe("the animations are the design's", () => {
     expect(twStyle(row).animation).toContain("sapSlideUp 420ms");
   });
 
-  it("the toolbar and the Clov panel share the 380ms curve", async () => {
+  it("the toolbar and the Clov panel share one curve", async () => {
     await renderNotes();
     // Written as a Tailwind arbitrary value, so the spaces are underscores
     // in the class and spaces again once twStyle resolves it.
-    const curve = "380ms cubic-bezier(0.3, 0.7, 0.2, 1)";
+    const curve = "var(--dur-slow) var(--ease)"; // the design's 380ms easing
     expect(twStyle(screen.getByTestId("notes-clov")).transition).toContain(curve);
     // The curve used to sit on the toolbar's wrapper, which was absolutely
     // positioned into the gap between the breadcrumb and the actions and so
@@ -671,8 +672,10 @@ describe("the notes editor's styles were ported, not reinvented", () => {
   it("keeps the editor's type scale exactly", () => {
     // The design's own values for the document's own text.
     expect(NOTES_CSS).toContain("[data-notes] h1 {");
-    expect(NOTES_CSS).toMatch(/\[data-notes\] h1 \{[^}]*font-size: 36px/);
-    expect(NOTES_CSS).toMatch(/\[data-notes\] h2 \{[^}]*font-size: 26px/);
-    expect(NOTES_CSS).toMatch(/\[data-notes\] p \{[^}]*font-size: 17px/);
+    expect(NOTES_CSS).toMatch(/--note-fs-title: 36px/);
+    expect(NOTES_CSS).toMatch(/\[data-notes\] h1 \{[^}]*font-size: var\(--note-fs-title\)/);
+    expect(NOTES_CSS).toMatch(/\[data-notes\] h2 \{[^}]*font-size: var\(--fs-3xl\)/); // 26px
+    expect(NOTES_CSS).toMatch(/--note-fs-body: 17px/);
+    expect(NOTES_CSS).toMatch(/\[data-notes\] p \{[^}]*font-size: var\(--note-fs-body\)/);
   });
 });

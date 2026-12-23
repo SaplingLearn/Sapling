@@ -15,7 +15,7 @@ export const TOAST_MS = 2400;
 
 export function NotesToast({ message }: { message: string }) {
   return (
-    <div role="status" data-testid="notes-toast" className="absolute left-1/2 bottom-8 [transform:translateX(-50%)] z-30 py-3 px-4.5 rounded-[12px] bg-ink-800 text-sidenav-fg text-[15px] font-semibold [box-shadow:0_10px_28px_rgba(25,37,11,0.25)]">{message}</div>
+    <div role="status" data-testid="notes-toast" className="absolute left-1/2 bottom-8 [transform:translateX(-50%)] z-30 py-3 px-4.5 rounded-md bg-ink-800 text-sidenav-fg text-base font-semibold [box-shadow:var(--shadow-lg)]">{message}</div>
   );
 }
 

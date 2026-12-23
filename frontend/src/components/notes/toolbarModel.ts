@@ -8,6 +8,8 @@
  */
 import type React from "react";
 
+import { highlightColor } from "@/lib/notes/tokens";
+
 /** The icon paths the toolbar uses, from the design. */
 export const PATHS = {
   undo: "M6 4L3 7l3 3M3 7h7.5a4 4 0 0 1 0 8H8",
@@ -76,7 +78,8 @@ export function styleLabel(style: TextStyle, clovOpen: boolean): string {
 /**
  * Every size the toolbar and its header change between. `wide` is Clov closed.
  *
- * They are transitioned, not swapped: the design moves each one over 380 ms on
+ * They are transitioned, not swapped: the design moves each one over
+ * `--dur-slow` on
  * the same curve as the panel, so the toolbar appears to be squeezed by it.
  */
 export interface ToolbarMetrics {
@@ -175,7 +178,7 @@ export const METRICS: Record<"wide" | "narrow", ToolbarMetrics> = {
  */
 
 /** The design's shared transition for everything the panel squeezes. */
-export const SQUEEZE = "380ms cubic-bezier(0.3, 0.7, 0.2, 1)";
+export const SQUEEZE = "var(--dur-slow) var(--ease)";
 
 /** Which formatting commands are on right now. */
 export interface Formats {
@@ -281,7 +284,7 @@ export function mainTools(input: ToolsInput): ToolOrSeparator[] {
     },
     {
       key: "highlight", tip: "Highlight", path: PATHS.mark,
-      run: () => exec("hiliteColor", "#F6E7B0"),
+      run: () => exec("hiliteColor", highlightColor()),
     },
     { key: "code", tip: "Inline code", path: PATHS.code, run: insertCode },
     { key: "link", tip: "Link (Ctrl+K)", path: PATHS.link, run: insertLink },

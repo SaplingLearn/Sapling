@@ -75,7 +75,7 @@ export function menuPositionFor(button: HTMLElement, section: HTMLElement): Menu
 }
 
 /** A plain action row (Rename, View original). */
-const ACTION_ITEM = "sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer";
+const ACTION_ITEM = "sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer";
 
 export type DocMenuSub = "course" | "folder" | "type" | null;
 
@@ -129,7 +129,7 @@ function DocumentFacts({ doc }: { doc: Doc }) {
               <span
                 key={`${c.name}-${i}`}
                 title={c.description || undefined}
-                className="inline-flex items-center h-5.5 py-0 px-2 rounded-sm bg-[#EBF0E1] text-leaf-800 text-[12.5px] font-semibold"
+                className="inline-flex items-center h-5.5 py-0 px-2 rounded-sm bg-leaf-50 text-leaf-800 text-sm font-semibold"
               >{c.name}</span>
             ))}
           </div>
@@ -154,12 +154,12 @@ export function DocMenu(props: DocMenuProps) {
     <button
       role="menuitem"
       aria-expanded={sub === key}
-      className="sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer w-full"
+      className="sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer w-full"
       onClick={() => onSub(sub === key ? null : key)}
     >
       <span className="flex-1">{label}</span>
       <span className={cn("inline-flex", sub === key ? "[transform:rotate(180deg)]" : "[transform:none]")}>
-        <Glyph name="chevronDown" size={11} fill="#6F6857" />
+        <Glyph name="chevronDown" size={11} fill="var(--text-muted)" />
       </span>
     </button>
   );
@@ -175,12 +175,12 @@ export function DocMenu(props: DocMenuProps) {
       key={key}
       role="menuitemradio"
       aria-checked={on}
-      className="sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-[8px] [background:transparent] [font-family:inherit] [font-weight:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base text-left cursor-pointer"
+      className="sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] [font-family:inherit] [font-weight:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base text-left cursor-pointer"
       onClick={pick}
     >
       {icon}
       <span className="flex-1">{label}</span>
-      <Glyph name="check" size={12} fill="#445D22" style={{ opacity: on ? 1 : 0 }} />
+      <Glyph name="check" size={12} fill="var(--brand-forest)" style={{ opacity: on ? 1 : 0 }} />
     </button>
   );
 
@@ -197,7 +197,7 @@ export function DocMenu(props: DocMenuProps) {
         role="dialog"
         aria-label="Document details"
         data-testid="library-doc-menu"
-        className="absolute z-31 w-60 bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] flex flex-col overflow-y-auto" style={{ transformOrigin: position.origin, animation: anim, right: position.right, top: position.top, bottom: position.bottom, maxHeight: position.maxHeight }}
+        className="absolute z-31 w-60 bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] flex flex-col overflow-y-auto" style={{ transformOrigin: position.origin, animation: anim, right: position.right, top: position.top, bottom: position.bottom, maxHeight: position.maxHeight }}
       >
         <div className="p-1.5 flex flex-col gap-px">
           {/* The actions are menus inside the dialog (its facts and next steps
@@ -207,7 +207,7 @@ export function DocMenu(props: DocMenuProps) {
           {/* Open leads: it is the row's own double-click, named. */}
           <button
             role="menuitem"
-            className="sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer text-brand-forest"
+            className="sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer text-brand-forest"
             onClick={onOpen}
           >
             <span className="flex-1">Open</span>
@@ -231,7 +231,7 @@ export function DocMenu(props: DocMenuProps) {
           </button>
           <button
             role="menuitem"
-            className="sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer"
+            className="sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer"
             onClick={onDownload}
             title="Opens the notes, where you can download them"
           >
@@ -248,14 +248,14 @@ export function DocMenu(props: DocMenuProps) {
                 courseLabelWithName(c),
                 doc.course_id === c.course_id,
                 () => onMoveCourse(c.course_id),
-                <span className={cn("w-[9px] h-[9px] rounded-[50%] box-border", c.color ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: c.color || "transparent" }} />,
+                <span className={cn("w-2 h-2 rounded-[50%] box-border", c.color ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: c.color || "transparent" }} />,
               ))}
               {option(
                 "none",
                 "No Course",
                 !doc.course_id,
                 () => onMoveCourse(null),
-                <span className="w-[9px] h-[9px] rounded-[50%] bg-transparent border-[1.5px] border-dashed border-ink-400 box-border" />,
+                <span className="w-2 h-2 rounded-[50%] bg-transparent border-[1.5px] border-dashed border-ink-400 box-border" />,
               )}
             </>,
           )}
@@ -284,14 +284,14 @@ export function DocMenu(props: DocMenuProps) {
               TYPES[c].label,
               doc.category === c,
               () => onType(c),
-              <span className="w-[9px] h-[9px] rounded-[2px] box-border" style={{ background: TYPES[c].color }} />,
+              <span className="w-2 h-2 rounded-xs box-border" style={{ background: TYPES[c].color }} />,
             )),
           )}
 
           <button
             role="menuitem"
             data-testid="library-detail-scan"
-            className={cn("sapHoverMenu", "flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left", scanState === "scanning" ? "cursor-default" : "cursor-pointer")}
+            className={cn("sapHoverMenu", "flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left", scanState === "scanning" ? "cursor-default" : "cursor-pointer")}
             onClick={onScan}
             disabled={scanState === "scanning"}
             title="Extend this course's concept graph from this document"
@@ -313,7 +313,7 @@ export function DocMenu(props: DocMenuProps) {
           <button
             role="menuitem"
             data-testid="library-detail-delete"
-            className="sapHoverDanger flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base text-left cursor-pointer text-[#A8443F] font-bold"
+            className="sapHoverDanger flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base text-left cursor-pointer text-err font-bold"
             onClick={onTrash}
           >
             Move to Trash

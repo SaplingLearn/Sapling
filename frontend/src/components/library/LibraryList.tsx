@@ -36,7 +36,7 @@ export function RenameInput({
       onBlur={onCommit}
       onClick={e => e.stopPropagation()}
       aria-label="Name"
-      className="w-full box-border h-7.5 py-0 px-2 border-[1.5px] border-brand-forest-bright rounded-[7px] bg-sidenav-fg [font-family:inherit] [font-size:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] font-semibold text-ink-800 outline-none" style={{ fontSize }}
+      className="w-full box-border h-7.5 py-0 px-2 border-[1.5px] border-brand-forest-bright rounded-sm bg-sidenav-fg [font-family:inherit] [font-size:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] font-semibold text-ink-800 outline-none" style={{ fontSize }}
     />
   );
 }
@@ -110,7 +110,7 @@ export function FolderRow(props: FolderRowProps) {
       data-testid={`library-folder-${folder.id}`}
       aria-selected={selected}
       data-on={selected ? "1" : "0"}
-      className={cn("sapRow", "[animation:sapSlideUp_420ms_cubic-bezier(0.2,_0.7,_0.2,_1)_0ms_both] grid gap-3 min-w-0 items-center py-2.5 px-3.5 rounded-[12px] cursor-pointer", dragOver ? "[box-shadow:inset_0_0_0_1.5px_#597536]" : selected ? "[box-shadow:inset_0_0_0_1px_rgba(68,93,34,0.25)]" : "shadow-none")}
+      className={cn("sapRow", "[animation:sapSlideUp_420ms_cubic-bezier(0.2,_0.7,_0.2,_1)_0ms_both] grid gap-3 min-w-0 items-center py-2.5 px-3.5 rounded-md cursor-pointer", dragOver ? "[box-shadow:inset_0_0_0_var(--sp-1)_var(--brand-forest-bright)]" : selected ? "[box-shadow:inset_0_0_0_calc(var(--sp-1)_/_2)_color-mix(in_srgb,_var(--brand-forest)_25%,_transparent)]" : "shadow-none")}
       onClick={onSelect}
       onDoubleClick={onOpen}
       onKeyDown={e => { if (e.key === "Enter") onOpen(); }}
@@ -119,7 +119,7 @@ export function FolderRow(props: FolderRowProps) {
       onDrop={onDrop}
       // Same three states the prototype gives a folder: the drop tint, the
       // selected green (owner's call 2026-11-27), nothing.
-      style={{ animationDelay: delay, gridTemplateColumns: columns, background: dragOver ? "#DCE8CE" : selected ? "#EBF0E1" : "transparent" }}
+      style={{ animationDelay: delay, gridTemplateColumns: columns, background: dragOver ? "var(--sap-100)" : selected ? "var(--leaf-50)" : "transparent" }}
     >
       <span role="gridcell" />
       <div role="gridcell" className="flex items-center gap-3.5 min-w-0">
@@ -188,7 +188,7 @@ export function DocRow(props: DocRowProps) {
       // to keep it clear of the checked state; owner's call 2026-11-27 puts
       // the prototype's colour back. Checked rows stay distinct by their
       // checkbox and the bulk bar, as they do in the prototype.
-      className={cn("sapRow", "grid gap-3 min-w-0 items-center py-3 px-3.5 rounded-[12px] cursor-pointer", selected ? "[background:#EBF0E1] [box-shadow:inset_0_0_0_1px_rgba(68,93,34,0.25)]" : "[background:transparent] shadow-none", dimmed ? "opacity-45" : "opacity-100")}
+      className={cn("sapRow", "grid gap-3 min-w-0 items-center py-3 px-3.5 rounded-md cursor-pointer", selected ? "[background:var(--leaf-50)] [box-shadow:inset_0_0_0_calc(var(--sp-1)_/_2)_color-mix(in_srgb,_var(--brand-forest)_25%,_transparent)]" : "[background:transparent] shadow-none", dimmed ? "opacity-45" : "opacity-100")}
       draggable
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
@@ -226,7 +226,7 @@ export function DocRow(props: DocRowProps) {
 
       {showCourse && (
         <span role="gridcell" className="flex items-center min-w-0 text-base">
-          <span className={cn("inline-flex items-center gap-2 min-w-0 max-w-full h-5 leading-[20px]", view.courseColor ? "text-ink-800" : "text-text-muted")}>
+          <span className={cn("inline-flex items-center gap-2 min-w-0 max-w-full h-5 leading-5", view.courseColor ? "text-ink-800" : "text-text-muted")}>
             <span className={cn("w-2 h-2 rounded-[50%] box-border shrink-0", view.courseColor ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: view.courseColor || "transparent" }} />
             <span className="whitespace-nowrap overflow-hidden text-ellipsis">
               {view.courseLabel}
@@ -242,14 +242,14 @@ export function DocRow(props: DocRowProps) {
       {isTrash ? (
         <span role="gridcell" className="[justify-self:end]">
           <button
-            className="sapHoverChip h-8 py-0 px-3 border-0 rounded-[8px] [background:#DCE8CE] text-leaf-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-bold whitespace-nowrap cursor-pointer"
+            className="sapHoverChip h-8 py-0 px-3 border-0 rounded-sm [background:var(--sap-100)] text-leaf-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-bold whitespace-nowrap cursor-pointer"
             onClick={onRestore}
           >Restore</button>
         </span>
       ) : (
         <Cell>
         <button
-          className={cn("sapHoverStone", "[justify-self:end] w-9 h-9 grid place-items-center border-0 rounded-[9px] text-ink-600 cursor-pointer", menuOpen ? "[background:#E4DFD3]" : "[background:transparent]")}
+          className={cn("sapHoverStone", "[justify-self:end] w-9 h-9 grid place-items-center border-0 rounded-md text-ink-600 cursor-pointer", menuOpen ? "[background:var(--ink-200)]" : "[background:transparent]")}
           onClick={onMenu}
           aria-label="Details and actions"
           aria-haspopup="dialog"

@@ -94,7 +94,7 @@ function GuidesButton() {
 }
 
 /** The upload menu's rows: Upload Documents, Upload Folder, New Folder. */
-const MENU_ITEM = "sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer";
+const MENU_ITEM = "sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer";
 const UPLOAD_GREEN = "#445D22";
 
 export function LibraryHeader(props: LibraryHeaderProps) {
@@ -172,7 +172,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
             >
               <Glyph name="upload" size={14} />
               Upload
-              <span className="w-px h-4.5 mt-0 mr-0.5 mb-0 ml-1.5 bg-[rgba(255,255,255,0.3)]" />
+              <span className="w-px h-4.5 mt-0 mr-0.5 mb-0 ml-1.5 bg-[color-mix(in_srgb,_var(--text-on-fill)_30%,_transparent)]" />
               <Glyph name="chevronDown" size={11} />
             </button>
 
@@ -203,7 +203,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
             {menu === "upload" && (
               <>
                 <MenuScrim onClick={() => onMenu(null)} />
-                <div role="menu" className="absolute right-0 z-31 w-59 [transform-origin:top_right] max-md:right-auto max-md:left-0 max-md:[transform-origin:top_left] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ top: CONTROL_H + 6, animation: menuAnim }}>
+                <div role="menu" className="absolute right-0 z-31 w-59 [transform-origin:top_right] max-md:right-auto max-md:left-0 max-md:[transform-origin:top_left] bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] p-1.5 flex flex-col gap-px" style={{ top: CONTROL_H + 6, animation: menuAnim }}>
                   <button
                     role="menuitem" data-testid="library-upload-documents"
                     className={MENU_ITEM}
@@ -239,13 +239,13 @@ export function LibraryHeader(props: LibraryHeaderProps) {
                     disabled={!canNewDocument}
                     title={canNewDocument ? "New Document" : "Open a course first: a document belongs to one"}
                     className={cn(
-                      "flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left",
+                      "flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left",
                       canNewDocument ? "sapHoverMenu text-ink-800 cursor-pointer" : "text-ink-400 cursor-not-allowed",
                     )}
                     onClick={onNewDocument}
                   >
                     <svg
-                      width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#445D22"
+                      width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--brand-forest)"
                       strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"
                     >
                       <path d="M6 3h8l4 4v14H6z" />

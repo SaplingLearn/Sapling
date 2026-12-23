@@ -20,6 +20,7 @@ import { getCourses, getDocuments, type EnrolledCourse } from "@/lib/api";
 import type { Document as Doc } from "@/lib/types";
 import { courseLabel, dedupeCourses, titleOf } from "../library/libraryModel";
 
+import { highlightColor } from "@/lib/notes/tokens";
 import { exportHTML, exportMarkdown, download, fileBase, printPDF } from "@/lib/notes/export";
 import { editedLabel, useDocumentNotes } from "@/lib/notes/useDocumentNotes";
 import { highlightAllCode } from "@/lib/notes/codeHighlight";
@@ -46,6 +47,9 @@ import { cn } from "@/lib/cn";
 
 /** The skeleton's beat, matched to the Library's. */
 const BOOT_MS = 980;
+
+/** How far the regenerate confirmation sits from the page (or panel) edge. */
+const CONFIRM_INSET = 28;
 /** Where the collapsed state of Ask Clov is remembered. */
 const CLOV_KEY = "sapling:clovClosed";
 
@@ -280,7 +284,7 @@ export function Notes({ documentId }: { documentId: string }) {
       const sel = window.getSelection();
       sel?.removeAllRanges();
       sel?.addRange(range);
-      document.execCommand("hiliteColor", false, "#F6E7B0");
+      document.execCommand("hiliteColor", false, highlightColor());
       sel?.collapseToEnd();
       notes.touch();
     },
@@ -383,13 +387,13 @@ export function Notes({ documentId }: { documentId: string }) {
         // pushing Clov's composer far below the fold instead of letting the
         // editor column scroll inside a fixed-height page. `overflow-hidden`
         // keeps anything else from reintroducing a whole-page scroll.
-        className="relative flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col bg-ink-0 text-ink-800 text-[15px] leading-[1.45] [-webkit-font-smoothing:antialiased]"
+        className="relative flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col bg-ink-0 text-ink-800 text-base leading-[1.45] [-webkit-font-smoothing:antialiased]"
       >
         {!booted && <NotesSkeleton clovOpen={clovOpen} />}
 
         <NotesHeader
           courseLabel={courseName}
-          courseColor={course?.color || "#8A8372"}
+          courseColor={course?.color || "var(--ink-400)"}
           docTitle={docTitle}
           saveState={notes.saveState}
           clovOpen={clovOpen}
@@ -407,7 +411,7 @@ export function Notes({ documentId }: { documentId: string }) {
         />
 
         {regenerate.armed && (
-          <div role="alert" data-testid="notes-regenerate-confirm" className="absolute top-18 z-13 w-75 py-3 px-3.5 bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] text-base text-ink-600 [transition:right_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)]" style={{ right: clovOpen ? CLOV_WIDTH + 28 : 28 }}>
+          <div role="alert" data-testid="notes-regenerate-confirm" className="absolute top-18 z-13 w-75 py-3 px-3.5 bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] text-base text-ink-600 [transition:right_var(--dur-slow)_var(--ease)]" style={{ right: clovOpen ? CLOV_WIDTH + CONFIRM_INSET : CONFIRM_INSET }}>
             Regenerating replaces everything you have written here.
             Click Regenerate again to confirm.
           </div>
@@ -472,7 +476,7 @@ export function Notes({ documentId }: { documentId: string }) {
               {/* With the bar's row above it the header is already cleared;
                   finalized there is no bar, so the document clears it. */}
               <div className={cn(
-                "[animation:sapSlideUp_420ms_cubic-bezier(0.2,_0.7,_0.2,_1)_880ms_both] max-w-260 my-0 mx-auto px-12 pb-24 [transition:padding-top_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)]",
+                "[animation:sapSlideUp_var(--dur-slow)_var(--ease)_var(--notes-arrive)_both] max-w-260 my-0 mx-auto px-12 pb-24 [transition:padding-top_var(--dur-slow)_var(--ease)]",
                 editable ? "pt-6" : "pt-28",
               )}>
                 {notes.error ? (
@@ -485,7 +489,7 @@ export function Notes({ documentId }: { documentId: string }) {
                       final={notes.final}
                       onTitle={notes.setTitle}
                       courseName={courseName}
-                      courseColor={course?.color || "#8A8372"}
+                      courseColor={course?.color || "var(--ink-400)"}
                       editedAt={notes.editedAt}
                     />
 

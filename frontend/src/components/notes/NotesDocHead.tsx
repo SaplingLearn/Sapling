@@ -21,7 +21,7 @@ export function NotesLoadError({ onRetry }: { onRetry: () => void }) {
       className="max-w-110 mt-18 mx-auto mb-0 text-center flex flex-col items-center gap-2.5"
     >
       <div className="font-serif text-2xl font-semibold">Couldn&apos;t open these notes</div>
-      <div className="text-[15px] text-ink-600">
+      <div className="text-base text-ink-600">
         Your document is safe. Check your connection and try again.
       </div>
       <button
@@ -76,17 +76,17 @@ export function NotesTitle({
           }}
           role="textbox"
           aria-label="Document title"
-          className="font-serif text-[40px] leading-[1.12] font-semibold tracking-[-0.02em] text-ink-800 text-balance outline-none caret-brand-forest"
+          className="font-serif [font-size:var(--note-fs-doc)] leading-[1.12] font-semibold tracking-[-0.02em] text-ink-800 text-balance outline-none caret-brand-forest"
         />
         <div className="flex items-center gap-2.5 mt-2.5 text-base text-text-muted">
-          <span className="inline-flex items-center gap-[7px]">
-            <span className="w-[9px] h-[9px] rounded-[50%]" style={{ background: courseColor }} />
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-[50%]" style={{ background: courseColor }} />
             {courseName}
           </span>
           <span>·</span>
           <span>{editedLabel(editedAt, "today")}</span>
           {final && (
-            <span className="inline-flex items-center gap-[5px] h-6 py-0 px-[9px] rounded-full bg-leaf-50 text-leaf-800 text-[12.5px] font-bold">
+            <span className="inline-flex items-center gap-1 h-6 py-0 px-2 rounded-full bg-leaf-50 text-leaf-800 text-sm font-bold">
               <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
                 <path
                   d="M3.5 5.5V4a2.5 2.5 0 0 1 5 0v1.5M2.5 5.5h7v5h-7z" fill="none"

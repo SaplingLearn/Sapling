@@ -329,9 +329,11 @@ describe("what the redesign adds, end to end", () => {
     expect(row.getAttribute("aria-selected")).toBe("true");
     // The prototype's own green for the current row, with its hairline ring
     // (owner's call 2026-11-27, replacing the rebuild's neutral tint).
-    // jsdom reports the computed form; rgb(235, 240, 225) IS #EBF0E1.
-    expect(twStyle(row).background).toBe("rgb(235, 240, 225)");
-    expect(twStyle(row).boxShadow).toBe("inset 0 0 0 1px rgba(68,93,34,0.25)");
+    // #EBF0E1 in the handoff, on its token.
+    expect(twStyle(row).background).toBe("var(--leaf-50)");
+    expect(row.className).toContain(
+      "[box-shadow:inset_0_0_0_calc(var(--sp-1)_/_2)_color-mix(in_srgb,_var(--brand-forest)_25%,_transparent)]",
+    );
 
     fireEvent.click(screen.getByLabelText("Select all"));
     expect(row.getAttribute("aria-selected")).toBe("false");

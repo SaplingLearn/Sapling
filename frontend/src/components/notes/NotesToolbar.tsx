@@ -55,7 +55,7 @@ export interface NotesToolbarProps {
 function ToolButton({ tool, metrics }: { tool: Tool; metrics: typeof METRICS.wide }) {
   return (
     <button
-      className={cn("sapHoverWarmer", "[transition:min-width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_padding_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms] box-border grid place-items-center border-0 rounded-[8px] text-lg cursor-pointer", tool.on ? "[background:#DCE8CE]" : "[background:transparent]", tool.on ? "text-leaf-800" : "text-ink-600")}
+      className={cn("sapHoverWarmer", "[transition:min-width_var(--dur-slow)_var(--ease),_height_var(--dur-slow)_var(--ease),_padding_var(--dur-slow)_var(--ease),_background_var(--dur-fast)] box-border grid place-items-center border-0 rounded-sm text-lg cursor-pointer", tool.on ? "[background:var(--sap-100)]" : "[background:transparent]", tool.on ? "text-leaf-800" : "text-ink-600")}
       onMouseDown={e => { e.preventDefault(); tool.run(); }}
       title={tool.tip}
       aria-label={tool.tip}
@@ -78,7 +78,7 @@ function ToolButton({ tool, metrics }: { tool: Tool; metrics: typeof METRICS.wid
 
 function Separator({ margin }: { margin: string }) {
   return (
-    <span className="w-px h-5.5 [transition:margin_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)] bg-[rgba(42,39,31,0.12)]" style={{ margin: `0 ${margin}` }} />
+    <span className="w-px h-5.5 [transition:margin_var(--dur-slow)_var(--ease)] bg-border" style={{ margin: `0 ${margin}` }} />
   );
 }
 
@@ -147,13 +147,13 @@ export function NotesToolbar(props: NotesToolbarProps) {
     // `relative z-20`: the row comes BEFORE the document in the DOM, so
     // without a stacking order of its own the editor's text paints over the
     // open dropdowns — the Insert palette hangs 600px down across it.
-    <div className="[animation:sapFadeIn_220ms_cubic-bezier(0.2,_0.7,_0.2,_1)_900ms_both] w-full min-w-0 flex justify-center relative z-20">
+    <div className="[animation:sapFadeIn_var(--dur)_var(--ease)_var(--notes-arrive)_both] w-full min-w-0 flex justify-center relative z-20">
       <div
         ref={barRef}
         role="toolbar"
         aria-label="Formatting"
         data-testid="notes-toolbar"
-        className="flex items-center gap-0.5 [transition:padding_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)] bg-bg-panel border border-[rgba(42,39,31,0.10)] rounded-[14px] [box-shadow:0_4px_16px_rgba(25,37,11,0.07)] max-w-full flex-wrap justify-center"
+        className="flex items-center gap-0.5 [transition:padding_var(--dur-slow)_var(--ease)] bg-bg-panel border border-border rounded-lg [box-shadow:var(--shadow-md)] max-w-full flex-wrap justify-center"
         // The outer padding is symmetric (`outerPad`'s horizontal value is
         // `padX` on both sides), which is correct for the box but reads as
         // unbalanced: undo's first ink sits a `padX` step plus an icon-gutter
@@ -170,7 +170,7 @@ export function NotesToolbar(props: NotesToolbarProps) {
 
         <div className="relative">
           <button
-            className={cn("sapHoverWarmer", "flex items-center gap-2.5 pt-0 pr-2.5 pb-0 pl-3 [transition:min-width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms] border-0 rounded-[9px] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-medium", menu === "style" ? "[background:#F0ECE3]" : "[background:transparent]", canApplyStyle ? "text-ink-800 cursor-pointer" : "text-text-muted cursor-default")}
+            className={cn("sapHoverWarmer", "flex items-center gap-2.5 pt-0 pr-2.5 pb-0 pl-3 [transition:min-width_var(--dur-slow)_var(--ease),_height_var(--dur-slow)_var(--ease),_background_var(--dur-fast)] border-0 rounded-md [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-medium", menu === "style" ? "[background:var(--bg-soft)]" : "[background:transparent]", canApplyStyle ? "text-ink-800 cursor-pointer" : "text-text-muted cursor-default")}
             onMouseDown={e => {
               e.preventDefault();
               // A style only ever applies to a highlighted selection or to
@@ -213,13 +213,13 @@ export function NotesToolbar(props: NotesToolbarProps) {
             </svg>
           </button>
           {menu === "style" && (
-            <div role="listbox" className="absolute top-11.5 left-0 w-55 z-10 [transform-origin:top_left] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ animation: anim }}>
+            <div role="listbox" className="absolute top-11.5 left-0 w-55 z-10 [transform-origin:top_left] bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] p-1.5 flex flex-col gap-px" style={{ animation: anim }}>
               {TEXT_STYLES.map(s => (
                 <button
                   key={s.tag}
                   role="option"
                   aria-selected={s === style}
-                  className={cn("sapHoverMenu", "flex items-center justify-between gap-2.5 py-2 px-2.5 border-0 rounded-[8px] text-ink-800 text-left cursor-pointer", s === style ? "bg-leaf-50" : "[background:transparent]")}
+                  className={cn("sapHoverMenu", "flex items-center justify-between gap-2.5 py-2 px-2.5 border-0 rounded-sm text-ink-800 text-left cursor-pointer", s === style ? "bg-leaf-50" : "[background:transparent]")}
                   onMouseDown={e => { e.preventDefault(); setBlockStyle(s.block); onMenu(null); }}
                   style={{ fontFamily: s.font, fontSize: s.size, fontWeight: s.weight }}
                 >
@@ -227,7 +227,7 @@ export function NotesToolbar(props: NotesToolbarProps) {
                   {s === style && (
                     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
                       <path
-                        d="M3 7.5l2.5 2.5L11 4.5" fill="none" stroke="#445D22" strokeWidth="1.8"
+                        d="M3 7.5l2.5 2.5L11 4.5" fill="none" stroke="var(--brand-forest)" strokeWidth="1.8"
                         strokeLinecap="round" strokeLinejoin="round"
                       />
                     </svg>
@@ -244,7 +244,7 @@ export function NotesToolbar(props: NotesToolbarProps) {
         <Separator margin={m.separator} />
 
         <button
-          className="sapHoverWarmer border-0 rounded-[8px] [background:transparent] text-ink-600 font-serif italic text-lg cursor-pointer [transition:min-width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_padding_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms]"
+          className="sapHoverWarmer border-0 rounded-sm [background:transparent] text-ink-600 font-serif italic text-lg cursor-pointer [transition:min-width_var(--dur-slow)_var(--ease),_height_var(--dur-slow)_var(--ease),_padding_var(--dur-slow)_var(--ease),_background_var(--dur-fast)]"
           onMouseDown={e => { e.preventDefault(); insertEquation(); }}
           title="Equation"
           aria-label="Insert equation"
@@ -254,7 +254,7 @@ export function NotesToolbar(props: NotesToolbarProps) {
 
         <div className="relative">
           <button
-            className="sapHoverForestLight flex items-center gap-1.5 ml-1 border-0 rounded-[9px] bg-brand-forest text-sidenav-fg [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold cursor-pointer [transition:padding_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms]"
+            className="sapHoverForestLight flex items-center gap-1.5 ml-1 border-0 rounded-md bg-brand-forest text-sidenav-fg [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold cursor-pointer [transition:padding_var(--dur-slow)_var(--ease),_height_var(--dur-slow)_var(--ease),_background_var(--dur-fast)]"
             onMouseDown={e => { e.preventDefault(); onMenu(menu === "insert" ? null : "insert"); }}
             aria-expanded={menu === "insert"}
             aria-label="Insert"
@@ -271,15 +271,15 @@ export function NotesToolbar(props: NotesToolbarProps) {
             /* A palette, not a `role="menu"` — same reason as Align above:
                every item inserts into the editor's live selection, so focus
                must stay in the contenteditable and cannot move into a menu. */
-            <div role="group" aria-label="Insert" className="absolute top-11.5 right-0 w-82.5 p-1.5 flex flex-col bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[14px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] [transform-origin:top_right]" style={{ animation: anim }}>
-              <div className="grid grid-cols-[repeat(5,_minmax(0,_1fr))] gap-0.5 pt-0.5 px-0 pb-1.5 mb-1 border-b border-b-[rgba(42,39,31,0.08)]">
+            <div role="group" aria-label="Insert" className="absolute top-11.5 right-0 w-82.5 p-1.5 flex flex-col bg-bg-panel border border-border-strong rounded-lg [box-shadow:var(--shadow-lg)] [transform-origin:top_right]" style={{ animation: anim }}>
+              <div className="grid grid-cols-[repeat(5,_minmax(0,_1fr))] gap-0.5 pt-0.5 px-0 pb-1.5 mb-1 border-b border-b-border">
                 {GRAPH_KINDS.map(g => (
                   <button
                     key={g.key}
                     className="sapHoverMenu flex flex-col items-center gap-1.5 pt-2 px-0 pb-1.5 border-0 rounded-md [background:transparent] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-sm font-semibold text-ink-600 cursor-pointer"
                     onMouseDown={e => { e.preventDefault(); insertGraph(g.key); onMenu(null); }}
                   >
-                    <span className="w-8.5 h-8.5 rounded-[9px] bg-leaf-50 text-leaf-800 grid place-items-center">
+                    <span className="w-8.5 h-8.5 rounded-md bg-leaf-50 text-leaf-800 grid place-items-center">
                       <svg
                         width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor"
                         strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"
@@ -318,7 +318,7 @@ export function NotesToolbar(props: NotesToolbarProps) {
                     </svg>
                   </span>
                   <span className="flex flex-col">
-                    <span className="text-[15px] font-bold text-ink-800">{b.label}</span>
+                    <span className="text-base font-bold text-ink-800">{b.label}</span>
                     <span className="text-md text-text-muted">{b.desc}</span>
                   </span>
                 </button>
