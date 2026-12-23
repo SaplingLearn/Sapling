@@ -25,8 +25,8 @@
 :root {
   /* Each role leads with the loader's variable, not the human family name.
      `next/font/local` registers every face under a generated name, so a bare
-     'Aleo' matches nothing and silently renders Times — see
-     lib/landing/fonts.ts. The human names stay behind the variable as a
+     'Aleo' matches nothing and silently renders Times.
+     The human names stay behind the variable as a
      courtesy to anyone who has the font installed. */
   /* Gummi is licensed for saplinglearn.com only, so it is not loaded here:
      lib/licensedFonts.ts's boot script overrides both of these (html:root) on
