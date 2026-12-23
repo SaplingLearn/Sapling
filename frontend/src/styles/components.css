@@ -2376,7 +2376,7 @@ input[type="reset"]:disabled {
    LANDING (design-component ports) — shared foundation
    Ported from the `Sapling Landing *.dc.html` design components.
 
-   Scoped to .landing-dc, worn by every ported landing route (/v4, /v5),
+   Scoped to .landing-dc, worn by the landing page,
    so these sit alongside the existing .landing-page surface above rather
    than replacing it in-place.
 
@@ -2434,28 +2434,6 @@ input[type="reset"]:disabled {
 .landing-dc a       { color: var(--ld-deep); text-decoration: none; }
 .landing-dc a:hover { color: var(--ld-bright); }
 
-/* Three responsive rules carry the whole layout. */
-@media (max-width: 1023px) {
-  .landing-dc .floating-card { display: none !important; }
-  .landing-dc .drag-field    { display: none !important; }
-  /* engine/sim.ts re-homes the field's clusters into this fixed shell at
-     build time, so hiding the field alone leaves them on screen — parked at
-     the viewport corner — when a window is narrowed after the page loaded. */
-  .landing-dc .drag-shell    { display: none !important; }
-}
-
-/* The gallery's handwritten "click to demo the features!" note.
-   Its whole meaning is positional — an arrow sweeping down-left onto the
-   first rail of cards. Once the header row wraps, the note is no longer
-   beside the rails and the arrow points at the body copy instead, so it
-   comes off rather than lying about where to click. */
-@media (max-width: 899px) {
-  /* `!important` for the same reason the two rules above carry it: the note
-     sets `display: flex` inline, and an inline declaration outranks any
-     stylesheet rule without it. */
-  .landing-dc .ld-handnote { display: none !important; }
-}
-
 /* ── Wiki contents rail ────────────────────────────────────────────
    The rail is a fixed 190px column beside the article. That holds until the
    window is narrow enough for 190px to be most of it: at 390px wide the
@@ -2493,24 +2471,9 @@ input[type="reset"]:disabled {
      undifferentiated run of eighteen links. */
   .wiki-rail > div { min-width: 132px; }
 }
-/* The grove's cards keep one size at every viewport height.
-   Two `max-height` rules used to tighten them in steps — the demo pane to
-   124px under 1020px of viewport, 110px under 880px — so the header and both
-   rails would sit on one screen. On any laptop that is every screen, so the
-   pane a card was drawn for (166px) was one almost nobody saw: the card kept
-   its 372px width while its illustration lost a quarter of its height, and
-   the eight demos read as squashed. The rails drift and are meant to be
-   scrolled to, so the section does not have to fit in one viewport. */
-
-/* Set by the landing page while mounted — hides the document scrollbar. */
-html.ld-noscrollbar { scrollbar-width: none; }
-html.ld-noscrollbar::-webkit-scrollbar { display: none; }
-
 .landing-dc ::-webkit-scrollbar       { width: 6px; }
 .landing-dc ::-webkit-scrollbar-track { background: var(--ld-page); }
 .landing-dc ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.15); border-radius: 3px; }
-.landing-dc .gal-rail                     { scrollbar-width: none; }
-.landing-dc .gal-rail::-webkit-scrollbar  { display: none; }
 
 /* ── Intro lockup ──────────────────────────────────────────────────
    A hand-tuned causal sequence, 2.4s, played once with `both`. The stem
@@ -2575,14 +2538,12 @@ html.ld-noscrollbar::-webkit-scrollbar { display: none; }
    ────────────────────────────────────────────────────────────────── */
 .landing-dc .ld-navlink:hover      { color: var(--ld-ink); }
 .landing-dc .ld-btn-solid:hover    { filter: brightness(1.12); }
-.landing-dc .ld-btn-ghost:hover    { border-color: var(--ld-deep); color: var(--ld-deep); }
 
 /* ── Landing v5 additions ──────────────────────────────────────────
    Ported from `Sapling Landing v5.dc.html`. The v5 hero is a ground-up
    rebuild, not a v4 tweak: the wordmark is the display serif at 600 in brand forest
    (not Archivo 800 in ink), it arrives via a character scramble rather
-   than a wipe, and the DOM `.floating-card` rig is replaced by a WebGL
-   scene. Everything above this comment is shared with v4.
+   than a wipe. Everything above this comment is shared with v4.
    ────────────────────────────────────────────────────────────────── */
 
 /* The cascade that walks the hero in, ~1.9s–3.4s after mount. */
@@ -2593,81 +2554,10 @@ html.ld-noscrollbar::-webkit-scrollbar { display: none; }
    its markup — the wordmark scrambles instead. Kept out deliberately;
    see components/landing-v5/Hero.tsx. */
 
-/* v5 hero responsive rules. The bottom band collapses before the mid row,
-   and the two height rules trim the top padding on short viewports. */
-@media (max-width: 1180px) {
-  .landing-v5 .hero-bottom   { grid-template-columns:1fr !important; gap:20px !important; }
-  .landing-v5 .hero-info     { justify-self:start !important; }
-  .landing-v5 .hero-cue      { justify-self:start !important; align-items:flex-start !important; }
-  .landing-v5 .hero-scrollcue { display:none !important; }
-}
-@media (max-width: 860px) {
-  .landing-v5 .hero-mid { grid-template-columns:1fr !important; justify-items:start !important; gap:24px !important; }
-}
-@media (max-width: 820px) {
-  .landing-v5 .hero-info { max-width:none !important; }
-  .landing-v5 .hero-lede { max-width:38ch !important; }
-}
-@media (max-height: 800px) {
-  /* 108 clears the enlarged 88px navbar with ~20px to spare down to 660px tall. */
-  .landing-v5 .hero-grid    { padding-top:108px !important; gap:14px !important; }
-  .landing-v5 .hero-info p  { font-size:12.5px !important; }
-}
-
-/* Gallery card responsive scale (#624). `--gal-scale` drives a uniform
-   `transform: scale()` on `.ld-galcard` (see Gallery.tsx's `CARD`/`SLOT`) so
-   the illustration, type, and every keyframe animation shrink together —
-   not the width-only resize that left the v4 grove cards squashed (see the
-   note above `.landing-dc .gal-rail`). One card fully visible plus a peek
-   of the next is what both breakpoints are tuned for. */
-.landing-v5 #gallery { --gal-scale: 1; }
-@media (max-width: 899px) {
-  .landing-v5 #gallery { --gal-scale: 0.84; }
-}
-@media (max-width: 599px) {
-  .landing-v5 #gallery { --gal-scale: 0.68; }
-}
-
-/* v5 hover states (the source's `style-hover` attribute has no inline
-   React equivalent). */
-.landing-v5 .ld-ghost:hover     { border-color:#445D22; color:#445D22; }
-
-/* Gallery + feature lab hover states.
-   `.ld-galcard` carries a base `transform: scale(var(--gal-scale))` for the
-   responsive shrink (#624), so the hover rule has to restate that scale
-   alongside the lift — replacing it outright would snap the card back to
-   full size the instant a cursor lands on it. */
-.landing-v5 .ld-galcard        { transform: scale(var(--gal-scale, 1)); }
-.landing-v5 .ld-galcard:hover  { transform: scale(var(--gal-scale, 1)) translateY(-5px); }
-.landing-v5 .ld-labclose:hover { background: #191F13; color: #FDFCF9; }
-.landing-v5 .ld-post:hover      { border-color: rgba(25,31,19,0.16); }
-.landing-v5 .ld-emailinput:focus { border-color: #445D22; box-shadow: 0 0 0 3px rgba(68,93,34,0.12); }
-
-/* ── Landing v5 · tablet + phone ──────────────────────────────────
-   Every landing section declares its desktop layout inline, so these
-   overrides carry !important: an inline `grid-template-columns` beats
-   any selector. Two passes. ≤900px stacks the side-by-side grids (tablet
-   portrait and below). ≤640px is the phone pass: the nav, type, section
-   padding, the beta dialog, and — the hard part — the vertical budget of
-   the three pinned 100vh acts, whose stages have to hold a heading, its
-   copy and the illustration on one 667–932px screen.
+/* ── Landing v5 · phone ───────────────────────────────────────────
+   The nav's and the footer's phone layout. The overrides carry !important
+   where the desktop layout is declared inline.
    ────────────────────────────────────────────────────────────────── */
-@media (max-width: 900px) {
-  .landing-v5 .ld-ingest-copy    { grid-template-columns: 1fr !important; gap: 12px !important; }
-  .landing-v5 .ld-tutor-grid     { grid-template-columns: 1fr !important; gap: 20px !important; }
-  .landing-v5 .ld-tutor-stage    { height: auto !important; }
-  .landing-v5 .ld-tutor-carousel { width: min(430px, 60vw) !important; height: min(500px, 44vh) !important; }
-  .landing-v5 .ld-faq-grid       { grid-template-columns: 1fr !important; gap: 40px !important; }
-  .landing-v5 .ld-faq-intro      { position: static !important; }
-  .landing-v5 .ld-journal-cards  { grid-template-columns: 1fr 1fr !important; }
-  /* feature lab: copy above, live demo below, rail along the bottom */
-  .landing-v5 .ld-lab-grid       { grid-template-columns: 1fr !important; grid-template-rows: auto minmax(0, 1fr); }
-  .landing-v5 .ld-lab-copy       { border-right: 0 !important; border-bottom: 1px solid #ECE9DE; max-height: 42vh; padding: 22px 22px 18px !important; }
-  .landing-v5 .ld-lab-demo       { padding: 14px !important; }
-  .landing-v5 .ld-lab-split      { grid-template-columns: 1fr !important; }
-  .landing-v5 .ld-lab-split > :first-child { border-right: 0 !important; border-bottom: 1px solid #ECE9DE; }
-}
-
 @media (max-width: 640px) {
   /* nav — one line, always. The wordmark comes down a step and the two
      actions tighten so "Get Started" never has to wrap. */
@@ -2678,118 +2568,7 @@ html.ld-noscrollbar::-webkit-scrollbar { display: none; }
   .landing-v5 .ld-nav-signin     { font-size: 14px !important; }
   .landing-v5 .ld-nav-cta        { padding: 10px 14px !important; font-size: 14px !important; }
 
-  /* act I — captions wrap inside the stage rail instead of under it;
-     the explore inspector becomes a bottom sheet and the legend and hint
-     step aside while it is open. */
-  .landing-v5 .ld-cap            { left: 20px !important; right: 48px; max-width: none !important; }
-  .landing-v5 .ld-cap h2         { font-size: clamp(2rem, 9.4vw, 2.4rem) !important; }
-  .landing-v5 .ld-cap p          { font-size: 14.5px !important; }
-  /* the closing "Your semester, one map" spans the stage edge to edge, so its
-     line ran from 2px to 388px on a 390px screen */
-  .landing-v5 .ld-cap-close      { padding: 0 24px; }
-  .landing-v5 .ld-hud-course     { max-width: calc(100% - 200px); }
-  .landing-v5 .ld-hud-course span:last-child { font-size: 16px !important; line-height: 1.2; }
-  .landing-v5 .ld-hud-legend     { padding: 10px 12px !important; gap: 6px !important; }
-  /* the hint is mouse-and-wheel instructions, and it shares the bottom
-     edge with the legend at this width */
-  .landing-v5 .ld-hud-hint       { display: none !important; }
-  .landing-v5 .ld-hud-inspector  { left: 12px !important; right: 12px !important; top: auto !important; bottom: 12px !important; width: auto !important; max-height: 58vh; padding: 18px 18px 16px !important; }
-  .landing-v5 .ld-hud--node .ld-hud-legend { display: none !important; }
-
-  /* the pinned stages — `100vh` on a phone is the viewport with the browser
-     toolbar hidden, so a stage that fills it loses its bottom ~90px behind
-     the toolbar whenever it is showing; that is what put the tutor card and
-     the ingest tiles on the floor. `svh` is the toolbar-visible height, so
-     the stage always fits what can be seen; the vh line is the fallback. */
-  .landing-v5 .ld-stage          { height: 100vh !important; height: 100svh !important; }
-  /* the graph stage's ground ends on solid #E0E6DB; the section behind it
-     matches so the strip below a short stage reads as the same ground */
-  .landing-v5 #act-graph         { background: #E0E6DB; }
-
-  /* act II — the kicker, heading and pitch scroll in ahead of the act
-     (.ld-ingest-intro, outside the section) and the pinned stage is all
-     scene. With the copy pinned alongside, the scene got a third of the
-     screen and drew at under half size. The stage takes the screen less
-     64px under the nav (it slides back on any upward scroll, and would sit
-     on the syllabus header) and 28px of floor, up to the scene's natural
-     stacked height; the syllabus sits above the four destinations. The
-     second paragraph (the network-effect pitch) is tablet-and-up. */
-  /* the section's top 64px is nav clearance for the pinned scene; pulled
-     up under the intro so the pitch isn't followed by ~70px of empty space */
-  .landing-v5 .ld-ingest-intro   { display: block !important; z-index: 1; margin-bottom: -40px; }
-  .landing-v5 #act-ingest .ld-stage { align-items: flex-start !important; }
-  .landing-v5 .ld-ingest-head    { display: none !important; }
-  .landing-v5 .ld-ingest-scene   { padding: 64px 18px 28px !important; gap: 0 !important; }
-  .landing-v5 .ld-ingest-stage   { height: min(calc(100vh - 92px), 660px) !important; height: min(calc(100svh - 92px), 660px) !important; }
-  .landing-v5 .ld-ingest-fit     { grid-template-columns: 1fr !important; gap: 14px !important; }
-  .landing-v5 .ld-ingest-doc     { max-width: none !important; height: auto !important; padding: 16px !important; }
-  .landing-v5 .ld-ingest-tiles   { gap: 10px !important; }
-  .landing-v5 [data-ingest-tile] { min-height: 120px !important; }
-  /* The graph's SVG sized its tile from its aspect ratio, so each time the
-     fit widened the scene (engine/measure.ts fitIngest) the tile grew, the
-     scene got taller and the next fit shrank it further — it settled at
-     0.45 on a 664px screen. Out of flow, the tile's height is its own. */
-  .landing-v5 .ld-ingest-graph svg { position: absolute; inset: 0; }
-
-  /* act III — heading, caption and pills above the prism. The carousel's
-     box is inside a `zoom: 1.2403` subtree, so its CSS height is the
-     on-screen budget divided by that. */
-  .landing-v5 .ld-tutor-grid     { padding: 48px 18px 28px !important; }
-  .landing-v5 .ld-tutor-h2       { font-size: clamp(1.9rem, 8.6vw, 2.4rem) !important; }
-  /* even rhythm: heading, caption, pills and card 20px apart. The three
-     captions cross-fade in one grid cell instead of an absolute stack under
-     a fixed min-height, so the box is exactly as tall as the longest one at
-     this width — the fixed height left 29px of dead space above the pills */
-  .landing-v5 .ld-tutor-caps     { display: grid; min-height: 0 !important; margin-top: 20px !important; }
-  .landing-v5 .ld-tutor-caps > [data-tcap] { position: relative !important; inset: auto !important; grid-area: 1 / 1; }
-  .landing-v5 .ld-tutor-caps p   { font-size: 14px !important; }
-  /* the pills and the card below share the copy's 18px edges: three equal
-     pills across the full width, the card as wide as the column (its CSS box
-     sits inside a `zoom: 1.2403` subtree, hence the division) */
-  .landing-v5 .ld-tutor-pills    { width: 100%; margin-top: 16px !important; }
-  .landing-v5 .ld-tutor-pills button { flex: 1 1 0; padding: 8px 0 !important; font-size: 9.5px !important; text-align: center; }
-  /* capped at 290px (360px on screen): filling whatever height the phone
-     had left made them tall portrait slabs — 484px on an 844px screen */
-  .landing-v5 .ld-tutor-carousel { width: min(430px, calc((100vw - 36px) / 1.2403)) !important; height: clamp(190px, calc((100vh - 360px) / 1.2403), 290px) !important; height: clamp(190px, calc((100svh - 360px) / 1.2403), 290px) !important; }
-  /* Each face was drawn for a ~500px card and overflowed even Jose's
-     phone height (243px with the toolbar showing): the chat cut off
-     mid-bubble, the rotation diagram squeezed to 18px, the coverage list to
-     nothing. On a phone each face keeps its point and drops the rest —
-     Socratic the opening question and answer, Expository the explanation
-     and its sources, TeachBack the student's words and the gap found. */
-  .landing-v5 .ld-tface-chat     { justify-content: flex-start !important; }
-  .landing-v5 .ld-tface-chat > :nth-child(n+3),
-  .landing-v5 .ld-tface-note,
-  .landing-v5 .ld-tface-diagram,
-  .landing-v5 .ld-tface-cases,
-  .landing-v5 .ld-tface-rec,
-  .landing-v5 .ld-tface-cover    { display: none !important; }
-  .landing-v5 .ld-tface-expo     { grid-template-rows: auto auto minmax(0,1fr) auto !important; }
-  .landing-v5 .ld-tface-teach    { grid-template-rows: auto minmax(0,1fr) auto !important; }
-
-  /* gallery — "The rest of the grove" is tablet-and-up. Two drifting rails
-     of 372px cards don't read at phone width; the feature lab it opens stays
-     reachable from the explore HUD. */
-  .landing-v5 #gallery           { display: none !important; }
-
-  /* faq */
-  .landing-v5 .ld-faq            { padding: 84px 18px !important; }
-  .landing-v5 .ld-faq button     { padding: 18px 2px !important; }
-  .landing-v5 .ld-faq button > span:first-child { font-size: 17px !important; }
-  .landing-v5 .ld-faq-a          { padding: 0 8px 22px 2px !important; }
-
-  /* journal + newsletter */
-  .landing-v5 .ld-journal        { padding: 84px 18px 72px !important; }
-  .landing-v5 .ld-journal-head   { margin-bottom: 32px !important; }
-  .landing-v5 .ld-journal-cards  { grid-template-columns: 1fr !important; gap: 16px !important; }
-  .landing-v5 .ld-newsletter     { flex-direction: column !important; align-items: stretch !important; gap: 20px !important; margin-top: 40px !important; padding: 24px 20px !important; }
-  .landing-v5 .ld-newsletter-form form   { flex-direction: column; align-items: stretch !important; }
-  .landing-v5 .ld-newsletter-form input  { width: 100% !important; box-sizing: border-box; }
-  .landing-v5 .ld-newsletter-form button { width: 100%; padding: 14px 22px !important; }
-
   /* closing + footer */
-  .landing-v5 .ld-cta            { padding: 96px 20px 84px !important; }
-  .landing-v5 .ld-footer         { padding: 36px 20px 40px !important; }
   .landing-v5 .ld-footer-row     { flex-direction: column; align-items: flex-start !important; gap: 18px !important; }
   .landing-v5 .ld-footer-links   { gap: 12px 18px !important; }
   /* On a touch screen each link's target reaches 12px above and below its
@@ -2802,37 +2581,6 @@ html.ld-noscrollbar::-webkit-scrollbar { display: none; }
 
   /* beta dialog: its phone layout (panel hidden, the drawing small above the
      form) is in BetaModal's own responsive classes. */
-
-  /* feature lab — the close button sits inside the copy pane's gutter */
-  .landing-v5 .ld-lab-copy       { max-height: 38vh; padding: 20px 56px 16px 18px !important; }
-  .landing-v5 .ld-lab-copy h3    { font-size: 1.5rem !important; }
-  .landing-v5 .ld-lab-copy p     { font-size: 13.5px !important; }
-  .landing-v5 .ld-labclose       { top: 10px !important; right: 10px !important; width: 36px !important; height: 36px !important; }
-  .landing-v5 .ld-lab-rail       { padding: 10px 14px !important; gap: 8px !important; }
-  .landing-v5 .ld-lab-rail button { padding: 7px 11px !important; }
-}
-
-/* Short phones (an SE, or any phone with the browser's toolbars showing):
-   the copy above the tutor's stage tightens so the carousel keeps its floor
-   clearance instead of being scaled into illegibility. (The ingest act has
-   no copy in its stage on a phone.) */
-@media (max-width: 640px) and (max-height: 620px) {
-  .landing-v5 .ld-tutor-grid    { padding-top: 36px !important; gap: 12px !important; }
-  .landing-v5 .ld-tutor-h2       { font-size: 1.7rem !important; }
-  .landing-v5 .ld-tutor-caps     { margin-top: 14px !important; }
-  .landing-v5 .ld-tutor-pills    { margin-top: 12px !important; }
-  .landing-v5 .ld-tutor-caps p   { font-size: 13px !important; }
-  .landing-v5 .ld-tutor-carousel { height: clamp(170px, calc((100vh - 320px) / 1.2403), 500px) !important; height: clamp(170px, calc((100svh - 320px) / 1.2403), 500px) !important; }
-  /* a ~186px card: Expository drops its title for the explanation */
-  .landing-v5 .ld-tface-expo h3  { display: none !important; }
-  .landing-v5 .ld-tface-expo     { grid-template-rows: auto minmax(0,1fr) auto !important; }
-}
-
-/* Under ~650px of height the tutor card is too short for the Socratic
-   question and its answer, so it keeps only the question. */
-@media (max-width: 640px) and (max-height: 650px) {
-  .landing-v5 .ld-tface-chat > :nth-child(n+2) { display: none !important; }
-  .landing-v5 .ld-tface-chat > :first-child { padding-top: 6px !important; padding-bottom: 6px !important; }
 }
 
 /* ── Companion pages (About, Team, Wiki, Gallery, News, FAQ) ───────
@@ -2856,13 +2604,6 @@ html.ld-noscrollbar::-webkit-scrollbar { display: none; }
 
 /* The rest state is now #445D22, so hover lifts to the bright green the
    room's Send button already uses rather than repeating the base colour. */
-.landing-v5 .ld-labprimary:hover { background: #68951F; }
-.landing-v5 .ld-labrate:hover    { transform: translateY(-2px); }
-.landing-v5 .ld-labaction:hover  { background: #EAF1E4; }
-.landing-v5 .ld-labrecent:hover  { border-color: #68951F; }
-.landing-v5 .ld-labsend:hover    { background: #68951F; }
-.landing-v5 .ld-labupload:hover  { background: #E0E6DA; }
-.landing-v5 .ld-labreply:hover   { border-color: #68951F; background: #EAF1E4; }
 .cp-newscard:hover { border-color: rgba(42,39,31,0.22); transform: translateY(-3px); }
 
 /* Gallery shot — the whole panel is the button that expands it (#601 follow-up).
