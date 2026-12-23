@@ -32,6 +32,16 @@
 # "Tenant or user not found", which is at least distinguishable from a bad
 # password. `backend/scripts/pooler_url.py` builds the URI from an env file so
 # the password is never copied by hand.
+#
+# A missing secret FAILS the job (#651). It used to log a notice and exit 0, so
+# a merge could ship schema-dependent code to an unmoved schema and look green.
+#
+# THIS JOB DOES NOT GATE THE DEPLOY. Railway (backend) and Cloudflare Workers
+# Builds (frontend) start on the same push to `main`, so new code can serve
+# before its migration has landed, and it keeps serving if this job fails. The
+# rule that makes that safe (additive first, code tolerant of the old schema
+# for one deploy) is in backend/db/migrations/README.md, "The migration does
+# not gate the deploy".
 name: Migrate (staging)
 
 on:
@@ -83,14 +93,12 @@ jobs:
         run: pip install "psycopg[binary]>=3.2,<4"
 
       - name: Preflight — report ledger drift instead of pushing through it
-        id: preflight
         env:
           SUPABASE_DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
         run: |
           if [ -z "${SUPABASE_DB_URL}" ]; then
-            echo "::notice::STAGING_SUPABASE_DB_URL is not set in the 'staging' environment (Settings → Environments → staging → Environment secrets) — skipping. Add the secret to enable: the SESSION-mode pooler URI on port 5432, user postgres.<ref>. Take the host from the dashboard's Connect panel — projects are assigned to NUMBERED pooler clusters (aws-0-, aws-1-, ...) and the number is not derivable from the region, so do not assume aws-0. 'python scripts/pooler_url.py .env.staging <cluster-prefix> --raw' builds the URI from the env file. Not the direct db.<ref>.supabase.co string — that is IPv6-only and unreachable from GitHub runners — and not port 6543, which is transaction mode."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "::error::STAGING_SUPABASE_DB_URL is not set in the 'staging' environment (Settings → Environments → staging → Environment secrets), so nothing was applied: staging may be running code whose schema has not moved. Add the secret and re-run this workflow: the SESSION-mode pooler URI on port 5432, user postgres.<ref>. Take the host from the dashboard's Connect panel — projects are assigned to NUMBERED pooler clusters (aws-0-, aws-1-, ...) and the number is not derivable from the region, so do not assume aws-0. 'python scripts/pooler_url.py .env.staging <cluster-prefix> --raw' builds the URI from the env file. Not the direct db.<ref>.supabase.co string — that is IPv6-only and unreachable from GitHub runners — and not port 6543, which is transaction mode."
+            exit 1
           fi
           cd backend
           python - <<'PY'
@@ -121,7 +129,6 @@ jobs:
           PY
 
       - name: Apply
-        if: steps.preflight.outputs.skip != 'true'
         env:
           SUPABASE_DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
         run: |
