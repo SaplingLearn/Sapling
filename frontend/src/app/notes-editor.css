@@ -36,6 +36,8 @@
 [data-notes] h3 { font-family: var(--font-sans); font-size: var(--fs-xl); font-weight: 700; margin: var(--sp-10) 0 var(--sp-3); color: var(--ink-800); }
 [data-notes] p { font-family: var(--font-serif); font-size: var(--note-fs-body); line-height: 1.6; margin: 0 0 var(--sp-6); color: var(--ink-700); text-wrap: pretty; }
 [data-notes] ul, [data-notes] ol { font-family: var(--font-serif); font-size: var(--note-fs-body); line-height: 1.6; margin: 0 0 var(--sp-6); padding-left: var(--sp-12); color: var(--ink-700); }
+/* The app's reset takes every list's markers away; a note's lists need them. */
+[data-notes] ul { list-style: disc; } [data-notes] ol { list-style: decimal; }
 [data-notes] li { margin: 0 0 var(--sp-1); padding-left: var(--sp-2); }
 [data-notes] li::marker { color: var(--brand-forest-bright); }
 [data-notes] strong, [data-notes] b { font-weight: 700; color: var(--ink-800); }
