@@ -212,8 +212,8 @@ The upload is eager, which buys the student a thumbnail at once and keeps the
 record's model call off the turn they are waiting on. The price is that **an
 upload is not evidence a message was sent**: a student who pastes an image and
 then removes the thumbnail, or never sends the message at all, has already
-stored a row and an object. Two paths take those back, and they end the same
-way — the bytes go, and the row reads as gone (`deleted_at`, which every read
+stored a row and an object. Two paths take those back, and three more cover
+screenshots that were sent. They all end the same way — the bytes go, and the row reads as gone (`deleted_at`, which every read
 already filters on, so a message that named the id reads it as no screenshot).
 
 **Remove, at once.** The composer's Remove calls
@@ -286,7 +286,7 @@ never fetches a byte, only deletes. It carries the wipe's whole ceremony
 (`require_admin_recent`, a literal `confirm`, the per-account lock, both
 audit trails with a count and no content) and none of its reach.
 
-All four go through `_forget`, in `_FORGET_BATCH` chunks. That bound is
+All of them, and the retention pass below, go through `_forget`, in `_FORGET_BATCH` chunks. That bound is
 `account_wipe._BATCH`'s, for its reason: a uuid quotes to 38 characters, so
 a whole `SWEEP_BATCH` in one `in.(…)` would be a ~20 KB PATCH URL, past the
 8 KB header buffer every proxy in front of PostgREST defaults to. That
@@ -382,7 +382,8 @@ The upload is a model route: its own hourly abuse budget
 (`abuse_limits.TUTOR_SCREENSHOT_UPLOAD`, 60/hour = 15 messages carrying the
 maximum) and then the A20 rate limit. The record's model run is checked against
 the student's AI budget first and skipped at the hard level. The read route
-runs no model and writes nothing, so it carries neither.
+runs no model, so it carries only its own hourly limit
+(`abuse_limits.TUTOR_SCREENSHOT_READ`, 1200/hour).
 
 ## Testing
 
