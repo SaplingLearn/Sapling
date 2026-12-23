@@ -20,6 +20,7 @@ from services.rag_service import chunks_for_ids, format_rag_context, retrieve_ch
 from services.loop.constants import (
     _CATALOG_HEADER, _OWN_DESCRIPTION_HEADER, _OWN_DESCRIPTION_LABEL, _SOURCE_HEADER, _SOURCE_LABEL,
 )
+from services.loop.turn_grounding import log_turn_grounding
 
 
 # ── Context and run assembly ───────────────────────────────────────────────
@@ -60,9 +61,10 @@ def _context_blocks(
     receives what the activity trail shows of the context: `course` (the
     catalog text), `passages`, `concepts` (the graph block's)."""
     blocks, bu_code = _course_blocks(course_id, context, out)
+    described, got = bool(blocks), None
     if context.rag_k and bu_code:
         got = retrieve_chunks_detailed(
-            user_message, course_id=bu_code, k=context.rag_k, user_id=user_id
+            user_message, course_id=bu_code, k=context.rag_k, user_id=user_id, feature="tutor"
         )
         if got.failed and out is not None:
             out["retrieval"] = "failed"
@@ -76,6 +78,8 @@ def _context_blocks(
             # (never invents cites; present only when true).
             if out is not None:
                 out["materials_grounded"] = True
+    if context.rag_k:
+        log_turn_grounding(got, user_id=user_id, course_id=course_id, bu_code=bu_code, described=described)
     if context.source_chunks and item is not None:
         ids = list(item.source_chunk_ids or [])[: context.source_chunks]
         rows = chunks_for_ids(ids, user_id=user_id) if ids else []
