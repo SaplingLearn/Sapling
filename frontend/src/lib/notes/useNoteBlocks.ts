@@ -1,8 +1,8 @@
 "use client";
 /**
  * What a click inside the editor does to a block: tick a checklist item, show
- * an answer, switch a matrix between 2×2 and 3×3, add or remove a table row
- * or column, and remove a block.
+ * an answer, switch a matrix between 2×2 and 3×3, and remove a
+ * block. (Tables have their own: `components/notes/useTableTools.ts`.)
  *
  * The editor is a `contentEditable`, so every block is markup carrying
  * `data-act` attributes, and this is the one delegated handler that reads
@@ -16,10 +16,6 @@ import React from "react";
 import { BLOCKS, handleCodeShortcutInput, matrixOutput } from "./blocks";
 import { handleChecklistInput, handleChecklistKeyDown } from "./checklistKeys";
 import { highlightCode, normaliseLang } from "./codeHighlight";
-import {
-  deleteCol, deleteRow, insertColLeft, insertColRight, insertRowAbove, insertRowBelow,
-  placeCaretInCell, syncTableBarState,
-} from "./tableKeys";
 import { useLatest } from "./useLatest";
 
 export interface NoteBlocks {
@@ -32,31 +28,16 @@ export interface NoteBlocks {
 }
 
 export interface NoteBlocksInput {
-  /** The editor's own contentEditable root, so the table-caret tracker below
-   *  can tell a selection inside it from one anywhere else on the page. */
-  editorRef: React.RefObject<HTMLElement | null>;
   onChange: () => void;
   /** Re-renders graphs and equations after a block is replaced. */
   refresh: () => void;
 }
 
-/**
- * One block action. `cell` is the SAVED table cell the caret was last known
- * to be in (see the `selectionchange` listener in `useNoteBlocks` below) —
- * only the directional table actions read it; every other action ignores the
- * extra argument.
- */
-type Action = (
-  btn: HTMLElement, blk: HTMLElement | null, cell: HTMLTableCellElement | null,
-) => boolean | void;
+/** One block action. False when it changed nothing worth saving. */
+type Action = (btn: HTMLElement, blk: HTMLElement | null) => boolean | void;
 
 const remove: Action = (_btn, blk) => {
   if (!blk) return false;
-  // Every block's "×" removes it, the table's included. It used to leave
-  // edit mode instead, which left the table with no way out at all: the only
-  // "Delete table" button lives in the bar that edit mode shows, so a table
-  // read back from a save could not be deleted (owner, 2026-12-22). "Done"
-  // is what leaves edit mode.
   // The empty paragraph the block was inserted with goes too, so removing a
   // block does not leave a gap behind.
   const next = blk.nextSibling as HTMLElement | null;
@@ -88,44 +69,6 @@ const resizeMatrix = (n: 2 | 3): Action => (_btn, blk) => {
 };
 
 /**
- * The six directional table actions all need the SAVED caret cell, not the
- * live selection: pressing a `contenteditable="false"` button can steal or
- * collapse the selection before this ever runs, exactly the hazard
- * `useNoteEditor.ts`'s `lastRange` exists for elsewhere in this editor. Each
- * one refuses (returns false, no save, no re-render) when there is no saved
- * cell, the cell has left the DOM, or the move/delete is itself refused (the
- * last body row, the last column) — `syncTableBarState` is what makes a
- * refused control look disabled rather than silently doing nothing, and runs
- * again after every successful one since the guard can newly apply.
- */
-function tableDirectionalAction(
-  run: (cell: HTMLTableCellElement) => HTMLTableCellElement | null,
-): Action {
-  return (_btn, blk, cell) => {
-    if (!blk || !cell || !blk.contains(cell)) return false;
-    const next = run(cell);
-    if (!next) return false;
-    placeCaretInCell(next);
-    syncTableBarState(blk);
-  };
-}
-
-const insertRowAboveAction = tableDirectionalAction(cell => {
-  const row = insertRowAbove(cell);
-  return row ? (row.children[cell.cellIndex] as HTMLTableCellElement) : null;
-});
-
-const insertRowBelowAction = tableDirectionalAction(cell => {
-  const row = insertRowBelow(cell);
-  return row ? (row.children[cell.cellIndex] as HTMLTableCellElement) : null;
-});
-
-const insertColLeftAction = tableDirectionalAction(insertColLeft);
-const insertColRightAction = tableDirectionalAction(insertColRight);
-const deleteRowAction = tableDirectionalAction(deleteRow);
-const deleteColAction = tableDirectionalAction(deleteCol);
-
-/**
  * Copy a code block's source to the clipboard, and say so on the button for
  * a beat. The label is restored from `textContent` rather than a stored flag
  * so a block saved mid-copy still reads "Copy" when it comes back.
@@ -147,47 +90,11 @@ const ACTIONS: Record<string, Action> = {
   open: toggleOpen,
   mx2: resizeMatrix(2),
   mx3: resizeMatrix(3),
-  rowabove: insertRowAboveAction,
-  rowbelow: insertRowBelowAction,
-  colleft: insertColLeftAction,
-  colright: insertColRightAction,
-  delrow: deleteRowAction,
-  delcol: deleteColAction,
 };
 
-export function useNoteBlocks({ editorRef, onChange, refresh }: NoteBlocksInput): NoteBlocks {
+export function useNoteBlocks({ onChange, refresh }: NoteBlocksInput): NoteBlocks {
   const changeRef = useLatest(onChange);
   const refreshRef = useLatest(refresh);
-
-  /**
-   * The table cell the caret was last known to be in, read on every
-   * `selectionchange` rather than at click time: a click on a
-   * `contenteditable="false"` button in `.tbl-bar` can steal or collapse the
-   * live selection before the handler below ever runs (the same hazard
-   * `useNoteEditor.ts`'s `lastRange` exists for). Also drives which table's
-   * bar is revealed (`data-active`), since a contentEditable has no
-   * per-element browser focus for `:focus-within` to key off.
-   */
-  const lastCellRef = React.useRef<HTMLTableCellElement | null>(null);
-
-  React.useEffect(() => {
-    const onSelectionChange = () => {
-      const ed = editorRef.current;
-      if (!ed) return;
-      const anchor = window.getSelection()?.anchorNode ?? null;
-      const anchorEl = anchor instanceof Element ? anchor : anchor?.parentElement ?? null;
-      ed.querySelectorAll('.blk[data-blk="table"][data-active="1"]')
-        .forEach(b => b.removeAttribute("data-active"));
-      if (!anchorEl || !ed.contains(anchorEl)) return;
-      const cell = anchorEl.closest("td, th") as HTMLTableCellElement | null;
-      const blk = cell?.closest('.blk[data-blk="table"]') as HTMLElement | null;
-      if (!cell || !blk) return;
-      lastCellRef.current = cell;
-      blk.setAttribute("data-active", "1");
-    };
-    document.addEventListener("selectionchange", onSelectionChange);
-    return () => document.removeEventListener("selectionchange", onSelectionChange);
-  }, [editorRef]);
 
   const onClick = React.useCallback((e: React.MouseEvent) => {
     const btn = (e.target as HTMLElement).closest?.("[data-act]") as HTMLElement | null;
@@ -200,7 +107,7 @@ export function useNoteBlocks({ editorRef, onChange, refresh }: NoteBlocksInput)
 
     e.preventDefault();
     const blk = btn.closest(".blk") as HTMLElement | null;
-    if (run(btn, blk, lastCellRef.current) === false) return;
+    if (run(btn, blk) === false) return;
     refreshRef.current();
     changeRef.current();
   }, [changeRef, refreshRef]);

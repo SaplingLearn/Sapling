@@ -239,15 +239,15 @@ def _esc(s: str) -> str:
 # Every block the editor inserts carries two things besides its content: a
 # remove handle and the CONTROL that opens or edits it.
 # `frontend/src/lib/notes/blocks.ts` is the source of truth; the strings below
-# are its `REMOVE_HANDLE`, `TABLE_BAR` and other action bars verbatim.
+# are its `REMOVE_HANDLE` and action bars verbatim. A `table` needs neither: the
+# editor draws its controls over it.
 #
 # A model writes a block's content reliably and its chrome unreliably, and the
 # chrome is what makes the block work. A `qa` written without its
 # `data-act="open"` button is the sharp case: `library-notes.css` styles
 # `.qa-a { display: none }` and reveals it only under `.blk[data-open="1"]`, so
 # the answer is generated, saved, and permanently invisible with nothing on
-# screen to reveal it. A `toggle` without its arrow cannot be collapsed, and a
-# `table` without its bar cannot gain or lose a row.
+# screen to reveal it. A `toggle` without its arrow cannot be collapsed.
 #
 # Asking the prompt for the boilerplate does not fix this: it is a lot of exact
 # markup to reproduce on every block of every document, and a single slip
@@ -259,16 +259,6 @@ _QA_BAR = ('<div class="tbl-bar" contenteditable="false">'
            '<button class="sbtn" data-act="open">Show Answer</button></div>')
 _TG_ARROW = ('<button class="tg-arrow" contenteditable="false" data-act="open" '
              'aria-label="Show or hide">▶</button>')
-_TBL_BAR = ('<div class="tbl-bar" contenteditable="false">'
-            '<button class="sbtn" data-act="rowabove" aria-label="Insert row above">Row above</button>'
-            '<button class="sbtn" data-act="rowbelow" aria-label="Insert row below">Row below</button>'
-            '<button class="sbtn" data-act="colleft" aria-label="Insert column left">Column left</button>'
-            '<button class="sbtn" data-act="colright" aria-label="Insert column right">Column right</button>'
-            '<button class="sbtn" data-act="delrow" aria-label="Delete this row">Delete row</button>'
-            '<button class="sbtn" data-act="delcol" aria-label="Delete this column">Delete column</button>'
-            '<span style="flex:1"></span>'
-            '<button class="sbtn tbl-del" data-act="del" aria-label="Delete table">Delete table</button>'
-            '</div>')
 
 
 def _block_end(html: str, start: int) -> int:
@@ -311,15 +301,12 @@ def _restore_chrome(block: str, kind: str) -> str:
     elif kind == "toggle":
         if 'data-act="open"' not in block:
             block = _insert_at(block, '<div class="tg-title"', _TG_ARROW)
-    elif kind == "table":
-        if 'class="tbl-bar"' not in block and "</table>" in block:
-            block = block.replace("</table>", "</table>" + _TBL_BAR, 1)
     return block
 
 
 #: The block kinds whose chrome is restored, and nothing else: a `math`,
-#: `check` or `code` block the model writes is already complete.
-_CHROME_KINDS = ("qa", "toggle", "table")
+#: `check`, `code` or `table` block the model writes is already complete.
+_CHROME_KINDS = ("qa", "toggle")
 
 
 def restore_block_chrome(html: str) -> str:

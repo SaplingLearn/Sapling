@@ -43,16 +43,16 @@ describe("every block survives being stored as HTML", () => {
   });
 
   /**
-   * Two blocks have no `data-act` button, and both are right: a divider is an
-   * `<hr>` with nothing to drive, and an equation is opened by clicking the
-   * equation itself rather than a control beside it.
+   * Three blocks have no `data-act` button, and all are right: a divider is an
+   * `<hr>` with nothing to drive, an equation is opened by clicking the
+   * equation itself, and a table's controls are drawn over it.
    */
-  const NO_ACTIONS = new Set(["divider", "math"]);
+  const NO_ACTIONS = new Set(["divider", "math", "table"]);
 
   it.each(cases)("%s keeps something for the editor to act on", (name, html) => {
     const el = roundTrip(html);
     if (NO_ACTIONS.has(name)) {
-      expect(el.querySelector("hr, .math"), `${name}`).toBeTruthy();
+      expect(el.querySelector("hr, .math, table"), `${name}`).toBeTruthy();
       return;
     }
     expect(el.querySelector("[data-act]"), `${name} has no action`).toBeTruthy();
@@ -152,14 +152,8 @@ describe("the table", () => {
     expect(el.querySelector("td")?.textContent).toBe("Swap");
   });
 
-  it("offers every directional row and column control, relative to a cell rather than the end of the table", () => {
-    const el = roundTrip(BLOCKS.table());
-    const acts = [...el.querySelectorAll("[data-act]")].map(b => b.getAttribute("data-act"));
-    expect(acts).toEqual(expect.arrayContaining([
-      "rowabove", "rowbelow", "colleft", "colright", "delrow", "delcol", "del",
-    ]));
-    // The old append-at-the-end actions are gone, not just renamed.
-    expect(acts).not.toEqual(expect.arrayContaining(["row", "col", "tedit"]));
+  it("carries no controls: they are drawn over it, not saved with it", () => {
+    expect(roundTrip(BLOCKS.table()).querySelector("button, [data-act]")).toBeNull();
   });
 });
 

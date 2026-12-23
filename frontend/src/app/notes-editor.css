@@ -200,38 +200,16 @@ textarea::placeholder { color: var(--ink-400); }
 [data-notes] th, [data-notes] td { padding: var(--sp-4) var(--sp-6); text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); }
 [data-notes] th { background: var(--bg-soft); font-weight: 700; color: var(--ink-800); } [data-notes] tr:last-child td { border-bottom: 0; } [data-notes] th:last-child, [data-notes] td:last-child { border-right: 0; }
 [data-notes] .tbl-bar { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; margin: 0; padding: var(--sp-5) var(--sp-7); border-top: 1px solid var(--border); user-select: none; }
-/* The table has no card of its own any more (owner, 2026-12-22): it sits
-   directly in the document edge to edge, carrying its own border and header
-   shading exactly as `[data-notes] table` already draws it — the one frame
-   the research found every product keeps, because a grid is the one thing a
-   table cannot be without (notes-block-spec.md §2, §5). It used to sit
-   inside a card that supplied the border instead, which is why the table's
-   own border/radius were zeroed out; without a card there is nothing left
-   to supply it, so that override goes too, or the table would have no edge
-   left to show. */
-[data-notes] .blk[data-blk="table"] > .blk-body { padding: 0; }
-/* The bar is hover- and caret-revealed, not gated behind an Edit button: a
-   table takes typing the instant you click a cell, the same as every
-   product studied (notes-block-spec.md §5, owner 2026-12-22, reversing the
-   2026-12-20 report that asked for the Edit/Done gate). `[data-active="1"]`
-   is set by `useNoteBlocks.ts`'s `selectionchange` listener: a
-   `contentEditable` has no per-element browser focus for `:focus-within` to
-   key off, since the whole editor is the one focused element, so the
-   block whose table the caret is actually in has to be tracked in JS and
-   marked explicitly instead. */
-[data-notes] .blk[data-blk="table"] > .tbl-bar { display: none; }
-[data-notes] .blk[data-blk="table"]:hover > .tbl-bar,
-[data-notes] .blk[data-blk="table"][data-active="1"] > .tbl-bar { display: flex; }
-[data-notes] .tbl-del { color: var(--err) !important; }
-/* A refused control (the last body row, the last column) is `disabled`, not
-   merely inert: WCAG 2.1 AA asks for more than a colour cue, and `disabled`
-   is announced by assistive technology on its own, so the opacity/cursor
-   below is the sighted half of that, not the only half. */
+/* A table sits straight in the page with only its grid. Its controls are
+   drawn over it (components/notes/TableTools.tsx) and are not in the saved
+   markup. One made wider than the page scrolls sideways in its own body. */
+/* Room under it for the bar that adds a row. */
+[data-notes] .blk[data-blk="table"] { margin-bottom: var(--sp-14); }
+[data-notes] .blk[data-blk="table"] > .blk-body { padding: 0; overflow-x: auto; }
+[data-notes] th, [data-notes] td { overflow-wrap: anywhere; }
 /* Muted with colour, never with opacity: an opacity fades the label and
    its border together, and the house rule pins a disabled control to
-   --ink-400 on --bg-subtle (owner, 2026-12-06; src/styles/disabled.test.ts).
-   A table that is down to its last row or column disables the delete
-   controls rather than hiding them, so the student can see the limit. */
+   --ink-400 on --bg-subtle (owner, 2026-12-06; src/styles/disabled.test.ts). */
 [data-notes] .sbtn:disabled { border-color: var(--border); background: var(--bg-subtle); color: var(--ink-400); cursor: not-allowed; }
 [data-notes] ul.check { list-style: none; padding-left: 0; } [data-notes] ul.check li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-5); padding-left: 0; }
 [data-notes] ul.check li > .box { flex-shrink: 0; width: 20px; height: 20px; margin-top: var(--sp-2); box-sizing: border-box; border: 1.5px solid var(--ink-400); border-radius: var(--r-xs); display: grid; place-items: center; cursor: pointer; color: transparent; font-size: var(--fs-md); font-family: var(--font-sans); font-weight: 800; user-select: none; }

@@ -14,7 +14,7 @@ function load(html: string): HTMLElement {
 const X = '<button class="blk-x" contenteditable="false" data-act="del">×</button>';
 
 describe("normalizeLegacyBlocks", () => {
-  it("gives an old table the current controls and keeps its cells", () => {
+  it("takes an old table's controls off and keeps its cells", () => {
     const root = load(
       `<div class="blk" data-blk="table" data-edit="0">${X}`
       + '<button class="tbl-edit" data-act="tedit">Edit</button>'
@@ -22,8 +22,8 @@ describe("normalizeLegacyBlocks", () => {
       + '<div class="tbl-bar"><button data-act="row">+ Row</button><button data-act="col">+ Column</button>'
       + '<button data-act="tedit">Done</button></div></div>',
     );
-    const acts = [...root.querySelectorAll("[data-act]")].map(b => b.getAttribute("data-act"));
-    expect(acts).toEqual(["del", "rowabove", "rowbelow", "colleft", "colright", "delrow", "delcol", "del"]);
+    expect(root.querySelector("button, .tbl-bar")).toBeNull();
+    expect(root.querySelector(".blk-body > table")).toBeTruthy();
     expect(root.querySelector("td")?.textContent).toBe("kept");
     expect(root.querySelector("table")?.hasAttribute("contenteditable")).toBe(false);
   });

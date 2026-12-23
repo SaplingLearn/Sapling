@@ -83,20 +83,6 @@ export function matrixOutput(values: string[]): { out: string; note: string } {
   };
 }
 
-/** A table's row and column controls. Exported so a table saved with older
- *  controls can be given these (`legacyBlocks.ts`); the backend copies them
- *  onto a generated table (`doc_notes.py`). */
-export const TABLE_BAR = '<div class="tbl-bar" contenteditable="false">'
-  + '<button class="sbtn" data-act="rowabove" aria-label="Insert row above">Row above</button>'
-  + '<button class="sbtn" data-act="rowbelow" aria-label="Insert row below">Row below</button>'
-  + '<button class="sbtn" data-act="colleft" aria-label="Insert column left">Column left</button>'
-  + '<button class="sbtn" data-act="colright" aria-label="Insert column right">Column right</button>'
-  + '<button class="sbtn" data-act="delrow" aria-label="Delete this row">Delete row</button>'
-  + '<button class="sbtn" data-act="delcol" aria-label="Delete this column">Delete column</button>'
-  + '<span style="flex:1"></span>'
-  + '<button class="sbtn tbl-del" data-act="del" aria-label="Delete table">Delete table</button>'
-  + '</div>';
-
 export const BLOCKS = {
   /** A centred display equation, opened empty so the palette offers itself. */
   math: (tex = "") =>
@@ -120,17 +106,12 @@ export const BLOCKS = {
   table: (head?: string[], rows?: string[][]) => {
     const h = head ?? ["Term", "Meaning", "Example"];
     const r = rows ?? [["", "", ""], ["", "", ""]];
-    // No Edit gate and no `contenteditable="false"` on the table: a table is
-    // editable the instant you click a cell, like every product studied
-    // (notes-block-spec.md §5, owner 2026-12-22 — reversing the 2026-12-20
-    // report that asked for the gate). The six row/column controls below are
-    // DIRECTIONAL, relative to the cell the caret is in, replacing the old
-    // always-append-at-the-end `+ Row`/`+ Column`; `useNoteBlocks.ts` resolves
-    // which cell that is and `tableKeys.ts` does the DOM work.
-    return '<div class="blk" data-blk="table">' + REMOVE_HANDLE
+    // Bare: a cell takes typing as soon as it is clicked, and everything else
+    // a table can do is drawn over it (`components/notes/TableTools.tsx`).
+    return '<div class="blk" data-blk="table">'
       + `<div class="blk-body"><table><thead><tr>${h.map(c => `<th>${c}</th>`).join("")}</tr></thead>`
       + `<tbody>${r.map(row => `<tr>${row.map(c => `<td>${c || "<br>"}</td>`).join("")}</tr>`).join("")}</tbody>`
-      + `</table></div>${TABLE_BAR}</div>${TAIL}`;
+      + `</table></div></div>${TAIL}`;
   },
 
   /**

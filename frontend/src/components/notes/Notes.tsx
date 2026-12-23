@@ -26,7 +26,6 @@ import { editedLabel, useDocumentNotes } from "@/lib/notes/useDocumentNotes";
 import { highlightAllCode } from "@/lib/notes/codeHighlight";
 import { useClovChat, type ClovMessage } from "@/lib/notes/useClovChat";
 import { normalizeLegacyBlocks } from "@/lib/notes/legacyBlocks";
-import { syncTableBarState } from "@/lib/notes/tableKeys";
 import { useNoteBlocks } from "@/lib/notes/useNoteBlocks";
 import { useNoteEditor } from "@/lib/notes/useNoteEditor";
 import { useNoteGraphs } from "@/lib/notes/useNoteGraphs";
@@ -41,6 +40,8 @@ import { NotesToast, useNotesToast } from "./NotesToast";
 import { LinkPopover } from "./LinkPopover";
 import { SelectionBubble } from "./SelectionBubble";
 import { NotesToolbar, type ToolbarMenu } from "./NotesToolbar";
+import { TableTools } from "./TableTools";
+import { useTableTools } from "./useTableTools";
 import { useNoteLinks } from "./useNoteLinks";
 import { useNotesMenus } from "./useNotesMenus";
 import { useNotesSelection } from "./useNotesSelection";
@@ -198,17 +199,12 @@ export function Notes({ documentId }: { documentId: string }) {
     // Notes that arrive from a save hold their code as plain text; colour it
     // once it is in the DOM, the same beat equations and graphs render on.
     highlightAllCode(editorRef.current);
-    // A table just inserted or just read back from a save needs its
-    // delete-row/delete-column buttons set from its actual row/column count,
-    // not only after a student presses one (see `tableKeys.ts`).
-    editorRef.current?.querySelectorAll<HTMLElement>('.blk[data-blk="table"]')
-      .forEach(syncTableBarState);
   }, [math, graphs]);
 
   const editor = useNoteEditor({
     editorRef, onChange: notes.touch, afterInsert, readOnly: notes.final,
   });
-  const blocks = useNoteBlocks({ editorRef, onChange: notes.touch, refresh: afterInsert });
+  const blocks = useNoteBlocks({ onChange: notes.touch, refresh: afterInsert });
 
   // Render the loaded markup once it is in the DOM.
   React.useEffect(() => {
@@ -288,6 +284,17 @@ export function Notes({ documentId }: { documentId: string }) {
   const links = useNoteLinks({
     editorRef, boxRef: linkBoxRef, editor, readOnly: notes.final, onOpen: selection.hide,
   });
+
+  const tables = useTableTools({
+    editorRef, boxRef: linkBoxRef, readOnly: notes.final, onChange: notes.touch, onSelect: selection.hide,
+  });
+  /** The toolbar's Undo and Redo take a table change back too. */
+  const { history: tableHistory } = tables;
+  const { exec: runCommand } = editor;
+  const exec = React.useCallback((cmd: string, value?: string) => {
+    if ((cmd === "undo" || cmd === "redo") && tableHistory(cmd === "undo")) return;
+    runCommand(cmd, value);
+  }, [tableHistory, runCommand]);
 
   // The header row used to measure itself here — the header's width against
   // a table of hardcoded bar widths — and pick one of four sizes from it,
@@ -439,7 +446,7 @@ export function Notes({ documentId }: { documentId: string }) {
                   menu={menus.toolbar}
                   onMenu={menus.openToolbar}
                   menuClosing={menuClosing}
-                  exec={editor.exec}
+                  exec={exec}
                   insertHTML={editor.insertHTML}
                   insertCode={editor.insertCode}
                   insertLink={() => links.open()}
@@ -492,7 +499,7 @@ export function Notes({ documentId }: { documentId: string }) {
                       editedAt={notes.editedAt}
                     />
 
-                    <div ref={linkBoxRef} className="relative">
+                    <div ref={linkBoxRef} className="relative" onMouseMove={tables.onMouseMove} onMouseLeave={tables.onMouseLeave}>
                     <div
                       ref={editorRef}
                       data-notes=""
@@ -520,7 +527,10 @@ export function Notes({ documentId }: { documentId: string }) {
                         blocks.onClick(e);
                       }}
                       onPaste={links.onPaste}
-                      onMouseDown={links.onMouseDown}
+                      onMouseDown={e => { links.onMouseDown(e); tables.onMouseDown(e); }}
+                      onContextMenu={tables.onContextMenu}
+                      onCopy={tables.onCopy}
+                      onCut={tables.onCopy}
                       onMouseOver={links.onMouseOver}
                       onMouseOut={links.onMouseOut}
                       onMouseUp={selection.show}
@@ -535,6 +545,7 @@ export function Notes({ documentId }: { documentId: string }) {
                           math.close();
                           return;
                         }
+                        if (tables.onKeyDown(e)) return;
                         // Enter/Backspace exiting an empty checklist item, and
                         // Tab/Shift+Tab nesting one, are new behaviour the
                         // browser doesn't do on its own (checklistKeys.ts).
@@ -556,6 +567,7 @@ export function Notes({ documentId }: { documentId: string }) {
                       aria-label="Notes editor"
                       className="min-h-150"
                     />
+                    <TableTools tools={tables} editorRef={editorRef} />
                     <LinkPopover
                       links={links}
                       readOnly={notes.final}

@@ -246,20 +246,28 @@ describe("Notes: a finalized document", () => {
 });
 
 describe("Notes: a table", () => {
-  it("is removed by its own remove button", async () => {
+  it("is deleted from its right-click menu, and Undo brings it back", async () => {
     renderNotes();
     const editor = await screen.findByTestId("notes-editor");
-
     editor.innerHTML = BLOCKS.table();
-    expect(editor.querySelector('[data-blk="table"]')).toBeTruthy();
 
-    // The remove handle every block wears, in the left margin. It used to
-    // leave edit mode instead, and the only "Delete table" button lives in
-    // the bar edit mode shows, so a table that was not being edited could
-    // not be removed at all.
-    fireEvent.click(editor.querySelector(".blk-handle") as HTMLElement);
+    fireEvent.contextMenu(editor.querySelector("td") as HTMLElement);
+    fireEvent.click(await screen.findByTestId("notes-table-delete-table"));
+    await waitFor(() => expect(editor.querySelector("table")).toBeNull());
 
-    await waitFor(() => expect(editor.querySelector('[data-blk="table"]')).toBeNull());
+    fireEvent.keyDown(editor, { key: "z", ctrlKey: true });
+    expect(editor.querySelector("table")).toBeTruthy();
+  });
+
+  it("offers nothing on a finalized page", async () => {
+    vi.mocked(getDocumentNotes).mockResolvedValue({ ...NOTES, final: true, content: BLOCKS.table() });
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    await waitFor(() => expect(editor.querySelector("td")).toBeTruthy());
+    fireEvent.mouseMove(editor.querySelector("td") as HTMLElement);
+    fireEvent.contextMenu(editor.querySelector("td") as HTMLElement);
+    expect(screen.queryByTestId("notes-table-selection")).toBeNull();
+    expect(screen.queryByTestId("notes-table-add-col")).toBeNull();
   });
 });
 

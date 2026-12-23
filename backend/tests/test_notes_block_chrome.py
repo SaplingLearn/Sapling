@@ -59,13 +59,9 @@ def test_toggle_gains_the_arrow_that_collapses_it():
     assert head < out.index('class="tg-arrow"') < out.index('class="tg-title"')
 
 
-def test_table_gains_its_row_and_column_controls():
-    out = restore_block_chrome(GENERATED_TABLE)
-    assert 'data-act="tedit"' not in out    # no edit mode (owner, 2026-12-22)
-    for act in ("rowabove", "rowbelow", "colleft", "colright", "delrow", "delcol"):
-        assert f'data-act="{act}"' in out
-    # The control bar follows the table, not precedes it.
-    assert out.index("</table>") < out.index('data-act="rowabove"')
+def test_a_table_is_left_bare():
+    # The editor draws a table's controls over it; none are saved with it.
+    assert restore_block_chrome(GENERATED_TABLE) == GENERATED_TABLE
 
 
 @pytest.mark.parametrize(
@@ -133,7 +129,7 @@ def test_the_injected_chrome_matches_the_frontend_templates():
               / "frontend/src/lib/notes/blocks.ts").read_text(encoding="utf-8")
     frontend_acts = set(re.findall(r'data-act="([^"]+)"', blocks))
 
-    injected = "".join([dn._HANDLE, dn._QA_BAR, dn._TG_ARROW, dn._TBL_BAR])
+    injected = "".join([dn._HANDLE, dn._QA_BAR, dn._TG_ARROW])
     backend_acts = set(re.findall(r'data-act="([^"]+)"', injected))
 
     assert backend_acts, "no actions injected — the constants moved or emptied"

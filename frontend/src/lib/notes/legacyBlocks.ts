@@ -1,26 +1,29 @@
 /**
  * Bring a saved document's blocks up to the current markup.
  *
- * Blocks are stored as the HTML they were inserted with, so notes saved before
- * the 2026-12-22 redesign still carry its predecessor's controls: an Edit/Done
- * gate that keeps the table uneditable, `+ Row` / `+ Column` buttons nothing
- * handles any more, and a `.blk-x` remove button with no styles. CSS cannot
- * fix an attribute or a dead action. Current markup passes through unchanged.
+ * Blocks are stored as the HTML they were inserted with, so older notes still
+ * carry controls that have since gone: a table's Edit/Done gate, its bar of
+ * row and column buttons, and a `.blk-x` remove button with no styles. CSS
+ * cannot fix an attribute or a dead action. Current markup passes unchanged.
  */
-import { REMOVE_HANDLE, TABLE_BAR } from "./blocks";
-import { syncTableBarState } from "./tableKeys";
+import { REMOVE_HANDLE } from "./blocks";
 
 export function normalizeLegacyBlocks(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>(".blk-x").forEach(x => { x.outerHTML = REMOVE_HANDLE; });
 
+  // A table's controls are drawn over it now, and none are saved with it.
   root.querySelectorAll<HTMLElement>('.blk[data-blk="table"]').forEach(blk => {
     blk.removeAttribute("data-edit");
-    blk.querySelector("table")?.removeAttribute("contenteditable");
-    blk.querySelector(".tbl-edit")?.remove();
-    if (!blk.querySelector('.tbl-bar [data-act="rowabove"]')) {
-      blk.querySelector(".tbl-bar")?.remove();
-      blk.insertAdjacentHTML("beforeend", TABLE_BAR);
+    blk.removeAttribute("data-active");
+    blk.querySelectorAll(".tbl-edit, .tbl-bar, .blk-handle").forEach(n => n.remove());
+    const table = blk.querySelector("table");
+    table?.removeAttribute("contenteditable");
+    // Generated tables come bare; the body is what scrolls a wide one.
+    if (table && !table.closest(".blk-body")) {
+      const body = document.createElement("div");
+      body.className = "blk-body";
+      table.replaceWith(body);
+      body.append(table);
     }
-    syncTableBarState(blk);
   });
 }
