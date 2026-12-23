@@ -62,7 +62,7 @@ export async function shrinkScreenshot(file: File): Promise<File> {
     if (!ctx) return file;
     // White underneath, because the server flattens to RGB the same way: a
     // transparent PNG screenshot is what it looks like on screen, not black.
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = "white";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const candidates = (await Promise.all([

@@ -48,7 +48,7 @@ export function ImageLightbox({ images, index, onIndex, onClose }: {
         onKeyDown(e);
       }}
       className={cn(
-        "fixed inset-0 z-[120] [transition:background_220ms_var(--ease)]",
+        "fixed inset-0 z-(--z-modal) [transition:background_var(--dur)_var(--ease)]",
         visible ? "bg-black/85" : "bg-black/0",
       )}>
       {/* The trap's container, so the close and step buttons are inside it and
@@ -60,7 +60,7 @@ export function ImageLightbox({ images, index, onIndex, onClose }: {
         <figure className="m-0 flex max-h-full flex-col items-center gap-3 p-0">
           <img src={shown.src} alt={shown.alt} data-testid="image-lightbox-image"
             className={cn(
-              "max-h-[85vh] max-w-[92vw] rounded-sm object-contain [transition:opacity_220ms_var(--ease)]",
+              "max-h-[85vh] max-w-[92vw] rounded-sm object-contain [transition:opacity_var(--dur)_var(--ease)]",
               visible ? "opacity-100" : "opacity-0",
             )} />
           {many && (

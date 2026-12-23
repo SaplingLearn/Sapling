@@ -273,9 +273,11 @@ def save_message_sync(
     row = _message_row(
         session_id, role, content, graph_update, message_id, activity, document_ids, image_ids,
     )
-    if "activity_json" in row:
-        # messages.activity_json is server-only (20261206190000 unit): a reply with a
-        # trail is the loop turn's, on the session its handler checked is the caller's.
+    if "activity_json" in row or "image_ids" in row:
+        # Both columns are server-only (20261206190000 unit; 20261214164254), and a row
+        # with either is the loop turn's, on the session its handler checked is the
+        # caller's. The history reads the records image_ids names with no owner filter
+        # (`remembered_notes`), so a student's token must never write that column.
         with service_scope():
             _write_message(row, message_id)
     else:

@@ -441,15 +441,16 @@ def test_the_function_mode_seam_answers_for_the_record_slot():
     what importing a handler module does, and that is the thing to assert.
     """
     import importlib
+    import sys
 
-    from agents import _providers, function_handlers_e2e
+    from agents import _providers
 
     assert "screenshot_note" in _providers._DEFAULTS
-    # `reload`, not a sys.modules pop and re-import: `from agents import x`
-    # reads the attribute already on the package, so popping the module
-    # alone hands back the SAME object without re-executing it — and
-    # re-executing is the whole point, since that is what registers.
-    e2e = importlib.reload(function_handlers_e2e)
+    # `import_module` after the pop: `from agents import x` would hand back the
+    # attribute already on the package without running it, and `reload` refuses
+    # a module another suite has popped from sys.modules.
+    sys.modules.pop("agents.function_handlers_e2e", None)
+    e2e = importlib.import_module("agents.function_handlers_e2e")
 
     assert _providers._FUNCTION_HANDLERS.get("screenshot_note") is not None
     assert e2e.E2E_SCREENSHOT_NOTE.startswith("[e2e-function-model]")

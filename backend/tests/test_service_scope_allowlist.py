@@ -247,6 +247,12 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/tutor_screenshots.py", "_insert", "runs_as_service"):
         "every tutor_screenshots column is server-decided (the bucket path, the dimensions, the "
         "model-written record); tutor_screenshots is service-only, and the row is the caller's own",
+    ("services/tutor_screenshots.py", "_own_screenshots", "runs_as_service"):
+        "tutor_screenshots is service-only; every read filters on the caller's user_id, which the "
+        "handler has checked is the session's",
+    ("services/tutor_screenshots.py", "remembered_notes", "runs_as_service"):
+        "tutor_screenshots is service-only; the ids come from messages.image_ids (server-only) of "
+        "a session whose ownership the handler has checked",
     ("services/tutor_screenshots.py", "mark_used", "service_scope"):
         "stamps used_at on the caller's own screenshots, which the turn just read as theirs; "
         "tutor_screenshots is service-only",

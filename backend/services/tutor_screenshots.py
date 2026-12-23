@@ -355,7 +355,11 @@ async def upload(user_id: str, file_bytes: bytes, declared_type: str | None) -> 
 # ── A turn's screenshots ────────────────────────────────────────────────────
 
 
+@runs_as_service
 def _own_screenshots(user_id: str, ids: list[str], columns: str = _COLUMNS) -> list[dict]:
+    """The student's own live rows among `ids`. As the service role: the table
+    is service-only, so the student's token reads nothing from it. That makes
+    the `user_id` filter here the ownership check; no policy stands behind it."""
     in_ids = f"in.({','.join(pg_quote_value(i) for i in ids)})"
     return table("tutor_screenshots").select(
         columns, filters={"id": in_ids, "user_id": f"eq.{user_id}", "deleted_at": "is.null"},
@@ -469,6 +473,7 @@ def screenshot_parts(shots: Sequence[Screenshot]) -> ScreenshotTurn:
 # ── Memory: the records later turns read ────────────────────────────────────
 
 
+@runs_as_service
 def remembered_notes(image_ids: Iterable[str]) -> dict[str, str]:
     """`{screenshot id: its history block}` for screenshots an EARLIER message
     carried — the record standing in for the picture that is no longer in
@@ -476,7 +481,8 @@ def remembered_notes(image_ids: Iterable[str]) -> dict[str, str]:
 
     No `user_id` filter: the caller is building the history of one session,
     whose ownership its handler has already checked, and the ids come off that
-    session's own rows. Never raises — a turn without its records is a worse
+    session's own rows, in a column only the server can write
+    (`messages.image_ids`; `save_message_sync`). Never raises — a turn without its records is a worse
     turn, not a failed one.
     """
     ids = _ids(image_ids)

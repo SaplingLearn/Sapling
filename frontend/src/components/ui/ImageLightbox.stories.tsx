@@ -8,16 +8,16 @@ const plate = (label: string, bg: string) =>
   `data:image/svg+xml;utf8,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="650">
        <rect width="900" height="650" fill="${bg}"/>
-       <text x="50%" y="50%" fill="#fff" font-family="sans-serif" font-size="56"
+       <text x="50%" y="50%" fill="white" font-family="sans-serif" font-size="56"
              text-anchor="middle" dominant-baseline="middle">${label}</text>
      </svg>`,
   )}`;
 
-const ONE: LightboxImage[] = [{ src: plate("Worksheet", "#2f5d50"), alt: "Screenshot 1" }];
+const ONE: LightboxImage[] = [{ src: plate("Worksheet", "darkslategray"), alt: "Screenshot 1" }];
 const MANY: LightboxImage[] = [
-  { src: plate("Page 1", "#2f5d50"), alt: "Screenshot 1" },
-  { src: plate("Page 2", "#4a4a7a"), alt: "Screenshot 2" },
-  { src: plate("Page 3", "#7a4a4a"), alt: "Screenshot 3" },
+  { src: plate("Page 1", "darkslategray"), alt: "Screenshot 1" },
+  { src: plate("Page 2", "darkslateblue"), alt: "Screenshot 2" },
+  { src: plate("Page 3", "sienna"), alt: "Screenshot 3" },
 ];
 
 function Gallery({ images }: { images: LightboxImage[] }) {

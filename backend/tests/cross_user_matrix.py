@@ -78,6 +78,8 @@ FOLDER_ID = "rich-matrix-folder-a"
 FOLDER_NAME = "MATRIX-FOLDER-0d5e only A filed this"
 #: A lesson artifact the Tutor made for A (the Tutor's artifacts pane, §13 A154).
 ARTIFACT_ID = "rich-matrix-artifact-a"
+#: A screenshot A attached to a tutor message (the rich seed has none).
+SCREENSHOT_ID = "rich-matrix-screenshot-a"
 ARTIFACT_TOPIC = "MATRIX-ARTIFACT-5e2d only A asked for this sheet"
 #: A check question in A's seeded study guide (db/seed_local_rich
 #: GUIDE_CS_MIDTERM, "rich-guide-cs-f25-mid"; "s3-i3" is its other one). The

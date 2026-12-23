@@ -14,7 +14,7 @@ import httpx
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
-from db.connection import like_literal, pg_quote_value, rpc, table
+from db.connection import like_literal, page_all, pg_quote_value, rpc, table
 from db.scope import runs_as_service
 from models import SESSION_NAME_MAX, EndSessionBody, RenameSessionBody
 from services import events_service
@@ -463,16 +463,16 @@ def _forget_session_screenshots(user_id: str, session_id: str) -> None:
     carried). Without this a deleted conversation leaves every photograph the
     student took of their own work in the bucket for good.
 
-    Before the messages go — they are what names the ids — and never raises:
-    a storage hiccup must not leave a session the student asked to delete.
+    Before the messages go, because they are what names the ids, and it RAISES
+    on a failure, as `_erase_session_text` does: the session is still there, so
+    the retry finishes the job. Going on would delete the only record of which
+    pictures to delete, and tell the student they were gone.
     """
-    try:
-        rows = table("messages").select(
-            "image_ids", filters={"session_id": f"eq.{session_id}"},
-        ) or []
-        forget_many(user_id, [i for r in rows for i in (r.get("image_ids") or [])])
-    except Exception:  # noqa: BLE001 — see the docstring
-        logger.warning("delete_session: could not forget a session's screenshots", exc_info=True)
+    rows = page_all(
+        table("messages"), "id,image_ids",
+        filters={"session_id": f"eq.{session_id}", "image_ids": "not.is.null"}, order="id",
+    )
+    forget_many(user_id, [i for r in rows for i in (r.get("image_ids") or [])])
 
 
 def delete_session(session_id: str, request: Request, user_id: str | None = None):
