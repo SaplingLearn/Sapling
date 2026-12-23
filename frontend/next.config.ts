@@ -167,10 +167,10 @@ const nextConfig: NextConfig = {
  * simply cannot start there. (`workerd --version` still answers, because that
  * never boots the runtime.)
  *
- * The hook is documented as being for the dev server, nothing in `src/` calls
- * `getCloudflareContext`, and `wrangler.toml` declares no bindings, so a
- * production build has nothing to gain from it. Deployed builds get their
- * bindings from the worker entrypoint, not from this.
+ * The hook is documented as being for the dev server and nothing in `src/`
+ * calls `getCloudflareContext`, so a production build has nothing to gain from
+ * it. Deployed builds get their bindings (wrangler.toml) from the worker
+ * entrypoint, not from this.
  *
  * Note the comment this replaced claimed it was a "safe no-op in prod builds".
  * It was not; it was an unguarded call that happened not to have crashed yet.
