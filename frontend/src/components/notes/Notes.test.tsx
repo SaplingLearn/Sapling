@@ -106,6 +106,23 @@ describe("Notes: loading", () => {
 
   it("names the course it belongs to", async () => {
     renderNotes();
+  it("puts nothing on the page that could run, on load or on Regenerate", async () => {
+    const hostile = '<h2>Kept</h2><img src="x" onerror="alert(1)"><script>alert(1)</script>';
+    vi.mocked(getDocumentNotes).mockResolvedValue({ ...NOTES, content: hostile });
+    vi.mocked(regenerateDocumentNotes).mockResolvedValue({
+      ...NOTES, content: hostile.replace("Kept", "Fresh"),
+    });
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    await waitFor(() => expect(editor.innerHTML).toContain("Kept"));
+    expect(editor.innerHTML).not.toMatch(/onerror|script/);
+
+    await chooseRegenerate();
+    await chooseRegenerate();
+    await waitFor(() => expect(editor.innerHTML).toContain("Fresh"));
+    expect(editor.innerHTML).not.toMatch(/onerror|script/);
+  });
+
     await screen.findByTestId("notes-editor");
     await waitFor(() => expect(screen.getAllByText("MATH210").length).toBeGreaterThan(0));
   });

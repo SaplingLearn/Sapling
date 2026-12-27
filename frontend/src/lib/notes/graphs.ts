@@ -283,13 +283,13 @@ export function renderPlot(
             + `${px.toFixed(1)},${py.toFixed(1)}`;
           prev = py;
         }
-        g += `<g class="pl-fg"><path class="pl-vis" d="${d}" stroke="${r.color}"/>`
+        g += `<g class="pl-fg"><path class="pl-vis" d="${d}" stroke="${esc(r.color)}"/>`
           + `<path class="pl-hit" data-r="${i}" d="${d}"/></g>`;
       } else if (r.kind === "vx" && r.vx) {
         const px = PX(r.vx(params));
         if (Number.isFinite(px)) {
           const d = `M${px.toFixed(1)},0V${H}`;
-          g += `<g class="pl-fg"><path class="pl-vis" d="${d}" stroke="${r.color}"/>`
+          g += `<g class="pl-fg"><path class="pl-vis" d="${d}" stroke="${esc(r.color)}"/>`
             + `<path class="pl-hit pl-hit-x" data-r="${i}" d="${d}"/></g>`;
         }
       } else if (r.kind === "pt" && r.point) {
@@ -297,7 +297,7 @@ export function renderPlot(
         if (Number.isFinite(x) && Number.isFinite(y)) {
           // A point with no parameters can be dragged; one driven by a slider cannot.
           points += `<circle class="pl-pt${r.params.length ? "" : " pl-drag"}" data-r="${i}" `
-            + `cx="${PX(x).toFixed(1)}" cy="${PY(y).toFixed(1)}" r="6" fill="${r.color}"/>`
+            + `cx="${PX(x).toFixed(1)}" cy="${PY(y).toFixed(1)}" r="6" fill="${esc(r.color)}"/>`
             + `<text x="${(PX(x) + 11).toFixed(1)}" y="${(PY(y) - 11).toFixed(1)}" `
             + `class="pl-lab">(${fmt(x)}, ${fmt(y)})</text>`;
         }
@@ -325,7 +325,7 @@ export function renderPlot(
       const tx = Math.min(W - tw - 4, b.px + 12);
       const ty = Math.max(4, b.py - 34);
       g += `<circle cx="${b.px.toFixed(1)}" cy="${b.py.toFixed(1)}" r="5" fill="var(--bg-panel)" `
-        + `stroke="${b.c}" stroke-width="2.5" pointer-events="none"/>`
+        + `stroke="${esc(b.c)}" stroke-width="2.5" pointer-events="none"/>`
         + `<g pointer-events="none"><rect x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" `
         + `width="${tw.toFixed(1)}" height="24" rx="6" fill="var(--ink-800)" opacity="0.88"/>`
         + `<text x="${(tx + 8).toFixed(1)}" y="${(ty + 16).toFixed(1)}" class="pl-tip">${t}</text></g>`;
@@ -344,11 +344,11 @@ export function renderLegend(rows: PlotRow[], params: Record<string, number>): s
     const label = r.kind === "fn" && !/^\s*(y|f\s*\(\s*x\s*\))\s*=/.test(r.src)
       ? `y = ${r.src}`
       : r.src;
-    return `<span class="pl-li"><span class="pl-dot" style="background:${r.color}"></span>`
+    return `<span class="pl-li"><span class="pl-dot" style="background:${esc(r.color)}"></span>`
       + `${esc(pretty(label))}</span>`;
   }).join("")
     + (names.length
-      ? `<span class="pl-li pl-pv">${names.map(p => `${p} = ${fmt(params[p])}`).join(", ")}</span>`
+      ? `<span class="pl-li pl-pv">${names.map(p => `${esc(p)} = ${fmt(params[p])}`).join(", ")}</span>`
       : "");
 }
 

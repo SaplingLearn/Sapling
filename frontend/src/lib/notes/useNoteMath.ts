@@ -25,6 +25,7 @@
 import React from "react";
 
 import { backspaceAt, exitRight, makeFraction, slotCtx, slotTex, toTex } from "./mathSlots";
+import { trustsTex } from "./sanitize";
 import { useLatest } from "./useLatest";
 
 type Katex = {
@@ -32,7 +33,7 @@ type Katex = {
   renderToString: (tex: string, opts: Record<string, unknown>) => string;
 };
 
-const KATEX_OPTS = { throwOnError: false, trust: true, strict: false } as const;
+const KATEX_OPTS = { throwOnError: false, trust: trustsTex, strict: false } as const;
 
 /** The caret drawn into the rendered equation. */
 const CARET = "\\htmlClass{mcaret}{\\vphantom{X}}";

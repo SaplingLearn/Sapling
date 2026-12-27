@@ -26,6 +26,7 @@ import { editedLabel, useDocumentNotes } from "@/lib/notes/useDocumentNotes";
 import { highlightAllCode } from "@/lib/notes/codeHighlight";
 import { useClovChat, type ClovMessage } from "@/lib/notes/useClovChat";
 import { normalizeLegacyBlocks } from "@/lib/notes/legacyBlocks";
+import { safeNotes } from "@/lib/notes/sanitize";
 import { useNoteBlocks } from "@/lib/notes/useNoteBlocks";
 import { useNoteEditor } from "@/lib/notes/useNoteEditor";
 import { useNoteGraphs } from "@/lib/notes/useNoteGraphs";
@@ -157,7 +158,7 @@ export function Notes({ documentId }: { documentId: string }) {
   const writeNotes = React.useCallback((html: string) => {
     const ed = editorRef.current;
     if (!ed) return;
-    ed.innerHTML = html;
+    ed.replaceChildren(safeNotes(html));
     normalizeLegacyBlocks(ed);
   }, []);
 
