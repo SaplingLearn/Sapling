@@ -1,11 +1,10 @@
 """Generated blocks get their controls back.
 
 A model writes a block's CONTENT reliably and its chrome unreliably. The
-chrome is what makes the block usable: `library-notes.css` hides `.qa-a`
-unless the block carries `data-open="1"`, and the only thing that flips that
-is the `data-act="open"` button. A `qa` generated without one is an answer
-that is written, saved, and permanently invisible — which is exactly what the
-model produced on a real document on 2026-11-26.
+chrome is what makes the block usable: a closed toggle hides its `.tg-body`,
+and the only thing that opens it is the `data-act="open"` arrow. A practice
+question generated without one is an answer that is written, saved, and
+invisible — which is what the model produced on a real document on 2026-11-26.
 
 The shapes asserted here are `frontend/src/lib/notes/blocks.ts`; the inputs
 are the markup an actual generation run emitted.
@@ -19,8 +18,8 @@ from services.documents.doc_notes import fallback_notes, restore_block_chrome
 # Verbatim from a real run against a cellular-respiration lecture.
 GENERATED_QA = (
     '<div class="blk" data-blk="qa" data-open="0">'
-    '<div class="qa-q">Q1. How many NADH does one glucose produce?</div>'
-    '<div class="qa-a">Six, because the cycle turns twice.</div></div>'
+    '<div class="tg-head"><div class="tg-title">Q1. How many NADH does one glucose produce?</div></div>'
+    '<div class="tg-body"><p>Six, because the cycle turns twice.</p></div></div>'
 )
 GENERATED_TOGGLE = (
     '<div class="blk" data-blk="toggle" data-open="1">'
@@ -34,12 +33,12 @@ GENERATED_TABLE = (
 )
 
 
-def test_qa_gains_the_button_that_reveals_its_answer():
+def test_qa_gains_the_arrow_that_reveals_its_answer():
     out = restore_block_chrome(GENERATED_QA)
     assert 'data-act="open"' in out
-    assert "Show Answer" in out
-    # The bar must sit BEFORE the answer, the way the editor's template does.
-    assert out.index("Show Answer") < out.index('class="qa-a"')
+    # In the head, before the question, the way the editor's template does.
+    assert (out.index('class="tg-head"') < out.index('class="tg-arrow"')
+            < out.index('class="tg-title"'))
     # The content is untouched.
     assert "Six, because the cycle turns twice." in out
     assert "Q1. How many NADH does one glucose produce?" in out
@@ -74,8 +73,7 @@ def test_restoring_twice_changes_nothing(html):
 def test_every_block_in_one_document_is_repaired():
     doc = f"<h2>A</h2>{GENERATED_QA}<p>x</p>{GENERATED_TOGGLE}{GENERATED_QA}"
     out = restore_block_chrome(doc)
-    assert out.count("Show Answer") == 2
-    assert out.count('class="tg-arrow"') == 1
+    assert out.count('class="tg-arrow"') == 3
     assert "<h2>A</h2>" in out and "<p>x</p>" in out
 
 
@@ -84,10 +82,10 @@ def test_a_block_that_already_has_its_chrome_is_left_alone():
         '<div class="blk" data-blk="qa" data-open="0">'
         '<button class="blk-handle" contenteditable="false" data-act="del" '
         'title="Remove" aria-label="Remove block">×</button>'
-        '<div class="qa-q">Q</div>'
-        '<div class="tbl-bar" contenteditable="false">'
-        '<button class="sbtn" data-act="open">Show Answer</button></div>'
-        '<div class="qa-a">A</div></div>'
+        '<div class="tg-head"><button class="tg-arrow" contenteditable="false" '
+        'data-act="open" aria-label="Show or hide"></button>'
+        '<div class="tg-title">Q</div></div>'
+        '<div class="tg-body"><p>A</p></div></div>'
     )
     assert restore_block_chrome(complete) == complete
 
@@ -99,7 +97,7 @@ def test_content_with_no_blocks_is_returned_unchanged():
 
 def test_an_unclosed_block_does_not_lose_content():
     out = restore_block_chrome('<div class="blk" data-blk="qa" data-open="0">'
-                               '<div class="qa-a">A</div>')
+                               '<div class="tg-body">A</div>')
     assert "A" in out
 
 
@@ -129,7 +127,7 @@ def test_the_injected_chrome_matches_the_frontend_templates():
               / "frontend/src/lib/notes/blocks.ts").read_text(encoding="utf-8")
     frontend_acts = set(re.findall(r'data-act="([^"]+)"', blocks))
 
-    injected = "".join([dn._HANDLE, dn._QA_BAR, dn._TG_ARROW])
+    injected = "".join([dn._HANDLE, dn._TG_ARROW])
     backend_acts = set(re.findall(r'data-act="([^"]+)"', injected))
 
     assert backend_acts, "no actions injected — the constants moved or emptied"
@@ -140,7 +138,7 @@ def test_the_injected_chrome_matches_the_frontend_templates():
     )
 
     # The classes the stylesheet hangs the controls on must exist too.
-    for cls in ("blk-handle", "tbl-bar", "sbtn", "tg-arrow"):
+    for cls in ("blk-handle", "tg-arrow"):
         assert f'class="{cls}' in blocks, \
             f"blocks.ts no longer uses .{cls}"
 

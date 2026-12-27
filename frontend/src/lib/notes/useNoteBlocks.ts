@@ -16,6 +16,7 @@ import React from "react";
 import { BLOCKS, handleCodeShortcutInput, matrixOutput } from "./blocks";
 import { handleChecklistInput, handleChecklistKeyDown } from "./checklistKeys";
 import { highlightCode, normaliseLang } from "./codeHighlight";
+import { TOGGLE, handleToggleInput, handleToggleKeyDown, setToggleOpen } from "./toggles";
 import { useLatest } from "./useLatest";
 
 export interface NoteBlocks {
@@ -23,7 +24,7 @@ export interface NoteBlocks {
   onClick: (e: React.MouseEvent) => void;
   /** Delegated input handler, for the inputs blocks contain. */
   onInput: (e: React.FormEvent) => void;
-  /** Delegated keydown handler: Enter/Backspace/Tab inside a checklist. */
+  /** Delegated keydown handler: the keys a checklist and a toggle take. */
   onKeyDown: (e: React.KeyboardEvent) => void;
 }
 
@@ -52,11 +53,12 @@ const toggleCheck: Action = btn => {
   li.setAttribute("data-done", li.getAttribute("data-done") === "1" ? "0" : "1");
 };
 
-const toggleOpen: Action = (btn, blk) => {
+/** A toggle's arrow, or a flashcard's flip. */
+const toggleOpen: Action = (_btn, blk) => {
   if (!blk) return false;
-  const open = blk.getAttribute("data-open") === "1" ? "0" : "1";
-  blk.setAttribute("data-open", open);
-  if (blk.dataset.blk === "qa") btn.textContent = open === "1" ? "Hide Answer" : "Show Answer";
+  const open = blk.dataset.open !== "1";
+  if (blk.matches(TOGGLE)) setToggleOpen(blk, open);
+  else blk.dataset.open = open ? "1" : "0";
 };
 
 const resizeMatrix = (n: 2 | 3): Action => (_btn, blk) => {
@@ -113,13 +115,16 @@ export function useNoteBlocks({ onChange, refresh }: NoteBlocksInput): NoteBlock
   }, [changeRef, refreshRef]);
 
   /**
-   * Enter/Backspace/Tab inside a checklist: `checklistKeys.ts` decides what
-   * changed (exit, nest, un-nest), this only applies the usual
+   * The keys a checklist and a toggle take: `checklistKeys.ts` and
+   * `toggles.ts` decide what changed, this only applies the usual
    * preventDefault-then-react-to-it shape every other delegated handler
-   * here uses.
+   * here uses. An Enter that ends an input method's composition is not one.
    */
   const onKeyDown = React.useCallback((e: React.KeyboardEvent) => {
-    if (!handleChecklistKeyDown(e.key, e.shiftKey)) return;
+    if (e.nativeEvent.isComposing) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (!(!mod && handleChecklistKeyDown(e.key, e.shiftKey))
+      && !handleToggleKeyDown({ key: e.key, shiftKey: e.shiftKey, mod })) return;
     e.preventDefault();
     refreshRef.current();
     changeRef.current();
@@ -138,6 +143,7 @@ export function useNoteBlocks({ onChange, refresh }: NoteBlocksInput): NoteBlock
     // `handleChecklistInput` turns `[]`+space into a checklist. Runs after,
     // not instead, for the same reason (nothing here fights the browser).
     handleCodeShortcutInput();
+    handleToggleInput();
 
     // The code block's language dropdown. A `<select>` fires `input` as well
     // as `change`, so it arrives here with the rest of a block's fields.

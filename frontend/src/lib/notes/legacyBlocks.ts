@@ -3,13 +3,16 @@
  *
  * Blocks are stored as the HTML they were inserted with, so older notes still
  * carry controls that have since gone: a table's Edit/Done gate, its bar of
- * row and column buttons, and a `.blk-x` remove button with no styles. CSS
- * cannot fix an attribute or a dead action. Current markup passes unchanged.
+ * row and column buttons, a `.blk-x` remove button with no styles, and a
+ * practice question's Show Answer bar. CSS cannot fix an attribute or a dead
+ * action. Current markup passes unchanged, apart from questions closing.
  */
 import { REMOVE_HANDLE } from "./blocks";
+import { loadToggles } from "./toggles";
 
 export function normalizeLegacyBlocks(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>(".blk-x").forEach(x => { x.outerHTML = REMOVE_HANDLE; });
+  loadToggles(root);
 
   // A table's controls are drawn over it now, and none are saved with it.
   root.querySelectorAll<HTMLElement>('.blk[data-blk="table"]').forEach(blk => {

@@ -20,9 +20,10 @@ E2E_DOCUMENT_NOTES = (
     "<p>The determinant of a square matrix is the factor by which it scales "
     "oriented volume.</p>"
     '<div class="blk" data-blk="qa" data-open="0">'
-    "<div class=\"qa-q\">Why does a zero determinant mean no inverse?</div>"
-    "<div class=\"qa-a\">It collapses volume to zero, so no map can undo "
-    "it.</div></div>"
+    '<div class="tg-head"><div class="tg-title">Why does a zero determinant '
+    "mean no inverse?</div></div>"
+    '<div class="tg-body"><p>It collapses volume to zero, so no map can undo '
+    "it.</p></div></div>"
     "<h2>Questions to Review</h2>"
     '<ul class="check"><li data-done="0"><span>Compute a 3x3 determinant by '
     "cofactor expansion.</span></li></ul>"

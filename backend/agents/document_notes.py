@@ -48,7 +48,8 @@ _BLOCK_GUIDE = (
     '<div class="tg-body"><p>BODY</p></div></div>\n'
     "For a practice question with a hidden answer use:\n"
     '  <div class="blk" data-blk="qa" data-open="0">'
-    '<div class="qa-q">QUESTION</div><div class="qa-a">ANSWER</div></div>\n'
+    '<div class="tg-head"><div class="tg-title">QUESTION</div></div>'
+    '<div class="tg-body"><p>ANSWER</p></div></div>\n'
     "For a review checklist use:\n"
     '  <ul class="check"><li data-done="0">'
     '<span class="box" contenteditable="false" data-act="check">✓</span>'

@@ -177,8 +177,8 @@ describe("the checklist, toggle, question and flashcard", () => {
   it("a practice question hides its answer until it is asked for", () => {
     const el = roundTrip(BLOCKS.qa("What is det(2A)?", "2³ · 4 = 32."));
     expect(el.querySelector(".blk")?.getAttribute("data-open")).toBe("0");
-    expect(el.querySelector(".qa-a")?.textContent).toBe("2³ · 4 = 32.");
-    expect(el.querySelector('[data-act="open"]')?.textContent).toBe("Show Answer");
+    expect(el.querySelector(".tg-body")?.textContent).toBe("2³ · 4 = 32.");
+    expect(el.querySelector('[data-act="open"]')?.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("a flashcard has two faces and starts front up", () => {

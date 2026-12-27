@@ -59,6 +59,19 @@ export type BlockTone = "info" | "err" | "accent" | "amber" | "plum" | "neutral"
  *  caret has a line of its own to type on. */
 const CODE_SEED = "// Type your code here" + String.fromCharCode(10);
 
+/**
+ * What is inside a toggle: its remove handle, the line that is always seen, and
+ * the content under it. An empty part has no text, only `data-empty`, which the
+ * stylesheet draws the prompt from.
+ */
+export function toggleParts(title = "", body = "", open = true): string {
+  return REMOVE_HANDLE
+    + '<div class="tg-head"><button class="tg-arrow" contenteditable="false" data-act="open" '
+    + `aria-label="Show or hide" aria-expanded="${open}"></button>`
+    + `<div class="tg-title"${title ? "" : ' data-empty="1"'}>${title || "<br>"}</div></div>`
+    + `<div class="tg-body"${body ? "" : ' data-empty="1"'}><p>${body || "<br>"}</p></div>`;
+}
+
 /** A trailing empty paragraph, so there is always somewhere to type after a block. */
 const TAIL = "<p><br></p>";
 
@@ -126,19 +139,13 @@ export const BLOCKS = {
   check: () =>
     `<ul class="check"><li data-done="0">${checkBoxHTML()}<span><br></span></li></ul>${TAIL}`,
 
+  /** Open, so there is somewhere to write. `toggles.ts` is how it behaves. */
   toggle: (title?: string, body?: string) =>
-    '<div class="blk" data-blk="toggle" data-open="1">' + REMOVE_HANDLE
-    + '<div class="tg-head"><button class="tg-arrow" contenteditable="false" '
-    + 'data-act="open" aria-label="Show or hide">▶</button>'
-    + `<div class="tg-title">${title || "Worked example"}</div></div>`
-    + `<div class="tg-body"><p>${body || "Write the steps here."}</p></div></div>${TAIL}`,
+    `<div class="blk" data-blk="toggle" data-open="1">${toggleParts(title, body)}</div>${TAIL}`,
 
+  /** The same block with a question's prompts. Its answer, once there is one, is hidden. */
   qa: (q?: string, a?: string) =>
-    '<div class="blk" data-blk="qa" data-open="0">' + REMOVE_HANDLE
-    + `<div class="blk-body"><div class="qa-q">${q || "Write a question to test yourself."}</div></div>`
-    + '<div class="tbl-bar" contenteditable="false">'
-    + '<button class="sbtn" data-act="open">Show Answer</button></div>'
-    + `<div class="qa-a">${a || "Write the answer here."}</div></div>${TAIL}`,
+    `<div class="blk" data-blk="qa" data-open="${a ? 0 : 1}">${toggleParts(q, a, !a)}</div>${TAIL}`,
 
   card: (front?: string, back?: string) =>
     '<div class="blk" data-blk="card" data-open="0">' + REMOVE_HANDLE
@@ -252,7 +259,7 @@ export const BLOCK_MENU: BlockMenuItem[] = [
     icon: "table", tone: "info", html: () => BLOCKS.table(),
   },
   {
-    label: "Toggle Section", desc: "Hide worked examples until needed",
+    label: "Toggle", desc: "Tuck text under a line you can open",
     icon: "toggle", tone: "plum", html: () => BLOCKS.toggle(),
   },
   {

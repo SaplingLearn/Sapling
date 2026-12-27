@@ -2,8 +2,9 @@
  * Download the notes as a web page or as Markdown.
  *
  * Both are produced from the editor's own DOM rather than from stored HTML,
- * so what is exported is what is on screen — a flipped flashcard, a revealed
- * answer and an edited table included.
+ * so what is exported is what is on screen — a flipped flashcard and an edited
+ * table included. A closed toggle is exported in full: what it hides is part
+ * of the notes.
  *
  * Ported from `exportHTML` / `exportMD` in `designs/Sapling Notes.dc.html`.
  */
@@ -13,7 +14,7 @@ import { tokenValues } from "./tokens";
 
 /** The chrome that only makes sense while editing. */
 const EDITOR_ONLY = [
-  ".blk-handle", ".tbl-bar", ".g-head", ".g-side",
+  ".blk-handle", ".tbl-bar", ".tg-arrow", ".g-head", ".g-side",
   ".pl-zoom", ".ch-tip", ".mq-pop", ".ch-add", ".ch-grip", ".pie-h", ".mslot-key",
 ].join(", ");
 
@@ -45,8 +46,9 @@ export function exportHTML(editor: HTMLElement, title: string, meta: string): st
     + "pre{background:var(--code-bg);color:var(--code-fg);padding:14px;border-radius:8px;overflow:auto}"
     + "a{color:var(--c-sky)}"
     + ".math{text-align:center;margin:12px 0}.blk{margin:16px 0}svg{max-width:100%;height:auto}"
-    + ".fc-back,.qa-a{border-top:1px dashed var(--ink-200);padding-top:8px}"
-    + ".fc-face,.qa-a{display:block!important;transform:none!important}</style></head>"
+    + ".tg-title{font-weight:700}.tg-body{margin:4px 0 0 20px}"
+    + ".fc-back{border-top:1px dashed var(--ink-200);padding-top:8px}"
+    + ".fc-face{display:block!important;transform:none!important}</style></head>"
     + `<body><h1>${t}</h1><p style="color:var(--text-muted)">${esc(meta)}</p>${copy.innerHTML}</body></html>`;
   // The tokens live in our stylesheet, which the file leaves behind.
   return page.replace("<style>", `<style>${tokenValues(page)}`);
@@ -71,9 +73,19 @@ function inline(n: Node): string {
 
 /** The notes as Markdown: GFM tables, task lists, `$$` display math. */
 export function exportMarkdown(editor: HTMLElement, title: string): string {
-  const out: string[] = [`# ${title}`];
+  return `${[`# ${title}`, ...markdownLines(editor)].join("\n\n")}\n`;
+}
 
-  [...editor.children].forEach(node => {
+/** A toggle: its title in bold, then all of its content, open or not. */
+function toggleLines(blk: HTMLElement): string[] {
+  const title = inline(blk.querySelector(".tg-title")!).replace(/\*\*/g, "").trim();
+  return [...(title ? [`**${title}**`] : []), ...markdownLines(blk.querySelector(".tg-body")!)];
+}
+
+function markdownLines(root: Element): string[] {
+  const out: string[] = [];
+
+  [...root.children].forEach(node => {
     const el = node as HTMLElement;
     const tag = el.tagName;
 
@@ -106,6 +118,7 @@ export function exportMarkdown(editor: HTMLElement, title: string): string {
       out.push(`$$\n${el.getAttribute("data-tex")}\n$$`);
       return;
     }
+    if (el.querySelector(":scope > .tg-head")) { out.push(...toggleLines(el)); return; }
     if (el.querySelector?.("table")) {
       const trs = [...el.querySelectorAll("tr")];
       const rows = trs.map(tr => `| ${[...tr.children].map(c => inline(c).trim()).join(" | ")} |`);
@@ -119,7 +132,7 @@ export function exportMarkdown(editor: HTMLElement, title: string): string {
     if (s) out.push(s);
   });
 
-  return `${out.join("\n\n")}\n`;
+  return out;
 }
 
 /** Hand the browser a file to save. */

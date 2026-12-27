@@ -221,15 +221,25 @@ textarea::placeholder { color: var(--ink-400); }
    a run onto its own line regardless of how much width the items before it
    used (owner, 2026-12-22). */
 [data-notes] ul.check li > ul.check { flex: 1 0 100%; margin: var(--sp-2) 0 0 var(--sp-15); }
-[data-notes] .tg-head { display: flex; align-items: center; gap: var(--sp-4); } [data-notes] .tg-arrow { width: 26px; height: 26px; flex-shrink: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--brand-forest); cursor: pointer; font-size: var(--fs-sm); transition: transform var(--dur-fast); user-select: none; }
-[data-notes] .tg-arrow:hover { background: var(--sap-50); } [data-notes] .blk[data-open="1"] .tg-arrow { transform: rotate(90deg); } [data-notes] .tg-title { flex: 1; font-weight: 700; font-size: var(--fs-lg); outline: none; }
-[data-notes] .tg-body { display: none; margin: var(--sp-4) 0 0 calc(var(--sp-13) + var(--sp-4)); } [data-notes] .blk[data-open="1"] .tg-body { display: block; }
-[data-notes] .blk[data-blk="toggle"] > .tg-head, [data-notes] .blk[data-blk="toggle"] > .tg-body { padding-left: var(--sp-7); padding-right: var(--sp-7); }
-[data-notes] .blk[data-blk="toggle"] > .tg-head { padding-top: var(--sp-5); }
-[data-notes] .blk[data-blk="toggle"] > .tg-body { margin-left: 0; padding-left: calc(var(--sp-7) + var(--sp-13) + var(--sp-4)); padding-bottom: var(--sp-7); }
-[data-notes] .blk[data-blk="toggle"]:not([data-open="1"]) > .tg-head { padding-bottom: var(--sp-5); }
-[data-notes] .qa-q { font-weight: 700; font-size: var(--fs-lg); margin-bottom: var(--sp-5); outline: none; } [data-notes] .qa-a { display: none; margin-top: var(--sp-5); padding: var(--sp-5) var(--sp-6); border-radius: var(--r-md); background: var(--leaf-50); color: var(--leaf-800); outline: none; } [data-notes] .blk[data-open="1"] .qa-a { display: block; }
-[data-notes] .blk[data-blk="qa"] > .qa-a { margin: 0 var(--sp-7) var(--sp-7); }
+/* A toggle, and a practice question, which is one with other prompts: an arrow
+   and a line in the note's own text, with ordinary lines tucked under it
+   (docs/superpowers/specs/2026-12-27-notes-toggles-design.md). `>` throughout:
+   one toggle can hold another, and each opens on its own. */
+[data-notes] .blk:is([data-blk="toggle"], [data-blk="qa"]) { --tg-line: calc(var(--note-fs-body) * 1.6); --tg-in: calc(var(--sp-12) + var(--sp-2)); margin: 0 0 var(--sp-6); font-family: var(--font-serif); font-size: var(--note-fs-body); line-height: 1.6; color: var(--ink-700); }
+[data-notes] .tg-head { display: flex; align-items: flex-start; }
+[data-notes] .tg-arrow { display: grid; place-items: center; width: var(--sp-12); height: var(--tg-line); margin: 0 var(--sp-2) 0 0; padding: 0; flex-shrink: 0; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--ink-600); cursor: pointer; user-select: none; }
+[data-notes] .tg-arrow::before { content: ""; width: 9px; height: 10px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); transition: transform var(--dur-fast); }
+[data-notes] .blk[data-open="1"] > .tg-head > .tg-arrow::before { transform: rotate(90deg); }
+[data-notes] .tg-arrow:hover { background: var(--bg-soft); } [data-notes] .tg-arrow:focus-visible { outline: 2px solid var(--brand-forest); outline-offset: 1px; }
+[data-notes] .tg-title { flex: 1; min-width: 0; font-weight: 600; color: var(--ink-800); outline: none; }
+[data-notes] .tg-body { display: none; padding: var(--sp-2) 0 0 var(--tg-in); } [data-notes] .blk[data-open="1"] > .tg-body { display: block; }
+[data-notes] .tg-body > :last-child { margin-bottom: 0; }
+/* The prompts are painted, never written, so they are not in the notes. The
+   float takes no width, which leaves the caret at the start of the line. */
+[data-notes] .tg-title[data-empty]::before, [data-notes] .tg-body[data-empty] > p::before { float: left; width: 0; height: 0; white-space: nowrap; font-weight: 400; color: var(--text-muted); pointer-events: none; }
+[data-notes] .blk[data-blk="toggle"] > .tg-head > .tg-title[data-empty]::before { content: "Toggle"; } [data-notes] .blk[data-blk="toggle"] > .tg-body[data-empty] > p::before { content: "Empty toggle"; }
+[data-notes] .blk[data-blk="qa"] > .tg-head > .tg-title[data-empty]::before { content: "Question"; } [data-notes] .blk[data-blk="qa"] > .tg-body[data-empty] > p::before { content: "Answer"; }
+[data-notes][contenteditable="false"] [data-empty]::before, [data-notes][contenteditable="false"] [data-empty] > p::before { display: none; }
 /* The flashcard keeps its 3D flip: the BODY is the grid both faces share.
    The card used to need `overflow: visible` here to override the frame's own
    `overflow: hidden`, which otherwise flattened the 3D rendering context and

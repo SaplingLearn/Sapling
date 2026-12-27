@@ -392,8 +392,10 @@ describe("the copy is the design's, verbatim", () => {
     for (const label of [
       // Checklist is not here: it moved to the toolbar's own button, beside
       // bullets and numbers (owner, 2026-12-22).
+      // "Toggle Section" there is "Toggle" here: it is one line, not a section
+      // (owner, 2026-12-27).
       "Math Equation", "Matrix Calculator", "Table",
-      "Toggle Section", "Practice Question", "Flashcard", "Code Block", "Divider",
+      "Toggle", "Practice Question", "Flashcard", "Code Block", "Divider",
     ]) {
       expect(within(palette).getByRole("button", { name: new RegExp(label) })).toBeTruthy();
     }
@@ -656,9 +658,12 @@ describe("the notes editor's styles were ported, not reinvented", () => {
       // emits it, and a document saved under the old markup has it stripped
       // on load (`Notes.tsx`'s `normalizeLegacyTables`), so unlike `.blk-h`
       // there is nothing left over to keep hidden either.
+      //
+      // `qa-q` and `qa-a` are absent because a practice question is a toggle
+      // now (owner, 2026-12-27) and wears that block's classes.
       "blk", "math", "imath", "mslot", "mcaret",
       "mq-pop", "mq-syms", "mx-grid", "mx-out", "tbl-bar",
-      "check", "tg-body", "tg-arrow", "qa-q", "qa-a", "fc-face", "fc-back",
+      "check", "tg-body", "tg-arrow", "fc-face", "fc-back",
       "code-ed", "pl-svg", "ch-svg", "pl-row", "ch-row", "pl-sl", "g-kinds",
       "g-btn", "pl-zoom", "pl-legend", "ch-tip", "ch-add", "ch-grip", "pie-h",
     ]) {

@@ -239,15 +239,14 @@ def _esc(s: str) -> str:
 # Every block the editor inserts carries two things besides its content: a
 # remove handle and the CONTROL that opens or edits it.
 # `frontend/src/lib/notes/blocks.ts` is the source of truth; the strings below
-# are its `REMOVE_HANDLE` and action bars verbatim. A `table` needs neither: the
+# are its `REMOVE_HANDLE` and a toggle's arrow. A `table` needs neither: the
 # editor draws its controls over it.
 #
 # A model writes a block's content reliably and its chrome unreliably, and the
-# chrome is what makes the block work. A `qa` written without its
-# `data-act="open"` button is the sharp case: `library-notes.css` styles
-# `.qa-a { display: none }` and reveals it only under `.blk[data-open="1"]`, so
-# the answer is generated, saved, and permanently invisible with nothing on
-# screen to reveal it. A `toggle` without its arrow cannot be collapsed.
+# chrome is what makes the block work. A practice question (`qa`, a toggle with
+# its own prompts) written without its `data-act="open"` arrow is the sharp
+# case: a closed one hides its `.tg-body`, so the answer is generated, saved,
+# and invisible with nothing on screen to reveal it.
 #
 # Asking the prompt for the boilerplate does not fix this: it is a lot of exact
 # markup to reproduce on every block of every document, and a single slip
@@ -255,10 +254,8 @@ def _esc(s: str) -> str:
 # the chrome is put back here, deterministically, where it cannot drift.
 _HANDLE = ('<button class="blk-handle" contenteditable="false" data-act="del" '
            'title="Remove" aria-label="Remove block">×</button>')
-_QA_BAR = ('<div class="tbl-bar" contenteditable="false">'
-           '<button class="sbtn" data-act="open">Show Answer</button></div>')
 _TG_ARROW = ('<button class="tg-arrow" contenteditable="false" data-act="open" '
-             'aria-label="Show or hide">▶</button>')
+             'aria-label="Show or hide"></button>')
 
 
 def _block_end(html: str, start: int) -> int:
@@ -288,19 +285,15 @@ def _insert_at(block: str, marker: str, fragment: str) -> str:
     return block[:at] + fragment + block[at:]
 
 
-def _restore_chrome(block: str, kind: str) -> str:
-    """One block, with whatever chrome its kind requires put back."""
+def _restore_chrome(block: str) -> str:
+    """One toggle or practice question, with its handle and arrow put back."""
     head = block.index(">") + 1  # just past the block's own opening tag
     # `blk-x` is the handle's name in older notes; the editor upgrades it.
     if 'class="blk-handle"' not in block and 'class="blk-x"' not in block:
         block = block[:head] + _HANDLE + block[head:]
 
-    if kind == "qa":
-        if 'data-act="open"' not in block:
-            block = _insert_at(block, '<div class="qa-a"', _QA_BAR)
-    elif kind == "toggle":
-        if 'data-act="open"' not in block:
-            block = _insert_at(block, '<div class="tg-title"', _TG_ARROW)
+    if 'data-act="open"' not in block:
+        block = _insert_at(block, '<div class="tg-title"', _TG_ARROW)
     return block
 
 
@@ -321,7 +314,7 @@ def restore_block_chrome(html: str) -> str:
         i = out.find(needle)
         while i >= 0:
             end = _block_end(out, i)
-            fixed = _restore_chrome(out[i:end], kind)
+            fixed = _restore_chrome(out[i:end])
             out = out[:i] + fixed + out[end:]
             i = out.find(needle, i + len(fixed))
     return out
