@@ -11,6 +11,9 @@
  *    re-render must never replace it, or the caret jumps on every keystroke.
  *  - The autosave debounces, so the last edit before a navigation would be
  *    lost — it is flushed on unmount and on `pagehide`.
+ *  - An editor that is empty because nothing was loaded into it, or gone
+ *    because the page is closing, is not an empty document. Only a body the
+ *    notes were loaded into is ever sent.
  */
 import React from "react";
 
@@ -50,7 +53,7 @@ export interface DocumentNotesState {
 
   /** Called by the editor on every change; debounces a save of `read()`. */
   touch: () => void;
-  /** Save now, without waiting for the debounce. */
+  /** Save any unsaved edit now, without waiting for the debounce. */
   flush: () => Promise<void>;
   regenerate: () => Promise<boolean>;
   regenerating: boolean;
@@ -60,8 +63,8 @@ export interface DocumentNotesInput {
   documentId: string;
   userId: string;
   ready: boolean;
-  /** Reads the editor's current HTML. */
-  read: () => string;
+  /** Reads the editor's current HTML; null when there is no editor on the page. */
+  read: () => string | null;
   /** Writes the loaded HTML into the editor, once. */
   write: (html: string) => void;
 }
@@ -87,19 +90,33 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
   writeRef.current = write;
   /** What the next save should carry beyond the body. */
   const pending = React.useRef<{ title?: string; final?: boolean }>({});
+  /** An edit the server does not have yet: not sent, or sent and refused. */
+  const dirty = React.useRef(false);
+  /** The editor holds this document's notes, so what it reads is theirs. */
+  const loaded = React.useRef(false);
 
+  /** Send what has changed; nothing at all when nothing has. */
   const save = React.useCallback(async () => {
-    if (!userId || !documentId) return;
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    if (!userId || !documentId || !dirty.current) return;
     const extra = pending.current;
+    const content = loaded.current ? readRef.current() : null;
+    if (content === null && !Object.keys(extra).length) return;
     pending.current = {};
+    dirty.current = false;
     try {
       await saveDocumentNotes(documentId, userId, {
-        content: readRef.current(),
+        ...(content === null ? {} : { content }),
         ...extra,
       });
-      setSaveState("Saved");
+      // Not if another edit came in meanwhile: that one is still to be saved.
+      if (!dirty.current) setSaveState("Saved");
     } catch (err) {
       console.error("notes save failed", err);
+      // The body is read afresh by the next save; the title and the flag are
+      // not, so they go back under anything newer rather than being dropped.
+      pending.current = { ...extra, ...pending.current };
+      dirty.current = true;
       // Say so rather than claiming "Saved": the student decides whether to
       // copy their work out.
       setSaveState("Not saved");
@@ -107,21 +124,18 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
   }, [documentId, userId]);
 
   const touch = React.useCallback(() => {
+    dirty.current = true;
     setSaveState("Saving…");
     setEditedAt(Date.now());
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => { void save(); }, SAVE_MS);
   }, [save]);
 
-  const flush = React.useCallback(async () => {
-    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-    await save();
-  }, [save]);
-
   // Load once per document. The editor's HTML is written here and never again.
   React.useEffect(() => {
     if (!ready || !userId || !documentId) return;
     let live = true;
+    loaded.current = false;
     setLoading(true);
     setError(null);
     getDocumentNotes(documentId, userId)
@@ -132,6 +146,7 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
         setFinalState(!!n.final);
         setEditedAt(Date.parse(n.updated_at) || null);
         writeRef.current(n.content || "");
+        loaded.current = true;
         setDraftFailed(!!n.draft_failed);
         setLoading(false);
       })
@@ -144,15 +159,18 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
     return () => { live = false; };
   }, [documentId, userId, ready, attempt]);
 
-  // A debounced save must not be lost to a navigation.
-  React.useEffect(() => {
-    const onHide = () => { if (timer.current) void flush(); };
+  // An unsaved edit must not be lost to a navigation. A LAYOUT effect, because
+  // its cleanup runs while the editor is still attached: by the time a passive
+  // effect cleans up, React has cleared the editor's ref and there is nothing
+  // left to read.
+  React.useLayoutEffect(() => {
+    const onHide = () => { void save(); };
     window.addEventListener("pagehide", onHide);
     return () => {
       window.removeEventListener("pagehide", onHide);
-      if (timer.current) { clearTimeout(timer.current); void save(); }
+      void save();
     };
-  }, [flush, save]);
+  }, [save]);
 
   const setTitle = React.useCallback((t: string) => {
     setTitleState(t);
@@ -171,11 +189,16 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
     setRegenerating(true);
     try {
       const n = await regenerateDocumentNotes(documentId, userId);
+      // The new draft replaces everything, edits still waiting included.
+      if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+      pending.current = {};
+      dirty.current = false;
       setNotes(n);
       setTitleState(n.title || "");
       setFinalState(false);
       setEditedAt(Date.parse(n.updated_at) || Date.now());
       writeRef.current(n.content || "");
+      loaded.current = true;
       setSaveState("Saved");
       return true;
     } catch (err) {
@@ -191,7 +214,7 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
   return {
     notes, loading, error, retry, draftFailed,
     title, setTitle, final, setFinal, saveState, editedAt,
-    touch, flush, regenerate, regenerating,
+    touch, flush: save, regenerate, regenerating,
   };
 }
 

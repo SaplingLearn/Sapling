@@ -179,6 +179,25 @@ describe("Notes: finalize", () => {
     expect(editor.getAttribute("contenteditable")).toBe("true");
 
     fireEvent.click(screen.getByTestId("notes-finalize"));
+  it("sends a title again with the next save when the first one failed", async () => {
+    vi.mocked(saveDocumentNotes).mockRejectedValueOnce(new Error("offline"));
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    await waitFor(() => expect(editor.innerHTML).toContain("Overview"));
+    const title = screen.getByTestId("notes-title");
+    title.textContent = "Determinants, revised";
+    fireEvent.input(title);
+    await advance(700);
+    await waitFor(() =>
+      expect(screen.getByTestId("notes-save-state").textContent).toContain("Not saved"));
+
+    fireEvent.input(editor);
+    await advance(700);
+    expect(vi.mocked(saveDocumentNotes).mock.calls[1][2]).toMatchObject({
+      title: "Determinants, revised",
+    });
+  });
+
     await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("false"));
     expect(screen.getByTestId("notes-finalize").textContent).toContain("Edit");
     // The toolbar is for editing; a finalized document does not need it.
@@ -489,3 +508,62 @@ describe("Notes: leaving", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/library"));
   });
 });
+
+  /** Everything the page has asked the server to store as the notes' body. */
+  const storedBodies = () => vi.mocked(saveDocumentNotes).mock.calls
+    .map(c => c[2]).filter(p => "content" in p).map(p => p.content);
+
+  /** What the sidebar does: the route changes and the page unmounts. */
+  it("does not touch notes that are already saved when the page unmounts", async () => {
+    const page = renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    await waitFor(() => expect(editor.innerHTML).toContain("Overview"));
+    editor.innerHTML = "<p>What I typed.</p>";
+    fireEvent.input(editor);
+    await advance(700);
+    await waitFor(() =>
+      expect(screen.getByTestId("notes-save-state").textContent).toContain("Saved"));
+
+    page.unmount();
+    await advance(700);
+    expect(storedBodies()).toEqual(["<p>What I typed.</p>"]);
+  });
+
+  it("saves the last words typed, not an empty page, when it unmounts mid-edit", async () => {
+    const page = renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    await waitFor(() => expect(editor.innerHTML).toContain("Overview"));
+    editor.innerHTML = "<p>Half a sentence</p>";
+    fireEvent.input(editor);
+    await advance(100); // still inside the debounce
+
+    page.unmount();
+    await advance(700);
+    expect(storedBodies()).toEqual(["<p>Half a sentence</p>"]);
+  });
+
+  it("stores nothing when Back is pressed before the notes have arrived", async () => {
+    vi.mocked(getDocumentNotes).mockReturnValue(new Promise(() => {}));
+    renderNotes();
+    await screen.findByTestId("notes-editor");
+    fireEvent.click(screen.getByTestId("notes-back"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/library"));
+    expect(vi.mocked(saveDocumentNotes)).not.toHaveBeenCalled();
+  });
+
+  it("stores nothing when Back is pressed after the notes failed to load", async () => {
+    vi.mocked(getDocumentNotes).mockRejectedValue(new Error("500"));
+    renderNotes();
+    await screen.findByTestId("notes-load-error");
+    fireEvent.click(screen.getByTestId("notes-back"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/library"));
+    expect(vi.mocked(saveDocumentNotes)).not.toHaveBeenCalled();
+  });
+
+  it("never sends an unloaded body when Finalize is pressed early", async () => {
+    vi.mocked(getDocumentNotes).mockReturnValue(new Promise(() => {}));
+    renderNotes();
+    fireEvent.click(await screen.findByTestId("notes-finalize"));
+    await advance(700);
+    expect(storedBodies()).toEqual([]);
+  });

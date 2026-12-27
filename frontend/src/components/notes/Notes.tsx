@@ -153,7 +153,7 @@ export function Notes({ documentId }: { documentId: string }) {
     : undefined;
 
   // ── notes: load, autosave, regenerate ───────────────────────────────────
-  const readNotes = React.useCallback(() => editorRef.current?.innerHTML ?? "", []);
+  const readNotes = React.useCallback(() => editorRef.current?.innerHTML ?? null, []);
   const writeNotes = React.useCallback((html: string) => {
     const ed = editorRef.current;
     if (!ed) return;
