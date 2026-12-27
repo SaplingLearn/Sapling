@@ -10,6 +10,7 @@
 import React from "react";
 
 import { Glyph } from "../library/primitives";
+import { CrisisSupportCard } from "../safety/CrisisSupportCard";
 import { canAct, SUGGESTIONS, type ClovMessage } from "@/lib/notes/useClovChat";
 import { cn } from "@/lib/cn";
 
@@ -109,14 +110,14 @@ function Message({
     );
   }
 
-  return (
+  const reply = m.text && (
     <div className="flex gap-3 items-start">
       <span className="w-7.5 h-7.5 shrink-0 rounded-[50%] bg-leaf-50 grid place-items-center">
         <ClovMark size={16} />
       </span>
       <div className="flex-1 min-w-0 flex flex-col gap-2">
         <span className="text-base leading-[1.6] text-ink-800 whitespace-pre-wrap text-pretty">{m.text}</span>
-        {canAct(m.text) && (
+        {canAct(m) && (
           <div className="flex gap-1.5">
             <button
               className="sapHoverTint inline-flex items-center gap-1.5 h-8 py-0 px-3 border border-sap-200 rounded-md bg-sap-50 text-brand-forest [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-bold cursor-pointer"
@@ -130,6 +131,14 @@ function Message({
         )}
       </div>
     </div>
+  );
+  if (!m.crisisSupport) return reply;
+  // Sapling speaking, not Clov: a card of its own, above any reply.
+  return (
+    <>
+      <CrisisSupportCard support={m.crisisSupport} />
+      {reply}
+    </>
   );
 }
 

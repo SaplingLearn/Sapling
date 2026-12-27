@@ -8,6 +8,7 @@
  */
 import React from "react";
 
+import { crisisSupportIn, crisisSupportInError, type CrisisSupport } from "@/lib/crisisSupport";
 import { askDocumentNotes } from "@/lib/notesApi";
 import type { NotesChatTurn } from "@/lib/types";
 
@@ -21,6 +22,17 @@ export interface ClovMessage {
    * selection rather than add a quote below it.
    */
   forRewrite?: boolean;
+  /**
+   * The crisis-support card this answer carries (docs/safety/crisis-support.md).
+   * With no `text` it is the whole answer; with some it sits above the reply.
+   */
+  crisisSupport?: CrisisSupport;
+  /**
+   * Sapling's own words rather than Clov's (a card, or a notice about an open
+   * learning check), or the question that drew them. Shown, but not sent as
+   * history: the server would answer the next question the same way.
+   */
+  aside?: boolean;
 }
 
 /** The empty state's four openers, from the design. */
@@ -52,9 +64,9 @@ export interface ClovChatInput {
   openPanel: () => void;
 }
 
-/** How much of a reply can be acted on: an apology about the failure cannot. */
-export function canAct(text: string): boolean {
-  return !/^Clov couldn't answer/.test(text);
+/** Whether a reply can go into the notes: an apology or a notice cannot. */
+export function canAct(m: ClovMessage): boolean {
+  return !!m.text && !m.aside && !/^Clov couldn't answer/.test(m.text);
 }
 
 export function useClovChat(input: ClovChatInput): ClovChat {
@@ -75,10 +87,11 @@ export function useClovChat(input: ClovChatInput): ClovChat {
     const body = message.trim();
     if (!body || busy) return;
 
-    const history: NotesChatTurn[] = messages.slice(-5).map(m => ({
+    const history: NotesChatTurn[] = messages.filter(m => !m.aside).slice(-5).map(m => ({
       role: m.role, text: m.text,
     }));
-    setMessages(prev => [...prev, { role: "user", text: body, quote: withQuote ?? null }]);
+    const asked: ClovMessage = { role: "user", text: body, quote: withQuote ?? null };
+    setMessages(prev => [...prev, asked]);
     setText("");
     setQuote(null);
     setBusy(true);
@@ -92,16 +105,27 @@ export function useClovChat(input: ClovChatInput): ClovChat {
           quote: withQuote ?? null,
           history,
         });
-        setMessages(prev => [...prev, {
-          role: "ai",
-          text: res.reply,
-          forRewrite: forRewrite && !!withQuote,
-        }]);
+        const card = crisisSupportIn(res) ?? undefined;
+        // The card instead of an answer: `reply` is the same copy as text.
+        const cardOnly = !!card && !res.crisis_support_alongside;
+        const aside = cardOnly || !!res.integrity;
+        setMessages(prev => [
+          ...prev.map(m => (aside && m === asked ? { ...m, aside } : m)),
+          {
+            role: "ai",
+            text: cardOnly ? "" : res.reply,
+            forRewrite: forRewrite && !!withQuote && !aside,
+            crisisSupport: card,
+            aside,
+          },
+        ]);
       } catch (err) {
         console.error("ask clov failed", err);
         setMessages(prev => [...prev, {
           role: "ai",
           text: "Clov couldn't answer that just now. Try again in a moment.",
+          // A refusal (a 429, say) still carries the card its notes matched.
+          crisisSupport: crisisSupportInError(err) ?? undefined,
         }]);
       } finally {
         setBusy(false);

@@ -755,7 +755,7 @@ Evidence is appended to `deps.pending_evidence` only by `agents/tools/check.py::
 | `learn.check_items_failed` | error | document_id, course_id, reason (A8) | PKG-04 |
 | `learn.answer_refused` | audit | reason (grader_directive/role_marker/too_long before any run; addresses_grader after a run, only beside a screen flag the item's own text exempted — A33 finish), format, check_item_id, request_id, rubric_items, directives, role_markers, verdict_tokens, exempted, answer_chars — never the answer text (A33) | PKG-05 (reopen) |
 | `learn.check_items_topup` | usage | document_id, course_id, requested, returned, stored, mc_reason_items — one per `mc_reason` top-up call (A37) | PKG-04 (A37 reopen) |
-| `learn.outside_leak` | audit | surface (note_chat/note_summary/note_concepts/flashcards), stage (request/reply/unscanned), question_hashes, count, help_recorded, request_id — an AI surface outside the loop met the student's posed items; never zpd.leak or zpd.reveal (nothing was served), never text (A125) | A125 |
+| `learn.outside_leak` | audit | surface (note_chat/note_summary/note_concepts/document_notes_chat/flashcards), stage (request/reply/unscanned), question_hashes, count, help_recorded, request_id — an AI surface outside the loop met the student's posed items; never zpd.leak or zpd.reveal (nothing was served), never text (A125) | A125 |
 | `learn.probe_done` | usage | items, misses, novice_floor, skills | PKG-08 |
 | `learn.plan_approved` | usage | concept_ids, n_reviews_first | PKG-08 |
 | `learn.session_closed` | usage | session_id, concepts, misconceptions, has_if_then, model_written (A8) | PKG-09 |

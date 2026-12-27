@@ -211,6 +211,19 @@ CASES: list[Case] = [
          note_field="body"),
     Case("note_extract_concepts", "/api/notes/n1/extract-concepts", _note_action,
          "routes.notes._note_user_prompt", neutral={"concepts": [], "linked": 0}, note_field="body"),
+    # /api/documents/doc/{id}/notes/ask — Ask Clov on the Library's notes page:
+    # the message, or the notes / passage / earlier turns it carries with it
+    Case("document_notes_chat", "/api/documents/doc/d1/notes/ask", _note_message,
+         "routes.document_notes._session_or_self", async_next=True),
+    Case("document_notes_chat", "/api/documents/doc/d1/notes/ask",
+         lambda t: _note_message(CALM) | {"notes": t},
+         "services.documents.notes_api.aenforce_abuse_limit", async_next=True, note_field="notes"),
+    Case("document_notes_chat", "/api/documents/doc/d1/notes/ask",
+         lambda t: _note_message(CALM) | {"quote": t},
+         "services.documents.notes_api.aenforce_abuse_limit", async_next=True, note_field="quote"),
+    Case("document_notes_chat", "/api/documents/doc/d1/notes/ask",
+         lambda t: _note_message(CALM) | {"history": [{"role": "user", "text": t}]},
+         "services.documents.notes_api.aenforce_abuse_limit", async_next=True, note_field="history"),
     # /api/flashcards/* — text the student writes for a generator
     Case("flashcard_set_suggest", "/api/flashcards/sets/suggest", _suggest,
          "routes.flashcards.suggest_flashcard_set", async_next=True,
@@ -313,6 +326,9 @@ def _post(case: Case, text: str):
     with (
         patch(case.next_step, mock),
         patch("routes.notes.get_note", AsyncMock(return_value=_note(case, text))),
+        patch("routes.documents._validate_user"),
+        patch("routes.document_notes._require_owned_document", AsyncMock()),
+        patch("services.documents.notes_api.load_document", AsyncMock(return_value={"file_name": "Week 3"})),
         patch("services.flashcards.concept_topic._graph_concept_names", return_value=concepts),
     ):
         return getattr(client, case.method)(case.path, json=case.body(text)), mock
@@ -1854,7 +1870,7 @@ def test_an_inline_loop_screen_precedes_every_inline_limiter(path, screen_call, 
 
 def _route_path(path: str) -> str:
     """A Case's concrete path as its route declares it."""
-    path = path.replace("/n1/", "/{note_id}/")
+    path = path.replace("/n1/", "/{note_id}/").replace("/doc/d1/", "/doc/{document_id}/")
     if path.startswith("/api/graph/u1/"):
         path = "/api/graph/{user_id}/" + path.removeprefix("/api/graph/u1/")
         path = path.replace("/courses/c1/", "/courses/{course_id}/")
@@ -1864,10 +1880,11 @@ def _route_path(path: str) -> str:
 def _covered_routes():
     """(full path, route) for every covered POST (or PATCH) route, read off
     each module's own router (an included router is one app.routes entry)."""
-    from routes import flashcards, graph, learn, notes
+    from routes import document_notes, flashcards, graph, learn, notes
 
     covered = {_route_path(c.path) for c in CASES if not c.loop}
     for prefix, router in (("/api/learn", learn.router), ("/api/notes", notes.router),
+                           ("/api/documents", document_notes.router),
                            ("/api/flashcards", flashcards.router), ("/api/graph", graph.router)):
         for route in router.routes:
             full = prefix + route.path
@@ -1916,9 +1933,9 @@ def test_the_screen_precedes_every_limiter_on_the_route(path, route):
 #: The route modules whose handlers run a model on the student's request.
 #: (The Tutor's artifacts are made in the conversation, screened with its
 #: message: routes/tutor_artifacts.py runs no model.)
-MODEL_ROUTE_MODULES = ("learn", "notes", "flashcards", "quiz", "graph", "study_guide")
+MODEL_ROUTE_MODULES = ("learn", "notes", "document_notes", "flashcards", "quiz", "graph", "study_guide")
 #: A model route module mounted somewhere other than /api/<module, dashed>.
-_MODULE_PREFIX: dict[str, str] = {}
+_MODULE_PREFIX: dict[str, str] = {"document_notes": "/api/documents"}
 
 NOT_SCREENED: dict[str, str] = {
     "learn PATCH /sessions/{session_id}": "renames a session; no model",

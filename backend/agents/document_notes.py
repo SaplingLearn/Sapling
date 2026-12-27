@@ -23,6 +23,8 @@ from pydantic_ai import Agent
 
 from agents._providers import model_for
 from agents.deps import SaplingDeps
+from agents.note_chat import INTEGRITY_INSTRUCTIONS
+from services.crisis.support_copy import MODEL_SAFETY_PROMPT
 from services.prompt_safety import INJECTION_GUARD_PROMPT
 
 
@@ -105,6 +107,12 @@ _CHAT_PROMPT = (
     "rewrite a passage, reply with only the rewritten text — no preamble.\n\n"
     # #150: the notes and the quoted passage are untrusted student content.
     + INJECTION_GUARD_PROMPT
+    + "\n\n"
+    # sec2 M11: the model-side crisis backstop, flag or no flag.
+    + MODEL_SAFETY_PROMPT
+    + "\n\n"
+    # Spec §13 A125 (g): defence in depth for the route's integrity guard.
+    + INTEGRITY_INSTRUCTIONS
 )
 _CHAT_HASH = hashlib.sha256(_CHAT_PROMPT.encode("utf-8")).hexdigest()[:12]
 

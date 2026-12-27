@@ -5,6 +5,7 @@
  * ceiling, so the page owns its calls.
  */
 import { fetchJSON } from "@/lib/api";
+import type { WithCrisisSupport } from "@/lib/crisisSupport";
 import type { DocumentNotes, NotesChatTurn } from "@/lib/types";
 
 // The per-document notes page (/library/[docId]/notes).
@@ -30,12 +31,20 @@ export const regenerateDocumentNotes = (documentId: string, userId: string) =>
     body: JSON.stringify({ user_id: userId }),
   });
 
+/**
+ * What Clov answers. `integrity` is set when the reply is Sapling's own notice
+ * about an open learning check: the question quoted one, or the answer gave
+ * one away (spec §13 A125).
+ */
+export type ClovReply =
+  { reply: string; integrity?: "refused" | "withheld" } & WithCrisisSupport;
+
 export const askDocumentNotes = (
   documentId: string,
   userId: string,
   body: { message: string; notes: string; quote?: string | null; history?: NotesChatTurn[] },
 ) =>
-  fetchJSON<{ reply: string }>(`/api/documents/doc/${documentId}/notes/ask`, {
+  fetchJSON<ClovReply>(`/api/documents/doc/${documentId}/notes/ask`, {
     method: "POST",
     body: JSON.stringify({ user_id: userId, ...body }),
   });

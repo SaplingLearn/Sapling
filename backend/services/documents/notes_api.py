@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import dataclass
 
 from fastapi import HTTPException
 
@@ -19,8 +20,11 @@ from agents import WORKER_LIMITS
 from agents.deps import SaplingDeps
 from agents.document_notes import document_notes_agent, document_notes_chat_agent
 from agents.usage import record_agent_usage
+from services import abuse_limits, integrity_guard
 from services.academics import offering_course_id
 from services.documents import doc_notes
+from services.note_guard import open_note_guard
+from services.request_limits import aenforce_abuse_limit
 
 logger = logging.getLogger(__name__)
 
@@ -202,37 +206,85 @@ async def regenerate(document_id: str, user_id: str, request_id: str) -> dict:
     )
 
 
-async def ask(document_id: str, user_id: str, body: dict, request_id: str) -> dict:
-    """Clov, the notes sidecar: one question about the notes on screen.
+@dataclass(frozen=True)
+class Question:
+    """One question to Clov, cut to what the model will be given, so that what
+    is screened and guarded is exactly what is read."""
 
-    The client sends the notes text it is actually showing — the student may
-    have unsaved edits — along with the recent turns and the passage they
+    doc: dict
+    message: str
+    notes: str
+    quote: str
+    history: list[dict]
+
+    def student_texts(self) -> tuple[str, ...]:
+        """The student's writing around the message: the document's name, the
+        notes, the passage and their own earlier turns (never Clov's)."""
+        return (
+            self.doc.get("file_name") or "", self.notes, self.quote,
+            *(h["text"] for h in self.history if h["role"] == "user"),
+        )
+
+    def guarded_texts(self) -> tuple[str, ...]:
+        """Everything the client sent that the model reads. Both sides of the
+        chat: the client supplies Clov's turns too, so a check pasted as one
+        is still a check the student brought here."""
+        return (
+            self.message, self.doc.get("file_name") or "", self.notes, self.quote,
+            *(h["text"] for h in self.history),
+        )
+
+    def prompt(self) -> str:
+        turns = "\n".join(
+            f"{'Student' if h['role'] == 'user' else 'Tutor'}: {h['text']}" for h in self.history
+        )[:_MAX_HISTORY]
+        return (
+            f'The student is working in their notes document '
+            f'"{self.doc.get("file_name") or "Untitled"}".\n\n'
+            'Their current notes:\n"""\n' + self.notes + '\n"""\n'
+            + (f"\nEarlier in this chat:\n{turns}\n" if turns else "")
+            + (f'\nThe student selected this passage from their notes:\n"{self.quote}"\n'
+               if self.quote else "")
+            + f"\nStudent: {self.message}"
+        )
+
+
+async def question(document_id: str, user_id: str, body: dict) -> Question:
+    """The question an Ask Clov request carries.
+
+    The client sends the notes text it is actually showing, since the student
+    may have unsaved edits, along with the recent turns and the passage they
     selected.
     """
     message = (body.get("message") or "").strip()
     if not message:
         raise HTTPException(status_code=400, detail="Ask Clov a question first.")
-
-    doc = await load_document(document_id, user_id)
-    notes_text = (body.get("notes") or "")[:doc_notes.MAX_SOURCE_CHARS]
-    quote = (body.get("quote") or "")[:_MAX_QUOTE]
-    history = body.get("history") or []
-    turns = "\n".join(
-        f"{'Student' if h.get('role') == 'user' else 'Tutor'}: {h.get('text') or ''}"
-        for h in history[-_HISTORY_TURNS:] if isinstance(h, dict)
-    )[:_MAX_HISTORY]
-
-    prompt = (
-        f'The student is working in their notes document '
-        f'"{doc.get("file_name") or "Untitled"}".\n\n'
-        'Their current notes:\n"""\n' + notes_text + '\n"""\n'
-        + (f"\nEarlier in this chat:\n{turns}\n" if turns else "")
-        + (f'\nThe student selected this passage from their notes:\n"{quote}"\n' if quote else "")
-        + f"\nStudent: {message}"
+    return Question(
+        doc=await load_document(document_id, user_id),
+        message=message,
+        notes=(body.get("notes") or "")[:doc_notes.MAX_SOURCE_CHARS],
+        quote=(body.get("quote") or "")[:_MAX_QUOTE],
+        history=[
+            {**h, "text": h["text"][:_MAX_HISTORY]}
+            for h in (body.get("history") or [])[-_HISTORY_TURNS:]
+        ],
     )
-    reply = await run_agent(
-        document_notes_chat_agent, prompt,
-        _deps(user_id, doc, request_id, "document_notes_chat"),
+
+
+async def ask(asked: Question, user_id: str, request_id: str) -> dict:
+    """Clov's answer, behind the note chat's limit and integrity guard (spec
+    §13 A125): text quoting one of the student's open checks never reaches the
+    model, and a reply stating one's answer is never served. The crisis screen
+    is the route's, before any of this."""
+    await aenforce_abuse_limit(abuse_limits.NOTE_AI_ACTION, user_id)
+    guard = await open_note_guard(user_id, "document_notes_chat", asked.guarded_texts())
+    if guard.refused:
+        return {"reply": integrity_guard.REFUSED_REPLY, "integrity": "refused"}
+    reply = (await run_agent(
+        document_notes_chat_agent, asked.prompt(),
+        _deps(user_id, asked.doc, request_id, "document_notes_chat"),
         action="answer about",
-    )
-    return {"reply": reply.strip()}
+    )).strip()
+    if not await asyncio.to_thread(guard.screen, reply):
+        return {"reply": integrity_guard.WITHHELD_REPLY, "integrity": "withheld"}
+    return {"reply": reply}

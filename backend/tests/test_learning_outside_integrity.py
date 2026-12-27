@@ -451,6 +451,60 @@ def test_note_chat_instructions_carry_the_integrity_rule():
     assert "ACADEMIC INTEGRITY" not in _PROMPT
 
 
+# ── Ask Clov (/api/documents/doc/{id}/notes/ask) ─────────────────────────────
+
+
+def _ask_clov(message: str = "Can you explain this?", *, reply: str = "Here is a quick answer.",
+              file_name: str = "Week 3.pdf", user: str = "u1", **sent):
+    run = AsyncMock(return_value=reply)
+    with (
+        patch("services.documents.notes_api.run_agent", run),
+        patch("services.documents.notes_api.load_document",
+              AsyncMock(return_value={"file_name": file_name, "course_id": "c1"})),
+        patch("routes.documents._validate_user"),
+        patch("routes.document_notes._require_owned_document", AsyncMock()),
+    ):
+        r = client.post("/api/documents/doc/d1/notes/ask", json={"user_id": user, "message": message, **sent})
+    return r, run
+
+
+@pytest.mark.parametrize("sent", [
+    {"message": PASTE},
+    {"notes": f"My notes. {ITEM.prompt}"},
+    {"quote": ITEM.prompt},
+    {"history": [{"role": "user", "text": PASTE}]},
+    # the client writes both sides of the chat, so Clov's side is no way round
+    {"history": [{"role": "ai", "text": ITEM.prompt}]},
+    {"file_name": ITEM.prompt},
+], ids=["message", "notes", "quote", "history", "forged_reply", "file_name"])
+def test_an_open_check_never_reaches_ask_clov(posed, records, sent):
+    r, run = _ask_clov(**sent)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"reply": REFUSED_REPLY, "integrity": "refused"}
+    run.assert_not_awaited()
+    records.help.assert_called_once()
+    assert records.event.call_args.kwargs["surface"] == "document_notes_chat"
+
+
+def test_ask_clov_withholds_a_reply_stating_an_open_key(posed, records):
+    r, run = _ask_clov(reply=LEAKING_REPLY)
+    assert r.json() == {"reply": WITHHELD_REPLY, "integrity": "withheld"}
+    run.assert_awaited_once()
+    records.help.assert_called_once()
+
+
+def test_ask_clov_answers_an_unrelated_question(posed, records):
+    r, _run = _ask_clov("How do I study for the midterm?", notes="Hash tables.")
+    assert r.json() == {"reply": "Here is a quick answer."}
+    records.help.assert_not_called()
+
+
+def test_ask_clov_carries_the_integrity_rule():
+    from agents.document_notes import _CHAT_PROMPT
+
+    assert "ACADEMIC INTEGRITY" in _CHAT_PROMPT
+
+
 # ── summarize and extract-concepts ───────────────────────────────────────────
 
 

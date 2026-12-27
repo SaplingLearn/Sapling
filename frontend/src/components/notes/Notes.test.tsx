@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { BLOCKS } from "@/lib/notes/blocks";
+import type { CrisisSupport } from "@/lib/crisisSupport";
+import crisisFixture from "@/test-utils/crisisSupport.json";
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock("@/context/UserContext", () => ({
@@ -104,8 +106,6 @@ describe("Notes: loading", () => {
     expect(vi.mocked(getDocumentNotes)).toHaveBeenCalledWith("d1", "u1");
   });
 
-  it("names the course it belongs to", async () => {
-    renderNotes();
   it("puts nothing on the page that could run, on load or on Regenerate", async () => {
     const hostile = '<h2>Kept</h2><img src="x" onerror="alert(1)"><script>alert(1)</script>';
     vi.mocked(getDocumentNotes).mockResolvedValue({ ...NOTES, content: hostile });
@@ -123,6 +123,8 @@ describe("Notes: loading", () => {
     expect(editor.innerHTML).not.toMatch(/onerror|script/);
   });
 
+  it("names the course it belongs to", async () => {
+    renderNotes();
     await screen.findByTestId("notes-editor");
     await waitFor(() => expect(screen.getAllByText("MATH210").length).toBeGreaterThan(0));
   });
@@ -177,25 +179,6 @@ describe("Notes: autosave", () => {
       expect(screen.getByTestId("notes-save-state").textContent).toContain("Not saved"));
   });
 
-  it("saves the title as the student types it", async () => {
-    renderNotes();
-    const title = await screen.findByTestId("notes-title");
-    title.textContent = "Determinants, revised";
-    fireEvent.input(title);
-    await advance(700);
-    expect(vi.mocked(saveDocumentNotes).mock.calls[0][2]).toMatchObject({
-      title: "Determinants, revised",
-    });
-  });
-});
-
-describe("Notes: finalize", () => {
-  it("turns the editor read-only and offers Edit back", async () => {
-    renderNotes();
-    const editor = await screen.findByTestId("notes-editor");
-    expect(editor.getAttribute("contenteditable")).toBe("true");
-
-    fireEvent.click(screen.getByTestId("notes-finalize"));
   it("sends a title again with the next save when the first one failed", async () => {
     vi.mocked(saveDocumentNotes).mockRejectedValueOnce(new Error("offline"));
     renderNotes();
@@ -215,6 +198,25 @@ describe("Notes: finalize", () => {
     });
   });
 
+  it("saves the title as the student types it", async () => {
+    renderNotes();
+    const title = await screen.findByTestId("notes-title");
+    title.textContent = "Determinants, revised";
+    fireEvent.input(title);
+    await advance(700);
+    expect(vi.mocked(saveDocumentNotes).mock.calls[0][2]).toMatchObject({
+      title: "Determinants, revised",
+    });
+  });
+});
+
+describe("Notes: finalize", () => {
+  it("turns the editor read-only and offers Edit back", async () => {
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    expect(editor.getAttribute("contenteditable")).toBe("true");
+
+    fireEvent.click(screen.getByTestId("notes-finalize"));
     await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("false"));
     expect(screen.getByTestId("notes-finalize").textContent).toContain("Edit");
     // The toolbar is for editing; a finalized document does not need it.
@@ -494,6 +496,65 @@ describe("Notes: Ask Clov", () => {
     expect(await screen.findByText(/couldn't answer that just now/i)).toBeTruthy();
   });
 
+  const askClov = async (text: string) => {
+    fireEvent.change(screen.getByTestId("notes-clov-input"), { target: { value: text } });
+    const before = vi.mocked(askDocumentNotes).mock.calls.length;
+    fireEvent.click(screen.getByTestId("notes-clov-send"));
+    await waitFor(() =>
+      expect(vi.mocked(askDocumentNotes)).toHaveBeenCalledTimes(before + 1));
+    return vi.mocked(askDocumentNotes).mock.calls[before][2];
+  };
+  const CARD = crisisFixture as CrisisSupport;
+
+  it("shows the crisis card instead of a reply, and leaves that turn out of the next one", async () => {
+    vi.mocked(askDocumentNotes).mockResolvedValueOnce({
+      reply: "the card as text", crisis_support: CARD,
+    });
+    renderNotes();
+    await screen.findByTestId("notes-editor");
+    await askClov("something hard");
+    expect(await screen.findByTestId("crisis-support-card")).toBeTruthy();
+    expect(screen.queryByText("the card as text")).toBeNull();
+    expect(screen.queryByText("Add to Notes")).toBeNull();
+
+    expect((await askClov("What is a minor?")).history).toEqual([]);
+  });
+
+  it("shows the crisis card beside the reply when it was the notes that matched", async () => {
+    vi.mocked(askDocumentNotes).mockResolvedValueOnce({
+      reply: "Row swaps flip the sign.", crisis_support: CARD, crisis_support_alongside: true,
+    });
+    renderNotes();
+    await screen.findByTestId("notes-editor");
+    await askClov("Why?");
+    expect(await screen.findByTestId("crisis-support-card")).toBeTruthy();
+    expect(screen.getByText("Row swaps flip the sign.")).toBeTruthy();
+    expect(screen.getByText("Add to Notes")).toBeTruthy();
+  });
+
+  it("shows the crisis card an error carries", async () => {
+    vi.mocked(askDocumentNotes).mockRejectedValueOnce(
+      Object.assign(new Error("429"), { body: { crisis_support: CARD } }));
+    renderNotes();
+    await screen.findByTestId("notes-editor");
+    await askClov("Why?");
+    expect(await screen.findByTestId("crisis-support-card")).toBeTruthy();
+    expect(screen.getByText(/couldn't answer that just now/i)).toBeTruthy();
+  });
+
+  it("does not let one refused question refuse the ones after it", async () => {
+    vi.mocked(askDocumentNotes).mockResolvedValueOnce({
+      reply: "That's one of your open learning checks.", integrity: "refused",
+    });
+    renderNotes();
+    await screen.findByTestId("notes-editor");
+    await askClov("a pasted check");
+    expect(await screen.findByText("That's one of your open learning checks.")).toBeTruthy();
+    expect(screen.queryByText("Add to Notes")).toBeNull();
+
+    expect((await askClov("What is a minor?")).history).toEqual([]);
+  });
+
   it("sends nothing for an empty box", async () => {
     renderNotes();
     await screen.findByTestId("notes-editor");
@@ -524,7 +585,6 @@ describe("Notes: leaving", () => {
     await waitFor(() => expect(vi.mocked(saveDocumentNotes)).toHaveBeenCalled());
     await waitFor(() => expect(push).toHaveBeenCalledWith("/library"));
   });
-});
 
   /** Everything the page has asked the server to store as the notes' body. */
   const storedBodies = () => vi.mocked(saveDocumentNotes).mock.calls
@@ -584,3 +644,4 @@ describe("Notes: leaving", () => {
     await advance(700);
     expect(storedBodies()).toEqual([]);
   });
+});

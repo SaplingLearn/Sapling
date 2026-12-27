@@ -35,3 +35,9 @@ def test_the_note_chat_carries_it():
     assert MODEL_SAFETY_PROMPT in _PROMPT
 
 
+def test_ask_clov_carries_it():
+    from agents.document_notes import _CHAT_PROMPT
+
+    assert MODEL_SAFETY_PROMPT in _CHAT_PROMPT
+
+
