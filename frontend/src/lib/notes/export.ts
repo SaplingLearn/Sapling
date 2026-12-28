@@ -9,12 +9,13 @@
  * Ported from `exportHTML` / `exportMD` in `designs/Sapling Notes.dc.html`.
  */
 
+import { codeText } from "./codeHighlight";
 import assets from "./exportAssets.json";
 import { tokenValues } from "./tokens";
 
 /** The chrome that only makes sense while editing. */
 const EDITOR_ONLY = [
-  ".blk-handle", ".tbl-bar", ".tg-arrow", ".g-head", ".g-side",
+  ".code-cm", ".code-bar", ".blk-handle", ".tbl-bar", ".tg-arrow", ".g-head", ".g-side",
   ".pl-zoom", ".ch-tip", ".mq-pop", ".ch-add", ".ch-grip", ".pie-h", ".mslot-key",
 ].join(", ");
 
@@ -119,6 +120,13 @@ function markdownLines(root: Element): string[] {
       return;
     }
     if (el.querySelector(":scope > .tg-head")) { out.push(...toggleLines(el)); return; }
+    const code = el.querySelector(".code-ed code");
+    if (code) {
+      const lang = el.dataset.lang ?? "";
+      const known = lang === "auto" || lang === "plaintext" ? "" : lang;
+      out.push(`\`\`\`${known}\n${codeText(code).replace(/\n+$/, "")}\n\`\`\``);
+      return;
+    }
     if (el.querySelector?.("table")) {
       const trs = [...el.querySelectorAll("tr")];
       const rows = trs.map(tr => `| ${[...tr.children].map(c => inline(c).trim()).join(" | ")} |`);

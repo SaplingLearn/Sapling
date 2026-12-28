@@ -23,7 +23,9 @@ import { courseLabel, dedupeCourses, titleOf } from "../library/libraryModel";
 import { highlightColor } from "@/lib/notes/tokens";
 import { exportHTML, exportMarkdown, download, fileBase, printPDF } from "@/lib/notes/export";
 import { editedLabel, useDocumentNotes } from "@/lib/notes/useDocumentNotes";
+import { codeBlockAt, codeHistory, notesHtml, notesText } from "@/lib/notes/codeEditors";
 import { highlightAllCode } from "@/lib/notes/codeHighlight";
+import { useCodeEditors } from "@/lib/notes/useCodeEditors";
 import { useClovChat, type ClovMessage } from "@/lib/notes/useClovChat";
 import { normalizeLegacyBlocks } from "@/lib/notes/legacyBlocks";
 import { safeNotes } from "@/lib/notes/sanitize";
@@ -75,12 +77,15 @@ function insertInlineMath(root: HTMLElement | null): HTMLElement | null {
 
   const sel = window.getSelection();
   const range = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
-  if (!range || !root.contains(range.commonAncestorContainer)) {
+  const code = codeBlockAt(range?.startContainer ?? null);
+  if (!range || code || !root.contains(range.commonAncestorContainer)) {
     // No caret in the document (the menu was opened before anything was
-    // typed): start a paragraph for it rather than dropping it on the root.
+    // typed), or one in code, which cannot hold it: start a paragraph for it
+    // rather than dropping it on the root.
     const p = document.createElement("p");
     p.append(span);
-    root.append(p);
+    if (code) code.after(p);
+    else root.append(p);
     return span;
   }
 
@@ -155,7 +160,7 @@ export function Notes({ documentId }: { documentId: string }) {
     : undefined;
 
   // ── notes: load, autosave, regenerate ───────────────────────────────────
-  const readNotes = React.useCallback(() => editorRef.current?.innerHTML ?? null, []);
+  const readNotes = React.useCallback(() => (editorRef.current ? notesHtml(editorRef.current) : null), []);
   const writeNotes = React.useCallback((html: string) => {
     const ed = editorRef.current;
     if (!ed) return;
@@ -196,6 +201,9 @@ export function Notes({ documentId }: { documentId: string }) {
   const math = useNoteMath({
     rootRef: editorRef, onChange: notes.touch, readOnly: locked,
   });
+  const openCode = useCodeEditors({
+    rootRef: editorRef, onChange: notes.touch, readOnly: locked,
+  });
 
   const afterInsert = React.useCallback(() => {
     math.refresh();
@@ -203,7 +211,8 @@ export function Notes({ documentId }: { documentId: string }) {
     // Notes that arrive from a save hold their code as plain text; colour it
     // once it is in the DOM, the same beat equations and graphs render on.
     highlightAllCode(editorRef.current);
-  }, [math, graphs]);
+    openCode();
+  }, [math, graphs, openCode]);
 
   const editor = useNoteEditor({
     editorRef, onChange: notes.touch, afterInsert, readOnly: locked,
@@ -220,7 +229,7 @@ export function Notes({ documentId }: { documentId: string }) {
   const clov = useClovChat({
     documentId,
     userId,
-    readNotes: () => editorRef.current?.innerText ?? "",
+    readNotes: () => (editorRef.current ? notesText(editorRef.current) : ""),
     openPanel: () => setClovOpen(true),
   });
 
@@ -292,13 +301,15 @@ export function Notes({ documentId }: { documentId: string }) {
   const tables = useTableTools({
     editorRef, boxRef: linkBoxRef, readOnly: locked, onChange: notes.touch, onSelect: selection.hide,
   });
-  /** The toolbar's Undo and Redo take a table change back too. */
+  /** The toolbar's Undo and Redo take back what was done in code or to a table too. */
   const { history: tableHistory } = tables;
-  const { exec: runCommand } = editor;
+  const { exec: runCommand, lastRange } = editor;
   const exec = React.useCallback((cmd: string, value?: string) => {
-    if ((cmd === "undo" || cmd === "redo") && tableHistory(cmd === "undo")) return;
+    const back = cmd === "undo";
+    if ((back || cmd === "redo")
+      && (codeHistory(lastRange.current?.startContainer ?? null, back) || tableHistory(back))) return;
     runCommand(cmd, value);
-  }, [tableHistory, runCommand]);
+  }, [tableHistory, runCommand, lastRange]);
 
   // The header row used to measure itself here — the header's width against
   // a table of hardcoded bar widths — and pick one of four sizes from it,
@@ -465,7 +476,6 @@ export function Notes({ documentId }: { documentId: string }) {
                   menuClosing={menuClosing}
                   exec={exec}
                   insertHTML={editor.insertHTML}
-                  insertCode={editor.insertCode}
                   insertLink={() => links.open()}
                   insertEquation={() => {
                     editor.restore();
@@ -570,13 +580,6 @@ export function Notes({ documentId }: { documentId: string }) {
                         // Tab/Shift+Tab nesting one, are new behaviour the
                         // browser doesn't do on its own (checklistKeys.ts).
                         blocks.onKeyDown(e);
-                        // Tab inside a code block indents rather than leaving it.
-                        const node = window.getSelection()?.anchorNode;
-                        const el = node?.parentElement;
-                        if (e.key === "Tab" && el?.closest(".code-ed")) {
-                          e.preventDefault();
-                          document.execCommand("insertText", false, "  ");
-                        }
                         // The Link tool has advertised Ctrl+K in its tooltip
                         // all along without anything bound to it.
                         if (e.key === "k" && (e.ctrlKey || e.metaKey)) {
@@ -618,6 +621,7 @@ export function Notes({ documentId }: { documentId: string }) {
                 onExplain={selection.explain}
                 onImprove={selection.improve}
                 onHighlight={selection.highlight}
+                inCode={selection.bubble.inCode}
               />
             )}
           </section>

@@ -70,24 +70,11 @@ describe("a new one", () => {
     expect(q(ed, ".tg-body").dataset.empty).toBeUndefined();
   });
 
-  it("is made by > and a space on an empty line", () => {
+  it("is not made by typing: > and a space stay what they are", () => {
     const ed = editor("<p>&gt; </p>");
     caret(q(ed, "p"), "end");
     handleToggleInput();
-    expect(q(ed, '.blk[data-blk="toggle"]')).toBeTruthy();
-    expect(caretEl()?.className).toBe("tg-title");
-    expect(ed.lastElementChild?.tagName).toBe("P");
-  });
-
-  it("can be made inside another, but not from > in a sentence", () => {
-    const ed = editor(BLOCKS.toggle("Outer", "&gt; "));
-    caret(q(ed, ".tg-body p"), "end");
-    handleToggleInput();
-    expect(q(ed, ".tg-body .blk .tg-title")).toBeTruthy();
-    const other = editor("<p>5 &gt; 3</p>");
-    caret(q(other, "p"), "end");
-    handleToggleInput();
-    expect(other.innerHTML).toBe("<p>5 &gt; 3</p>");
+    expect(ed.innerHTML).toBe("<p>&gt; </p>");
   });
 });
 

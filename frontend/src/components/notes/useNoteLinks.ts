@@ -84,7 +84,7 @@ function insertLink(exec: NoteEditor["exec"], ed: HTMLElement | null, href: stri
 
 function inCode(range: Range): boolean {
   const at = range.startContainer;
-  return !!(at instanceof Element ? at : at.parentElement)?.closest(".code-ed, .math, .imath");
+  return !!(at instanceof Element ? at : at.parentElement)?.closest('.blk[data-blk="code"], .math, .imath');
 }
 
 export function useNoteLinks(input: NoteLinksInput) {

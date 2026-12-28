@@ -1,6 +1,7 @@
 /**
- * Journey: a student writes a toggle and a practice question with the keyboard,
- * and finds the question closed when they come back to it.
+ * Journey: a student writes a practice question with the keyboard, and finds it
+ * closed when they come back to it. Plain toggles are no longer inserted (owner,
+ * 2026-12-28), so `> ` on a line stays what was typed.
  *
  * `src/lib/notes/toggles.test.ts` covers each key in jsdom. What it cannot see
  * is what this is for: the lines the browser splits itself, the prompts the
@@ -10,7 +11,7 @@
  */
 import { expect, test } from "./support/fixtures";
 
-test("a toggle and a practice question are written, saved and reopened", async ({ page }) => {
+test("a practice question is written, saved and reopened", async ({ page }) => {
   await page.goto("/library");
   const row = page
     .locator('[data-testid^="library-doc-"]:not([data-testid="library-doc-menu"])')
@@ -21,26 +22,17 @@ test("a toggle and a practice question are written, saved and reopened", async (
   const editor = page.getByTestId("notes-editor");
   await expect(editor.locator(":scope > p").first()).toBeVisible({ timeout: 30_000 });
 
-  // A toggle, by its shortcut: Enter goes in, and an empty line comes out.
   await editor.locator(":scope > p").last().click();
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
-  await page.keyboard.type("> Worked example");
+  await page.keyboard.type("> not a toggle");
+  await expect(editor.locator(":scope > p", { hasText: "> not a toggle" })).toBeVisible();
   await page.keyboard.press("Enter");
-  await page.keyboard.type("step one");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("step two");
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("after the toggle");
-
-  const toggle = editor.locator('.blk[data-blk="toggle"]').filter({ hasText: "Worked example" });
-  await expect(toggle.locator(".tg-title")).toHaveText("Worked example");
-  await expect(toggle.locator(".tg-body > p")).toHaveText(["step one", "step two"]);
-  await expect(editor.locator(":scope > p", { hasText: "after the toggle" })).toBeVisible();
 
   // A question, from the menu: the caret is already in it, and it is open.
   await page.getByTestId("notes-insert").click();
+  await expect(page.getByRole("group", { name: "Insert" }).getByRole("button", { name: /Toggle/ }))
+    .toHaveCount(0);
   await page.getByRole("group", { name: "Insert" })
     .getByRole("button", { name: /Practice Question/ }).click();
   await page.keyboard.type("What is 3!?");
@@ -57,10 +49,9 @@ test("a toggle and a practice question are written, saved and reopened", async (
   await expect(question.getByText("six ways")).toBeVisible();
   expect((await saved).ok()).toBe(true);
 
-  // Back to study: the toggle is as it was left, and the answer is hidden.
+  // Back to study: the answer is hidden.
   await page.reload();
   await expect(question.locator(".tg-title")).toBeVisible({ timeout: 30_000 });
-  await expect(toggle.getByText("step two")).toBeVisible();
   await expect(question.getByText("six ways")).toBeHidden();
   await question.getByRole("button", { name: "Show or hide" }).click();
   await expect(question.getByText("six ways")).toBeVisible();

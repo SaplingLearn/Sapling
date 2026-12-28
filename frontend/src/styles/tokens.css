@@ -429,6 +429,20 @@
      field this dark. */
   --code-bg: #1F2419;
   --code-fg: #E8EDE0;
+  /* What code is coloured in, there and in its line numbers: one hue per kind
+     of word, as code editors do it. Each is at least 4.5:1 on --code-bg and on
+     --code-line, the line the caret is on. */
+  --code-line: color-mix(in srgb, var(--code-fg) 6%, transparent);
+  --code-selection: color-mix(in srgb, var(--code-fg) 20%, transparent);
+  --code-gutter: #929A85;
+  --code-comment: #9BA38D;
+  --code-keyword: #D9A6F2;
+  --code-string: #B5DA84;
+  --code-number: #F5B57F;
+  --code-function: #86C6FF;
+  --code-type: #EFD27B;
+  --code-property: #8AD8CE;
+  --code-tag: #FF9D95;
 }
 
 /* Light-mode only per .impeccable.md. Dark-mode rules removed to

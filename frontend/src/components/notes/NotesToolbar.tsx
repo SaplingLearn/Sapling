@@ -44,7 +44,6 @@ export interface NotesToolbarProps {
   menuClosing: boolean;
   exec: (cmd: string, value?: string) => void;
   insertHTML: (html: string) => void;
-  insertCode: () => void;
   insertLink: () => void;
   insertEquation: () => void;
   insertBlock: (html: string) => void;
@@ -107,7 +106,7 @@ export function NotesToolbar(props: NotesToolbarProps) {
   const {
     formats, canApplyStyle, clovOpen, barRef, menu, onMenu, menuClosing,
     exec, insertHTML,
-    insertCode, insertLink, insertEquation, insertBlock, insertGraph, setBlockStyle,
+    insertLink, insertEquation, insertBlock, insertGraph, setBlockStyle,
   } = props;
 
   // Two independent squeezes on one row: Clov takes 440px of it, and a
@@ -117,7 +116,7 @@ export function NotesToolbar(props: NotesToolbarProps) {
   // header (1280 and 1440 with Clov open).
   // Two things can narrow the column: Clov's 440px panel, and a small
   // window. Either one puts the bar in its tighter metrics — smaller
-  // buttons and gaps, the same eighteen tools.
+  // buttons and gaps, the same seventeen tools.
   // One flag for both the sizes and the labels. Keyed separately they
   // disagreed: at 1400 with Clov closed the control took the narrow 72px
   // width but still wrote "Normal text", which then clipped.
@@ -127,7 +126,7 @@ export function NotesToolbar(props: NotesToolbarProps) {
   const anim = menuClosing ? MENU_OUT : MENU_IN;
   const style = currentStyle(formats);
   const lead = leadingTools({ exec });
-  const tools = mainTools({ formats, exec, insertHTML, insertCode, insertLink });
+  const tools = mainTools({ formats, exec, insertHTML, insertLink });
 
   return (
     // Its own row across the editor column, in normal flow — not absolutely

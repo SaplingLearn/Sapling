@@ -12,6 +12,7 @@
  */
 import React from "react";
 
+import { notesHtml } from "@/lib/notes/codeEditors";
 import {
   addCols, addRows, cellsIn, clearCells, colCount, placeCaretInCell, removeCols, removeRows,
   setColWidth, setRowHeight, spareCols, spareRows, type CellSpan,
@@ -19,6 +20,9 @@ import {
 import { useLatest } from "@/lib/notes/useLatest";
 
 export type Axis = "col" | "row";
+
+/** The note as it stands, to tell whether the page has changed since. */
+const pageOf = (ed: HTMLElement | null) => (ed ? notesHtml(ed) : "");
 
 /** Where a table and its borders are. `cols[i]` is the left of column i, and
  *  the last entry the table's right side; `rows` the same downwards. */
@@ -141,7 +145,7 @@ export function useTableTools(input: TableToolsInput) {
   // ── changing one ────────────────────────────────────────────────────────
   /** Browsers only undo what `execCommand` did, so these keep their own. */
   const record = React.useCallback((before: string, undo: () => void, redo: () => void) => {
-    const after = editorRef.current?.innerHTML ?? "";
+    const after = pageOf(editorRef.current);
     if (after === before) return;
     past.current.push({ undo, redo, before, after });
     future.current = [];
@@ -152,7 +156,7 @@ export function useTableTools(input: TableToolsInput) {
   const begin = React.useCallback((table: HTMLTableElement) => {
     // So that Ctrl+Z straight after reaches the editor.
     editorRef.current?.focus({ preventScroll: true });
-    const page = editorRef.current?.innerHTML ?? "";
+    const page = pageOf(editorRef.current);
     const snap = () => ({ html: table.innerHTML, style: table.getAttribute("style") ?? "" });
     const put = (s: ReturnType<typeof snap>) => {
       table.innerHTML = s.html;
@@ -170,7 +174,7 @@ export function useTableTools(input: TableToolsInput) {
   const deleteTable = React.useCallback((table: HTMLTableElement) => {
     const ed = editorRef.current;
     if (!ed) return;
-    const page = ed.innerHTML;
+    const page = pageOf(ed);
     const block = table.closest(".blk") ?? table;
     const { parentNode, nextSibling } = block;
     block.remove();
@@ -183,7 +187,7 @@ export function useTableTools(input: TableToolsInput) {
   const history = React.useCallback((back: boolean): boolean => {
     const [from, to] = back ? [past.current, future.current] : [future.current, past.current];
     const step = from.at(-1);
-    if (!step || editorRef.current?.innerHTML !== (back ? step.after : step.before)) return false;
+    if (!step || pageOf(editorRef.current) !== (back ? step.after : step.before)) return false;
     from.pop();
     to.push(step);
     if (back) step.undo();
@@ -374,7 +378,7 @@ export function useTableTools(input: TableToolsInput) {
     const at = node instanceof Element ? node : node?.parentElement;
     const table = tableAt(at ?? null);
     const cell = at?.closest("td, th");
-    if (!table || !cell || at?.closest(".code-ed, .math, .imath")) return false;
+    if (!table || !cell || at?.closest('.blk[data-blk="code"], .math, .imath')) return false;
     const cells = [...table.querySelectorAll<HTMLTableCellElement>("td, th")];
     const i = cells.indexOf(cell as HTMLTableCellElement) + (back ? -1 : 1);
     if (i === cells.length) {

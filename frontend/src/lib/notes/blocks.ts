@@ -44,7 +44,6 @@ export const BLOCK_ICONS: Record<string, string> = {
   matrix: "M6.5 3.5H4.5v11h2M11.5 3.5h2v11h-2M8 7h.5M10 7h.5M8 11h.5M10 11h.5",
   table: "M2.5 4.5h13v9h-13zM2.5 8h13M7 4.5v9",
   check: "M2.5 5.2l1.4 1.4L6.8 3.8M2.5 12.2l1.4 1.4 2.9-2.8M9.5 5h6M9.5 12h6",
-  toggle: "M4 5.5l3.2 3.5L4 12.5M9.5 9h6",
   qa: "M7 6.6A2.2 2.2 0 0 1 9 5.2a2.1 2.1 0 0 1 .8 4.1c-.5.2-.8.6-.8 1.1M9 13h.01",
   card: "M3.5 6.5h9v7h-9zM6 4.5h8.5v7",
   code: "M6.5 6L3.5 9l3 3M11.5 6l3 3-3 3",
@@ -53,11 +52,7 @@ export const BLOCK_ICONS: Record<string, string> = {
 
 /** The Insert menu's tile tones, one per kind of block — the study guide's
  *  own set. Blocks no longer wear a tone themselves; only the picker does. */
-export type BlockTone = "info" | "err" | "accent" | "amber" | "plum" | "neutral";
-
-/** The line a new code block starts with — a comment and a newline, so the
- *  caret has a line of its own to type on. */
-const CODE_SEED = "// Type your code here" + String.fromCharCode(10);
+export type BlockTone = "info" | "err" | "accent" | "amber" | "neutral";
 
 /**
  * What is inside a toggle: its remove handle, the line that is always seen, and
@@ -139,11 +134,14 @@ export const BLOCKS = {
   check: () =>
     `<ul class="check"><li data-done="0">${checkBoxHTML()}<span><br></span></li></ul>${TAIL}`,
 
-  /** Open, so there is somewhere to write. `toggles.ts` is how it behaves. */
+  /**
+   * No longer something to insert (owner, 2026-12-28): this is the shape of the
+   * ones already in students' notes, which `toggles.ts` keeps working.
+   */
   toggle: (title?: string, body?: string) =>
     `<div class="blk" data-blk="toggle" data-open="1">${toggleParts(title, body)}</div>${TAIL}`,
 
-  /** The same block with a question's prompts. Its answer, once there is one, is hidden. */
+  /** That block with a question's prompts, open so there is somewhere to write. Its answer, once there is one, is hidden. */
   qa: (q?: string, a?: string) =>
     `<div class="blk" data-blk="qa" data-open="${a ? 0 : 1}">${toggleParts(q, a, !a)}</div>${TAIL}`,
 
@@ -155,6 +153,8 @@ export const BLOCKS = {
     + `<button class="sbtn" data-act="open">Flip Card</button></div></div>${TAIL}`,
 
   /**
+   * Empty: the editor that opens in it (`codeEditors.ts`) shows the prompt.
+   *
    * A code block carries its language on the block itself (`data-lang`) and
    * in the `selected` ATTRIBUTE of its option — the attribute, not the
    * property, because only the attribute survives the block being saved as
@@ -163,9 +163,9 @@ export const BLOCKS = {
    */
   code: (lang?: string) => {
     const id = normaliseLang(lang);
-    return `<div class="blk code" data-blk="code" data-lang="${esc(id)}">` + REMOVE_HANDLE
+    return `<div class="blk code" contenteditable="false" data-blk="code" data-lang="${esc(id)}">` + REMOVE_HANDLE
       + codeBarHtml(id)
-      + `<div class="blk-body"><pre class="code-ed" spellcheck="false"><code class="hljs">${CODE_SEED}</code></pre></div>`
+      + `<div class="blk-body"><pre class="code-ed" spellcheck="false"><code class="hljs"></code></pre></div>`
       + `</div>${TAIL}`;
   },
 
@@ -198,25 +198,14 @@ export function startCodeFromShortcut(p: HTMLElement): HTMLElement | null {
 
 /**
  * Run after every editor `input` alongside `handleChecklistInput`: turn a
- * ```` ``` ```` + space paragraph into a code block, and put the caret at
- * the start of its seed line so typing continues straight into the new
- * block — the same "the shortcut you typed is also where you land" rule
- * `startChecklistFromShortcut`'s caller follows.
+ * ```` ``` ```` + space paragraph into a code block, and answer with it, so the
+ * caller can put the caret where the shortcut was typed: in the new block.
  */
-export function handleCodeShortcutInput(): void {
+export function handleCodeShortcutInput(): HTMLElement | null {
   const anchor = window.getSelection()?.anchorNode ?? null;
   const anchorEl = anchor instanceof Element ? anchor : anchor?.parentElement ?? null;
   const p = anchorEl?.closest("p");
-  if (!p?.parentElement?.hasAttribute("data-notes")) return;
-  const block = startCodeFromShortcut(p as HTMLElement);
-  const code = block?.querySelector(".code-ed code") as HTMLElement | null;
-  if (!code) return;
-  const range = document.createRange();
-  range.selectNodeContents(code);
-  range.collapse(true);
-  const sel = window.getSelection();
-  sel?.removeAllRanges();
-  sel?.addRange(range);
+  return p?.parentElement?.hasAttribute("data-notes") ? startCodeFromShortcut(p) : null;
 }
 
 /**
@@ -257,10 +246,6 @@ export const BLOCK_MENU: BlockMenuItem[] = [
   {
     label: "Table", desc: "Rows and columns you can extend",
     icon: "table", tone: "info", html: () => BLOCKS.table(),
-  },
-  {
-    label: "Toggle", desc: "Tuck text under a line you can open",
-    icon: "toggle", tone: "plum", html: () => BLOCKS.toggle(),
   },
   {
     label: "Practice Question", desc: "Question with a hidden answer",

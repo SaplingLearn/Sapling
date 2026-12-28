@@ -12,6 +12,7 @@ import React from "react";
 
 import { BLOCKS } from "./blocks";
 import { caretAtStart } from "./checklistKeys";
+import { CODE, codeBlockAt, focusCode } from "./codeEditors";
 import { useLatest } from "./useLatest";
 import { NO_FORMATS, readFormats, type Formats } from "@/components/notes/toolbarModel";
 
@@ -41,7 +42,6 @@ export interface NoteEditor {
   formatBlock: (block: string) => void;
   /** Insert markup at the caret, replacing an empty paragraph if that is where we are. */
   insertHTML: (html: string) => void;
-  insertCode: () => void;
   /** Put the caret back where it was before the toolbar took focus. */
   restore: () => void;
   /** The selected text, or "". */
@@ -79,6 +79,23 @@ function isEmptyBlock(block: HTMLElement | null): boolean {
   return !!block && !block.textContent?.trim();
 }
 
+/**
+ * A checklist, a question and a code block are what a student types into
+ * immediately, with no click of their own: every other insert (a table, a
+ * matrix) leaves the caret where it was because there's a specific spot to
+ * click first, but here typing can just continue (owner, 2026-12-22: "each time
+ * you press enter, it should make a new check mark").
+ */
+function caretInNew(ed: HTMLElement, block: HTMLElement): void {
+  if (block.matches(CODE)) { focusCode(block); return; }
+  const line = block.querySelector<HTMLElement>(
+    ":scope > .tg-head > .tg-title, :scope:is(ul.check) > li span:last-child",
+  );
+  if (!line) return;
+  ed.focus();
+  caretAtStart(line);
+}
+
 export function useNoteEditor(input: NoteEditorInput): NoteEditor {
   const { editorRef, onChange, afterInsert, readOnly } = input;
   const [formats, setFormats] = React.useState<Formats>(NO_FORMATS);
@@ -94,6 +111,17 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
     if (!ed.contains(sel.anchorNode)) return;
     const range = sel.getRangeAt(0).cloneRange();
     lastRange.current = range;
+    // In code there is nothing to format. The caret there is the code editor's,
+    // which redraws the nodes under it, so remember the block instead: an
+    // insert still lands after it.
+    const code = codeBlockAt(sel.anchorNode);
+    if (code) {
+      range.setStart(code, 0);
+      range.collapse(true);
+      setCanApplyStyle(false);
+      setFormats(NO_FORMATS);
+      return;
+    }
     const onEmptyBlock = range.collapsed && isEmptyBlock(blockFor(ed, range.startContainer));
     setCanApplyStyle(!range.collapsed || onEmptyBlock);
     const next = readFormats();
@@ -120,7 +148,7 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
   }, [editorRef]);
 
   const exec = React.useCallback((cmd: string, value?: string) => {
-    if (readOnly) return;
+    if (readOnly || codeBlockAt(lastRange.current?.startContainer ?? null)) return;
     restore();
     document.execCommand(cmd, false, value);
     changeRef.current();
@@ -180,32 +208,12 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
     afterRef.current();
     const first = nodes.find(n => n.nodeType === 1) as HTMLElement | undefined;
     if (first) first.scrollIntoView({ block: "center", behavior: "smooth" });
-    // A checklist and a toggle are what a student types into immediately, with
-    // no click of their own: every other insert (a table, a matrix) leaves the
-    // caret where it was because there's a specific spot to click first, but
-    // here typing can just continue (owner, 2026-12-22: "each time you press
-    // enter, it should make a new check mark").
-    if (first?.tagName === "UL" && first.classList.contains("check")) {
-      const span = first.querySelector("li span:last-child") as HTMLElement | null;
-      if (span) { ed.focus(); caretAtStart(span); }
-    }
-    const title = first?.querySelector<HTMLElement>(":scope > .tg-head > .tg-title");
-    if (title) { ed.focus(); caretAtStart(title); }
+    if (first) caretInNew(ed, first);
     changeRef.current();
   }, [readOnly, editorRef, changeRef, afterRef]);
 
-  const insertCode = React.useCallback(() => {
-    if (readOnly) return;
-    restore();
-    const text = selectedText().replace(/&/g, "&amp;").replace(/</g, "&lt;");
-    // The zero-width space gives the caret somewhere outside the <code> to
-    // land, so typing after it is not also code.
-    document.execCommand("insertHTML", false, `<code>${text || "code"}</code>&#8203;`);
-    changeRef.current();
-  }, [readOnly, restore, selectedText, changeRef]);
-
   return {
-    formats, canApplyStyle, exec, formatBlock, insertHTML, insertCode,
+    formats, canApplyStyle, exec, formatBlock, insertHTML,
     restore, selectedText, sync, lastRange,
   };
 }

@@ -392,13 +392,13 @@ describe("the copy is the design's, verbatim", () => {
     for (const label of [
       // Checklist is not here: it moved to the toolbar's own button, beside
       // bullets and numbers (owner, 2026-12-22).
-      // "Toggle Section" there is "Toggle" here: it is one line, not a section
-      // (owner, 2026-12-27).
       "Math Equation", "Matrix Calculator", "Table",
-      "Toggle", "Practice Question", "Flashcard", "Code Block", "Divider",
+      "Practice Question", "Flashcard", "Code Block", "Divider",
     ]) {
       expect(within(palette).getByRole("button", { name: new RegExp(label) })).toBeTruthy();
     }
+    // The design's "Toggle Section" is gone (owner, 2026-12-28).
+    expect(within(palette).queryByRole("button", { name: /Toggle/ })).toBeNull();
     // The five graph kinds sit above them, as the design draws it.
     for (const label of ["Function", "Bar", "Line", "Scatter", "Pie"]) {
       expect(within(palette).getByRole("button", { name: label })).toBeTruthy();

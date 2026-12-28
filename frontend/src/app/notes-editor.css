@@ -46,7 +46,7 @@
 [data-notes] li { margin: 0 0 var(--sp-1); padding-left: var(--sp-2); }
 [data-notes] li::marker { color: var(--brand-forest-bright); }
 [data-notes] strong, [data-notes] b { font-weight: 700; color: var(--ink-800); }
-[data-notes] pre { font-family: var(--font-mono); font-size: var(--fs-lg); margin: var(--sp-1) 0 var(--sp-7); padding: var(--sp-5) var(--sp-8); border-radius: var(--r-md); background: var(--bg-soft); color: var(--leaf-800); white-space: pre-wrap; }
+[data-notes] pre { font-family: var(--font-code); font-size: var(--fs-lg); margin: var(--sp-1) 0 var(--sp-7); padding: var(--sp-5) var(--sp-8); border-radius: var(--r-md); background: var(--bg-soft); color: var(--leaf-800); white-space: pre-wrap; }
 [data-notes] blockquote { margin: var(--sp-1) 0 var(--sp-7); padding: var(--sp-5) var(--sp-8); border-radius: var(--r-md); background: var(--leaf-50); font-family: var(--font-serif); font-size: var(--note-fs-body); line-height: 1.65; color: var(--leaf-800); white-space: pre-wrap; }
 [data-notes] mark { background: var(--highlight); color: inherit; border-radius: var(--r-xs); }
 [data-title]:empty::before { content: attr(data-placeholder); color: var(--ink-300); }
@@ -97,7 +97,6 @@ textarea::placeholder { color: var(--ink-400); }
 .blk-err { background: var(--err-soft); color: var(--err); }
 .blk-accent { background: var(--sap-100); color: var(--brand-forest); }
 .blk-amber { background: var(--warn-soft); color: var(--warn); }
-.blk-plum { background: color-mix(in srgb, var(--c-plum) 14%, var(--bg-panel)); color: var(--c-plum); }
 .blk-neutral { background: var(--bg-soft); color: var(--text-dim); }
 /* The remove handle: ONE per block, hover-revealed, living in the left
    margin outside the text column rather than in a card's corner — there is
@@ -190,7 +189,7 @@ textarea::placeholder { color: var(--ink-400); }
 .mq-foot { display: flex; gap: var(--sp-4); align-items: center; justify-content: space-between; }
 .mq-foot .mq-hint { flex: 1; min-width: 0; }
 .mq-done { height: 32px; padding: 0 var(--sp-6); border: 0; border-radius: var(--r-sm); background: var(--brand-forest); color: var(--text-on-fill); font-family: var(--font-sans); font-size: var(--fs-md); font-weight: 700; cursor: pointer; } .mq-done:hover { background: var(--brand-forest-hover); }
-[data-notes] code { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-xs); background: var(--bg-soft); font-family: var(--font-mono); font-size: 0.9em; }
+[data-notes] code { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-xs); background: var(--bg-soft); font-family: var(--font-code); font-size: 0.9em; }
 [data-notes] .mx { display: flex; align-items: center; gap: var(--sp-11); flex-wrap: wrap; }
 [data-notes] .mx-grid { display: grid; gap: var(--sp-3); padding: var(--sp-4) var(--sp-6); border-left: 2px solid var(--ink-600); border-right: 2px solid var(--ink-600); border-radius: var(--r-sm); }
 [data-notes] .mx-grid input { width: 54px; height: 38px; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--bg-panel); text-align: center; font-family: var(--font-mono); font-size: var(--fs-base); color: var(--ink-800); outline-color: var(--brand-forest-bright); }
@@ -263,7 +262,12 @@ textarea::placeholder { color: var(--ink-400); }
    surface — same background, flush against its top edge — rather than a
    separate light strip, so a code block reads as one dark thing, not a pale
    control row stacked on a dark box. */
-[data-notes] .code-ed { margin: 0; padding: var(--sp-7) var(--sp-8); min-height: 64px; border-radius: 0 0 var(--r-sm) var(--r-sm); background: var(--code-bg); color: var(--code-fg); font-family: var(--font-mono); font-size: var(--fs-base); line-height: 1.6; white-space: pre-wrap; tab-size: 2; outline: none; caret-color: var(--sap-200); }
+[data-notes] .code-ed { margin: 0; padding: var(--sp-7) var(--sp-8); min-height: 64px; border-radius: 0 0 var(--r-sm) var(--r-sm); background: var(--code-bg); color: var(--code-fg); font-family: var(--font-code); font-size: var(--fs-base); line-height: 1.6; white-space: pre; overflow-x: auto; tab-size: 4; outline: none; }
+/* The editor that opens beside it (lib/notes/codeEditors.ts) takes its place,
+   except while the note is being read as text. */
+[data-notes] .code-cm { border-radius: 0 0 var(--r-sm) var(--r-sm); overflow: hidden; background: var(--code-bg); min-height: 64px; }
+[data-notes] .code-cm ~ .code-ed { display: none; } [data-notes][data-reading] .code-ed { display: block; }
+[data-notes][data-reading] :is(.code-cm, .code-bar) { display: none; }
 [data-notes] .code-ed code { font: inherit; color: inherit; background: none; padding: 0; }
 [data-notes] .gx { padding: var(--sp-6); }
 /* The graph used to pin its remove button inside its own card corner,
@@ -359,8 +363,8 @@ textarea::placeholder { color: var(--ink-400); }
    the same library the learn artifacts use. Those render on light paper and
    so can use the GitHub theme nearly as-is; a note's code block is dark by
    the handoff's design, so the same hljs token classes are mapped here onto
-   the palette's light greens instead. Every colour below clears 4.5:1 on
-   --code-bg, so a comment is still readable.                              */
+   the --code-* colours, which its editor uses too (lib/notes/codeMirror.ts):
+   the code does not change colour when the editor opens.                  */
 /* The bar sits ON the dark field now, not above it in its own light strip:
    same `--code-bg` as `.code-ed`, flush against its top edge (the two share
    one rounded rectangle — `.code-bar` rounds the top corners, `.code-ed`
@@ -379,6 +383,7 @@ textarea::placeholder { color: var(--ink-400); }
    is without having to hover first. */
 [data-notes] .code-lang { height: 26px; padding: 0 var(--sp-12) 0 var(--sp-4); border: 1px solid color-mix(in srgb, var(--code-fg) 28%, transparent); border-radius: var(--r-sm); background-color: transparent; color: var(--code-fg); font-family: var(--font-sans); font-size: var(--fs-md); font-weight: 600; cursor: pointer; appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--code-fg) 50%), linear-gradient(135deg, var(--code-fg) 50%, transparent 50%); background-position: right 11px center, right 6.5px center; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
 [data-notes] .code-lang:hover { border-color: color-mix(in srgb, var(--code-fg) 50%, transparent); background-color: color-mix(in srgb, var(--code-fg) 10%, transparent); }
+[data-notes] .code-found { font-family: var(--font-sans); font-size: var(--fs-md); color: var(--code-gutter); }
 [data-notes] .code-lang:focus-visible { outline: 2px solid var(--sap-200); outline-offset: 1px; }
 /* Copy is hover-revealed, not a permanent fixture: Notion's own copy/wrap/
    caption buttons only appear "Hover over your code block to reveal [them]
@@ -403,33 +408,13 @@ textarea::placeholder { color: var(--ink-400); }
 /* highlight.js tokens on the dark block. Grouped exactly as highlight.js's
    own themes group them, so a grammar we have not thought about still lands
    on a sensible colour rather than inheriting plain white. */
-[data-notes] .code-ed .hljs-comment,
-[data-notes] .code-ed .hljs-quote { color: var(--ink-300); font-style: italic; }
-[data-notes] .code-ed .hljs-keyword,
-[data-notes] .code-ed .hljs-selector-tag,
-[data-notes] .code-ed .hljs-literal,
-[data-notes] .code-ed .hljs-doctag,
-[data-notes] .code-ed .hljs-type,
-[data-notes] .code-ed .hljs-variable.language_ { color: var(--sap-300); font-weight: 600; }
-[data-notes] .code-ed .hljs-string,
-[data-notes] .code-ed .hljs-regexp,
-[data-notes] .code-ed .hljs-addition,
-[data-notes] .code-ed .hljs-meta .hljs-string { color: var(--highlight); }
-[data-notes] .code-ed .hljs-number,
-[data-notes] .code-ed .hljs-symbol,
-[data-notes] .code-ed .hljs-bullet,
-[data-notes] .code-ed .hljs-link { color: var(--leaf-100); }
-[data-notes] .code-ed .hljs-title,
-[data-notes] .code-ed .hljs-title.class_,
-[data-notes] .code-ed .hljs-title.function_,
-[data-notes] .code-ed .hljs-section,
-[data-notes] .code-ed .hljs-name,
-[data-notes] .code-ed .hljs-attr,
-[data-notes] .code-ed .hljs-attribute,
-[data-notes] .code-ed .hljs-built_in { color: var(--sap-200); }
-[data-notes] .code-ed .hljs-meta,
-[data-notes] .code-ed .hljs-params,
-[data-notes] .code-ed .hljs-template-variable { color: var(--ink-200); }
-[data-notes] .code-ed .hljs-deletion { color: var(--err); }
+[data-notes] .code-ed :is(.hljs-comment, .hljs-quote, .hljs-meta) { color: var(--code-comment); font-style: italic; }
+[data-notes] .code-ed :is(.hljs-keyword, .hljs-doctag, .hljs-variable.language_) { color: var(--code-keyword); }
+[data-notes] .code-ed :is(.hljs-string, .hljs-addition) { color: var(--code-string); }
+[data-notes] .code-ed :is(.hljs-number, .hljs-literal, .hljs-regexp, .hljs-symbol, .hljs-bullet, .hljs-link) { color: var(--code-number); }
+[data-notes] .code-ed :is(.hljs-title, .hljs-section, .hljs-built_in) { color: var(--code-function); }
+[data-notes] .code-ed :is(.hljs-type, .hljs-title.class_) { color: var(--code-type); }
+[data-notes] .code-ed :is(.hljs-attr, .hljs-attribute, .hljs-property, .hljs-template-variable) { color: var(--code-property); }
+[data-notes] .code-ed :is(.hljs-name, .hljs-selector-tag, .hljs-deletion) { color: var(--code-tag); }
 [data-notes] .code-ed .hljs-emphasis { font-style: italic; }
 [data-notes] .code-ed .hljs-strong { font-weight: 700; }

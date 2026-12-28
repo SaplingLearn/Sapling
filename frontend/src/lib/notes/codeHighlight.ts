@@ -9,10 +9,8 @@
  * and the same language list rather than inventing a second one, so a Python
  * snippet is coloured the same way wherever a student meets it.
  *
- * The one difference is that a note's code is EDITABLE. The artifacts render
- * code they own, so they can re-render freely; here the user is typing inside
- * the element being rewritten, which is why `highlightCode` saves the caret
- * as a character offset, replaces the markup, and puts the caret back.
+ * This colours code that is only being shown, and works out what language it
+ * is. Typing in it is CodeMirror's (`codeMirror.ts`), in the same colours.
  */
 import hljs from "highlight.js/lib/common";
 
@@ -49,7 +47,7 @@ export const CODE_LANGS: CodeLang[] = [
   { id: "plaintext", label: "Plain text" },
 ];
 
-/** The ids `auto` guesses among — the course languages, as the artifacts do. */
+/** The ids `auto` guesses among when nothing gives it away. */
 const AUTO_LANGS = ["python", "javascript", "typescript", "java", "cpp", "c", "go", "rust", "sql"];
 
 const KNOWN = new Set(CODE_LANGS.map(l => l.id));
@@ -62,10 +60,10 @@ export function normaliseLang(lang: string | null | undefined): string {
 
 /** The coloured markup for `code`, escaped by highlight.js itself. */
 export function codeHtml(code: string, lang: string): string {
-  const id = normaliseLang(lang);
+  const chosen = normaliseLang(lang);
+  const id = chosen === "auto" ? detectLang(code) || "plaintext" : chosen;
   if (id === "plaintext") return escapeHtml(code);
   try {
-    if (id === "auto") return hljs.highlightAuto(code, AUTO_LANGS).value;
     return hljs.highlight(code, { language: id, ignoreIllegals: true }).value;
   } catch {
     // An unknown grammar must never cost the user their code.
@@ -77,66 +75,68 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c] as string));
 }
 
-/** How many characters precede the caret inside `root`, or null if it is elsewhere. */
-function caretOffset(root: HTMLElement): number | null {
-  const sel = window.getSelection();
-  if (!sel || sel.rangeCount === 0) return null;
-  const range = sel.getRangeAt(0);
-  if (!root.contains(range.endContainer)) return null;
-  const probe = range.cloneRange();
-  probe.selectNodeContents(root);
-  probe.setEnd(range.endContainer, range.endOffset);
-  return probe.toString().length;
-}
+/** The label the picker shows for a language. */
+export const langLabel = (lang: string): string =>
+  CODE_LANGS.find(l => l.id === lang)?.label ?? "Plain text";
 
-/** Put the caret `offset` characters into `root`'s text. */
-function setCaret(root: HTMLElement, offset: number): void {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  let seen = 0;
-  let node = walker.nextNode() as Text | null;
-  while (node) {
-    const len = node.data.length;
-    if (seen + len >= offset) {
-      const range = document.createRange();
-      range.setStart(node, Math.max(0, offset - seen));
-      range.collapse(true);
-      const sel = window.getSelection();
-      sel?.removeAllRanges();
-      sel?.addRange(range);
-      return;
-    }
-    seen += len;
-    node = walker.nextNode() as Text | null;
-  }
-  // Past the end (an empty block, or a trailing newline): sit at the end.
-  const range = document.createRange();
-  range.selectNodeContents(root);
-  range.collapse(false);
-  const sel = window.getSelection();
-  sel?.removeAllRanges();
-  sel?.addRange(range);
+/** The code in a block. Older browsers' Enter left `<br>`s in some notes. */
+export function codeText(codeEl: Element): string {
+  if (!codeEl.querySelector("br")) return codeEl.textContent ?? "";
+  const copy = codeEl.cloneNode(true) as Element;
+  copy.querySelectorAll("br").forEach(br => br.replaceWith("\n"));
+  return copy.textContent ?? "";
 }
 
 /**
- * Colour one `.code-ed` in place.
- *
- * `textContent` is the source of truth — re-reading it each time means the
- * previous pass's `<span>`s are thrown away rather than nested, so repeated
- * highlighting cannot drift.
+ * What gives each language away, tried in order. highlight.js scores a snippet
+ * by how many words it knows, which on a few lines goes wrong: a first Java
+ * program comes out as TypeScript.
+ */
+const TELLS: [lang: string, tell: RegExp][] = [
+  ["bash", /^#!.*\b(ba|z)?sh\b/],
+  ["html", /^\s*<(!doctype|html|head|body|div|p|h[1-6]|ul|ol|table|form|span|a)\b/i],
+  ["cpp", /\bstd::|\bcout\s*<<|\bcin\s*>>|#include\s*<(iostream|vector|string|map|algorithm)>/],
+  ["c", /#include\s*[<"][\w/]+\.h[>"]/],
+  ["csharp", /^\s*using System\b|\bConsole\.(Write|Read)/m],
+  ["java", /\bSystem\.(out|in|err)\b|^\s*import java|\b(public|private|protected)\s+(static|final|abstract|class|interface|void|int|double|boolean|String)\b/m],
+  ["go", /^package \w+\s*$|\bfunc (\(\w+ \*?\w+\) )?\w+\(|\bfmt\.\w/m],
+  ["rust", /\bfn \w+\s*[(<]|\blet mut\b|\bprintln!/],
+  ["sql", /^\s*(select\b[\s\S]+\bfrom|insert into|create table|update \w+ set|delete from)\b/i],
+  ["python", /^\s*(async )?def \w+\(.*\)[^{]*:|^\s*(class \w+.*|elif .+|for \w+ in .+|if .+|while .+|with .+):\s*(#.*)?$|^\s*(from [\w.]+ )?import [\w., ]+( as \w+)?\s*$/m],
+  ["typescript", /^\s*(export )?(interface|type|enum) \w+|[\w)]\??:\s*(string|number|boolean|void|any)\b/m],
+  ["javascript", /\b(const|let|var) [\w{[][^=\n]*=|=>|\bconsole\.\w|\bfunction\b.*\(/],
+];
+
+/** Below this highlight.js is guessing from a word or two. */
+const SURE = 3;
+
+/**
+ * What `auto` takes the code for, or "" while there is too little to tell.
+ * `current` is kept until something else fits clearly better, so the colours
+ * do not flicker between two languages as each letter is typed.
+ */
+export function detectLang(code: string, current = ""): string {
+  const told = TELLS.find(([, tell]) => tell.test(code));
+  if (told) return told[0];
+  const best = hljs.highlightAuto(code, AUTO_LANGS);
+  if (!best.language || best.relevance < SURE) return code.trim() ? current : "";
+  if (!current || best.language === current) return best.language;
+  const now = hljs.highlight(code, { language: current, ignoreIllegals: true }).relevance;
+  return best.relevance > now * 1.3 + 1 ? best.language : current;
+}
+
+/**
+ * Colour one `.code-ed` in place, for the beat before its editor opens
+ * (`codeEditors.ts`) and wherever one never does.
  */
 export function highlightCode(pre: HTMLElement): void {
   const codeEl = pre.querySelector("code");
   if (!codeEl) return;
   const blk = pre.closest(".blk") as HTMLElement | null;
-  const lang = normaliseLang(blk?.dataset.lang);
-  const code = codeEl.textContent ?? "";
-  const next = codeHtml(code, lang);
+  const next = codeHtml(codeText(codeEl), normaliseLang(blk?.dataset.lang));
   if (codeEl.innerHTML === next) return;
-
-  const offset = caretOffset(codeEl);
   codeEl.innerHTML = next;
   codeEl.className = "hljs";
-  if (offset !== null) setCaret(codeEl, offset);
 }
 
 /** The language dropdown and Copy button that sit above a code block. */
@@ -172,6 +172,6 @@ export function highlightAllCode(root: HTMLElement | null): void {
   if (!root) return;
   root.querySelectorAll<HTMLElement>(".code-ed").forEach(pre => {
     ensureCodeBar(pre);
-    highlightCode(pre);
+    if (!pre.parentElement?.querySelector(".code-cm")) highlightCode(pre);
   });
 }

@@ -15,7 +15,8 @@ import React from "react";
 
 import { BLOCKS, handleCodeShortcutInput, matrixOutput } from "./blocks";
 import { handleChecklistInput, handleChecklistKeyDown } from "./checklistKeys";
-import { highlightCode, normaliseLang } from "./codeHighlight";
+import { focusCode, handleCodeKeyDown, relabelCode } from "./codeEditors";
+import { normaliseLang } from "./codeHighlight";
 import { TOGGLE, handleToggleInput, handleToggleKeyDown, setToggleOpen } from "./toggles";
 import { useLatest } from "./useLatest";
 
@@ -123,6 +124,12 @@ export function useNoteBlocks({ onChange, refresh }: NoteBlocksInput): NoteBlock
   const onKeyDown = React.useCallback((e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
     const mod = e.ctrlKey || e.metaKey;
+    if (!mod && !e.shiftKey && !e.altKey && handleCodeKeyDown(e.key)) {
+      e.preventDefault();
+      // An arrow only moves the caret; the others may have taken an empty line.
+      if (!e.key.startsWith("Arrow")) changeRef.current();
+      return;
+    }
     if (!(!mod && handleChecklistKeyDown(e.key, e.shiftKey))
       && !handleToggleKeyDown({ key: e.key, shiftKey: e.shiftKey, mod })) return;
     e.preventDefault();
@@ -142,7 +149,11 @@ export function useNoteBlocks({ onChange, refresh }: NoteBlocksInput): NoteBlock
     // Same story for ```` ``` ````+space: turn it into a code block the way
     // `handleChecklistInput` turns `[]`+space into a checklist. Runs after,
     // not instead, for the same reason (nothing here fights the browser).
-    handleCodeShortcutInput();
+    const code = handleCodeShortcutInput();
+    if (code) {
+      focusCode(code);
+      refreshRef.current();
+    }
     handleToggleInput();
 
     // The code block's language dropdown. A `<select>` fires `input` as well
@@ -159,18 +170,8 @@ export function useNoteBlocks({ onChange, refresh }: NoteBlocksInput): NoteBlock
           if (opt.value === lang) opt.setAttribute("selected", "");
           else opt.removeAttribute("selected");
         }
-        const pre = blk.querySelector(".code-ed") as HTMLElement | null;
-        if (pre) highlightCode(pre);
+        relabelCode(blk);
       }
-      changeRef.current();
-      return;
-    }
-
-    // Typing in a code block recolours it. `highlightCode` restores the
-    // caret, so this can run on every keystroke.
-    const pre = el?.closest?.(".code-ed") as HTMLElement | null;
-    if (pre) {
-      highlightCode(pre);
       changeRef.current();
       return;
     }
@@ -193,7 +194,7 @@ export function useNoteBlocks({ onChange, refresh }: NoteBlocksInput): NoteBlock
       }
     }
     changeRef.current();
-  }, [changeRef]);
+  }, [changeRef, refreshRef]);
 
   return { onClick, onInput, onKeyDown };
 }

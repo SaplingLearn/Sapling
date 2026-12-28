@@ -243,11 +243,11 @@ describe("the graph block", () => {
 
 describe("the Insert menu", () => {
   it("lists the design's blocks, each with an icon and a description", () => {
-    // Nine, not ten: the checklist left this menu (owner, 2026-12-22,
-    // "remove checklist as a thing from inserting") for the toolbar's own
+    // The toggle left this menu (owner, 2026-12-28), and before it the checklist (owner,
+    // 2026-12-22, "remove checklist as a thing from inserting") for the toolbar's own
     // checklist button, alongside bullets and numbers.
-    expect(BLOCK_MENU).toHaveLength(9);
-    expect(BLOCK_MENU.some(i => i.label === "Checklist")).toBe(false);
+    expect(BLOCK_MENU).toHaveLength(8);
+    expect(BLOCK_MENU.some(i => i.label === "Checklist" || i.label === "Toggle")).toBe(false);
     for (const item of BLOCK_MENU) {
       expect(item.label).toBeTruthy();
       expect(item.desc).toBeTruthy();

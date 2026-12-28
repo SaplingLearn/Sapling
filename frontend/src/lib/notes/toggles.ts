@@ -5,10 +5,13 @@
  * the way a toggle does in every common notebook app. The whole key table is in
  * docs/superpowers/specs/2026-12-27-notes-toggles-design.md.
  *
+ * Only the question can be inserted now (owner, 2026-12-28). The plain toggles
+ * already in notes keep working, so nothing a student wrote is lost.
+ *
  * Plain DOM functions, like `checklistKeys.ts`: a key handler answers whether
  * it took the key, and whatever it does not take is the browser's own.
  */
-import { BLOCKS, toggleParts } from "./blocks";
+import { toggleParts } from "./blocks";
 import { caretAtEnd, caretAtStart } from "./checklistKeys";
 
 export const TOGGLE = '.blk[data-blk="toggle"], .blk[data-blk="qa"]';
@@ -288,18 +291,6 @@ export function handleToggleKeyDown({ key, shiftKey, mod }: ToggleKey): boolean 
 
 // ── typing ─────────────────────────────────────────────────────────────────
 
-const SHORTCUT = /^>[ \u00a0]$/;
-
-/** `>` and a space on an empty line, Notion's shortcut for one. */
-function startFromShortcut(line: HTMLElement): void {
-  const tmp = document.createElement("div");
-  tmp.innerHTML = BLOCKS.toggle();
-  const blk = tmp.firstElementChild as HTMLElement;
-  // The block brings an empty line to follow it, needed only at the very end.
-  line.replaceWith(...(line.nextElementSibling ? [blk] : tmp.childNodes));
-  caretAtStart(titleOf(blk));
-}
-
 /** A selection deleted across a toggle's parts can take one of them with it. */
 function repair(blk: HTMLElement): void {
   const at = window.getSelection()?.anchorNode ?? null;
@@ -309,14 +300,12 @@ function repair(blk: HTMLElement): void {
   if (inBlock) caretAtEnd(inBody ? bodyOf(blk).lastElementChild as HTMLElement : titleOf(blk));
 }
 
-/** Run after every editor `input`: the shortcut, and which prompts show. */
+/** Run after every editor `input`: which prompts show. */
 export function handleToggleInput(): void {
   const at = window.getSelection()?.anchorNode ?? null;
   const el = at instanceof Element ? at : at?.parentElement ?? null;
   const ed = el?.closest<HTMLElement>("[data-notes]");
   if (!el || !ed) return;
-  const line = spot()?.line;
-  if (line?.tagName === "P" && SHORTCUT.test(line.textContent ?? "")) startFromShortcut(line);
   ed.querySelectorAll<HTMLElement>(TOGGLE).forEach(blk => {
     if (!isCurrent(blk)) repair(blk);
     markPrompts(blk);

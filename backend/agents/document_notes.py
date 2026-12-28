@@ -42,10 +42,6 @@ _BLOCK_GUIDE = (
     '  <div class="blk" data-blk="table">'
     '<table><thead><tr><th>…</th></tr></thead>'
     "<tbody><tr><td>…</td></tr></tbody></table></div>\n"
-    "For a collapsible worked example use:\n"
-    '  <div class="blk" data-blk="toggle" data-open="1">'
-    '<div class="tg-head"><div class="tg-title">TITLE</div></div>'
-    '<div class="tg-body"><p>BODY</p></div></div>\n'
     "For a practice question with a hidden answer use:\n"
     '  <div class="blk" data-blk="qa" data-open="0">'
     '<div class="tg-head"><div class="tg-title">QUESTION</div></div>'
@@ -70,8 +66,9 @@ _NOTES_PROMPT = (
     "sections that follow the document's own order, each with short "
     "paragraphs or lists. Include at least one practice question block and "
     "end with a <h2>Questions to Review</h2> checklist. Add a table when the "
-    "document compares things, an equation block when it states a formula, "
-    "and a toggle when it works an example through.\n\n"
+    "document compares things and an equation block when it states a formula. "
+    "When it works an example through, write that under its own <h3>, one "
+    "step to a line of an <ol>.\n\n"
     "Headings are Title Case. Be faithful: every claim must come from the "
     "document. Never invent a fact, a number or a citation. If the document "
     "is too short or unreadable to summarize, say so in one paragraph "

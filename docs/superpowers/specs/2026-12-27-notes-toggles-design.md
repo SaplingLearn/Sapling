@@ -1,5 +1,10 @@
 # Notes: practice questions and worked examples as toggles
 
+**Changed 2026-12-28 (owner: "remove the toggle thing, we dont need that as a
+widget anymore"):** only the practice question can be inserted. The Toggle menu
+item, its `> ` shortcut and the AI draft's toggles are gone. Toggles already in
+notes still open, close and edit as described here.
+
 Owner decision, 2026-12-27: both blocks become the plain toggle every common
 notebook app has (Notion, Craft, Coda, Whimsical). A practice question has no
 box for writing an attempt; flashcards and quizzes already cover self-testing.

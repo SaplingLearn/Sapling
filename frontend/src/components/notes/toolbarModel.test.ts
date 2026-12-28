@@ -22,7 +22,6 @@ function tools(): ToolOrSeparator[] {
     formats: FORMATS,
     exec: vi.fn(),
     insertHTML: vi.fn(),
-    insertCode: vi.fn(),
     insertLink: vi.fn(),
   });
 }
@@ -34,7 +33,7 @@ describe("the toolbar's tools", () => {
   it("carries the marks, the lists and the alignments together", () => {
     const keys = keysOf(tools());
     for (const key of [
-      "bold", "italic", "underline", "strike", "highlight", "code", "link",
+      "bold", "italic", "underline", "strike", "highlight", "link",
       "ul", "ol", "checklist",
     ]) {
       expect(keys, `${key} is on the bar`).toContain(key);
@@ -42,6 +41,8 @@ describe("the toolbar's tools", () => {
     for (const a of ALIGNMENTS) {
       expect(keys, `${a.cmd} is on the bar`).toContain(a.cmd);
     }
+    // Code has a block of its own, in the Insert menu (owner, 2026-12-28).
+    expect(keys).not.toContain("code");
   });
 
   it("puts undo and redo ahead of the style dropdown", () => {

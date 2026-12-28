@@ -124,6 +124,15 @@
   --paper-300: #e3e0d5;
   --code-bg: #1f2419;
   --code-fg: #e8ede0;
+  --code-gutter: #929a85;
+  --code-comment: #9ba38d;
+  --code-keyword: #d9a6f2;
+  --code-string: #b5da84;
+  --code-number: #f5b57f;
+  --code-function: #86c6ff;
+  --code-type: #efd27b;
+  --code-property: #8ad8ce;
+  --code-tag: #ff9d95;
   --shadow-sm: 0 1px 2px rgba(25, 37, 11, 0.04), 0 1px 1px rgba(25, 37, 11, 0.03);
   --shadow-md: 0 4px 12px rgba(25, 37, 11, 0.06), 0 1px 2px rgba(25, 37, 11, 0.04);
   --shadow-lg: 0 20px 48px rgba(25, 37, 11, 0.10), 0 4px 8px rgba(25, 37, 11, 0.04);

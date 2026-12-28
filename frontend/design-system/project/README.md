@@ -104,4 +104,6 @@ Do not use: gradient text, purple-to-blue gradients, neon or cyan accents, "AI-p
 - `--ease-emphasized`: motion
 - `--dur-instant`: motion
 - `--dur-slower`: motion
+- `--code-line`: not a token this format holds
+- `--code-selection`: not a token this format holds
 - Components are static renders of their stories, not a live bundle.

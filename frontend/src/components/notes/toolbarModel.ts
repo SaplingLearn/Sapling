@@ -18,7 +18,6 @@ export const PATHS = {
   ol: "M8 5h7M8 9h7M8 13h7M3 4l1-.5V7M3 10.5c.3-.6 1.7-.6 1.8.2.1.6-1.8 1.5-1.8 2.3h2",
   quote: "M4 6h3v3H5.5c0 1.5.5 2.5 1.5 3M11 6h3v3h-1.5c0 1.5.5 2.5 1.5 3",
   mark: "M10.5 3.5l4 4-6.5 6.5H4v-4zM3 16h12",
-  code: "M6.5 5L2.5 9l4 4M11.5 5l4 4-4 4",
   link: "M7.5 10.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-1 1"
     + "M10.5 7.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l1-1",
   checklist: "M2.5 5l1.5 1.5L6.5 4M2.5 12l1.5 1.5L6.5 11M9 5.5h6.5M9 12.5h6.5",
@@ -123,14 +122,15 @@ export interface ToolbarMetrics {
  */
 /**
  * Below this window width the bar wears its narrow metrics even with Clov
- * closed: at 1024 the column is ~855px and the wide bar measures ~1040.
+ * closed. The wide bar measures ~890px and needs a window of ~1060 to fit its
+ * column (855px at 1024), so 1200 leaves it room to spare.
  *
  * A window width, read through `matchMedia` — not a measurement of the row.
  * The window cannot be changed by what the toolbar decides, so there is no
  * feedback loop, and unlike the tiers this replaced it only ever changes how
- * big the controls are. The bar carries all eighteen either way.
+ * big the controls are. The bar carries all seventeen either way.
  */
-export const NARROW_W = 1500;
+export const NARROW_W = 1200;
 
 export const METRICS: Record<"wide" | "narrow", ToolbarMetrics> = {
   wide: {
@@ -140,27 +140,18 @@ export const METRICS: Record<"wide" | "narrow", ToolbarMetrics> = {
   },
   /**
    * Clov open. Every number here is the wide one taken in far enough that
-   * the whole bar — all eighteen controls, nothing hidden — still fits the
-   * column beside the panel at 1280, the narrowest common laptop: ~680px of
-   * column against a bar that measures ~676. The style control keeps its
+   * the whole bar — all seventeen controls, nothing hidden — still fits the
+   * column beside the panel at 1280, the narrowest common laptop: 672px of
+   * column against a bar that measures 659. The style control keeps its
    * (shortened) name, which is the one value you cannot read off the bar.
    */
   narrow: {
-    button: "30px", padX: "5px", separator: "3px", outerPad: "4px 5px",
-    styleMinWidth: "100px", insertPadLeft: "7px", insertPadRight: "7px",
+    button: "30px", padX: "5px", separator: "2px", outerPad: "4px 5px",
+    styleMinWidth: "92px", insertPadLeft: "7px", insertPadRight: "7px",
     top: "12px", navMax: "260px", headerRight: "440px", headerButtonPad: "0px",
   },
 };
 
-/**
- * The tools that step aside into the overflow menu when Clov's panel is open.
- *
- * Priority order, not a size calculation: what stays is what a person reaches
- * for without thinking — undo/redo, the style dropdown, the four inline
- * marks, the equation button and Insert. Highlight, code, link, the three
- * list kinds and alignment are all one click further away, and every one of
- * them keeps its tooltip and its keyboard shortcut.
- */
 /**
  * The bar carries every tool, at every width, whether Clov's panel is open
  * or not (owner, 2026-12-20).
@@ -249,7 +240,6 @@ export interface ToolsInput {
   /** Runs a `document.execCommand`, restoring the selection first. */
   exec: (cmd: string, value?: string) => void;
   insertHTML: (html: string) => void;
-  insertCode: () => void;
   insertLink: () => void;
 }
 
@@ -263,7 +253,7 @@ export function leadingTools({ exec }: Pick<ToolsInput, "exec">): Tool[] {
 
 /** Everything after the style dropdown, up to the equation button. */
 export function mainTools(input: ToolsInput): ToolOrSeparator[] {
-  const { formats: f, exec, insertHTML, insertCode, insertLink } = input;
+  const { formats: f, exec, insertHTML, insertLink } = input;
   const tools: ToolOrSeparator[] = [
     {
       key: "bold", tip: "Bold (Ctrl+B)", label: "B", on: f.bold, weight: 700,
@@ -286,7 +276,6 @@ export function mainTools(input: ToolsInput): ToolOrSeparator[] {
       key: "highlight", tip: "Highlight", path: PATHS.mark,
       run: () => exec("hiliteColor", highlightColor()),
     },
-    { key: "code", tip: "Inline code", path: PATHS.code, run: insertCode },
     { key: "link", tip: "Link (Ctrl+K)", path: PATHS.link, run: insertLink },
     { separator: true },
     {

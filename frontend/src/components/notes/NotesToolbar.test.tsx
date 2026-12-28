@@ -41,7 +41,6 @@ function renderToolbar(overrides: {
       menuClosing={false}
       exec={vi.fn()}
       insertHTML={vi.fn()}
-      insertCode={vi.fn()}
       insertLink={vi.fn()}
       insertEquation={vi.fn()}
       insertBlock={vi.fn()}
