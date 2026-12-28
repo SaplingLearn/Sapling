@@ -14,11 +14,14 @@
  *  - An editor that is empty because nothing was loaded into it, or gone
  *    because the page is closing, is not an empty document. Only a body the
  *    notes were loaded into is ever sent.
+ *  - Regenerate replaces the student's writing. The server keeps what it
+ *    replaces, but only what it has been sent: so an unsaved edit is saved
+ *    first, and if it cannot be, nothing is replaced.
  */
 import React from "react";
 
 import {
-  getDocumentNotes, regenerateDocumentNotes, saveDocumentNotes,
+  getDocumentNotes, regenerateDocumentNotes, restoreDocumentNotes, saveDocumentNotes,
 } from "@/lib/notesApi";
 import type { DocumentNotes } from "@/lib/types";
 import { humanizeError } from "@/lib/errorMessage";
@@ -55,8 +58,15 @@ export interface DocumentNotesState {
   touch: () => void;
   /** Save any unsaved edit now, without waiting for the debounce. */
   flush: () => Promise<void>;
-  regenerate: () => Promise<boolean>;
+  /** Draft the notes again. Null when done, or why the notes are unchanged. */
+  regenerate: () => Promise<string | null>;
+  /** Go back to the notes the last Regenerate replaced. Answers the same way. */
+  restore: () => Promise<string | null>;
+  /** New notes are on their way, so the page takes no edits until they land. */
+  replacing: boolean;
   regenerating: boolean;
+  hasEarlier: boolean;
+  canRegenerate: boolean;
 }
 
 export interface DocumentNotesInput {
@@ -81,7 +91,7 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
   const [final, setFinalState] = React.useState(false);
   const [saveState, setSaveState] = React.useState<SaveState>("Saved");
   const [editedAt, setEditedAt] = React.useState<number | null>(null);
-  const [regenerating, setRegenerating] = React.useState(false);
+  const [replacing, setReplacing] = React.useState<"draft" | "earlier" | null>(null);
 
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const readRef = React.useRef(read);
@@ -92,6 +102,8 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
   const pending = React.useRef<{ title?: string; final?: boolean }>({});
   /** An edit the server does not have yet: not sent, or sent and refused. */
   const dirty = React.useRef(false);
+  /** The save on its way, if there is one. */
+  const sending = React.useRef<Promise<void> | null>(null);
   /** The editor holds this document's notes, so what it reads is theirs. */
   const loaded = React.useRef(false);
 
@@ -104,11 +116,13 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
     if (content === null && !Object.keys(extra).length) return;
     pending.current = {};
     dirty.current = false;
+    const sent = saveDocumentNotes(documentId, userId, {
+      ...(content === null ? {} : { content }),
+      ...extra,
+    });
+    sending.current = sent.then(() => undefined, () => undefined);
     try {
-      await saveDocumentNotes(documentId, userId, {
-        ...(content === null ? {} : { content }),
-        ...extra,
-      });
+      await sent;
       // Not if another edit came in meanwhile: that one is still to be saved.
       if (!dirty.current) setSaveState("Saved");
     } catch (err) {
@@ -184,12 +198,21 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
     touch();
   }, [touch]);
 
-  const regenerate = React.useCallback(async () => {
-    if (!userId || !documentId) return false;
-    setRegenerating(true);
+  const replace = React.useCallback(async (kind: "draft" | "earlier") => {
+    const failed = kind === "draft"
+      ? "Couldn't regenerate these notes. They have not changed."
+      : "Couldn't go back to your earlier notes.";
+    if (!userId || !documentId) return failed;
+    setReplacing(kind);
     try {
-      const n = await regenerateDocumentNotes(documentId, userId);
-      // The new draft replaces everything, edits still waiting included.
+      // The server can only keep what it has, so the last edit goes first.
+      await sending.current;
+      await save();
+      if (dirty.current) {
+        return "Your latest changes couldn't be saved, so nothing was replaced.";
+      }
+      const call = kind === "draft" ? regenerateDocumentNotes : restoreDocumentNotes;
+      const n = await call(documentId, userId);
       if (timer.current) { clearTimeout(timer.current); timer.current = null; }
       pending.current = {};
       dirty.current = false;
@@ -200,21 +223,25 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
       writeRef.current(n.content || "");
       loaded.current = true;
       setSaveState("Saved");
-      return true;
+      return null;
     } catch (err) {
-      console.error("notes regenerate failed", err);
-      return false;
+      console.error(`notes ${kind} failed`, err);
+      return humanizeError(err, failed);
     } finally {
-      setRegenerating(false);
+      setReplacing(null);
     }
-  }, [documentId, userId]);
+  }, [documentId, userId, save]);
+  const regenerate = React.useCallback(() => replace("draft"), [replace]);
+  const restore = React.useCallback(() => replace("earlier"), [replace]);
 
   const retry = React.useCallback(() => setAttempt(n => n + 1), []);
 
   return {
     notes, loading, error, retry, draftFailed,
     title, setTitle, final, setFinal, saveState, editedAt,
-    touch, flush: save, regenerate, regenerating,
+    touch, flush: save, regenerate, restore,
+    replacing: replacing !== null, regenerating: replacing === "draft",
+    hasEarlier: !!notes?.has_earlier, canRegenerate: notes?.can_regenerate !== false,
   };
 }
 

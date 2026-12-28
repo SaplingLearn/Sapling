@@ -7,14 +7,14 @@ The Library redesign's new routes in routes/documents.py:
   - DELETE /api/documents/doc/{id}?hard=1   delete forever
   - GET/POST/PATCH/DELETE /api/documents/folders
   - POST   /api/documents/blank             "New Document"
-  - the per-document notes: GET / PUT / regenerate / ask
+  - the per-document notes: GET / PUT / regenerate / restore / ask
 
 Every DB call and agent run is mocked; what is pinned here is the contract the
 Library depends on, and the two guards that keep it safe: a hard delete is
 Trash-only, and a move is refused into a course the student is not taking.
 """
 import pytest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -312,6 +312,15 @@ STORED = {
 }
 
 
+@pytest.fixture
+def offers():
+    """What the page can offer beside the notes (note_versions.choices)."""
+    out = {"has_earlier": False, "can_regenerate": True}
+    with patch("services.documents.note_versions.choices", AsyncMock(return_value=out)):
+        yield out
+
+
+@pytest.mark.usefixtures("offers")
 class TestDocumentNotes:
     def test_returns_what_is_stored_without_generating_again(self):
         with _validated(), patch_documents("table", return_value=fake_table()) as t, \
@@ -323,6 +332,8 @@ class TestDocumentNotes:
 
         assert r.status_code == 200
         assert r.json()["content"] == "<h2>Overview</h2>"
+        assert r.json()["can_regenerate"] is True
+        assert r.json()["has_earlier"] is False
         # Generation happens once; a reload must not draft a second version.
         notes.save_notes.assert_not_awaited()
 
@@ -369,19 +380,26 @@ class TestDocumentNotes:
         assert r.status_code == 413
         notes.save_notes.assert_not_awaited()
 
-    def test_regenerate_replaces_the_body_and_clears_final(self):
+    def test_regenerate_and_restore_answer_with_the_notes(self):
+        """What each does to the stored notes is tests/test_note_versions.py."""
+        fresh = {**STORED, "content": "<p>Fresh</p>"}
         with _validated(), patch_documents("table", return_value=fake_table()) as t, \
-                patch_documents("doc_notes") as notes, \
-                patch_documents("generate", new=AsyncMock(return_value="<p>Fresh</p>")):
+                patch_documents("load_document", new=AsyncMock(
+                    return_value={"file_name": "a.pdf", "_source_text": "x" * 500})), \
+                patch_documents("draft", new=AsyncMock(return_value="<p>Fresh</p>")), \
+                patch("services.documents.note_versions.replace",
+                      AsyncMock(return_value=fresh)) as replace, \
+                patch("services.documents.note_versions.restore",
+                      AsyncMock(return_value=STORED)):
             _owned(t)
-            notes.source_text = AsyncMock(return_value=("text", {"file_name": "a.pdf"}))
-            notes.save_notes = AsyncMock(return_value={**STORED, "content": "<p>Fresh</p>"})
-            r = client.post("/api/documents/doc/d1/notes/regenerate", json={"user_id": "u1"})
+            new = client.post("/api/documents/doc/d1/notes/regenerate", json={"user_id": "u1"})
+            old = client.post("/api/documents/doc/d1/notes/restore", json={"user_id": "u1"})
 
-        assert r.status_code == 200
-        kwargs = notes.save_notes.await_args.kwargs
-        assert kwargs["content"] == "<p>Fresh</p>"
-        assert kwargs["final"] is False
+        assert new.status_code == old.status_code == 200
+        assert replace.await_args.kwargs == {"title": "a.pdf", "content": "<p>Fresh</p>"}
+        assert new.json()["content"] == "<p>Fresh</p>"
+        assert old.json()["content"] == "<h2>Overview</h2>"
+        assert "has_earlier" in new.json() and "has_earlier" in old.json()
 
     def test_ask_needs_a_question(self):
         with _validated(), patch_documents("table", return_value=fake_table()) as t:

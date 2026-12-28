@@ -1,7 +1,7 @@
 /**
  * The per-document Notes page's client (routes/documents.py,
  * `/api/documents/doc/{id}/notes`): read (generated on the first read), save,
- * regenerate, and Ask Clov. Kept out of lib/api.ts, which is at its size
+ * regenerate, go back, and Ask Clov. Kept out of lib/api.ts, which is at its size
  * ceiling, so the page owns its calls.
  */
 import { fetchJSON } from "@/lib/api";
@@ -24,9 +24,16 @@ export const saveDocumentNotes = (
     body: JSON.stringify({ user_id: userId, ...patch }),
   });
 
-/** Rebuild the notes from the source document, replacing the student's edits. */
+/** Draft the notes again from the source document. The old ones are kept. */
 export const regenerateDocumentNotes = (documentId: string, userId: string) =>
   fetchJSON<DocumentNotes>(`/api/documents/doc/${documentId}/notes/regenerate`, {
+    method: "POST",
+    body: JSON.stringify({ user_id: userId }),
+  });
+
+/** Go back to the notes the last Regenerate replaced, keeping the current ones. */
+export const restoreDocumentNotes = (documentId: string, userId: string) =>
+  fetchJSON<DocumentNotes>(`/api/documents/doc/${documentId}/notes/restore`, {
     method: "POST",
     body: JSON.stringify({ user_id: userId }),
   });

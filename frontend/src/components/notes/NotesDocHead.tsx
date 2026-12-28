@@ -38,6 +38,8 @@ export interface NotesTitleProps {
   /** Where Enter in the title sends the caret. */
   editorRef: React.RefObject<HTMLDivElement | null>;
   final: boolean;
+  /** Takes no typing: finalized, or being replaced. */
+  locked: boolean;
   onTitle: (text: string) => void;
   courseName: string;
   courseColor: string;
@@ -45,7 +47,7 @@ export interface NotesTitleProps {
 }
 
 export function NotesTitle({
-  titleRef, editorRef, final, onTitle, courseName, courseColor, editedAt,
+  titleRef, editorRef, final, locked, onTitle, courseName, courseColor, editedAt,
 }: NotesTitleProps) {
   return (
     <div className="flex items-start gap-5 mb-5.5">
@@ -55,7 +57,7 @@ export function NotesTitle({
           data-title=""
           data-testid="notes-title"
           data-placeholder="Untitled"
-          contentEditable={!final}
+          contentEditable={!locked}
           suppressContentEditableWarning
           spellCheck={false}
           onInput={e => onTitle(e.currentTarget.textContent || "")}

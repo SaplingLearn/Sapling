@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { BLOCKS } from "@/lib/notes/blocks";
+import { ApiError } from "@/lib/apiError";
 import type { CrisisSupport } from "@/lib/crisisSupport";
 import crisisFixture from "@/test-utils/crisisSupport.json";
 
@@ -38,12 +39,14 @@ vi.mock("@/lib/notesApi", () => ({
   getDocumentNotes: vi.fn(),
   saveDocumentNotes: vi.fn(),
   regenerateDocumentNotes: vi.fn(),
+  restoreDocumentNotes: vi.fn(),
   askDocumentNotes: vi.fn(),
 }));
 
 import { getCourses, getDocuments, type EnrolledCourse } from "@/lib/api";
 import {
-  askDocumentNotes, getDocumentNotes, regenerateDocumentNotes, saveDocumentNotes,
+  askDocumentNotes, getDocumentNotes, regenerateDocumentNotes, restoreDocumentNotes,
+  saveDocumentNotes,
 } from "@/lib/notesApi";
 import { Notes } from "./Notes";
 import { ToastProvider } from "../ToastProvider";
@@ -85,8 +88,9 @@ beforeEach(() => {
   vi.mocked(getDocumentNotes).mockResolvedValue(NOTES);
   vi.mocked(saveDocumentNotes).mockResolvedValue(NOTES);
   vi.mocked(regenerateDocumentNotes).mockResolvedValue({
-    ...NOTES, content: "<h2>Fresh</h2>",
+    ...NOTES, content: "<h2>Fresh</h2>", has_earlier: true,
   });
+  vi.mocked(restoreDocumentNotes).mockResolvedValue({ ...NOTES, has_earlier: true });
   vi.mocked(askDocumentNotes).mockResolvedValue({ reply: "Row swaps flip the sign." });
 });
 
@@ -240,10 +244,14 @@ describe("Notes: finalize", () => {
  * two moves: open the menu, choose the row. The menu closes on choose, which
  * is why the confirm step opens it a second time.
  */
-async function chooseRegenerate() {
+function openActions() {
   const trigger = screen.getByTestId("notes-actions");
   fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
   fireEvent.click(trigger);
+}
+
+async function chooseRegenerate() {
+  openActions();
   const item = await screen.findByTestId("notes-regenerate");
   fireEvent.click(item);
 }
@@ -466,6 +474,103 @@ describe("Notes: regenerate", () => {
     await waitFor(() => expect(vi.mocked(regenerateDocumentNotes)).toHaveBeenCalledWith("d1", "u1"));
     const editor = screen.getByTestId("notes-editor");
     await waitFor(() => expect(editor.innerHTML).toContain("Fresh"));
+  });
+
+  const opened = async () => {
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    await waitFor(() => expect(editor.innerHTML).toContain("Overview"));
+    return editor;
+  };
+  const regenerate = async () => { await chooseRegenerate(); await chooseRegenerate(); };
+
+  it("gives the old notes straight back with Undo", async () => {
+    const editor = await opened();
+    await regenerate();
+    await waitFor(() => expect(editor.innerHTML).toContain("Fresh"));
+
+    fireEvent.click(await screen.findByTestId("notes-toast-undo"));
+    await waitFor(() => expect(editor.innerHTML).toContain("Overview"));
+    expect(vi.mocked(restoreDocumentNotes)).toHaveBeenCalledWith("d1", "u1");
+    expect(screen.queryByTestId("notes-toast-undo")).toBeNull();
+  });
+
+  it("offers earlier notes from the menu, only when there are some", async () => {
+    await opened();
+    openActions();
+    await screen.findByTestId("notes-regenerate");
+    expect(screen.queryByTestId("notes-restore")).toBeNull();
+    cleanup();
+
+    vi.mocked(getDocumentNotes).mockResolvedValue({
+      ...NOTES, content: "<p>Overview, redrafted</p>", has_earlier: true,
+    });
+    const editor = await opened();
+    openActions();
+    fireEvent.click(await screen.findByTestId("notes-restore"));
+    await waitFor(() => expect(editor.innerHTML).toContain("What a determinant measures."));
+  });
+
+  it("is not offered on a New Document, which has nothing to draft from", async () => {
+    vi.mocked(getDocumentNotes).mockResolvedValue({ ...NOTES, can_regenerate: false });
+    await opened();
+    openActions();
+    await screen.findByTestId("notes-share");
+    expect(screen.queryByTestId("notes-regenerate")).toBeNull();
+  });
+
+  it("saves the last edit before replacing anything", async () => {
+    const order: string[] = [];
+    vi.mocked(saveDocumentNotes).mockImplementation(async (_d, _u, patch) => {
+      order.push(`save ${patch.content}`);
+      return NOTES;
+    });
+    vi.mocked(regenerateDocumentNotes).mockImplementation(async () => {
+      order.push("regenerate");
+      return { ...NOTES, content: "<h2>Fresh</h2>" };
+    });
+    const editor = await opened();
+    await chooseRegenerate();
+    editor.innerHTML = "<p>Typed a moment ago</p>";
+    fireEvent.input(editor);
+    await chooseRegenerate();
+    await waitFor(() => expect(editor.innerHTML).toContain("Fresh"));
+    expect(order).toEqual(["save <p>Typed a moment ago</p>", "regenerate"]);
+  });
+
+  it("replaces nothing when that edit cannot be saved", async () => {
+    vi.mocked(saveDocumentNotes).mockRejectedValue(new Error("offline"));
+    const editor = await opened();
+    await chooseRegenerate();
+    editor.innerHTML = "<p>Typed offline</p>";
+    fireEvent.input(editor);
+    await chooseRegenerate();
+    expect(await screen.findByText(/nothing was replaced/)).toBeTruthy();
+    expect(vi.mocked(regenerateDocumentNotes)).not.toHaveBeenCalled();
+    expect(editor.innerHTML).toContain("Typed offline");
+  });
+
+  it("takes no typing while the draft is written, and all of it after", async () => {
+    let land!: (n: typeof NOTES) => void;
+    vi.mocked(regenerateDocumentNotes).mockReturnValue(new Promise(r => { land = r; }));
+    const editor = await opened();
+    await regenerate();
+    await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("false"));
+    expect(screen.getByTestId("notes-title").getAttribute("contenteditable")).toBe("false");
+    await act(async () => { land({ ...NOTES, content: "<h2>Fresh</h2>" }); });
+    await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("true"));
+  });
+
+  it("says why, and leaves the notes, when the server refuses", async () => {
+    vi.mocked(regenerateDocumentNotes).mockRejectedValue(new ApiError(
+      '{"detail":"This document has too little text to write notes from. Your notes have not changed."}',
+      422,
+    ));
+    const editor = await opened();
+    await regenerate();
+    expect(await screen.findByText(/too little text to write notes from/)).toBeTruthy();
+    expect(editor.innerHTML).toContain("Overview");
+    expect(editor.getAttribute("contenteditable")).toBe("true");
   });
 });
 

@@ -10,9 +10,9 @@ The encryption boundary lives entirely in this module, the same way
 ``title`` and ``content`` before Supabase sees them, every read decrypts before
 returning. Routes never touch ciphertext.
 
-Notes are generated on the first read and then owned by the student — a
-regenerate is the only thing that overwrites their edits, and the UI asks
-first.
+Notes are generated on the first read and then owned by the student. A
+regenerate is the only thing that replaces their edits: the UI asks first, and
+``note_versions.py`` keeps what it replaced.
 """
 from __future__ import annotations
 
@@ -38,14 +38,22 @@ MAX_TITLE = 300
 #: a full lecture, short enough to stay inside the worker's usage budget.
 MAX_SOURCE_CHARS = 24_000
 
-_COLS = "document_id,user_id,title,content,final,created_at,updated_at"
+COLS = "document_id,user_id,title,content,final,created_at,updated_at"
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _decrypt_row(row: dict) -> dict:
+def sealed(column: str, text: str, document_id: str) -> str | None:
+    """``title`` or ``content``, cut to its cap and encrypted; NULL when empty."""
+    cap = MAX_TITLE if column == "title" else MAX_CONTENT
+    return encrypt_if_present(
+        text[:cap], bind=bind("document_notes", column, document_id),
+    ) if text else None
+
+
+def decrypt_row(row: dict) -> dict:
     out = dict(row)
     doc_id = out.get("document_id")
     out["title"] = decrypt_if_present(
@@ -59,11 +67,11 @@ def _decrypt_row(row: dict) -> dict:
 async def get_notes(document_id: str, user_id: str) -> dict | None:
     """The stored notes row, decrypted, or ``None`` if none has been made."""
     rows = await table("document_notes").aselect(
-        _COLS,
+        COLS,
         filters={"document_id": f"eq.{document_id}", "user_id": f"eq.{user_id}"},
         limit=1,
     ) or []
-    return _decrypt_row(rows[0]) if rows else None
+    return decrypt_row(rows[0]) if rows else None
 
 
 async def save_notes(
@@ -80,13 +88,9 @@ async def save_notes(
     now = _now_iso()
     row: dict = {"document_id": document_id, "user_id": user_id, "updated_at": now}
     if title is not None:
-        row["title"] = encrypt_if_present(
-            title[:MAX_TITLE], bind=bind("document_notes", "title", document_id),
-        ) if title else None
+        row["title"] = sealed("title", title, document_id)
     if content is not None:
-        row["content"] = encrypt_if_present(
-            content[:MAX_CONTENT], bind=bind("document_notes", "content", document_id),
-        ) if content else None
+        row["content"] = sealed("content", content, document_id)
     if final is not None:
         row["final"] = bool(final)
 
@@ -106,7 +110,7 @@ async def save_notes(
         await table("document_notes").ainsert(row)
 
     saved = await get_notes(document_id, user_id)
-    return saved or _decrypt_row(row)
+    return saved or decrypt_row(row)
 
 
 async def source_text(document_id: str, user_id: str) -> tuple[str, dict]:

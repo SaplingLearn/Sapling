@@ -1,7 +1,7 @@
 "use client";
 /**
  * The Notes page's top row: back to the Library, the breadcrumb, the save
- * state, Share, Download, Regenerate, and Finalize / Edit.
+ * state, Share, Download, Regenerate, Earlier notes, and Finalize / Edit.
  *
  * Its right edge moves with the Ask Clov panel so it is never slid under it,
  * and Share and Download drop their labels when the panel takes the room.
@@ -25,8 +25,13 @@ export interface NotesHeaderProps {
   onBack: () => void;
   onShare: () => void;
   onToggleFinal: () => void;
-  onRegenerate: () => void;
+  /** Absent on a New Document, which has nothing to draft notes from. */
+  onRegenerate?: () => void;
   regenerating: boolean;
+  /** Back to the notes a Regenerate replaced; absent when there are none. */
+  onRestore?: () => void;
+  /** The notes are being replaced, so neither can start again. */
+  replacing: boolean;
   menu: HeaderMenu;
   onMenu: (m: HeaderMenu) => void;
   downloads: { label: string; ext: string; run: () => void }[];
@@ -40,7 +45,7 @@ export interface NotesHeaderProps {
 export function NotesHeader(props: NotesHeaderProps) {
   const {
     courseLabel, courseColor, docTitle, saveState, clovOpen, final, onBack, onShare,
-    onToggleFinal, onRegenerate, regenerating, menu, onMenu, downloads,
+    onToggleFinal, onRegenerate, regenerating, onRestore, replacing, menu, onMenu, downloads,
     leftRef, rightRef, center,
   } = props;
 
@@ -145,9 +150,9 @@ export function NotesHeader(props: NotesHeaderProps) {
             </button>
           </MenuTrigger>
           <MenuContent label="Document actions" align="end" width="w-60">
-            {!final && (
+            {!final && onRegenerate && (
               <MenuItem
-                disabled={regenerating}
+                disabled={replacing}
                 onSelect={onRegenerate}
                 data-testid="notes-regenerate"
               >
@@ -159,6 +164,19 @@ export function NotesHeader(props: NotesHeaderProps) {
                   <path d="M13.5 2.5V5H11" />
                 </svg>
                 <span>{regenerating ? "Regenerating…" : "Regenerate notes"}</span>
+              </MenuItem>
+            )}
+
+            {!final && onRestore && (
+              <MenuItem disabled={replacing} onSelect={onRestore} data-testid="notes-restore">
+                <svg
+                  width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                  strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+                >
+                  <path d="M2.5 6h7a4 4 0 0 1 0 8H6" />
+                  <path d="M5.5 3L2.5 6l3 3" />
+                </svg>
+                <span>Go back to earlier notes</span>
               </MenuItem>
             )}
 

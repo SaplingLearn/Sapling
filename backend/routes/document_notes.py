@@ -62,10 +62,20 @@ async def save_document_notes(document_id: str, request: Request, body: dict = B
 async def regenerate_document_notes(
     document_id: str, request: Request, body: dict = Body(default={}),
 ):
-    """Rebuild the notes from the source document, replacing the edits."""
+    """Draft the notes again from the source document, keeping the old ones."""
     user_id = await _session_or_self(body.get("user_id"), request)
     await _require_owned_document(document_id, user_id)
     return await notes_api.regenerate(document_id, user_id, _upload_request_id(request))
+
+
+@router.post("/doc/{document_id}/notes/restore")
+async def restore_document_notes(
+    document_id: str, request: Request, body: dict = Body(default={}),
+):
+    """Go back to the notes the last regenerate replaced."""
+    user_id = await _session_or_self(body.get("user_id"), request)
+    await _require_owned_document(document_id, user_id)
+    return await notes_api.restore(document_id, user_id)
 
 
 @router.post("/doc/{document_id}/notes/ask")

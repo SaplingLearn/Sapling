@@ -217,6 +217,10 @@ export interface DocumentNotes {
    * so Regenerate will try again. Absent on a normal read.
    */
   draft_failed?: boolean;
+  /** Notes a Regenerate replaced are kept, and can be gone back to. */
+  has_earlier?: boolean;
+  /** False for a New Document, which has nothing to draft notes from. */
+  can_regenerate?: boolean;
   created_at: string;
   updated_at: string;
 }

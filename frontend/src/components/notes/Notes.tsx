@@ -27,6 +27,7 @@ import { highlightAllCode } from "@/lib/notes/codeHighlight";
 import { useClovChat, type ClovMessage } from "@/lib/notes/useClovChat";
 import { normalizeLegacyBlocks } from "@/lib/notes/legacyBlocks";
 import { safeNotes } from "@/lib/notes/sanitize";
+import { useLatest } from "@/lib/notes/useLatest";
 import { useNoteBlocks } from "@/lib/notes/useNoteBlocks";
 import { useNoteEditor } from "@/lib/notes/useNoteEditor";
 import { useNoteGraphs } from "@/lib/notes/useNoteGraphs";
@@ -189,9 +190,11 @@ export function Notes({ documentId }: { documentId: string }) {
   }, [notes.title]);
 
   // ── the editor's parts ──────────────────────────────────────────────────
+  /** Read-only: finalized, or about to be replaced by notes on their way. */
+  const locked = notes.final || notes.replacing;
   const graphs = useNoteGraphs({ rootRef: editorRef, onChange: notes.touch });
   const math = useNoteMath({
-    rootRef: editorRef, onChange: notes.touch, readOnly: notes.final,
+    rootRef: editorRef, onChange: notes.touch, readOnly: locked,
   });
 
   const afterInsert = React.useCallback(() => {
@@ -203,7 +206,7 @@ export function Notes({ documentId }: { documentId: string }) {
   }, [math, graphs]);
 
   const editor = useNoteEditor({
-    editorRef, onChange: notes.touch, afterInsert, readOnly: notes.final,
+    editorRef, onChange: notes.touch, afterInsert, readOnly: locked,
   });
   const blocks = useNoteBlocks({ onChange: notes.touch, refresh: afterInsert });
 
@@ -226,7 +229,7 @@ export function Notes({ documentId }: { documentId: string }) {
 
   const insertReply = React.useCallback((m: ClovMessage) => {
     const ed = editorRef.current;
-    if (!ed) return;
+    if (!ed || notes.replacing) return;
 
     if (m.forRewrite && rewriteRange.current) {
       ed.focus();
@@ -261,7 +264,7 @@ export function Notes({ documentId }: { documentId: string }) {
   const selection = useNotesSelection({
     editorRef,
     sectionRef,
-    enabled: !notes.final,
+    enabled: !locked,
     onAsk: text => { clov.setQuote(text); setClovOpen(true); },
     onExplain: text => clov.ask("Explain this in simpler terms.", text),
     onImprove: (text, range) => {
@@ -283,11 +286,11 @@ export function Notes({ documentId }: { documentId: string }) {
 
   // ── links ───────────────────────────────────────────────────────────────
   const links = useNoteLinks({
-    editorRef, boxRef: linkBoxRef, editor, readOnly: notes.final, onOpen: selection.hide,
+    editorRef, boxRef: linkBoxRef, editor, readOnly: locked, onOpen: selection.hide,
   });
 
   const tables = useTableTools({
-    editorRef, boxRef: linkBoxRef, readOnly: notes.final, onChange: notes.touch, onSelect: selection.hide,
+    editorRef, boxRef: linkBoxRef, readOnly: locked, onChange: notes.touch, onSelect: selection.hide,
   });
   /** The toolbar's Undo and Redo take a table change back too. */
   const { history: tableHistory } = tables;
@@ -364,16 +367,26 @@ export function Notes({ documentId }: { documentId: string }) {
     toast.flash(next ? "Finalized. Now read-only." : "Editing turned back on");
   }, [notes, math, closeMenus, toast]);
 
-  // Regenerate throws the student's edits away, so it asks first — the
-  // repo's two-step confirm, which the design's own copy calls for.
+  const restore = async () => {
+    const problem = await notes.restore();
+    if (!problem) afterInsert();
+    toast.flash(problem ?? "Your earlier notes are back. The other version is kept too.");
+  };
+  // The Undo outlives the render it was made in.
+  const restoreRef = useLatest(restore);
+
+  // Regenerate puts a draft over the student's work, so it asks first — the
+  // repo's two-step confirm, which the design's own copy calls for — and
+  // offers it straight back.
   const regenerate = useConfirm(async () => {
-    const ok = await notes.regenerate();
-    if (ok) {
-      afterInsert();
-      toast.flash(`Notes regenerated from ${doc ? titleOf(doc) : "the document"}`);
-    } else {
-      toast.flash("Couldn't regenerate these notes.");
+    const problem = await notes.regenerate();
+    if (problem) {
+      toast.flash(problem);
+      return;
     }
+    afterInsert();
+    toast.flash("New notes written. Your earlier notes are kept.",
+      () => { void restoreRef.current(); });
   });
 
   const back = React.useCallback(() => {
@@ -408,8 +421,10 @@ export function Notes({ documentId }: { documentId: string }) {
           onBack={back}
           onShare={share}
           onToggleFinal={toggleFinal}
-          onRegenerate={regenerate.trigger}
+          onRegenerate={notes.canRegenerate ? regenerate.trigger : undefined}
           regenerating={notes.regenerating}
+          onRestore={notes.hasEarlier ? () => { void restore(); } : undefined}
+          replacing={notes.replacing}
           menu={menus.header}
           onMenu={menus.openHeader}
           downloads={downloads}
@@ -419,7 +434,8 @@ export function Notes({ documentId }: { documentId: string }) {
 
         {regenerate.armed && (
           <div role="alert" data-testid="notes-regenerate-confirm" className="absolute top-18 z-13 w-75 py-3 px-3.5 bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] text-base text-ink-600 [transition:right_var(--dur-slow)_var(--ease)]" style={{ right: clovOpen ? CLOV_WIDTH + CONFIRM_INSET : CONFIRM_INSET }}>
-            Regenerating replaces everything you have written here.
+            Regenerating writes a new draft in place of these notes. They are
+            kept, and you can go back to them from this menu.
             Click Regenerate again to confirm.
           </div>
         )}
@@ -437,7 +453,7 @@ export function Notes({ documentId }: { documentId: string }) {
                  document starts below it and it can never land on the title.
                  It spans the text column, which is what gives it room for
                  every tool whether or not Clov's panel is open. */
-              <div className="shrink-0 pt-19 px-12 pb-3">
+              <div inert={notes.replacing} className="shrink-0 pt-19 px-12 pb-3">
                 <div className="max-w-260 my-0 mx-auto flex justify-center">
                   <NotesToolbar
                     formats={editor.formats}
@@ -494,6 +510,7 @@ export function Notes({ documentId }: { documentId: string }) {
                       titleRef={titleRef}
                       editorRef={editorRef}
                       final={notes.final}
+                      locked={locked}
                       onTitle={notes.setTitle}
                       courseName={courseName}
                       courseColor={course?.color || "var(--ink-400)"}
@@ -505,16 +522,18 @@ export function Notes({ documentId }: { documentId: string }) {
                       ref={editorRef}
                       data-notes=""
                       data-testid="notes-editor"
-                      contentEditable={!notes.final}
+                      contentEditable={!locked}
+                      aria-busy={notes.replacing}
                       suppressContentEditableWarning
                       spellCheck={false}
                       onInput={blocks.onInput}
                       onClick={e => {
+                        if (notes.replacing) return;
                         // A click on an equation opens it at the glyph that
                         // was hit; anything else is a block action.
                         const target = e.target as HTMLElement;
                         const eq = target.closest?.(".math, .imath") as HTMLElement | null;
-                        if (eq && !notes.final) {
+                        if (eq && !locked) {
                           e.preventDefault();
                           e.stopPropagation();
                           // A box inside the equation carries where it came
@@ -627,7 +646,7 @@ export function Notes({ documentId }: { documentId: string }) {
             }}
           />
         </div>
-        {toast.message && <NotesToast message={toast.message} />}
+        {toast.message && <NotesToast message={toast.message} onUndo={toast.undo} />}
       </main>
     </FullHeightScreen>
   );

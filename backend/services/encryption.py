@@ -234,7 +234,7 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     *_cols("notes", {"title": TEXT, "body": TEXT, "last_summary": TEXT}),
     # The Library redesign's per-document notes. Keyed and pk'd on the
     # document, which is the row's identity: one notes row per document.
-    *_cols("document_notes", {"title": TEXT, "content": TEXT},
+    *_cols("document_notes", {"title": TEXT, "content": TEXT, "earlier_versions": JSON},
            key=("document_id",), pk=("document_id",)),
     # Content-addressed id (a hash of the plaintext), known before encryption
     # and stable across the shared dedupe upsert.

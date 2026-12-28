@@ -2,11 +2,12 @@
 backend/services/documents/notes_api.py
 
 The handler bodies behind ``/api/documents/doc/{id}/notes`` — read (generating
-on the first request), save, regenerate, and Ask Clov.
+on the first request), save, regenerate, go back to the notes a regenerate
+replaced, and Ask Clov.
 
 The route is the HTTP surface only (#118); everything it does lives here. The
-storage boundary is ``doc_notes.py``, which owns the encryption; this owns the
-two agent runs and the shape of each answer.
+storage boundary is ``doc_notes.py`` and ``note_versions.py``, which own the
+encryption; this owns the two agent runs and the shape of each answer.
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from agents.document_notes import document_notes_agent, document_notes_chat_agen
 from agents.usage import record_agent_usage
 from services import abuse_limits, integrity_guard
 from services.academics import offering_course_id
-from services.documents import doc_notes
+from services.documents import doc_notes, note_versions
 from services.note_guard import open_note_guard
 from services.request_limits import aenforce_abuse_limit
 
@@ -108,23 +109,17 @@ def _deps(user_id: str, doc: dict, request_id: str, feature: str) -> SaplingDeps
     )
 
 
-async def generate(doc: dict, user_id: str, request_id: str) -> str:
-    """The notes body for a document: the model's, or an honest fallback.
+def too_thin(doc: dict) -> bool:
+    """Whether there is too little text to draft from. Decided BEFORE the
+    call, not by the model: handed a line of text it writes a paragraph
+    explaining that a line of text is not enough, which costs a request and
+    reads like an apology."""
+    return len((doc.get("_source_text") or "").strip()) < doc_notes.MIN_SOURCE_CHARS
 
-    A document with nothing readable in it is NOT an error the page should
-    show — the editor is perfectly usable empty, and the student can write
-    their own or regenerate. Only the two guardrail failures in `run_agent`
-    surface as HTTP errors.
-    """
+
+async def draft(doc: dict, user_id: str, request_id: str) -> str:
+    """The model's notes for a document, or ``""`` when it wrote none."""
     text = (doc.get("_source_text") or "").strip()
-    # Decided BEFORE the call, not by the model. Handed a line of text it
-    # writes a paragraph explaining that a line of text is not enough, which
-    # costs a request every time the page is opened or regenerated and reads
-    # like an apology. Below the floor the answer is known, so it is written
-    # here for free.
-    if len(text) < doc_notes.MIN_SOURCE_CHARS:
-        return doc_notes.too_thin_notes(doc)
-
     prompt = (
         f"Document title: {doc.get('file_name') or 'Untitled'}\n"
         f"Document type: {doc.get('category') or 'other'}\n\n"
@@ -134,10 +129,30 @@ async def generate(doc: dict, user_id: str, request_id: str) -> str:
         document_notes_agent, prompt, _deps(user_id, doc, request_id, "document_notes"),
         action="draft notes for",
     )
-    return doc_notes.clean_generated(html) or doc_notes.fallback_notes(doc)
+    return doc_notes.clean_generated(html)
+
+
+async def generate(doc: dict, user_id: str, request_id: str) -> str:
+    """The body a document's notes open with: the model's, or an honest
+    fallback.
+
+    A document with nothing readable in it is NOT an error the page should
+    show — the editor is perfectly usable empty, and the student can write
+    their own. Only the guardrail failures in `run_agent` surface as HTTP
+    errors.
+    """
+    if too_thin(doc):
+        return doc_notes.too_thin_notes(doc)
+    return await draft(doc, user_id, request_id) or doc_notes.fallback_notes(doc)
 
 
 async def read(document_id: str, user_id: str, request_id: str) -> dict:
+    """The notes for a document, and what the page can offer beside them."""
+    notes = await _read(document_id, user_id, request_id)
+    return notes | await note_versions.choices(document_id, user_id)
+
+
+async def _read(document_id: str, user_id: str, request_id: str) -> dict:
     """The notes for a document, generated on the first read.
 
     Generation happens once: the generated body is stored straight away, so a
@@ -194,16 +209,36 @@ async def save(document_id: str, user_id: str, body: dict) -> dict:
 
 
 async def regenerate(document_id: str, user_id: str, request_id: str) -> dict:
-    """Rebuild the notes from the source document, replacing the student's
-    edits. The page asks for confirmation before calling this."""
+    """Draft the notes again from the source document, keeping the ones this
+    replaces (`restore`). The page asks for confirmation before calling it.
+
+    Only a real draft replaces anything. The stand-ins `generate` opens an
+    empty page with would be a line of apology in place of the student's work.
+    """
     doc = await load_document(document_id, user_id)
-    content = await generate(doc, user_id, request_id)
-    return await doc_notes.save_notes(
-        document_id, user_id,
-        title=doc.get("file_name") or "Notes",
-        content=content,
-        final=False,
+    if too_thin(doc):
+        raise HTTPException(
+            status_code=422,
+            detail="This document has too little text to write notes from. "
+                   "Your notes have not changed.",
+        )
+    content = await draft(doc, user_id, request_id)
+    if not content.strip():
+        raise HTTPException(
+            status_code=503,
+            detail="No new notes came back. Your notes have not changed. Try again shortly.",
+        )
+    notes = await note_versions.replace(
+        document_id, user_id, title=doc.get("file_name") or "Notes", content=content,
     )
+    return notes | await note_versions.choices(document_id, user_id)
+
+
+async def restore(document_id: str, user_id: str) -> dict:
+    """Go back to the notes the last regenerate replaced. The ones on the page
+    are kept in turn, so this can be undone by doing it again."""
+    notes = await note_versions.restore(document_id, user_id)
+    return notes | await note_versions.choices(document_id, user_id)
 
 
 @dataclass(frozen=True)
