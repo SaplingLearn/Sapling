@@ -41,7 +41,7 @@
 # before its migration has landed, and it keeps serving if this job fails. The
 # rule that makes that safe (additive first, code tolerant of the old schema
 # for one deploy) is in backend/db/migrations/README.md, "The migration does
-# not gate the deploy".
+# not gate the deploy". staging-ledger.yml checks the outcome after each merge.
 name: Migrate (staging)
 
 on:

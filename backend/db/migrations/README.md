@@ -103,6 +103,13 @@ applies the pending migrations to staging. So on staging:
   before the failure have landed. Read `schema_migrations` (or run
   `scripts/migration_drift_report.py`, read-only) before choosing a fix.
 
+So the guarantee on staging is about finding out, not about order: after each
+push to `main`, `.github/workflows/staging-ledger.yml` compares
+`schema_migrations` with this folder and goes red if a file is still pending
+after ten minutes, or if the ledger holds a file the repo does not. It reads
+the outcome, so it does not depend on the migrate job having run or passed. It
+compares filenames only, and it stops no deploy.
+
 (That is what happened on 2026-09-20, #651: retrieval called a SQL function
 signature staging did not have, every call 404ed, and the tutor answered with
 no course material.)
@@ -150,6 +157,7 @@ prefix is unsortable. `tests/test_migrations.py` pins apply order, including
 the three legacy duplicate-prefix pairs whose order is load-bearing.
 `tests/test_migrate_staging_workflow.py` runs the staging workflow's own
 preflight script and fails if a missing secret ever passes again.
+`tests/test_check_staging_ledger.py` covers the check that runs after a merge.
 
 ## Consolidated migrations
 
