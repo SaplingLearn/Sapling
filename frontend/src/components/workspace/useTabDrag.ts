@@ -2,6 +2,7 @@
 /**
  * Dragging a tab along the row: it follows the pointer and the others step
  * aside, and the order changes only when it is let go. Escape puts it back.
+ * Past the last tab the row grows with it, which takes the plus along.
  * (The tab's menu moves it without a drag.)
  */
 import React from "react";
@@ -9,7 +10,24 @@ import React from "react";
 /** How far the pointer moves before a press is a drag and not a click. */
 const SLOP = 5;
 
-interface Drag { id: string; dx: number; from: number; to: number; width: number }
+interface Drag {
+  id: string;
+  dx: number;
+  from: number;
+  to: number;
+  width: number;
+  /** How far the tab is past the end of the row. */
+  past: number;
+}
+
+/** The empty space after the plus, which the row can grow into. */
+function spaceAfter(row: HTMLElement): number {
+  const bar = row.parentElement;
+  const plus = row.nextElementSibling;
+  if (!bar || !plus) return 0;
+  const end = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight || "0");
+  return Math.max(0, end - plus.getBoundingClientRect().right);
+}
 
 export function useTabDrag(
   rowRef: React.RefObject<HTMLElement | null>,
@@ -29,18 +47,23 @@ export function useTabDrag(
     const startX = e.clientX;
     const boxes = [...row.querySelectorAll<HTMLElement>("[data-tab]")].map(el => {
       const box = el.getBoundingClientRect();
-      return { id: el.dataset.tab, middle: box.left + box.width / 2, width: box.width };
+      return { id: el.dataset.tab, left: box.left, right: box.right, middle: box.left + box.width / 2, width: box.width };
     });
     const from = boxes.findIndex(b => b.id === id);
     if (from < 0) return;
+    const edge = row.getBoundingClientRect();
+    const least = Math.min(0, edge.left - boxes[from].left);
+    const most = Math.max(0, edge.right + spaceAfter(row) - boxes[from].right);
     let last: Drag | null = null;
 
     const move = (ev: PointerEvent) => {
-      const dx = ev.clientX - startX;
-      if (!last && Math.abs(dx) < SLOP) return;
-      const middle = boxes[from].middle + dx;
+      const moved = ev.clientX - startX;
+      if (!last && Math.abs(moved) < SLOP) return;
+      const middle = boxes[from].middle + moved;
+      // The tab stops at the ends of the bar; the pointer still says the place.
+      const dx = Math.min(most, Math.max(least, moved));
       const to = boxes.filter((b, i) => i !== from && b.middle < middle).length;
-      last = { id, dx, from, to, width: boxes[from].width };
+      last = { id, dx, from, to, width: boxes[from].width, past: Math.max(0, boxes[from].right + dx - edge.right) };
       dragged.current = true;
       setDrag(last);
     };
@@ -77,5 +100,5 @@ export function useTabDrag(
     return 0;
   };
 
-  return { dragging: drag?.id ?? null, shift, onPointerDown, wasDrag: () => dragged.current };
+  return { dragging: drag?.id ?? null, past: drag?.past ?? 0, shift, onPointerDown, wasDrag: () => dragged.current };
 }

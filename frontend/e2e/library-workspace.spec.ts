@@ -155,6 +155,17 @@ test("tabs keep their place, their caret and Clov's writing, and come back after
   await page.getByTestId("workspace-pane-library:2").getByTestId("library-doc-rich-doc-bio-studyguide").click();
   await expect.poll(order).toEqual([...moved, "library:1", expect.stringMatching(/:rich-doc-bio-studyguide$/)]);
 
+  // ── Dragged past the end, the last tab takes the plus with it ─────────
+  const plus = page.getByTestId("workspace-add");
+  const rested = (await plus.boundingBox())!.x;
+  const end = (await tabs.last().boundingBox())!;
+  await page.mouse.move(end.x + 40, end.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(end.x + 140, end.y + 12, { steps: 5 });
+  await expect.poll(async () => Math.round((await plus.boundingBox())!.x - rested)).toBe(100);
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await plus.boundingBox())!.x - rested)).toBe(0);
+
   // ── Closed, down to the one Library tab that is always left ───────────
   for (let left = 4; left > 0; left -= 1) {
     await expect(tabs).toHaveCount(left);

@@ -65,7 +65,8 @@ export function TabRow(props: TabRowProps) {
 
   // The tab in front is always in sight.
   React.useEffect(() => {
-    tabEl(w.active)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    // All of it, with its close button.
+    tabEl(w.active)?.closest("[data-tab]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [w.active, w.tabs.length, tabEl]);
 
   const all = w.tabs.map(t => t.id);
@@ -119,6 +120,7 @@ export function TabRow(props: TabRowProps) {
         onWheel={e => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY; }}
         // One pixel over the line, for the front tab to cover it.
         className="min-w-0 h-9 -mb-px flex items-end gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
+        style={drag.past ? { paddingRight: drag.past } : undefined}
       >
         {w.tabs.map((tab, index) => {
           const info = describe(tab);

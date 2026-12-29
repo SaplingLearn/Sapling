@@ -24,7 +24,7 @@ const at = (updated_at: string, over = {}) => ({
   created_at: "", updated_at, ...over,
 });
 const refusal = () => new ApiError(
-  409, "changed", { body: { detail: { code: "notes_changed", message: "changed" } } },
+  "changed", 409, { body: { detail: { code: "notes_changed", message: "changed" } } },
 );
 const sent = () => vi.mocked(saveDocumentNotes).mock.calls.map(call => call[2]);
 
