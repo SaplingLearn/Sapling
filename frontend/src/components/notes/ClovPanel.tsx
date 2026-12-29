@@ -14,7 +14,6 @@ import { CrisisSupportCard } from "../safety/CrisisSupportCard";
 import { canAct, SUGGESTIONS, type ClovMessage } from "@/lib/notes/useClovChat";
 import { cn } from "@/lib/cn";
 
-export const CLOV_WIDTH = 440;
 
 export interface ClovPanelProps {
   open: boolean;
@@ -143,9 +142,27 @@ function Message({
 }
 
 /** The button that reopens the panel, shown only while it is closed. */
+/**
+ * Focus `ref` when the panel turns to `when`: the button pressed is gone by
+ * then. Not when nothing was focused, which is the page loading with the panel
+ * as it was left. A layout effect, so what was pressed still has the focus.
+ */
+function useHandOff(ref: React.RefObject<HTMLElement | null>, open: boolean, when: boolean) {
+  const was = React.useRef(open);
+  React.useLayoutEffect(() => {
+    const pressed = document.activeElement !== document.body;
+    if (was.current !== open && open === when && pressed) ref.current?.focus();
+    was.current = open;
+  }, [ref, open, when]);
+}
+
 export function ClovButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const ref = React.useRef<HTMLButtonElement>(null);
+  useHandOff(ref, open, false);
   return (
     <button
+      ref={ref}
+      inert={open}
       onClick={onToggle}
       title="Ask Clov"
       aria-label="Show Ask Clov"
@@ -154,7 +171,7 @@ export function ClovButton({ open, onToggle }: { open: boolean; onToggle: () => 
       style={{ transition: `opacity var(--dur) ease ${open ? "0ms" : "var(--dur)"}, `
           + `transform var(--dur) var(--ease) ${open ? "0ms" : "var(--dur)"}, `
           + "background var(--dur-fast)" }}
-      className={cn("sapHoverTintStrong", "absolute top-21.5 right-5 z-6 w-10 h-10 grid place-items-center border-0 rounded-md bg-leaf-50 text-brand-forest cursor-pointer", open ? "opacity-0" : "opacity-100", open ? "pointer-events-none" : "pointer-events-auto", open ? "[transform:scale(0.6)]" : "[transform:scale(1)]")}
+      className={cn("sapHoverTintStrong", "absolute top-18 right-5 z-6 w-10 h-10 grid place-items-center border-0 rounded-md bg-leaf-50 text-brand-forest cursor-pointer", open ? "opacity-0" : "opacity-100", open ? "pointer-events-none" : "pointer-events-auto", open ? "[transform:scale(0.6)]" : "[transform:scale(1)]")}
     >
       <Glyph name="clov" size={22} fill="var(--brand-forest)" />
     </button>
@@ -176,6 +193,9 @@ export function ClovPanel(props: ClovPanelProps) {
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, busy]);
 
+  const hideRef = React.useRef<HTMLButtonElement>(null);
+  useHandOff(hideRef, open, true);
+
   // A selection sent from the editor lands here with the caret in the box.
   React.useEffect(() => {
     if (quote) inputRef.current?.focus();
@@ -184,7 +204,8 @@ export function ClovPanel(props: ClovPanelProps) {
   return (
     <aside
       aria-label="Ask Clov"
-      aria-hidden={!open}
+      // Closed it is still here, at no width, and nothing in it can be reached.
+      inert={!open}
       data-testid="notes-clov"
       className={cn("[animation:sapFadeIn_var(--dur-slow)_var(--ease)_var(--notes-arrive)_both] shrink-0 overflow-hidden bg-bg-panel [transition:width_var(--dur-slow)_var(--ease),_border-color_var(--dur-slow)]", open ? "w-110" : "w-0", open ? "border-l border-l-border" : "border-l border-l-transparent")}
     >
@@ -192,6 +213,7 @@ export function ClovPanel(props: ClovPanelProps) {
         <div className="h-15 shrink-0 flex items-center justify-between pt-0 pr-5 pb-0 pl-3">
           <div className="flex items-center gap-1.5">
             <button
+              ref={hideRef}
               className="sapHoverClov w-9 h-9 grid place-items-center border-0 rounded-md [background:transparent] text-ink-600 cursor-pointer"
               onClick={onToggle}
               title="Hide Ask Clov"

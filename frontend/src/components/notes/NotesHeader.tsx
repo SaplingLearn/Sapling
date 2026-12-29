@@ -1,30 +1,29 @@
 "use client";
 /**
- * The Notes page's top row: back to the Library, the breadcrumb, the save
- * state, and what can be done with the document.
+ * The Notes page's one bar: back to the Library on the left, the formatting
+ * tools in the middle, and the save state and what can be done with the
+ * document on the right (owner, 2026-12-28). The document's course and name
+ * are at the top of the page itself, so they are not repeated here.
  *
- * While it is being written that is Finalize, with the rest behind a "⋯": the
- * formatting toolbar needs the room. Finished notes have no toolbar, and
- * sharing, printing and downloading are what is left to do with them, so those
- * are buttons that say so.
+ * While it is being written the actions are Finalize, with the rest behind a
+ * "⋯". Finished notes have no tools, and sharing, printing and downloading are
+ * what is left to do with them, so those are buttons that say so.
  *
- * Its right edge moves with the Ask Clov panel so it is never slid under it.
+ * It is the editor column's first row, in normal flow: Ask Clov narrows it
+ * with the column, and it cannot cover the document.
  */
 import React from "react";
 
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/Menu";
-import { METRICS, SQUEEZE } from "./toolbarModel";
 import { cn } from "@/lib/cn";
 
 export type HeaderMenu = "actions" | "download" | null;
 
 export interface NotesHeaderProps {
-  courseLabel: string;
-  courseColor: string;
-  docTitle: string;
   /** "Saved" / "Saving…" / "Not saved". */
   saveState: string;
-  clovOpen: boolean;
+  /** The column is short of room (see `useNarrowBar`). */
+  narrow: boolean;
   final: boolean;
   onBack: () => void;
   onShare: () => void;
@@ -40,11 +39,8 @@ export interface NotesHeaderProps {
   menu: HeaderMenu;
   onMenu: (m: HeaderMenu) => void;
   downloads: { label: string; ext: string; run: () => void }[];
-  /** The formatting toolbar, rendered as the row's middle cell. */
-  center?: React.ReactNode;
-  /** Measured by the page so the toolbar can sit between the two groups. */
-  leftRef: React.RefObject<HTMLDivElement | null>;
-  rightRef: React.RefObject<HTMLDivElement | null>;
+  /** The formatting tools, while the notes can be written in. */
+  tools?: React.ReactNode;
 }
 
 const PATHS = {
@@ -103,33 +99,49 @@ function FinishedActions({ onShare, onPrint, downloads, menu, onMenu }: NotesHea
   );
 }
 
+/** A tick, and the word beside it where there is room. */
+function SaveState({ state, narrow }: { state: string; narrow: boolean }) {
+  const lost = state === "Not saved";
+  return (
+    <span
+      data-testid="notes-save-state"
+      title={state}
+      className={cn("relative shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap text-md", narrow ? "mr-0.5" : "min-w-19 justify-end mr-1", lost ? "text-err" : "text-text-muted")}
+    >
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+        <path
+          d={lost ? "M8 3.5v5.5M8 12.4v.1" : "M3.5 8.5l3 3 6-7"} fill="none"
+          stroke={lost ? "var(--err)" : "var(--brand-forest-bright)"}
+          strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+        />
+      </svg>
+      {/* Narrow, the tick alone says "Saved". Notes that are not saved always
+          say so in words: under the bar, so that the tools do not move. */}
+      <span className={cn(narrow && (lost
+        ? "absolute top-full right-0 mt-4 py-1 px-2 rounded-sm bg-bg-panel border border-border-strong [box-shadow:var(--shadow-sm)]"
+        : "sr-only"))}>{state}</span>
+    </span>
+  );
+}
+
 export function NotesHeader(props: NotesHeaderProps) {
   const {
-    courseLabel, courseColor, docTitle, saveState, clovOpen, final, onBack, onShare, onPrint,
+    saveState, narrow, final, onBack, onShare, onPrint,
     onToggleFinal, onRegenerate, regenerating, onRestore, replacing, menu, onMenu, downloads,
-    leftRef, rightRef, center,
+    tools,
   } = props;
 
-  // One input, one row. Clov's panel is the only thing that changes the
-  // header's shape: it narrows the metrics and pulls the right edge in so
-  // the row is never slid under the panel. Everything else — a long title, a
-  // narrow window — is absorbed by the breadcrumb truncating and the
-  // toolbar's overflow menu, not by another size tier.
-  const m = clovOpen ? METRICS.narrow : METRICS.wide;
-  const edge = m.headerRight;
-  const iconButton: React.CSSProperties = {
-    padding: `0 ${m.headerButtonPad}`,
-    transition: `padding ${SQUEEZE}, background var(--dur-fast)`,
-  };
-
   return (
-    <header className="[animation:sapFadeIn_var(--dur)_var(--ease)_var(--notes-arrive)_both] absolute top-0 left-0 z-10 [transition:right_var(--dur-slow)_var(--ease)] h-19 shrink-0 flex items-center gap-3.5 pt-0 pr-7 pb-0 pl-8 bg-transparent" style={{ right: edge }}>
+    <header className={cn("[animation:sapFadeIn_var(--dur)_var(--ease)_var(--notes-arrive)_both] relative z-20 shrink-0 min-h-15 flex items-center gap-2 py-2 bg-bg-panel border-b border-b-border", narrow ? "px-2" : "px-3")}>
+      {/* The two ends share what is left, so the tools sit over the middle of
+          the page until there is no room to. */}
+      <div className="flex-[1_1_0] flex items-center">
       <button
         onClick={onBack}
         title="Back to Library"
         aria-label="Back to Library"
         data-testid="notes-back"
-        className="sapHoverMint w-8.5 h-8.5 shrink-0 mt-0 -mr-2.5 mb-0 -ml-2 grid place-items-center border-0 rounded-md [background:transparent] text-brand-forest cursor-pointer"
+        className="sapHoverMint w-8.5 h-8.5 shrink-0 grid place-items-center border-0 rounded-md [background:transparent] text-brand-forest cursor-pointer"
       >
         <svg
           width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor"
@@ -139,58 +151,12 @@ export function NotesHeader(props: NotesHeaderProps) {
         </svg>
       </button>
 
-      {/*
-        * The breadcrumb and the save state on ONE line, and the breadcrumb is
-        * the row's only flexible part: `min-w-0` lets the title ellipsis away
-        * so the cluster can give the toolbar its width back.
-        *
-        * The save state used to be absolutely positioned under the
-        * breadcrumb, which is what the bar collided with when it took a row
-        * of its own. Inline it cannot be collided with, and it reads as what
-        * it is — a status for the document named beside it.
-        */}
-      {/* `1 1 auto`, where the toolbar cell is `0 1 auto`: when the row runs
-          short the breadcrumb gives way before the bar does, which is what
-          lets it truncate (it has `text-ellipsis` and a `title`) instead of
-          holding its full width while the bar is squeezed to nothing. */}
-      <div ref={leftRef} className="flex items-center gap-3 min-w-0 flex-[1_1_auto]">
-        <nav aria-label="Breadcrumb" className="flex items-center gap-2.5 leading-none min-w-0 h-7 [text-shadow:0_0_var(--sp-1)_var(--ink-0),_0_0_var(--sp-4)_var(--ink-0),_0_0_var(--sp-7)_var(--ink-0),_0_0_var(--sp-11)_var(--ink-0)] text-base text-text-muted whitespace-nowrap" style={{ maxWidth: m.navMax }}>
-          <span className="shrink-0 inline-flex items-center gap-2 leading-none">
-            <span className="block shrink-0 w-2 h-2 rounded-[50%]" style={{ background: courseColor }} />
-            <span>{courseLabel}</span>
-          </span>
-          <span className="shrink-0">/</span>
-          <span title={docTitle} className="min-w-0 text-ink-800 font-bold overflow-hidden text-ellipsis whitespace-nowrap">{docTitle}</span>
-        </nav>
-        <span data-testid="notes-save-state" className={cn("shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap text-base [text-shadow:0_0_var(--sp-1)_var(--ink-0),_0_0_var(--sp-4)_var(--ink-0),_0_0_var(--sp-7)_var(--ink-0)]", saveState === "Not saved" ? "text-err" : "text-text-muted")}>
-          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-            <path
-              d="M3.5 8.5l3 3 6-7" fill="none"
-              stroke={saveState === "Not saved" ? "var(--err)" : "var(--brand-forest-bright)"}
-              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-            />
-          </svg>
-          {/* Narrow, the tick alone carries "Saved"; a state that is NOT the
-              quiet one still says so in words. */}
-          <span className={cn(clovOpen && saveState !== "Not saved" && "sr-only")}>{saveState}</span>
-        </span>
       </div>
 
-      {/* The toolbar sits here, so the row cannot put it anywhere else. */}
-      {center ?? <div className="flex-1" />}
+      {tools}
 
-      {/*
-        * While writing, two controls at every width: the one thing you came
-        * here to do (Finalize) and everything else behind a single "⋯".
-        *
-        * It used to be four side by side — Regenerate, Share, Download,
-        * Finalize — two of which dropped their labels when the row got tight,
-        * so the cluster changed width, which changed how much room the
-        * toolbar thought it had. A fixed-width cluster cannot do that to the
-        * row, and the actions inside the menu are easier to tell apart as
-        * named rows than as three similar outline glyphs.
-        */}
-      <div ref={rightRef} className="shrink-0 flex items-center gap-1.5 ml-1">
+      <div className="flex-[1_1_0] flex items-center justify-end gap-1.5">
+        <SaveState state={saveState} narrow={narrow} />
         {final ? <FinishedActions {...props} /> : <Menu
           open={menu === "actions"}
           onOpenChange={next => onMenu(next ? "actions" : null)}
@@ -200,8 +166,7 @@ export function NotesHeader(props: NotesHeaderProps) {
               title="Document actions"
               aria-label="Document actions"
               data-testid="notes-actions"
-              className="sapHoverWarm min-w-9 h-9 box-border inline-flex items-center justify-center gap-1.5 border border-border-strong rounded-md bg-bg-panel text-ink-600 [font-family:inherit] text-base font-bold cursor-pointer"
-              style={iconButton}
+              className="sapHoverWarm w-8.5 h-8.5 shrink-0 grid place-items-center border-0 rounded-md bg-transparent text-ink-600 cursor-pointer"
             >
               <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                 <circle cx="3.5" cy="8" r="1.4" />
@@ -260,7 +225,7 @@ export function NotesHeader(props: NotesHeaderProps) {
         <button
           onClick={onToggleFinal}
           data-testid="notes-finalize"
-          className={cn(final ? "sapHoverTintStrong" : "sapHoverForestLight", "h-9 box-border inline-flex items-center gap-1.5 py-0 px-3.5 rounded-md [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold cursor-pointer", final ? "border border-border-strong" : "border border-brand-forest", final ? "bg-leaf-50" : "bg-brand-forest", final ? "text-leaf-800" : "text-sidenav-fg")}
+          className={cn(final ? "sapHoverTintStrong" : "sapHoverForestLight", narrow ? "px-2.5" : "px-3.5", "h-8.5 shrink-0 box-border inline-flex items-center gap-1.5 py-0 rounded-md [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold cursor-pointer", final ? "border border-border-strong" : "border border-brand-forest", final ? "bg-leaf-50" : "bg-brand-forest", final ? "text-leaf-800" : "text-sidenav-fg")}
         >
           {final ? (
             <>
@@ -274,12 +239,13 @@ export function NotesHeader(props: NotesHeaderProps) {
             </>
           ) : (
             <>
-              <svg
+              {/* Narrow, the saved tick is right beside this one. */}
+              {!narrow && <svg
                 width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor"
                 strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
               >
                 <path d="M3.5 8.5l3 3 6-7" />
-              </svg>
+              </svg>}
               Finalize
             </>
           )}

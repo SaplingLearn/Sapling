@@ -1,10 +1,9 @@
 /**
- * What the floating toolbar holds, and how it shrinks when Ask Clov opens.
+ * What the Notes page's top bar holds, and its two sizes.
  *
- * The design gives the toolbar two sizes rather than a scroll or a wrap: with
- * Clov open every control narrows, the style dropdown switches to short
- * labels, and alignment collapses from three buttons into one dropdown. Those
- * sizes are a table here so the component can stay layout.
+ * The bar is the page's one row: the back arrow, every formatting tool, and
+ * what can be done with the document (owner, 2026-12-28). When the column is
+ * short of room each control narrows; none is hidden.
  */
 import type React from "react";
 
@@ -75,99 +74,46 @@ export function styleLabel(style: TextStyle, clovOpen: boolean): string {
   return clovOpen ? SHORT[style.label] ?? style.label : style.label;
 }
 
-/**
- * Every size the toolbar and its header change between. `wide` is Clov closed.
- *
- * They are transitioned, not swapped: the design moves each one over
- * `--dur-slow` on
- * the same curve as the panel, so the toolbar appears to be squeezed by it.
- */
+/** Every size the bar changes between, over `--dur-slow` on the panel's own curve. */
 export interface ToolbarMetrics {
   button: string;
   padX: string;
   separator: string;
-  outerPad: string;
   /**
-   * The style control's floor, not its width: the control sizes to its own
-   * label (see NotesToolbar), and this is what stops it from being narrower
-   * than its longest label at this metric tier ("Normal text" wide, "Normal"
-   * narrow — Quote never shortens and is never the longest either way). A
-   * shorter label still leaves the control itself free to grow no further
-   * than it needs, which is the whole point: nothing sits between the label
-   * and the chevron but the fixed gap.
+   * The style control's floor, not its width: it sizes to its own label, and
+   * this stops the bar shifting as the caret moves between styles.
    */
   styleMinWidth: string;
-  insertPadLeft: string;
-  insertPadRight: string;
-  top: string;
-  navMax: string;
-  /** The header's right edge: the panel's width, so it never slides under it. */
-  headerRight: string;
-  /** Share and Download lose their labels when there is no room. */
-  headerButtonPad: string;
+  insertPad: string;
 }
 
+/** The width Ask Clov takes from the column when it is open. */
+export const CLOV_WIDTH = 440;
+
 /**
- * Two sizes, and only two: Clov's panel closed, and Clov's panel open.
+ * Below this much window, less Clov's panel, the bar wears its narrow sizes.
+ * The wide row, with the arrow and the actions, needs about 1110px of column,
+ * and the app's menu takes 72px of the window.
  *
- * There used to be four (`wide → narrow → mini → stacked`), chosen by
- * measuring the header against a table of hardcoded bar widths. The sizes
- * below the first two existed to rescue a row that a measurement had decided
- * was too tight, and the last of them gave the bar its own absolutely
- * positioned row — which landed on the document title (owner, 2026-12-13).
- *
- * Nothing measures anything now. The row holds together because the layout
- * says so: the breadcrumb truncates, the bar hands its lower-priority tools
- * cluster of actions. The bar itself is no longer in this row at all — it
- * has the editor column's own row below the header. See NotesToolbar.
- */
-/**
- * Below this window width the bar wears its narrow metrics even with Clov
- * closed. The wide bar measures ~890px and needs a window of ~1060 to fit its
- * column (855px at 1024), so 1200 leaves it room to spare.
- *
- * A window width, read through `matchMedia` — not a measurement of the row.
- * The window cannot be changed by what the toolbar decides, so there is no
- * feedback loop, and unlike the tiers this replaced it only ever changes how
- * big the controls are. The bar carries all seventeen either way.
+ * It is read from the window through `matchMedia`, never measured off the
+ * row: the bar cannot change the window, so there is no feedback loop.
  */
 export const NARROW_W = 1200;
 
+/**
+ * `narrow` is sized for 1280, the narrowest common laptop, with Clov open:
+ * 768px for the whole row beside the app's menu, on one line. In less than that the tools wrap onto
+ * a second line and the row grows, so they never leave the bar or cover the
+ * title.
+ */
 export const METRICS: Record<"wide" | "narrow", ToolbarMetrics> = {
   wide: {
-    button: "36px", padX: "8px", separator: "6px", outerPad: "6px 8px",
-    styleMinWidth: "126px", insertPadLeft: "10px", insertPadRight: "14px",
-    top: "12px", navMax: "300px", headerRight: "0px", headerButtonPad: "14px",
+    button: "34px", padX: "7px", separator: "6px", styleMinWidth: "126px", insertPad: "12px",
   },
-  /**
-   * Clov open. Every number here is the wide one taken in far enough that
-   * the whole bar — all seventeen controls, nothing hidden — still fits the
-   * column beside the panel at 1280, the narrowest common laptop: 672px of
-   * column against a bar that measures 659. The style control keeps its
-   * (shortened) name, which is the one value you cannot read off the bar.
-   */
   narrow: {
-    button: "30px", padX: "5px", separator: "2px", outerPad: "4px 5px",
-    styleMinWidth: "92px", insertPadLeft: "7px", insertPadRight: "7px",
-    top: "12px", navMax: "260px", headerRight: "440px", headerButtonPad: "0px",
+    button: "26px", padX: "4px", separator: "2px", styleMinWidth: "78px", insertPad: "6px",
   },
 };
-
-/**
- * The bar carries every tool, at every width, whether Clov's panel is open
- * or not (owner, 2026-12-20).
- *
- * It used to shed tools into an overflow menu through three tiers keyed off
- * the window width, because it lived in the header row and had to fit the
- * corridor between the breadcrumb and the actions — about 250px at 1280 with
- * Clov open, against a bar that wants ~500. No tier made that comfortable:
- * the bar either lost its tools or scrolled.
- *
- * The corridor was the problem, not the bar. On its own row above the
- * document the bar has the whole editor column: ~520px at the narrowest case
- * the app supports (1024 with Clov's 440px panel open), which the full bar
- * fits inside. Nothing is hidden and nothing is measured.
- */
 
 /** The design's shared transition for everything the panel squeezes. */
 export const SQUEEZE = "var(--dur-slow) var(--ease)";
@@ -297,9 +243,7 @@ export function mainTools(input: ToolsInput): ToolOrSeparator[] {
     { separator: true },
   ];
 
-  // The three alignments are buttons on the bar at every width — the row has
-  // the room for them now that it is the editor column's own, so there is no
-  // longer a dropdown standing in for them when Clov is open.
+  // Three buttons at every width, not a dropdown (owner, 2026-12-20).
   ALIGNMENTS.forEach(a => tools.push({
     key: a.cmd,
     tip: a.tip,
@@ -308,25 +252,6 @@ export function mainTools(input: ToolsInput): ToolOrSeparator[] {
     run: () => exec(a.cmd),
   }));
   return tools;
-}
-
-/**
- * The extra right inset that keeps the bar's two ends reading as balanced.
- *
- * The leading control (undo) is a transparent icon button: its first ink
- * sits one `padX` grid step in from the bar's edge, PLUS half of the empty
- * button box its 18x18 icon (fixed in the JSX) doesn't fill, i.e.
- * `(button - 18) / 2`. The trailing control (Insert) is a FILLED pill: its
- * own background paints flush to its own box edge, so with no correction it
- * sits roughly half as far from the bar's right edge as undo does from the
- * left, even though `outerPad` is perfectly symmetric.
- *
- * This is optical alignment against that icon gutter, not a measurement bug.
- * Don't "fix" it back to a plain symmetric `outerPad` later (owner
- * screenshot of the bar's two ends, 2026-12-22).
- */
-export function opticalRightInset(m: ToolbarMetrics): number {
-  return (parseFloat(m.button) - 18) / 2;
 }
 
 /** Which alignment is currently on. */

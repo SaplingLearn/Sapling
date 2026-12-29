@@ -260,6 +260,19 @@ const LIBRARY_ONLY_DEVIATIONS = [
   /^top: 46px$/, /^width: 220px$/, /^font-weight: 400$/, /^background: rgba\(42, ?39, ?31, ?0\.14\)$/,
 ];
 
+/**
+ * The Notes page's one bar (owner, 2026-12-28). The handoff has a 76px header
+ * laid over the page, with a breadcrumb, and the tools floating in a box under
+ * it. The tools are in the header now, which is the column's own first row, so
+ * its size and insets, the skeleton's breadcrumb, where the menus and the Ask
+ * Clov button hang and the page's own clearance are no longer the handoff's.
+ */
+const NOTES_ONLY_DEVIATIONS = [
+  /^height: 76px$/, /^padding: 0 28px 0 32px$/, /^margin: 0 -10px 0 -8px$/, /^min-width: 36px$/,
+  /^top: (46|86)px$/, /^margin-bottom: 26px$/, /^width: (96|160)px$/,
+  /^transition: padding(-top)? 380ms cubic-bezier\(0\.3, 0\.7, 0\.2, 1\)(, background 120ms)?$/,
+];
+
 /** The rebuild's own source: components, hooks, and the ported stylesheet. */
 function sourceText(): string {
   const files: string[] = [];
@@ -398,6 +411,7 @@ describe("every design declaration was ported", () => {
     await screen.findByTestId("notes-editor");
     await waitFor(() =>
       expect(screen.getByTestId("notes-title").textContent).toBe("Determinants"));
-    expect(dropped(NOTES_DESIGN, view.container as HTMLElement)).toEqual([]);
+    expect(dropped(NOTES_DESIGN, view.container as HTMLElement, NOTES_ONLY_DEVIATIONS))
+      .toEqual([]);
   });
 });

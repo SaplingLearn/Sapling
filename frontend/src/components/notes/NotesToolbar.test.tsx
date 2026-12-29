@@ -29,13 +29,11 @@ function renderToolbar(overrides: {
 } = {}) {
   const onMenu = overrides.onMenu ?? vi.fn();
   const setBlockStyle = overrides.setBlockStyle ?? vi.fn();
-  const barRef = React.createRef<HTMLDivElement>();
   render(
     <NotesToolbar
       formats={{ ...NO_FORMATS, ...overrides.formats }}
       canApplyStyle={overrides.canApplyStyle ?? false}
-      clovOpen={false}
-      barRef={barRef}
+      narrow={false}
       menu={overrides.menu ?? null}
       onMenu={onMenu}
       menuClosing={false}

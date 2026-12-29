@@ -1,6 +1,6 @@
 "use client";
 /**
- * The Notes page's loading skeleton: the header bar, the toolbar, the title
+ * The Notes page's loading skeleton: the top bar with its tools, the title
  * and paragraphs, a block, and the Clov panel — in the layout the content
  * will take, so nothing shifts when it arrives.
  *
@@ -36,20 +36,14 @@ function Bar({
 export function NotesSkeleton({ clovOpen, hold = false }: { clovOpen: boolean; hold?: boolean }) {
   return (
     <div aria-hidden="true" data-testid="notes-skeleton" className={cn("absolute inset-0 z-40 bg-ink-0 flex flex-col pointer-events-none", !hold && "[animation:sapSkelOut_var(--dur)_ease_var(--notes-reveal)_both]")}>
-      <div className="h-19 shrink-0 flex items-center gap-4 pt-0 pr-7 pb-0 pl-8">
-        <Bar width={96} height={32} radius={10} />
-        <Bar width={300} height={20} radius={8} />
-        <span className="flex-1" />
-        <Bar width={160} height={36} radius={10} />
-        <Bar width={120} height={36} radius={10} />
-      </div>
-
       <div className="flex-1 min-h-0 flex">
-        <div className="flex-1 min-w-0 pt-3 px-12 pb-0">
-          <div className="flex justify-center mb-6.5">
-            <Bar width={560} height={46} radius={14} />
+        <div className="flex-1 min-w-0">
+          <div className="h-15 box-border flex items-center justify-between gap-2 px-3 bg-bg-panel border-b border-b-border">
+            <Bar width={34} height={34} radius={10} />
+            <Bar width={520} height={28} radius={8} />
+            <Bar width={100} height={34} radius={10} />
           </div>
-          <div className="max-w-236 my-0 mx-auto flex flex-col gap-3">
+          <div className="max-w-236 my-0 mx-auto pt-9 flex flex-col gap-3">
             <Bar width="52%" height={38} radius={10} />
             <Bar width="26%" height={14} radius={7} className="mb-4.5" />
             <Bar width="22%" height={22} radius={8} />

@@ -39,7 +39,7 @@ import { posAt, useNoteMath } from "@/lib/notes/useNoteMath";
 
 import { ChartCard, useChartCard } from "./ChartCard";
 import { CodeLangMenu, useCodeLangMenu } from "./CodeLangMenu";
-import { ClovButton, ClovPanel, CLOV_WIDTH } from "./ClovPanel";
+import { ClovButton, ClovPanel } from "./ClovPanel";
 import { MathPalette } from "./MathPalette";
 import { NotesLoadError, NotesTitle } from "./NotesDocHead";
 import { NotesHeader, type HeaderMenu } from "./NotesHeader";
@@ -47,7 +47,8 @@ import { NotesSkeleton } from "./NotesSkeleton";
 import { NotesToast, useNotesToast } from "./NotesToast";
 import { LinkPopover } from "./LinkPopover";
 import { SelectionBubble } from "./SelectionBubble";
-import { NotesToolbar, type ToolbarMenu } from "./NotesToolbar";
+import { NotesToolbar, useNarrowBar, type ToolbarMenu } from "./NotesToolbar";
+import { CLOV_WIDTH } from "./toolbarModel";
 import { BlockTools } from "./BlockTools";
 import { TableTools } from "./TableTools";
 import { useDeckMaker } from "./useDeckMaker";
@@ -57,7 +58,6 @@ import { useNoteLists } from "./useNoteLists";
 import { useNoteLinks } from "./useNoteLinks";
 import { useNotesMenus } from "./useNotesMenus";
 import { useNotesSelection } from "./useNotesSelection";
-import { cn } from "@/lib/cn";
 
 /** The skeleton's beat, matched to the Library's. */
 const BOOT_MS = 980;
@@ -123,9 +123,6 @@ export function Notes({ documentId }: { documentId: string }) {
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const sectionRef = React.useRef<HTMLElement>(null);
   const linkBoxRef = React.useRef<HTMLDivElement>(null);
-  const leftRef = React.useRef<HTMLDivElement>(null);
-  const barRef = React.useRef<HTMLDivElement>(null);
-  const rightRef = React.useRef<HTMLDivElement>(null);
 
   const [booted, setBooted] = React.useState(false);
   React.useEffect(() => {
@@ -134,6 +131,7 @@ export function Notes({ documentId }: { documentId: string }) {
   }, []);
 
   const [clovOpen, setClovOpen] = React.useState(true);
+  const narrowBar = useNarrowBar(clovOpen);
   React.useEffect(() => {
     try { setClovOpen(localStorage.getItem(CLOV_KEY) !== "1"); } catch { /* private mode */ }
   }, []);
@@ -454,28 +452,6 @@ export function Notes({ documentId }: { documentId: string }) {
       >
         {!booted && <NotesSkeleton clovOpen={clovOpen} />}
 
-        <NotesHeader
-          courseLabel={courseName}
-          courseColor={course?.color || "var(--ink-400)"}
-          docTitle={docTitle}
-          saveState={notes.saveState}
-          clovOpen={clovOpen}
-          final={notes.final}
-          onBack={back}
-          onShare={share}
-          onToggleFinal={toggleFinal}
-          onRegenerate={notes.canRegenerate ? regenerate.trigger : undefined}
-          regenerating={notes.regenerating}
-          onRestore={notes.hasEarlier ? () => { void restore(); } : undefined}
-          replacing={notes.replacing}
-          menu={menus.header}
-          onMenu={menus.openHeader}
-          downloads={downloads}
-          onPrint={print}
-          leftRef={leftRef}
-          rightRef={rightRef}
-        />
-
         {regenerate.armed && (
           <div role="alert" data-testid="notes-regenerate-confirm" className="absolute top-18 z-13 w-75 py-3 px-3.5 bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] text-base text-ink-600 [transition:right_var(--dur-slow)_var(--ease)]" style={{ right: clovOpen ? CLOV_WIDTH + CONFIRM_INSET : CONFIRM_INSET }}>
             Regenerating writes a new draft in place of these notes. They are
@@ -484,66 +460,62 @@ export function Notes({ documentId }: { documentId: string }) {
           </div>
         )}
 
-        
-
         <div className="flex-1 min-h-0 flex">
           <section
             ref={sectionRef}
             aria-label="Notes"
             className="relative flex-1 min-w-0 flex flex-col"
           >
-            {editable && (
-              /* The bar's own row, in normal flow above the scroller, so the
-                 document starts below it and it can never land on the title.
-                 It spans the text column, which is what gives it room for
-                 every tool whether or not Clov's panel is open. */
-              <div inert={notes.replacing} className="shrink-0 pt-19 px-12 pb-3">
-                <div className="max-w-260 my-0 mx-auto flex justify-center">
+            <NotesHeader
+              saveState={notes.saveState}
+              narrow={narrowBar}
+              final={notes.final}
+              onBack={back}
+              onShare={share}
+              onToggleFinal={toggleFinal}
+              onRegenerate={notes.canRegenerate ? regenerate.trigger : undefined}
+              regenerating={notes.regenerating}
+              onRestore={notes.hasEarlier ? () => { void restore(); } : undefined}
+              replacing={notes.replacing}
+              menu={menus.header}
+              onMenu={menus.openHeader}
+              downloads={downloads}
+              onPrint={print}
+              tools={editable && (
+                <div inert={notes.replacing} className="min-w-0">
                   <NotesToolbar
                     formats={editor.formats}
                     canApplyStyle={editor.canApplyStyle}
-                    clovOpen={clovOpen}
-                    barRef={barRef}
-                  menu={menus.toolbar}
-                  onMenu={menus.openToolbar}
-                  menuClosing={menuClosing}
-                  exec={exec}
-                  insertLink={() => links.open()}
-                  insertEquation={() => {
-                    editor.restore();
-                    const el = insertInlineMath(editorRef.current);
-                    if (el) math.open(el);
-                    notes.touch();
-                  }}
-                  insertBlock={editor.insertHTML}
-                  insertGraph={kind => editor.insertHTML(graphHTML({ kind }))}
-                  setBlockStyle={editor.formatBlock}
+                    narrow={narrowBar}
+                    menu={menus.toolbar}
+                    onMenu={menus.openToolbar}
+                    menuClosing={menuClosing}
+                    exec={exec}
+                    insertLink={() => links.open()}
+                    insertEquation={() => {
+                      editor.restore();
+                      const el = insertInlineMath(editorRef.current);
+                      if (el) math.open(el);
+                      notes.touch();
+                    }}
+                    insertBlock={editor.insertHTML}
+                    insertGraph={kind => editor.insertHTML(graphHTML({ kind }))}
+                    setBlockStyle={editor.formatBlock}
                   />
                 </div>
-              </div>
-            )}
+              )}
+            />
 
             <div
               ref={scrollRef}
               data-edscroll=""
               onScroll={selection.hide}
-              // The toolbar's row sits above this scroller, outside it, so it
-              // centres on the full column width. This scroller's own
-              // scrollbar eats into ITS width from the right only, which
-              // used to pull the centred text a few px left of the toolbar
-              // the moment a document grew past one screen. `stable
-              // both-edges` reserves the same gutter on the left too,
-              // whether or not a scrollbar is actually showing, so the
-              // content's centre always matches the toolbar's and never
-              // jumps when a short document grows into a long one.
+              // The bar's row is above this scroller, outside it, and centres
+              // on the full column. `stable both-edges` keeps the page's
+              // centre under it whether or not a scrollbar is showing.
               className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges]"
             >
-              {/* With the bar's row above it the header is already cleared;
-                  finalized there is no bar, so the document clears it. */}
-              <div className={cn(
-                "[animation:sapSlideUp_var(--dur-slow)_var(--ease)_var(--notes-arrive)_both] max-w-260 my-0 mx-auto px-12 pb-24 [transition:padding-top_var(--dur-slow)_var(--ease)]",
-                editable ? "pt-6" : "pt-28",
-              )}>
+              <div className="[animation:sapSlideUp_var(--dur-slow)_var(--ease)_var(--notes-arrive)_both] max-w-260 my-0 mx-auto px-12 pt-9 pb-24">
                 {notes.error ? (
                   <NotesLoadError onRetry={notes.retry} />
                 ) : (
@@ -568,6 +540,8 @@ export function Notes({ documentId }: { documentId: string }) {
                       data-notes=""
                       data-testid="notes-editor"
                       contentEditable={!locked}
+                      // Finished notes are still read, and scrolled, by keyboard.
+                      tabIndex={0}
                       aria-busy={notes.replacing}
                       suppressContentEditableWarning
                       spellCheck={false}

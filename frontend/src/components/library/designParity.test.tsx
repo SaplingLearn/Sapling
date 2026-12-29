@@ -566,16 +566,12 @@ describe("the animations are the design's", () => {
     // in the class and spaces again once twStyle resolves it.
     const curve = "var(--dur-slow) var(--ease)"; // the design's 380ms easing
     expect(twStyle(screen.getByTestId("notes-clov")).transition).toContain(curve);
-    // The curve used to sit on the toolbar's wrapper, which was absolutely
-    // positioned into the gap between the breadcrumb and the actions and so
-    // animated its own `top`/`left`/`right`. The bar has its own row across
-    // the editor column now (2026-12-20) and is not in the header at all, so
-    // it is found from the header's own control rather than from the bar.
-    // The header's right edge still slides on this curve when Clov opens,
-    // and the bar's own squeeze is on its padding.
+    // The tools are in the page's top bar (2026-12-28), which is part of the
+    // column the panel squeezes: only the controls' own sizes are animated.
     const header = screen.getByTestId("notes-back").closest("header")!;
-    expect(twStyle(header).transition).toContain(curve);
-    expect(twStyle(screen.getByTestId("notes-toolbar")).transition).toContain(curve);
+    const toolbar = screen.getByTestId("notes-toolbar");
+    expect(header).toContainElement(toolbar);
+    expect(twStyle(toolbar.querySelector("button")!).transition).toContain(curve);
   });
 
   it("the skeleton shows only until the documents arrive: no timed hold", async () => {

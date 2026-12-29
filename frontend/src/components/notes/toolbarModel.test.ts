@@ -1,12 +1,11 @@
 /**
  * The toolbar carries every tool, at every width.
  *
- * It used to shed tools into an overflow menu through three width tiers,
- * because it lived in the header row and had to fit the corridor between the
- * breadcrumb and the actions — about 250px at 1280 with Clov's panel open,
- * against a bar that wants ~500. On its own row across the editor column it
- * has ~520px even in the narrowest case the app supports, so there is nothing
- * to hide. These tests pin that: one list of tools, no branch on Clov.
+ * It once shed tools into an overflow menu when Clov's panel was open. It is
+ * the page's one row now, with the arrow and the actions: the controls narrow
+ * and none is hidden. These tests pin that: one list of tools, no branch on
+ * Clov. That they fit on a line is a browser's to say
+ * (e2e/library-notes-toolbar.spec.ts).
  */
 import { describe, expect, it, vi } from "vitest";
 
