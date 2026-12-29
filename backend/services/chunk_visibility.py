@@ -428,16 +428,18 @@ def withdraw_stale_chunks(row: dict, partition: str, keep: Collection[str]) -> b
     every chunk but ``keep``, the ones just written. False when that failed
     (logged): the index is then unfinished, so the sweeper retries it. Nothing
     is touched once the document's text is no longer ``row``'s: a newer index
-    owns its chunks."""
-    doc_id, keep = row["id"], set(keep)
+    owns its chunks. The ids are listed BEFORE that check, so what a newer text
+    saved after it writes is never among them."""
+    doc_id = row["id"]
     try:
-        if not keep or keep.issuperset(_chunks_of(doc_id)):
+        stale = [c for c in _chunks_of(doc_id) if c not in set(keep)]
+        if not keep or not stale:
             return True
         now = table("documents").select(
             "extracted_text", filters={"id": f"eq.{doc_id}"}, limit=1)
         if now and now[0].get("extracted_text") == row.get("extracted_text"):
             _withdraw_document_chunks(
-                doc_id, row["user_id"], moved=True, partition=partition, keep=keep)
+                doc_id, row["user_id"], moved=True, partition=partition, only=stale)
         return True
     except Exception:
         logger.error("[RAG] withdrawing the earlier chunks of doc %s FAILED", doc_id, exc_info=True)
@@ -446,12 +448,12 @@ def withdraw_stale_chunks(row: dict, partition: str, keep: Collection[str]) -> b
 
 def _withdraw_document_chunks(
     doc_id: str, user_id: str, *, moved: bool = False, partition: str | None = None,
-    keep: Collection[str] = (),
+    only: Collection[str] | None = None,
 ) -> dict:
     """`withdraw_document_chunks` without the error boundary; ``moved``: the
     document stays live (`withdraw_moved_document_chunks`); ``partition``:
-    only that partition's chunks; ``keep``: chunk ids left alone."""
-    ids = [c for c in _chunks_of(doc_id) if c not in keep]
+    only that partition's chunks; ``only``: these chunk ids of its, not all."""
+    ids = _chunks_of(doc_id) if only is None else list(only)
     counts = {"considered": 0, "chunks_deleted": 0, "contributors_removed": 0,
               "to_private": 0}
     if not ids:

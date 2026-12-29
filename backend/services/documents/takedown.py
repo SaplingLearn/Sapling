@@ -123,8 +123,10 @@ def _delete_previews(sha256: str, result: TakedownResult) -> None:
     gone nothing else names its preview, so this is what lets a re-run remove
     one that a failed delete left behind."""
     try:
-        blob_store.delete([originals.thumbnail_key(scope, sha256)
-                           for scope in originals.known_scopes()])
+        asked = blob_store.delete([originals.thumbnail_key(scope, sha256)
+                                   for scope in originals.known_scopes()])
+        if asked is None and not result.blobs_remaining:
+            result.blobs_remaining += 1  # no object store configured here
     except Exception as exc:  # noqa: BLE001  (counted; the admin re-runs the takedown)
         result.blobs_remaining += 1
         logger.error("takedown: could not delete every preview (%s)", type(exc).__name__)

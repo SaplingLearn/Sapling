@@ -374,6 +374,23 @@ def test_a_newer_texts_chunks_are_not_a_slower_indexs_to_remove(reread):
     assert reread.ids("course_chunks") == before
 
 
+def test_a_newer_index_that_lands_after_the_check_keeps_its_chunks(reread, monkeypatch):
+    """An index that outlived its lease passes the text check, then the newer
+    text is saved and indexed before the withdrawal runs."""
+    real = cv._withdraw_document_chunks
+
+    def newer_first(*a, **k):
+        reread.rows["documents"][0]["extracted_text"] = "sealed-3"
+        reread.add("course_chunks", id="newest", doc_id="doc-1", course_id="CS 1",
+                   category="reading", visibility="shared", uploader_id="u1")
+        reread.add("course_chunk_sources", chunk_id="newest", doc_id="doc-1")
+        reread.add("course_chunk_contributors", chunk_id="newest", user_id="u1")
+        return real(*a, **k)
+    monkeypatch.setattr(cv, "_withdraw_document_chunks", newer_first)
+    assert cv.withdraw_stale_chunks(ROW, "CS 1", ("new",)) is True
+    assert reread.ids("course_chunks") == ["moved", "new", "newest", "shared"]
+
+
 def test_without_the_written_ids_nothing_is_called_stale(reread):
     before = reread.ids("course_chunks")
     assert cv.withdraw_stale_chunks(ROW, "CS 1", ()) is True

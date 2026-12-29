@@ -426,6 +426,17 @@ def test_a_refused_preview_delete_is_remembered_for_the_next_gc_pass(stored, sto
     assert KEY not in store.objects
 
 
+def test_one_preview_that_keeps_failing_does_not_hold_up_the_others(stored, store, flaky):
+    others = [originals.thumbnail_key(f"school-{n}", SHA) for n in range(2, 6)]
+    for key in (KEY, *others):
+        originals.put_sealed(key, b"webp")
+        originals._undeleted_previews.add(key)
+    flaky["n"] = 1
+    originals.retry_preview_deletes()
+    assert originals._undeleted_previews == {KEY}
+    assert not set(others) & set(store.objects)
+
+
 @pytest.mark.parametrize("who", ["the takedown's own last delete", "a render that lost"])
 def test_a_takedown_run_again_removes_a_preview_no_row_names(
         stored, store, flaky, quiet_takedown, who):

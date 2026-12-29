@@ -78,6 +78,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import random
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -298,6 +299,7 @@ async def read_original(*, school_id: str | None, sha256: str) -> bytes | None:
 #: and the next GC pass of this process (:func:`retry_preview_deletes`).
 _undeleted_previews: set[str] = set()
 _PREVIEW_DELETE_WAITS = (0.0, 0.2, 1.0)
+_PREVIEW_RETRIES = 10  # most remembered deletes one caller tries
 
 
 def delete_preview(key: str) -> None:
@@ -317,15 +319,17 @@ def delete_preview(key: str) -> None:
 
 
 def retry_preview_deletes() -> None:
-    """Try the remembered deletes once more. Never raises. A preview drawn
+    """Try some of the remembered deletes once more, any of them, so one that
+    keeps failing never holds up the others. Never raises. A preview drawn
     again meanwhile is only drawn once more."""
-    for key in list(_undeleted_previews):
+    keys = list(_undeleted_previews)
+    for key in random.sample(keys, min(len(keys), _PREVIEW_RETRIES)):
         try:
             blob_store.delete([key])
         except Exception as exc:  # noqa: BLE001  (kept in the set for the next caller)
             logger.error("document originals: a preview is still not deleted (%s)",
                          type(exc).__name__)
-            return
+            continue
         _undeleted_previews.discard(key)
 
 
