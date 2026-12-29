@@ -198,7 +198,7 @@ class Rerun:
 
 def _still_stored(sha256: str) -> bool:
     try:
-        return originals.enabled() and bool(originals.stored_hashes([sha256]))
+        return originals.enabled() and bool(originals.blob_rows([sha256]))
     except Exception as exc:  # noqa: BLE001  (any failure is the fixed 503; logged by type)
         logger.error("rerun: could not tell whether an original is stored (%s)",
                      type(exc).__name__)
