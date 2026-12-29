@@ -8,6 +8,7 @@ import React from "react";
 import type { DocFolder, Document as Doc } from "@/lib/types";
 import { CheckBox, DotsIcon, FolderIcon } from "./primitives";
 import { RenameInput } from "./LibraryList";
+import { CardPage, onRowItself } from "./PagePreview";
 import { pagePreview, type RowView } from "./rowModel";
 import { cn } from "@/lib/cn";
 
@@ -114,12 +115,12 @@ export function DocCard(props: DocCardProps) {
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onClick={onSelect}
-      onDoubleClick={onOpen}
-      onKeyDown={e => { if (e.key === "Enter") onOpen(); }}
+      onDoubleClick={e => { if (onRowItself(e)) onOpen(); }}
+      onKeyDown={e => { if (e.key === "Enter" && onRowItself(e)) onOpen(); }}
       className={cn("relative flex flex-col rounded-[14px] bg-bg-panel overflow-hidden cursor-pointer", selected ? "border border-brand-forest-bright" : "border border-[rgba(42,39,31,0.12)]", selected ? "[box-shadow:0_0_0_2px_rgba(89,117,54,0.25),_0_6px_18px_rgba(25,37,11,0.08)]" : "[box-shadow:0_1px_2px_rgba(25,37,11,0.04)]", dimmed ? "opacity-45" : "opacity-100")} style={{ animation: view.anim, animationDelay: view.delay }}
     >
       <div className="relative h-44 bg-[#EFEBE2] pt-4 px-5.5 pb-0 box-border overflow-hidden">
-        <div className="h-55 bg-accent-fg [border-radius:4px_4px_0_0] [box-shadow:0_1px_3px_rgba(25,37,11,0.12)] pt-4 px-4 pb-0 box-border flex flex-col gap-1.5">
+        <CardPage doc={doc}>
           <span className="h-1 w-7 rounded-[2px]" style={{ background: view.courseColor || "#B9B1A0" }} />
           <span className="font-serif text-[17px] font-semibold leading-[1.2]">{page.heading}</span>
           {page.lines.map((ln, i) => (
@@ -132,7 +133,7 @@ export function DocCard(props: DocCardProps) {
           )}
           <span className="h-[5px] w-[92%] rounded-[3px] bg-[#EEEAE1]" />
           <span className="h-[5px] w-[70%] rounded-[3px] bg-[#EEEAE1]" />
-        </div>
+        </CardPage>
         <span className="absolute left-2.5 bottom-2.5 inline-flex items-center justify-center h-5.5 py-0 px-2 rounded-sm [box-shadow:0_1px_3px_rgba(25,37,11,0.18)] font-sans text-xs font-semibold leading-none tracking-[0] text-accent-fg whitespace-nowrap" style={{ background: view.fmtColor }}>{view.fmt}</span>
       </div>
 
