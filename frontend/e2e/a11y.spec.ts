@@ -181,6 +181,53 @@ test("library", async ({ page }) => {
 });
 
 /**
+ * A document's page (components/library/document/). The slot keeps no files
+ * (no object store), so the file and the reading are answered here: the scan
+ * is of the screens, and library-document.spec.ts is the journey.
+ */
+test("library: a document's page", async ({ page }) => {
+  const id = "rich-doc-cs-syllabus";
+  let state = "stored";
+  await page.route(`**/api/documents/user/${USER_ACTIVE}`, async route => {
+    const res = await route.fetch();
+    const body = (await res.json()) as { documents: { id: string }[] };
+    await route.fulfill({
+      response: res,
+      json: { ...body, documents: body.documents.map(d => (d.id === id ? { ...d, has_original: state === "stored", original_state: state } : d)) },
+    });
+  });
+  await page.route(`**/api/documents/doc/${id}/original`, route =>
+    route.fulfill({ path: path.join(__dirname, "fixtures", "upload-journey.pdf"), contentType: "application/pdf" }));
+  await page.route(`**/api/documents/doc/${id}/rerun`, route => {
+    const frame = (event: string, step: string, data: unknown) =>
+      `event: ${event}\ndata: ${JSON.stringify({ type: event, step, message: "", data })}\n\n`;
+    return route.fulfill({
+      contentType: "text/event-stream",
+      body: frame("result", "finalize", { rerun: { added: ["Recursion"], kept: ["Control Flow"], not_found: ["Variables and Types"] } })
+        + frame("status", "done", { document_id: id }),
+    });
+  });
+
+  await page.goto(`/library/${id}`);
+  await expect(page.getByTestId("library-document-pages").locator("canvas").first()).toBeVisible();
+  await expectAccessible(page, "library document: pages");
+  await page.getByTestId("library-document-read-again").click();
+  await expect(page.getByTestId("library-document-confirm")).toBeVisible();
+  await expectAccessible(page, "library document: read again");
+  await page.getByTestId("library-document-confirm-go").click();
+  await expect(page.getByTestId("library-document-changed")).toBeVisible();
+  await expectAccessible(page, "library document: what changed");
+
+  state = "missing";
+  await page.reload();
+  await expect(page.getByTestId("library-document-add")).toBeVisible();
+  await expectAccessible(page, "library document: no file");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectAccessible(page, "library document: phone");
+});
+
+/**
  * The Study hub (components/study/StudyHub.tsx) on the student's first course,
  * CS101, with the loop's review rows in its rail (screens/Study.tsx), and each
  * panel it opens. Its exam tabs and its course field are checked from the

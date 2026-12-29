@@ -36,6 +36,7 @@ const UNPROBED: Record<string, string> = {
   "api.budgetPauseOf": "reads an ApiError; no request",
   "api.calendarAuthUrl": "builds a URL the browser navigates to",
   "api.documentOriginalUrl": "builds a URL the browser opens (View original)",
+  "api.documentThumbnailUrl": "builds an image URL (GET)",
   "api.isGradescopeSyncPending": "reads a sync answer; no request",
   "api.loopPauseOf": "reads an ApiError; no request",
   "api.newTurnId": "mints an id; no request",

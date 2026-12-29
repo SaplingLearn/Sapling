@@ -1,0 +1,132 @@
+"use client";
+/** The file's pages, or in plain words why they are not here and what to do. */
+import React from "react";
+
+import { Skeleton } from "@/components/Skeleton";
+import { Button, EmptyState } from "@/components/ui";
+import { documentOriginalUrl, type AttachedOriginal } from "@/lib/api";
+import type { Document as Doc } from "@/lib/types";
+
+import { titleOf } from "../libraryModel";
+import { AddFile } from "./AddFile";
+import { PageViewer, type PageTarget } from "./PageViewer";
+import type { Pages } from "./useOriginalPages";
+
+const megabytes = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`;
+
+export interface PagesPaneProps {
+  doc: Doc;
+  userId: string;
+  pages: Pages;
+  target: PageTarget | null;
+  named: ReadonlySet<number>;
+  onAgree: () => void;
+  onRetry: () => void;
+  onAdded: (original: AttachedOriginal) => void;
+}
+
+function FileLink({ doc, children }: { doc: Doc; children: React.ReactNode }) {
+  return (
+    <a className="btn" href={documentOriginalUrl(doc.id)} target="_blank" rel="noopener noreferrer">
+      {children}<span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
+
+function Failed({ doc, why, retry }: { doc: Doc; why: "gone" | "download" | "open"; retry: () => void }) {
+  const again = <Button variant="primary" onClick={retry}>Try again</Button>;
+  if (why === "open") {
+    return (
+      <EmptyState
+        testid="library-document-failed"
+        icon="file"
+        title="These pages cannot be shown"
+        body="The file may be damaged or locked with a password. Its summary and concepts are still here."
+        action={<><FileLink doc={doc}>View original</FileLink><Button onClick={retry}>Try again</Button></>}
+      />
+    );
+  }
+  return (
+    <EmptyState
+      testid="library-document-failed"
+      icon="file"
+      title="The pages did not load"
+      body={why === "gone"
+        ? "Sapling could not find the saved file. Try once more, and if it is still missing, reload the page."
+        : "The file did not arrive. Check your connection and try again."}
+      action={again}
+    />
+  );
+}
+
+/** Everything but the pages themselves. */
+function Notice({ doc, userId, pages, onAgree, onRetry, onAdded }: Omit<PagesPaneProps, "target" | "named">) {
+  switch (pages.kind) {
+    case "missing":
+      return <AddFile docId={doc.id} fileName={doc.file_name} userId={userId} onAdded={onAdded} />;
+    case "removed":
+      return (
+        <EmptyState
+          testid="library-document-removed"
+          icon="file"
+          title="The file is no longer kept"
+          body="The original was removed from Sapling, so its pages cannot be shown. Its summary and concepts are still here."
+        />
+      );
+    case "unavailable":
+      return (
+        <EmptyState
+          testid="library-document-unavailable"
+          icon="file"
+          title="There is no file to show"
+          body={doc.course_id
+            ? "Sapling does not have a file for this document. Its summary and concepts are still here."
+            : "This document is not in a course. Move it into one from the Library to add its file."}
+        />
+      );
+    case "office":
+      return (
+        <EmptyState
+          testid="library-document-office"
+          icon="file"
+          title="Pages can only be shown for a PDF"
+          body="This is an Office file. Download it to open it on your computer."
+          action={<FileLink doc={doc}>Download the file</FileLink>}
+        />
+      );
+    case "ask":
+      return (
+        <EmptyState
+          testid="library-document-ask"
+          icon="file"
+          title={`This file is ${megabytes(pages.bytes)}`}
+          body="Showing its pages downloads the whole file. On a phone plan you may want to wait for wifi."
+          action={<Button variant="primary" onClick={onAgree}>Show the pages</Button>}
+        />
+      );
+    case "failed":
+      return <Failed doc={doc} why={pages.why} retry={onRetry} />;
+    default:
+      return null;
+  }
+}
+
+export function PagesPane(props: PagesPaneProps) {
+  const { doc, pages, target, named, onAgree, onRetry } = props;
+  const pane = React.useRef<HTMLDivElement>(null);
+  // Loading takes the button's place, so the focus waits on the pane.
+  const andFocusPane = (act: () => void) => () => { pane.current?.focus(); act(); };
+
+  return (
+    <div ref={pane} tabIndex={-1} aria-busy={pages.kind === "loading"} data-testid="library-document-pane" data-pages={pages.kind} className="size-full outline-none">
+      <p role="status" className="sr-only">{pages.kind === "loading" ? "Loading the pages" : pages.kind === "ready" ? "Pages loaded" : ""}</p>
+      {pages.kind === "loading" && <div className="h-full bg-bg-soft p-5"><Skeleton height="100%" /></div>}
+      {pages.kind === "ready" && <PageViewer pdf={pages.pdf} title={titleOf(doc)} target={target} named={named} />}
+      {pages.kind !== "loading" && pages.kind !== "ready" && (
+        <div className="h-full overflow-y-auto p-6">
+          <Notice {...props} onAgree={andFocusPane(onAgree)} onRetry={andFocusPane(onRetry)} />
+        </div>
+      )}
+    </div>
+  );
+}
