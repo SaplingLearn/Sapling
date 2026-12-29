@@ -236,6 +236,17 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "removed accounts stay out. Global: per-user rules and rollouts do "
             "not apply.", True,
             kind="control", owner="andres"),
+    # The Library workspace (.plans/library-tabs-and-clov-spec.md), one flag for
+    # the whole redesign so each PR of it can merge before the last is ready.
+    # On: a document opens as the file the student uploaded, and its notes are
+    # written only when they press Create Notes. The API reads it too: with it
+    # on, `GET .../notes` never writes notes. Off: a document opens on its
+    # notes, drafted on the first read.
+    FlagDef("library_workspace", ("off", "on"),
+            "The Library workspace: a document opens as its original file, and "
+            "AI notes are written only on Create Notes. "
+            "Off: a document opens on its notes, drafted on the first open.", True,
+            kind="release", owner="jack", remove_by=date(2027, 4, 30)),
     # #1087 (services/documents/blob_gc.py): the daily GC of uploaded
     # originals, a step of the account purge pass. Deletes the R2 objects (and
     # their document_blobs rows) that no document, live or in the Trash,

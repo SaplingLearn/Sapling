@@ -201,3 +201,60 @@ def test_has_original_failure_still_lists(db, store):
     db.doc("kept", blob_sha256=SHA)
     db.fail.add(("document_blobs", "select"))
     assert _list() == {"kept": False}
+
+
+# ── GET .../view: what the document page opens on ────────────────────────────
+
+VIEW = "/api/documents/doc/doc-1/view"
+
+
+@pytest.fixture
+def notes(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    progress = AsyncMock(return_value="none")
+    monkeypatch.setattr(original_access.note_progress, "progress", progress)
+    return progress
+
+
+def test_a_kept_pdf_is_shown_as_the_file(stored, notes):
+    stored.rows["documents"][0]["extracted_text"] = "Volume."
+    notes.return_value = "unfinished"
+    r = client.get(VIEW)
+    assert r.status_code == 200
+    assert r.json() == {
+        "document_id": "doc-1", "file_name": "Week 3 – slides.pdf", "kind": "file",
+        "media_type": "application/pdf", "has_file": True, "text": None, "notes": "unfinished",
+    }
+
+
+def test_a_kept_file_no_browser_draws_is_shown_as_its_text(db, store, session, notes):
+    sha = _put(db, data=b"PK", mime="application/vnd.ms-powerpoint")
+    db.doc("doc-1", blob_sha256=sha, extracted_text="Volume.")
+    got = client.get(VIEW).json()
+    assert (got["kind"], got["has_file"], got["text"]) == ("text", True, "Volume.")
+
+
+def test_an_upload_whose_file_was_not_kept_is_shown_as_its_text(db, store, session, notes):
+    db.doc("doc-1", extracted_text="Volume.")
+    got = client.get(VIEW).json()
+    assert (got["kind"], got["has_file"], got["text"]) == ("text", False, "Volume.")
+
+
+def test_a_page_made_in_sapling_opens_on_its_notes(db, store, session, notes):
+    db.doc("doc-1", file_name="New Document")
+    notes.return_value = "ready"
+    got = client.get(VIEW).json()
+    assert (got["kind"], got["text"], got["notes"]) == ("notes", None, "ready")
+
+
+def test_a_lookup_that_fails_falls_back_to_the_text(stored, notes):
+    stored.rows["documents"][0]["extracted_text"] = "Volume."
+    stored.fail.add(("document_blobs", "select"))
+    got = client.get(VIEW).json()
+    assert (got["kind"], got["has_file"], got["text"]) == ("text", False, "Volume.")
+
+
+def test_the_view_of_someone_elses_document_is_404(stored, session, notes):
+    session["user"] = "u2"
+    assert client.get(VIEW).status_code == 404

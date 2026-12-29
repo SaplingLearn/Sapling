@@ -113,8 +113,10 @@ async def save_notes(
     return saved or decrypt_row(row)
 
 
-async def source_text(document_id: str, user_id: str) -> tuple[str, dict]:
-    """``(text, document_row)`` for the generator.
+async def source_text(
+    document_id: str, user_id: str, *, limit: int | None = MAX_SOURCE_CHARS,
+) -> tuple[str, dict]:
+    """``(text, document_row)`` for the generator, the text cut at ``limit``.
 
     ``extracted_text`` is the full document; it is encrypted, so it is read and
     decrypted here. When a document has none (an older row, or one whose
@@ -155,7 +157,7 @@ async def source_text(document_id: str, user_id: str) -> tuple[str, dict]:
                 bits.append(f"{n['name']}: {n.get('description') or ''}")
         text = "\n\n".join(b for b in bits if b and b.strip())
     doc["summary"] = summary
-    return text[:MAX_SOURCE_CHARS], doc
+    return text[:limit], doc
 
 
 #: Below this many characters of source text, there is nothing to build study

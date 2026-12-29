@@ -7,6 +7,7 @@ seam (#117); the route keeps the session / ownership guards.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -171,9 +172,11 @@ async def list_user_documents(user_id: str) -> list[dict]:
     docs = await _read_documents(
         {"user_id": f"eq.{user_id}", "deleted_at": "is.null"}, "created_at.desc")
     docs = await _hydrate(docs)
+    from services.documents.note_progress import attach_has_notes
     from services.documents.original_access import attach_has_original
 
-    await attach_has_original(user_id, docs)
+    await asyncio.gather(
+        attach_has_original(user_id, docs), attach_has_notes(user_id, docs))
     # W8.1c: stamp concept_notes with graph node ids when names match, so
     # Library can pass conceptIds into libraryNext. One graph_nodes read for
     # the whole list; not persisted on the documents row. Live rows only: the

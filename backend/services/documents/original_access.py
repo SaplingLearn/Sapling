@@ -44,9 +44,10 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 from db.connection import table
-from services.documents import originals
+from services.documents import note_progress, originals
 from services.documents.errors import OriginalNotFound, OriginalUnavailable
 from services.documents.library import read_owned_document
+from services.encryption import bind, decrypt_if_present
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +119,47 @@ async def open_owned_original(document_id: str, user_id: str) -> OriginalFile:
     media_type = safe_media_type(found.mime_type)
     return OriginalFile(data=found.data, media_type=media_type,
                         headers=response_headers(doc.get("file_name"), media_type))
+
+
+async def document_view(document_id: str, user_id: str) -> dict:
+    """How the Library's document page shows one of ``user_id``'s documents
+    (``GET /api/documents/doc/{id}/view``):
+
+    * ``file``: a type a browser can draw, whose bytes are kept;
+    * ``text``: everything else that was uploaded, as the text read from it;
+    * ``notes``: a page the student made in Sapling, which is only its notes.
+
+    A file whose store cannot be asked shows as its text, not as an error.
+    """
+    doc = await read_owned_document(
+        document_id, user_id,
+        columns="id,file_name,summary,concept_notes,extracted_text,blob_sha256")
+    if not doc:
+        raise OriginalNotFound("Document not found.")
+    sha256 = doc.get("blob_sha256")
+    held: list[dict] = []
+    if isinstance(sha256, str) and sha256 and originals.enabled():
+        try:
+            held = await asyncio.to_thread(originals.blob_rows, [sha256])
+        except Exception:  # noqa: BLE001  (the text still shows; logged)
+            logger.warning("document originals: could not look up the original of %s",
+                           document_id, exc_info=True)
+    media_type = safe_media_type(held[0].get("mime_type")) if held else None
+    uploaded = bool(sha256 or any(
+        doc.get(c) for c in ("extracted_text", "summary", "concept_notes")))
+    kind = "file" if media_type in INLINE_TYPES else "text" if uploaded else "notes"
+    return {
+        "document_id": document_id,
+        "file_name": doc.get("file_name") or "Untitled",
+        "kind": kind,
+        "media_type": media_type,
+        "has_file": bool(held),
+        "text": (decrypt_if_present(
+            doc.get("extracted_text"),
+            bind=bind("documents", "extracted_text", document_id)) or "")
+        if kind == "text" else None,
+        "notes": await note_progress.progress(document_id, user_id),
+    }
 
 
 def _linked_hashes(user_id: str) -> dict[str, str]:

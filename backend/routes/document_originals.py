@@ -14,7 +14,7 @@ from fastapi.responses import Response
 
 from services.auth_guard import get_session_user_id, guard_off_loop
 from services.documents.errors import OriginalNotFound, OriginalUnavailable
-from services.documents.original_access import open_owned_original
+from services.documents.original_access import document_view, open_owned_original
 
 router = APIRouter()
 
@@ -31,3 +31,14 @@ async def download_original(document_id: str, request: Request) -> Response:
         raise HTTPException(status_code=503, detail=exc.detail) from None
     return Response(content=original.data, media_type=original.media_type,
                     headers=original.headers)
+
+
+@router.get("/doc/{document_id}/view")
+async def view_document(document_id: str, request: Request) -> dict:
+    """What the Library's document page opens on: the file, its text, or the
+    notes of a page made in Sapling. The file's bytes are ``/original``."""
+    user_id = await guard_off_loop(get_session_user_id, request)
+    try:
+        return await document_view(document_id, user_id)
+    except OriginalNotFound as exc:
+        raise HTTPException(status_code=404, detail=exc.detail) from None

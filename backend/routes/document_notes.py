@@ -10,15 +10,18 @@ module's business.
 """
 from __future__ import annotations
 
+from contextlib import aclosing
 from typing import Literal
 
 from fastapi import APIRouter, Body, Request
 from pydantic import BaseModel, Field
+from sse_starlette.sse import EventSourceResponse
 
 from models import CHAT_MESSAGE_MAX, Id
 from routes.documents import _require_owned_document, _session_or_self, _upload_request_id
+from services.agent_events import SSE_CACHE_CONTROL, sapling_event_to_sse
 from services.crisis import support as crisis_support
-from services.documents import notes_api
+from services.documents import note_writer, notes_api
 
 router = APIRouter()
 
@@ -44,7 +47,8 @@ class NotesAskBody(BaseModel):
 async def get_document_notes(
     document_id: str, request: Request, user_id: str | None = None,
 ):
-    """The notes for a document, generated on the first read."""
+    """The notes for a document. Outside the Library workspace (flag
+    ``library_workspace``) the first read drafts them."""
     user_id = await _session_or_self(user_id, request)
     await _require_owned_document(document_id, user_id)
     return await notes_api.read(document_id, user_id, _upload_request_id(request))
@@ -56,6 +60,31 @@ async def save_document_notes(document_id: str, request: Request, body: dict = B
     user_id = await _session_or_self(body.get("user_id"), request)
     await _require_owned_document(document_id, user_id)
     return await notes_api.save(document_id, user_id, body)
+
+
+@router.post("/doc/{document_id}/notes/create")
+async def create_document_notes(
+    document_id: str, request: Request, body: dict = Body(default={}),
+):
+    """Write the document's notes as a stream of finished sections. Everything
+    that can refuse the run is answered with its status before the stream
+    opens; after that a failure is an ``error`` event."""
+    user_id = await _session_or_self(body.get("user_id"), request)
+    await _require_owned_document(document_id, user_id)
+    request_id = _upload_request_id(request)
+    draft = await note_writer.prepare(
+        document_id, user_id, request_id, resume=body.get("resume") is True,
+    )
+
+    async def events():
+        # aclosing: Stop, or a closed page, ends the model's run at once.
+        async with aclosing(note_writer.stream(draft)) as stream:
+            async for event in stream:
+                yield sapling_event_to_sse(event)
+
+    return EventSourceResponse(
+        events(), headers={"X-Request-ID": request_id, "Cache-Control": SSE_CACHE_CONTROL},
+    )
 
 
 @router.post("/doc/{document_id}/notes/regenerate")

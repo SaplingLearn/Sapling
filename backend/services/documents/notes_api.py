@@ -2,7 +2,7 @@
 backend/services/documents/notes_api.py
 
 The handler bodies behind ``/api/documents/doc/{id}/notes`` — read (generating
-on the first request), save, regenerate, go back to the notes a regenerate
+on the first request, outside the Library workspace), save, regenerate, go back to the notes a regenerate
 replaced, and Ask Clov.
 
 The route is the HTTP surface only (#118); everything it does lives here. The
@@ -23,7 +23,9 @@ from agents.document_notes import document_notes_agent, document_notes_chat_agen
 from agents.usage import record_agent_usage
 from services import abuse_limits, integrity_guard
 from services.academics import offering_course_id
-from services.documents import doc_notes, note_versions
+from services.documents import doc_notes, note_progress, note_versions
+from services.documents.library import read_owned_document
+from services.llm_budget import budget_error_in
 from services.note_guard import open_note_guard
 from services.request_limits import aenforce_abuse_limit
 
@@ -38,8 +40,8 @@ _MAX_QUOTE = 4_000
 _MAX_HISTORY = 6_000
 
 
-async def run_agent(agent, prompt: str, deps: SaplingDeps, *, action: str) -> str:
-    """Run one of the document-notes workers under WORKER_LIMITS.
+def agent_failure(e: Exception, action: str) -> HTTPException:
+    """What a failed document-notes run answers, logged.
 
     The same split as ``routes/notes.py::_run_note_worker``: a budget trip is
     deterministic (retrying the same document fails identically) and answers
@@ -52,43 +54,54 @@ async def run_agent(agent, prompt: str, deps: SaplingDeps, *, action: str) -> st
     than "something went wrong". A misconfigured key used to surface as a bare
     500, which sent the reader looking in the wrong place entirely.
     """
+    from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
+
+    if (budget := budget_error_in(e)) is not None:
+        return HTTPException(status_code=429, detail=budget.detail)
+    if isinstance(e, UsageLimitExceeded):
+        logger.warning("document notes %s hit its usage budget", action, exc_info=e)
+        return HTTPException(
+            status_code=413,
+            detail=(
+                f"This document is too long to {action} automatically. "
+                "Try a shorter document."
+            ),
+        )
+    if isinstance(e, ModelHTTPError):
+        logger.error(
+            "document notes %s: the model refused the call (%s)", action, e.status_code,
+        )
+        return HTTPException(
+            status_code=503,
+            detail="The writing model is unavailable right now. Try again shortly.",
+        )
+    logger.error("document notes %s failed unexpectedly", action, exc_info=e)
+    return HTTPException(
+        status_code=500, detail="Something went wrong generating these notes.",
+    )
+
+
+async def run_agent(agent, prompt: str, deps: SaplingDeps, *, action: str) -> str:
+    """Run one of the document-notes workers under WORKER_LIMITS."""
     from pydantic_ai.exceptions import (
         ModelHTTPError, UnexpectedModelBehavior, UsageLimitExceeded,
     )
 
     try:
         result = await agent.run(prompt, deps=deps, usage_limits=WORKER_LIMITS)
-    except UsageLimitExceeded as e:
-        logger.warning("document notes %s hit its usage budget", action, exc_info=e)
-        raise HTTPException(
-            status_code=413,
-            detail=(
-                f"This document is too long to {action} automatically. "
-                "Try a shorter document."
-            ),
-        ) from e
-    except ModelHTTPError as e:
-        logger.error(
-            "document notes %s: the model refused the call (%s)", action, e.status_code,
-        )
-        raise HTTPException(
-            status_code=503,
-            detail="The writing model is unavailable right now. Try again shortly.",
-        ) from e
-    except UnexpectedModelBehavior as e:
-        logger.exception("document notes %s returned unexpected model behavior", action)
-        raise HTTPException(
-            status_code=500,
-            detail="Something went wrong generating these notes.",
-        ) from e
+    except (UsageLimitExceeded, ModelHTTPError, UnexpectedModelBehavior) as e:
+        raise agent_failure(e, action) from e
     record_agent_usage(result, feature="document_notes", user_id=deps.user_id)
     return str(result.output or "")
 
 
-async def load_document(document_id: str, user_id: str) -> dict:
-    """The document a notes request is about, with its source text and the
-    abstract course id the agents are given as context."""
-    text, doc = await doc_notes.source_text(document_id, user_id)
+async def load_document(
+    document_id: str, user_id: str, *, limit: int | None = doc_notes.MAX_SOURCE_CHARS,
+) -> dict:
+    """The document a notes request is about, with its source text (the first
+    ``limit`` characters) and the abstract course id the agents are given as
+    context."""
+    text, doc = await doc_notes.source_text(document_id, user_id, limit=limit)
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found.")
     doc["_source_text"] = text
@@ -147,9 +160,34 @@ async def generate(doc: dict, user_id: str, request_id: str) -> str:
 
 
 async def read(document_id: str, user_id: str, request_id: str) -> dict:
-    """The notes for a document, and what the page can offer beside them."""
+    """The notes for a document, and what the page can offer beside them.
+
+    In the Library workspace a read never writes: a document without notes
+    answers ``exists: false``, and Create Notes (note_writer.py) is what makes
+    them.
+    """
+    if await note_progress.workspace_on(user_id):
+        return await _read_only(document_id, user_id)
     notes = await _read(document_id, user_id, request_id)
     return notes | await note_versions.choices(document_id, user_id)
+
+
+async def _read_only(document_id: str, user_id: str) -> dict:
+    row = await note_progress.read(document_id, user_id)
+    progress = note_progress.progress_of(row)
+    if not row or progress == "none":
+        doc = await read_owned_document(document_id, user_id, columns="id,file_name")
+        return {
+            "document_id": document_id, "user_id": user_id, "exists": False,
+            "title": (doc or {}).get("file_name") or "Notes", "content": "", "final": False,
+            "unfinished": False, "created_at": "", "updated_at": "",
+        }
+    row.pop("draft_part", None)
+    return (
+        doc_notes.decrypt_row(row)
+        | {"exists": True, "unfinished": progress == "unfinished"}
+        | await note_versions.choices(document_id, user_id)
+    )
 
 
 async def _read(document_id: str, user_id: str, request_id: str) -> dict:
@@ -200,12 +238,15 @@ async def save(document_id: str, user_id: str, body: dict) -> dict:
             status_code=413,
             detail="These notes are too long to save. Try removing some blocks.",
         )
-    return await doc_notes.save_notes(
+    saved = await doc_notes.save_notes(
         document_id, user_id,
         title=body.get("title"),
         content=content,
         final=body.get("final"),
     )
+    if body.get("unfinished") is False:
+        await note_progress.settle(document_id, user_id)
+    return saved
 
 
 async def regenerate(document_id: str, user_id: str, request_id: str) -> dict:
@@ -231,6 +272,8 @@ async def regenerate(document_id: str, user_id: str, request_id: str) -> dict:
     notes = await note_versions.replace(
         document_id, user_id, title=doc.get("file_name") or "Notes", content=content,
     )
+    if await note_progress.workspace_on(user_id):
+        await note_progress.settle(document_id, user_id)
     return notes | await note_versions.choices(document_id, user_id)
 
 
