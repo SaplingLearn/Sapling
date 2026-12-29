@@ -34,7 +34,7 @@ from services.documents.post_roll import _POST_ROLL_TASKS, drain_post_roll
 from services.encryption import bind, decrypt, decrypt_json, encrypt, encrypt_json
 from services.llm_budget import LLMBudgetExceeded
 from tests.originals_fakes import install
-from tests.test_upload_sse_state import _parse_sse
+from tests.support.uploads import _parse_sse
 
 client = TestClient(app)
 

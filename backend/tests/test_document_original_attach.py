@@ -20,7 +20,7 @@ from services.documents import attach, intake, library, original_access, origina
 from services.documents.errors import OriginalBlocked, OriginalConflict
 from services.request_limits import claim_rate_limit
 from tests.originals_fakes import install
-from tests.test_document_thumbnails import make_pdf
+from tests.support.uploads import make_pdf
 
 client = TestClient(app)
 URL = "/api/documents/doc/doc-1/original"
