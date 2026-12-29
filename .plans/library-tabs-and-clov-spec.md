@@ -1,0 +1,375 @@
+# Library workspace: tabs, originals and floating Clov
+
+**Status:** draft for owner approval, 2026-12-29. No code is written.
+**Builds on:** PR #929 (`feat/library-notes`). Delivered as new, smaller PRs on top of it.
+
+## 1. What changes
+
+The Library becomes a workspace with tabs.
+
+- A click on a document opens its **original file** in a tab.
+- A **Create Notes** button writes AI notes for that document in a new tab.
+- Several documents can be open at once. The same document can be open twice.
+- Two tabs can sit side by side.
+- The Clov sidebar is removed. A round Clov icon opens a conversation that floats over the page.
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| Original | The file the student uploaded (PDF, Word, PowerPoint or Excel). |
+| Notes | The editable page that belongs to a document. One set per document. |
+| Tab | One open view of the Library, an original or a set of notes. |
+| Split | Two tabs shown side by side. |
+| Thread | One conversation with Clov. |
+
+## 2. Decisions
+
+"Owner" means chosen in the interview. "Proposed" means chosen by Claude, and open to change.
+
+| Topic | Decision | By |
+|---|---|---|
+| Click on a document | Opens the original, always | Owner |
+| AI notes | Written only when the student presses Create Notes | Owner |
+| Where new notes open | A new tab, in front | Owner |
+| Notes already exist | The button reads Open Notes. The Library row shows a notes mark that opens them directly | Owner |
+| Sets of notes | One per document | Owner |
+| Writing notes | Starts at once with no form, and appears section by section | Owner |
+| No original | Blank documents open in the editor. Older uploads open as extracted text | Owner |
+| Office files | Converted to PDF on the server | Owner |
+| Reading tools | Ask Clov about a selection, send a passage to notes, find, zoom, page list | Owner |
+| Saved highlights on originals | Not included | Owner |
+| Same document twice | Two live views of one document | Owner |
+| Split | Included, by dragging a tab to an edge | Owner |
+| Tab position | A slim row above the tools | Owner |
+| Library | A fixed first tab, which replaces the back arrow | Owner |
+| Click on a document that is already open | Goes to its open tab | Owner |
+| Tab memory | Kept in this browser | Owner |
+| Clov form | Floating messages with no panel | Owner |
+| Clov surface | Solid bubbles, with clear space between them | Proposed, at the owner's request |
+| Clov scope | One thread that follows the active tab | Owner |
+| Clov while typing | Fades back to its latest message | Owner |
+| Clov reach | The Library list and its documents | Owner |
+| Clov abilities | Show me where, edit with preview, drag into notes, answers as blocks | Owner |
+| Clov history | Past chats are saved to the account | Owner |
+| Long documents | Clov gets only the pages that match the question | Owner |
+| Small screens | Laptop first. Phones show one document with no tabs | Owner |
+
+### Why the bubbles are solid
+
+The brand guide (`.impeccable.md`) says "No glassmorphism, completely off the table" and
+asks for surfaces that feel "solid and real". It also says that depth should come from what
+is behind the interface. The design follows that: there is no panel, so the student's own
+page shows between the messages. Text stays readable over charts and code, and no brand
+rule changes.
+
+## 3. Layout
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ ▣ Library │ Lecture 4.pdf × │ ✎ Lecture 4 × │ Syllabus × │ +         │  tab row, 36px
+├──────────────────────────────────────────────────────────────────────┤
+│        undo  style  B I U  list  insert …             ✓  ⋯  Finalize │  tool row, 60px
+├──────────────────────────────────────────────────────────────────────┤
+│                                                      ┌─────────────┐ │
+│   the document, at full width                        │ your words  │ │
+│                                            ┌─────────┴───────────┐ │ │
+│                                            │ Clov's reply  [p. 7]│ │ │
+│                                            └─────────────────────┘   │
+│                                            [ Ask Clov…         ] (♣) │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+### Tab row
+
+- The Library tab is first, has no close button and cannot be moved.
+- Each document tab shows an icon for its kind (original or notes), its name and a close button.
+- Tabs shrink to 120px, and then the row scrolls sideways. The active tab is always visible.
+- `+` opens a quick search over the student's documents.
+- Drag a tab to reorder it.
+- The tab menu has Duplicate, Open Beside, Close, Close Others and Reopen Closed Tab.
+- The Library row menu gains **Open in New Tab**, which always makes a second view.
+- A tab shows a small dot while Clov writes its notes, and a warning mark if its save failed.
+- The most tabs that can be open is 20. Beyond that, Sapling asks the student to close one.
+
+### Tool row
+
+The tool row belongs to the active tab.
+
+| Tab | Tools |
+|---|---|
+| Library | The Library's own header. No change to its controls |
+| Original | Page list, page number, zoom, find, Download, **Create Notes** or **Open Notes** |
+| Notes | The current bar, without the back arrow. Adds Open Original |
+
+### Split
+
+- Drag a tab to the left or right edge of the page. A shaded area shows where it will land.
+- The two tabs join into one paired tab in the row. Clicking another tab shows that tab alone, and clicking the pair brings both back.
+- Drag the divider to resize. Each side stays at least 420px wide. A double click makes the sides equal.
+- The tool row follows the side that was last clicked or typed in. That side has a green top edge.
+- Below 1000px of window width, the pair is shown as two ordinary tabs.
+
+### Small screens
+
+- 1000px and wider: everything.
+- 768px to 999px: tabs, but no split.
+- Below 768px: one document at a time with a back arrow and no tab row. Clov opens as a full-height sheet.
+
+## 4. Behavior
+
+### Opening a document
+
+| Document | What a click opens |
+|---|---|
+| PDF or image | The file |
+| Word, PowerPoint, Excel | The converted PDF. If it is not ready, the extracted text with "Preparing the original view", which changes over when the PDF arrives |
+| Conversion failed | The extracted text, with a Download button |
+| Upload with no kept file | The extracted text, with "The original file was not kept" |
+| Blank document made in Sapling | The notes editor |
+| Scan with no readable text | The file. Selection tools and find are off, and the bar says why |
+
+### Create Notes
+
+1. The student presses Create Notes on an original.
+2. A notes tab opens in front, with the title in place.
+3. Clov writes one section at a time. Each finished section fades in.
+4. The page is read only during writing. A **Stop** button keeps what is already there.
+5. When writing ends, the page unlocks and the button on the original reads Open Notes.
+
+Other cases:
+
+- Switching to another tab does not stop the writing.
+- Closing the tab or the browser stops it. Finished sections are kept, and the page offers **Continue Writing**.
+- If the model is unavailable, the tab says so and offers Try Again and Write My Own. The original keeps working.
+- Notes that already exist are never replaced by this button. Regenerate stays in the "⋯" menu.
+
+### Two views of the same document
+
+- Both views show the same notes. An edit in one appears in the other.
+- Each view has its own scroll position and caret.
+- Undo and Redo belong to the document, so they work the same from either view.
+- There is one save queue per document, so the views cannot overwrite each other.
+- Two browser windows, or two computers, are a different case. A save now says which version it started from. If a newer version exists, the server refuses the save, and the page offers **Load Newer Notes** or **Keep Mine**. The version that is not chosen is kept as an earlier version.
+
+### Tab memory
+
+- The browser keeps the tabs, their order, the active tab, the split and each scroll position.
+- Memory is separate for each Sapling account on that browser.
+- Tabs for deleted documents are dropped on return, with one short message.
+- Links keep working. `/library/{id}` opens the original and `/library/{id}/notes` opens the notes, each in a tab beside the ones already open.
+- The browser's Back button returns to the previously active tab.
+
+### Keyboard
+
+Browsers keep Ctrl+T, Ctrl+W and Ctrl+Tab for themselves, so Sapling uses Alt.
+
+| Key | Action |
+|---|---|
+| Alt+1 to Alt+9 | Go to that tab |
+| Alt+T | Open the document search |
+| Alt+W | Close the tab |
+| Alt+C | Open Clov, or return to the page |
+| Escape | Fade Clov back |
+| Arrow keys, Delete | Move between tabs and close one, when the row has focus |
+
+Everything that can be dragged also has a menu command.
+
+## 5. Clov
+
+### How it looks
+
+- A 48px round Clov icon sits in the bottom right corner.
+- Click it and the input slides out beside the icon. Messages rise above it, up to 400px wide and 60% of the page height.
+- There is no panel, no dimmed background and no blur. The space between bubbles is live: the student can click and select the page through it.
+- Bubbles are solid, with the standard border and shadow.
+- Messages near the top edge fade as they leave. Scrolling or focusing the thread shows them at full strength, so faded text is never the only way to read something.
+- In a split, Clov stays in the corner of the whole page.
+
+### How it moves
+
+| State | What shows |
+|---|---|
+| Resting | The icon only |
+| Open | The input and the thread |
+| Faded back | The icon and the latest message, cut to two lines |
+| Thinking | Three dots in a small bubble at the icon |
+| New answer while faded back | The message rises once, then settles to two lines |
+
+Typing in the notes or scrolling the document fades Clov back. Hovering the short message,
+clicking the icon or pressing Alt+C brings the thread back. With reduced motion turned on in
+the system, states change without movement.
+
+### What it knows
+
+- Each question goes with the active tab: the notes as shown, or the matching pages of the original.
+- A chip above the input names that document. **Add** includes other open tabs, up to 4 in total.
+- Each question in the thread keeps its chip, so it is clear what an answer was about.
+- On the Library tab, Clov knows document names, courses and summaries, but not full contents.
+
+### What it can do
+
+**Show me where.** An answer carries small links such as "p. 7". A click opens or switches to
+the right tab, scrolls to the passage and highlights it briefly. The server checks that the
+quoted words exist on that page. A link that fails the check is removed, not shown.
+
+**Edit with preview.** The student asks for a change. The affected blocks show the old text
+struck through and the new text in green, with Accept and Reject on each one and Accept All
+in the thread. A suggestion is not saved until it is accepted. Accepting is one Undo step. If
+the student changed that block in the meantime, the suggestion says so and cannot be applied.
+
+**Drag into notes.** Drag a message onto a notes page. A line shows where it will land. The
+"Add to Notes" button stays, for keyboard use.
+
+**Answers as blocks.** Clov can reply with a flashcard deck, a table, a chart or a practice
+question. It appears as a small preview with Add to Notes. It uses the same blocks as the
+Insert menu, so it can be edited afterwards.
+
+### From an original
+
+Selecting text shows a small bar with **Ask Clov** and **Add to Notes**. Add to Notes puts the
+passage in the document's notes as a quote with a page link, such as "Lecture 4, p. 7". If
+there are no notes yet, it creates an empty notes page with only that quote. It does not start
+AI writing.
+
+### Saved chats
+
+- A clock icon beside the input lists past chats by first question and date. A chat can be opened, renamed or deleted.
+- New Chat starts another one.
+- Chats are encrypted, included in the account data export, and removed when the account is deleted.
+- Deleting a document does not delete the chat. Its links to that document say "Document deleted".
+
+## 6. Technical design
+
+### What the code does today
+
+- Opening a document always goes to `/library/{id}/notes`.
+- `GET …/notes` writes the AI draft on the first read, so the model's speed decides how fast the page opens.
+- `PUT …/notes` replaces the whole body with no version check.
+- The Clov chat lives only in page memory. The server receives the notes text, not the original.
+- AI drafting reads at most 24,000 characters of a document (`MAX_SOURCE_CHARS`).
+- Originals are served by `GET …/original`. PDFs and images are shown inline. Every other type is a download.
+- Stored text and stored chunks carry no page numbers.
+
+### Frontend
+
+| Unit | Job |
+|---|---|
+| `workspace/workspaceModel.ts` | Pure functions for tabs, order, active tab and split. No React |
+| `workspace/useWorkspace.ts` | Holds that state, saves it in the browser and matches it to the URL |
+| `workspace/TabRow`, `SplitView` | Drawing, dragging and keyboard use |
+| `notes/noteStore.ts` | One per open document: body, version, save queue, undo history and list of views |
+| `original/OriginalView` | The PDF viewer, with a text layer for selection and find |
+| `clov/clovStore.ts` | The thread, its context chips and its requests |
+| `clov/ClovThread`, `ClovButton` | The floating view |
+
+- The workspace lives in a layout for `/library`, so changing tabs does not reload the page.
+- The active tab, its split partner and the 4 most recent tabs stay in the page. Older ones are removed and rebuilt from their store when opened, which limits memory use.
+- `Notes.tsx` splits in two. The document state moves to `noteStore`, and the view keeps only the caret, scroll position and menus. Listeners on `document` act only for the focused view.
+- **Live views:** the focused view is the source. After an edit, the store compares top-level blocks and updates only the changed blocks in the other visible view. A hidden view updates when it is shown.
+- **Undo:** the browser's own undo history belongs to one editor element, and changes made by code break it. The store therefore keeps its own history of block changes, extending the existing `record` helper, for every edit.
+- **PDF viewer:** `pdfjs-dist`, a new dependency, loaded only when an original opens. An embedded frame is not possible, because Sapling's security policy sets `object-src 'none'` and `frame-ancestors 'none'`. Only pages near the visible area are drawn.
+
+### Backend
+
+| Change | Detail |
+|---|---|
+| `GET …/notes` | Never writes notes. Answers `exists: false` when there are none |
+| `POST …/notes/create` | Writes notes as a stream of finished sections. Each one is cleaned and stored before it is sent. Refuses if notes exist |
+| `PUT …/notes` | Takes `base_version`. Answers 409 with the current version when it is out of date |
+| Library list | Adds `has_notes` for each document |
+| `GET …/view` | The file to show: the original PDF or image, or the converted PDF |
+| `GET …/pages` | The extracted text by page, for documents with no file to show |
+| `POST /api/clov/ask` | Message, thread, active document, added documents and selection. Returns the reply, links, suggestions and blocks |
+| `/api/clov/threads` | List, read, rename and delete |
+
+New tables, all with encrypted text, row access limited to the owner, and entries in the
+account export and account deletion code:
+
+- `document_pages`: document, page number, text.
+- `clov_threads`: owner, title, dates.
+- `clov_messages`: thread, role, text, quote, document references, links, suggestions.
+
+**Finding pages.** Sapling ranks the pages of the chosen documents by keyword match and sends
+the best 6 to 8. This needs no outside service. Meaning-based search uses the Gemini embedding
+service, whose key was last known to be out of credit, so it is not required here and can be
+added later.
+
+**Long drafts.** Create Notes splits the text by page into parts and writes one section for
+each. One press counts as one use of the daily limit. The number of parts is capped, and the
+page says so when a very long file is only partly covered.
+
+**Office conversion.** LibreOffice is added to the `full` server image. It runs after the
+upload answer is sent, one file at a time, with a 60 second limit, macros off and no network
+access. Uploaded files are untrusted, so it runs in a temporary folder with limited memory.
+The PDF is encrypted and stored like the original. Files uploaded earlier are converted the
+first time they are opened.
+
+### Repository rules that apply
+
+- The new screens sit behind one feature flag, `library_workspace`, so each PR can merge before the whole redesign is ready. With the flag off, the Library works as it does after #929.
+- The Clov agents get model slots in `agents/_providers.py` and fixed replies for browser tests.
+- Page search is a new profile in `services/grounding/`, not a separate reader.
+- Route files stay thin. The Clov code lives in its own `services/clov/` package.
+- Each new table is added to the encrypted column list, and to the account copy, wipe and purge code.
+- Every migration is a new file with a UTC timestamp name.
+
+### Safety rules that must keep working
+
+- The crisis-support check runs on every typed message before any limit. Its card appears in the thread at full strength and never fades back.
+- The open-learning-check guard screens the complete reply before the student sees it. Clov replies therefore arrive whole, not word by word. Suggestions and blocks pass the same guard.
+- Text from originals is screened as content, not as the student's own message.
+- Whether crisis messages may be stored in a saved chat must be checked against `docs/safety/crisis-support.md`. Until then, the design does **not** store them.
+- Text inside a document is data. It cannot make Clov change notes, because every change needs Accept.
+
+## 7. Delivery
+
+Each PR works alone and includes its tests, its design-system update and its docs.
+
+| # | PR | Result for the student |
+|---|---|---|
+| 1 | Originals and Create Notes | A click opens the PDF at once. Notes are written on request, live |
+| 2 | Tabs | Library tab, document tabs, memory, search, shortcuts, version check on save |
+| 3 | Split and live views | Side by side, and the same document twice |
+| 4 | Office files | Word, PowerPoint and Excel open as they look |
+| 5 | Floating Clov | The sidebar is gone. One thread follows the tabs |
+| 6 | Clov memory and sources | Saved chats, answers from the right pages, Show me where |
+| 7 | Clov on the page | Edit with preview, drag into notes, answers as blocks |
+
+PR 3 begins with a small test build of live views and document undo, because that is the
+riskiest part. If it is not reliable, the fallback is that the second view is read only and
+offers "Edit here".
+
+PR 4 depends only on PR 1, so it can be built at any time after it.
+
+## 8. Checks
+
+- **Unit:** the workspace model, note store (views, undo, save order, version conflict), page ranking, link checking and suggestion conflicts.
+- **Browser tests:** open, switch, reload and return; split and resize; type in one view and undo in the other; Create Notes with stop, tab switch and model failure; Clov fade, links across tabs, and accept or reject.
+- **Existing notes tests:** all must pass. Tests that expect a click to open notes, notes to be written on first open, or the Clov sidebar are changed on purpose, and each change is named in its PR.
+- **Accessibility (WCAG AA):** the tab row works by keyboard and screen reader. New Clov replies are announced once. Bubbles meet contrast rules over any page.
+- **Targets, to be measured:** a tab switch in under 100ms, the first PDF page in under 1.5 seconds on a local 5MB file, and no typing delay with a split of the same document.
+
+## 9. Risks
+
+| Risk | What limits it |
+|---|---|
+| Live views and undo in a hand-built editor | Test build first, with a read-only fallback |
+| The two views use many page-wide listeners | Listeners check for the focused view. Tests run with two views open |
+| Floating Clov covers text being read | It fades back on typing and scrolling. The page keeps space at the end so the last lines can scroll clear |
+| LibreOffice makes the server image larger and handles untrusted files | Limits above. Image size and memory are measured before merging PR 4 |
+| Excel files make poor PDFs | Sheets are scaled to page width. Download is always offered |
+| Many open PDFs use a lot of memory | Only nearby pages and recent tabs stay loaded |
+
+## 10. Must be confirmed
+
+1. **File storage.** Originals are kept only where an object store is configured (the four `ORIGINALS_R2_*` settings). Development has none, so no original can open there today. PR 1 adds a local folder store for development and tests. Staging and production have not been checked.
+2. **A working AI key on the development server.** The last one tried was rejected, so real AI writing and Clov replies could not be tested.
+3. **Crisis messages in saved chats**, as described in section 6.
+4. **Server memory for LibreOffice** on the current hosting plan.
+
+## 11. Not included
+
+Several sets of notes per document, saved highlights on originals, study tools in tabs, tabs
+that follow the account to other devices, editing with other people, Clov outside the
+Library, and tabs on phones.
