@@ -150,6 +150,9 @@ def test_event_taxonomy_is_pinned():
         "session.started",
         "session.ended",
         "rag.retrieval_failed",
+        # #636: whether a tutor turn had course material. Emit coverage lives in
+        # test_tutor_turn_grounding.py.
+        "learn.turn_grounding",
         "rag.chunks_dropped",
         # #482: a document that did not finish indexing, and one the sweeper
         # later recovered. Emit coverage lives in test_document_indexing.py.

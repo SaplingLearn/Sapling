@@ -828,7 +828,9 @@ def test_context_blocks_follow_the_policy():
             context=policy.ContextPolicy(3, True, 0, False, "none"),
         )
         assert teach == ["RAG", "GRAPH"]
-        assert rag.call_args.kwargs == {"course_id": "CS111", "k": 3, "user_id": "u1"}
+        assert rag.call_args.kwargs == {
+            "course_id": "CS111", "k": 3, "user_id": "u1", "feature": "tutor",
+        }
         cat.assert_not_called()
         by_id.assert_not_called()
         hint = _context_blocks(

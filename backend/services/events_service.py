@@ -111,7 +111,12 @@ study_guide.saved             usage     guide_id (a guide became saved to the Li
                                         saving a saved guide again emits nothing)
 session.started               usage     session_id, mode, offering_id (+ content=topic -> fingerprint)
 session.ended                 usage     session_id, time_spent_minutes, concepts_covered
-rag.retrieval_failed          error     course_id, error_type
+rag.retrieval_failed          error     course_id (the chunk partition), error_type, feature
+learn.turn_grounding          system    course_id, outcome (grounded | ungrounded | failed), reason
+                                        (retrieval_failed | retrieval_off | course_unresolved |
+                                        no_chunks_for_course | no_match_for_concept |
+                                        coverage_unknown), k_chunks, course_chunks,
+                                        course_description — one per tutor turn that searched (#636)
 rag.chunks_dropped            error     doc_id, dropped, total
 rag.index_failed              error     doc_id, status (failed | partial), error_type
                                         (an error CLASS or code, never a message),
@@ -382,12 +387,6 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # it used to be indistinguishable from a retrieval that quietly failed.
     # category="usage" for that reason — see the emit site in routes/quiz.py.
     "quiz.rag_uncovered",
-    # `quiz.answer_key_served` and `quiz.answer_key_flag_omitted` stood here
-    # (#546) to count the `include_answer_key` caller populations while that
-    # parameter was being retired. The parameter is deleted, so nothing emits
-    # them and they are out of the taxonomy. Historical rows are untouched:
-    # the by_event_type rollup aggregates the `events` table, not this set, so
-    # the counts that justified the deletion stay readable.
     # Learning-loop spec §13 A132: a quiz answer kept out of mastery evidence
     # because its item carries an excluding item-flaw code
     # (learning/quiz_evidence.py::EVIDENCE_EXCLUDING_FLAGS) — one per such item
@@ -439,6 +438,7 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "session.started",
     "session.ended",
     "rag.retrieval_failed",
+    "learn.turn_grounding",
     "rag.chunks_dropped",
     "rag.relevance_scored",
     # #482: a document that did not finish indexing, and one that later did.
