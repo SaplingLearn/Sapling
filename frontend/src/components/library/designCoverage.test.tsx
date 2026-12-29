@@ -214,8 +214,11 @@ const NOTES_DESIGN = read("../notes/__fixtures__/notes.design.html");
  * dead space before the chevron. The control now sizes to its own label with
  * a `min-width` floor instead, so the property the bar transitions is
  * `min-width`, not `width`.
+ *
+ * The matrix calculator's grid (owner, 2026-12-28): the block is gone.
  */
 const EXPECTED_DEVIATIONS = [
+  /^grid-template-columns: repeat\(\$\{n\}, auto\)$/,
   /^top: calc\(100% \+ 4px\)$/,
   /^flex: 0 1 auto$/,
   /^z-index: 1[12]$/,
