@@ -25,7 +25,7 @@ import { importCloze, importGenerate } from "@/lib/api";
 import { suggestFlashcardSet } from "@/lib/flashcardSetsApi";
 import { AiTab } from "./tabs/AiTab";
 import { PasteTab } from "./tabs/PasteTab";
-import { Hero } from "./home/Hero";
+import { DescribeSet } from "./home/DescribeSet";
 
 const CRISIS = { reply: "the card as text", crisis_support: crisisFixture };
 
@@ -76,12 +76,12 @@ describe("flashcards — crisis support", () => {
     );
     const onSorted = vi.fn();
     render(
-      <Hero
+      <DescribeSet
         courseId="c1"
         columns={[]}
         canSort
         examples={[]}
-        figures={{ cards: 0, concepts: 0, sets: 0 }}
+        note=""
         onSorted={onSorted}
       />,
     );

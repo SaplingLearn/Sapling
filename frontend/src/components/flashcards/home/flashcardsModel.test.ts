@@ -312,8 +312,8 @@ describe("your own concepts", () => {
 
 describe("describing a set", () => {
   it("says how many concepts were sorted in, out of those weighed", () => {
-    expect(describeNote(4, 12)).toBe("Sorted 4 of 12 concepts into this set. Tick or untick to adjust, then save.");
-    expect(describeNote(1, 1)).toBe("Sorted 1 of 1 concept into this set. Tick or untick to adjust, then save.");
+    expect(describeNote(4, 12)).toBe("Sorted 4 of 12 concepts into this set. Tick or untick to adjust.");
+    expect(describeNote(1, 1)).toBe("Sorted 1 of 1 concept into this set. Tick or untick to adjust.");
     // Never "5 of 3".
     expect(describeNote(5, 3)).toMatch(/^Sorted 5 of 5 concepts/);
   });
@@ -348,11 +348,21 @@ describe("the tray's draft", () => {
 
   it("replacing a loaded set's selection lets go of the set and its name", () => {
     const loaded = run(emptyDraft(), { type: "load", set: set(), names: ["Variables", "Recursion"], custom: [] });
-    expect(run(loaded, { type: "clear" })).toMatchObject({ selected: [], setId: null, name: "", examId: null });
-    expect(run(loaded, { type: "clear" })).toMatchObject({ setId: null, name: "", selected: [] });
+    expect(run(loaded, { type: "describe", names: ["Sorting"], name: "" })).toMatchObject({ selected: ["Sorting"], setId: null, name: "", examId: null });
     // A name typed for a selection that was never a set is the student's to keep.
-    const typed = run(emptyDraft(["A"]), { type: "name", value: "Mine" }, { type: "clear" });
+    const typed = run(emptyDraft(["A"]), { type: "name", value: "Mine" }, { type: "describe", names: ["B"], name: "" });
     expect(typed.name).toBe("Mine");
+  });
+
+  it("what it is for brings its concepts, and stays through every tick", () => {
+    const loaded = run(emptyDraft(), { type: "load", set: set(), names: ["Variables", "Recursion"], custom: [] });
+    const scoped = run(loaded, { type: "scope", names: ["Sorting", "sorting "], examId: "e9" });
+    // A loaded set stays loaded: only what it is for changed.
+    expect(scoped).toMatchObject({ selected: ["Sorting"], examId: "e9", setId: "s1", name: "Midterm crunch" });
+    const none = run(scoped, { type: "many", names: ["Sorting"], on: false });
+    expect(none).toMatchObject({ selected: [], examId: "e9" });
+    expect(run(none, { type: "toggle", name: "Trees" })).toMatchObject({ selected: ["Trees"], examId: "e9" });
+    expect(run(none, { type: "scope", names: ["Trees"], examId: null }).examId).toBeNull();
   });
 
   it("follows the loaded set through a save, a rename and a delete", () => {
@@ -393,8 +403,8 @@ describe("the tray's draft", () => {
     // Unticking keeps it on the map; removing takes it off both.
     expect(run(d, { type: "toggle", name: "Hash tables" })).toMatchObject({ selected: [], custom: ["Hash tables"] });
     expect(run(d, { type: "uncustom", name: "HASH TABLES" })).toMatchObject({ selected: [], custom: [] });
-    // Clearing or picking leaves the student's own concepts on the map.
-    expect(run(d, { type: "clear" }).custom).toEqual(["Hash tables"]);
+    // Picking something else leaves the student's own concepts on the map.
+    expect(run(d, { type: "scope", names: [], examId: null }).custom).toEqual(["Hash tables"]);
   });
 
   it("a loaded or added set brings its own concepts with it", () => {

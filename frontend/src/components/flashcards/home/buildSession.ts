@@ -1,10 +1,10 @@
 "use client";
 /**
- * The set builder survives a reload, the same way a review does
- * (review/reviewSession.ts): the URL is marked (`build=1`) while the builder
+ * The set dialog survives a reload, the same way a review does
+ * (review/reviewSession.ts): the URL is marked (`build=1`) while the dialog
  * is open and the selection being built (what is ticked, the name, the
  * options, which saved set it came from, what "Sort it" said) is kept in
- * sessionStorage. A reload reads it back; leaving the builder clears both.
+ * sessionStorage. A reload reads it back; leaving the dialog clears both.
  */
 import React from "react";
 import { markParam, parseStored, strings, text, useLeaveOnBack } from "../review/reviewSession";

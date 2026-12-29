@@ -6,7 +6,7 @@
  * describing. When nothing matched, the selection stays as it was and `note`
  * says so.
  *
- * Shared by the Flashcards list's Make cards prompt (Hero.tsx) and the Study
+ * Shared by the Flashcards page's set dialog (DescribeSet.tsx) and the Study
  * hub's Flashcards setup (study/setup/CardsSetupDialog.tsx).
  *
  *   - 3 to 300 characters (`SUGGEST_MIN` / `SUGGEST_MAX`; the server answers

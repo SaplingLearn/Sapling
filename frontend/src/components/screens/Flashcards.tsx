@@ -3,28 +3,20 @@
  * Flashcards: pick what to study from the list, then review it with ratings
  * and a 3D flip.
  *
- * The page has three states.
+ *   LIST (the default): a Study list page laid out as Study guides is (the
+ *   Study sidebar beside the page's header;
+ *   docs/design/study-redesign/list-pages-spec.md): the cards due now in a
+ *   green block, then the course's sets and the other courses' as cards.
  *
- *   LIST (the default): a Study list page (the Study sidebar beside the
- *   page's header; docs/design/study-redesign/list-pages-spec.md). The cards
- *   due now in a green block, a week of reviews as a chart, and the course's
- *   sets as rows to practice, mix or open. "Make cards" opens the "What do you
- *   want to practice?" prompt in a dialog.
- *
- *   BUILD: the course's concept map (the Study hub's roadmap columns) and a
- *   tray with the options a review starts with. A step entered on purpose:
- *   from "Sort it", a set's Edit, "Merge into one" or "Build a set by hand".
- *   Saving returns to the list; so does "All sets", letting an unsaved
- *   selection go.
+ *   NEW FLASHCARD SET: a dialog over the list (home/NewSetModal.tsx), the one
+ *   way to make a set and to edit one.
  *
  *   REVIEW: the flip card for whatever was chosen (components/flashcards/
- *   review). Its way back goes to where it was started from: the list, or the
- *   builder with the selection as it was.
+ *   review), in the page's own frame. Its way back goes to where it was
+ *   started from: the list, or the dialog with an unsaved selection as it was.
  *
- * The builder and the review keep the page's own frame (a header with what is
- * being built or reviewed, and the way back); the list sits in the Study
- * shell. The list's pieces live in components/flashcards/home; their rules are
- * pure functions in home/listModel.ts, home/decksModel.ts and
+ * The list's pieces live in components/flashcards/home; their rules are pure
+ * functions in home/listModel.ts, home/newSetModel.ts, home/decksModel.ts and
  * home/flashcardsModel.ts. The page's state (which course, what is loaded,
  * which state is open) is home/useFlashcardsPage.ts, over home/pageModel.ts.
  *
@@ -34,10 +26,10 @@
  *     those concepts (the Study hub's "Flashcards" / "Make Flashcards"). A
  *     concept with no cards gets them generated on arrival. `start` leaves the
  *     URL once acted on, so a reload or a Back never starts a second time.
- *   /flashcards?course=<id>&concepts=A|B          the builder, on those concepts
+ *   /flashcards?course=<id>&concepts=A|B          the dialog, on those concepts
  *   `return=<path>` (lib/returnTarget.ts): opened from the Tutor, the header
  *     offers the way back there.
- *   `review=1` / `build=1`: a reload inside a review or the builder comes
+ *   `review=1` / `build=1`: a reload inside a review or the dialog comes
  *     back to it (review/reviewSession.ts, home/buildSession.ts).
  *
  * The course is the URL's `?course=` (the Study sidebar's course picker
@@ -62,13 +54,16 @@ import { getDocuments, type EnrolledCourse } from "@/lib/api";
 import { plural } from "@/lib/plural";
 import { FlashcardImportModal } from "../flashcards/FlashcardImportModal";
 import { FlashcardsList, FlashcardsListSkeleton } from "../flashcards/home/FlashcardsList";
-import type { Place } from "../flashcards/home/pageModel";
-import { SetBuilder } from "../flashcards/home/SetBuilder";
-import { useFlashcardsPage, useTermCourses, type FlashcardsPageState } from "../flashcards/home/useFlashcardsPage";
+import { courseLabel, type Place } from "../flashcards/home/pageModel";
+import { NewSetModal } from "../flashcards/home/NewSetModal";
+import { useSetsView } from "../flashcards/home/SetsLists";
+import { useFlashcardsPage, useTermCourses, type FlashcardsPageState, type TermCourses } from "../flashcards/home/useFlashcardsPage";
+import type { SetClass } from "../flashcards/home/SetCard";
 import type { StartProgress } from "../flashcards/home/useStart";
 import { Review } from "../flashcards/review/Review";
 import rv from "../flashcards/review/review.module.css";
 import { ReviewSkeleton } from "../flashcards/review/ReviewSkeleton";
+import { classColor } from "../studyGuide/shared/classColor";
 import { studyHref } from "@/lib/toolHrefs";
 import { useIsNavHidden } from "@/lib/useNavHidden";
 
@@ -84,12 +79,12 @@ export function Flashcards({
   const term = useTermCourses();
   const shell = useListShell({ today: now });
   const page = useFlashcardsPage({ ...term, now, random });
-  const onList = page.view.kind === "home" || page.view.kind === "loading" || page.view.kind === "failed";
+  const onList = page.view.kind !== "review" && page.view.kind !== "arriving";
 
   return (
     <>
       {onList
-        ? <ListPage shell={shell} page={page} courses={term.courses} />
+        ? <ListPage shell={shell} page={page} term={term} />
         : <ActivityPage page={page} />}
       {page.crisisDialog}
     </>
@@ -98,15 +93,21 @@ export function Flashcards({
 
 // ── the list ─────────────────────────────────────────────────────────────────
 
-function ListPage({ shell, page, courses }: { shell: ListShell; page: FlashcardsPageState; courses: EnrolledCourse[] }) {
-  const { view, courseId, model } = page;
+function ListPage({ shell, page, term }: { shell: ListShell; page: FlashcardsPageState; term: TermCourses }) {
+  const { view, courseId, model, build } = page;
+  const { courses } = term;
+  const setsView = useSetsView();
+  /** A set to practice once its course's list is up. */
+  const [playSetId, setPlaySetId] = React.useState<string | null>(null);
+  const course = courses.find(c => c.course_id === courseId);
+  const listed = view.kind === "home" || view.kind === "build";
   // The sidebar's course picker moves the page (and drops a `concepts=` meant
   // for the course that was left).
   const framed = React.useMemo<ListShell>(
     () => ({ ...shell, sidebar: shell.sidebar && { ...shell.sidebar, onPickCourse: page.pick } }),
     [shell, page.pick],
   );
-  const meta = view.kind === "home" && page.courseLabel
+  const meta = listed && page.courseLabel
     ? `${page.courseLabel} · ${plural(model.courseCards.length, "card")}`
     : page.courseLabel || null;
   return (
@@ -126,7 +127,7 @@ function ListPage({ shell, page, courses }: { shell: ListShell; page: Flashcards
     >
       {view.kind === "failed" && <LoadFailed onRetry={page.retry} />}
       {view.kind === "loading" && <FlashcardsListSkeleton />}
-      {view.kind === "home" && (
+      {listed && (
         <FlashcardsList
           // A course's list is its own: what was ticked on one is not carried
           // to the next, and a sort in flight for it is dropped.
@@ -134,23 +135,48 @@ function ListPage({ shell, page, courses }: { shell: ListShell; page: Flashcards
           courseLabel={page.courseLabel}
           courseId={courseId}
           concepts={page.map.concepts}
-          outline={page.map.outline}
+          course={course ? setClass(course) : null}
           model={model}
           exams={page.exams}
           today={page.today}
           sets={page.sets}
+          others={page.others}
+          view={setsView}
           dispatch={page.dispatch}
-          progress={page.progress}
+          // The dialog says it while it is open.
+          progress={build ? null : page.progress}
           running={page.running}
-          notice={page.notice}
+          notice={build ? null : page.notice}
+          playSetId={playSetId}
+          onPlayed={() => setPlaySetId(null)}
           onPlay={page.playFromHome}
           onPlayDue={page.playDue}
+          onOther={other => { setPlaySetId(other.set.id); page.pick(other.course.course_id); }}
+          classOf={other => setClass(other.course)}
+          onNew={page.openNew}
           onBuild={page.openBuild}
+        />
+      )}
+      {build && view.kind !== "failed" && (
+        <NewSetModal
+          page={page}
+          courses={courses}
+          coursesReady={term.coursesReady}
+          coursesFailed={term.coursesFailed}
+          onRetryCourses={term.reloadCourses}
+          onPractice={set => { page.closeBuild(); setPlaySetId(set.id); }}
         />
       )}
     </StudyListShell>
   );
 }
+
+/** A course as its sets' cards name it. */
+const setClass = (course: EnrolledCourse): SetClass => ({
+  code: courseLabel(course),
+  name: course.course_name,
+  color: classColor([course], course.course_id),
+});
 
 /** Import, in the list's header: the dialog opens on the page's course. */
 function ImportAction({ courses, courseId, importTopic, onImported }: {
@@ -215,9 +241,9 @@ function useLibraryDocuments(userId: string, wanted: boolean) {
 
 const NO_DOCUMENTS: LibraryDocument[] = [];
 
-// ── the builder and the review ──────────────────────────────────────────────
+// ── the review ──────────────────────────────────────────────
 
-/** The builder, a review, or a review on its way: the page's own frame. */
+/** A review, or a review on its way: the page's own frame. */
 function ActivityPage({ page }: { page: FlashcardsPageState }) {
   const isMobile = useIsMobile();
   // `tool-enter`: the Study tools' arrival (components.css). Handed off from
@@ -226,14 +252,14 @@ function ActivityPage({ page }: { page: FlashcardsPageState }) {
   const arrival = useToolArrival("tool-enter");
   return (
     <div className={`${arrival.className} ${fc.page}`} style={arrival.style}>
-      <PageHeader isMobile={isMobile} courseId={page.courseId} place={page.place} onBack={page.back} />
+      <PageHeader isMobile={isMobile} courseId={page.courseId} place={page.place} onBack={page.leaveReview} />
       <ActivityBody page={page} />
     </div>
   );
 }
 
 function ActivityBody({ page }: { page: FlashcardsPageState }) {
-  const { view, courseId, model, exams, sets, draft, dispatch, progress, running, notice } = page;
+  const { view, courseId, progress } = page;
   const studyHidden = useIsNavHidden()("/study");
   switch (view.kind) {
     case "review":
@@ -250,34 +276,14 @@ function ActivityBody({ page }: { page: FlashcardsPageState }) {
           studyHref={studyHidden ? null : studyHref(courseId || null)}
         />
       );
-    case "build":
-      return (
-        <SetBuilder
-          // A course's builder is its own.
-          key={courseId}
-          courseId={courseId}
-          hasConcepts={page.map.concepts.length > 0}
-          model={model}
-          exams={exams}
-          sets={sets}
-          draft={draft}
-          dispatch={dispatch}
-          progress={progress}
-          running={running}
-          notice={notice}
-          note={view.build.note}
-          onStart={() => { void page.startSelection(); }}
-          onSaved={page.closeBuild}
-        />
-      );
     default:
       return <Arriving progress={progress} />;
   }
 }
 
 /**
- * The frame's header: the title, what is being reviewed or built, and the way
- * back. It goes up one level: a review or the builder to the list; a review
+ * The frame's header: the title, what is being reviewed, and the way
+ * back. It goes up one level: a review to the list; a review
  * still on its way (a `start=1` link) to Study, or wherever `?return=` says.
  */
 export function PageHeader({ isMobile, courseId, place, onBack }: {

@@ -73,7 +73,8 @@ vi.mock("@/lib/studyApi", () => ({
 vi.mock("@/lib/flashcardSetsApi", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/flashcardSetsApi")>()),
   listFlashcardSets: vi.fn(async () => ({ sets: [] })),
-  createFlashcardSet: vi.fn(),
+  // The server keeps whatever set it is sent.
+  createFlashcardSet: vi.fn(async (_user: string, body: object) => ({ set: { id: "s9", exam_id: null, created_at: "", updated_at: "", ...body } })),
   updateFlashcardSet: vi.fn(),
   deleteFlashcardSet: vi.fn(),
   suggestFlashcardSet: vi.fn(),
@@ -149,8 +150,9 @@ describe("Flashcards fetch respects the active semester", () => {
     mockedGenerate.mockResolvedValue({ flashcards: [made] });
 
     renderFlashcards();
-    await userEvent.click(await screen.findByRole("button", { name: "Build a set by hand" }));
-    await userEvent.click(await screen.findByRole("checkbox", { name: /^Recursion/ }));
+    await userEvent.click(await screen.findByTestId("flashcards-new"));
+    // The course's one concept comes ticked.
+    expect(await screen.findByRole("checkbox", { name: /^Recursion/ })).toBeChecked();
 
     expect(mockedGraph).toHaveBeenCalledTimes(1);
     expect(mockedGraph).toHaveBeenCalledWith("u1", "Fall 2025");
@@ -161,7 +163,7 @@ describe("Flashcards fetch respects the active semester", () => {
     expect(mockedFlashcards).toHaveBeenCalledTimes(1);
 
     mockedFlashcards.mockResolvedValue({ flashcards: [made] });
-    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    await userEvent.click(screen.getByTestId("flashcards-set-go"));
     await waitFor(() => expect(mockedGenerate).toHaveBeenCalledWith("u1", "Recursion", 5, "Fall 2025", "c1"));
     expect(await screen.findByText("Card 1 of 1")).toBeTruthy();
     // The reload after generating is scoped like the first read.
@@ -179,7 +181,9 @@ describe("Flashcards fetch respects the active semester", () => {
     const fall = [1, 2].map(i => ({ id: `f${i}`, topic: "Recursion", front: "Q", back: "A", course_id: "c1" }));
     mockedFlashcards.mockResolvedValueOnce({ flashcards: fall });
     renderFlashcards();
-    expect(await screen.findByText("1 concept · 2 cards")).toBeTruthy();
+    /** How many cards the course's own card says there are. */
+    const cards = async () => (await screen.findByTestId("flashcards-deck-cards-auto:all")).querySelector("dd")?.textContent;
+    expect(await cards()).toBe("2");
 
     let answer!: (r: { flashcards: unknown[] }) => void;
     mockedFlashcards.mockReturnValueOnce(new Promise(resolve => { answer = resolve; }) as ReturnType<typeof getFlashcards>);
@@ -192,10 +196,10 @@ describe("Flashcards fetch respects the active semester", () => {
     await waitFor(() => expect(mockedGraph).toHaveBeenLastCalledWith("u1", "Spring 2026"));
     await act(async () => {});
     expect(mockedFlashcards).toHaveBeenLastCalledWith("u1", undefined, "Spring 2026");
-    expect(screen.queryByText("1 concept · 2 cards")).toBeNull();
+    expect(screen.queryByTestId("flashcards-deck-cards-auto:all")).toBeNull();
     expect(screen.getByTestId("flashcards-home-loading")).toBeTruthy();
 
     await act(async () => { answer({ flashcards: [] }); });
-    expect(await screen.findByText("1 concept · 0 cards")).toBeTruthy();
+    expect(await cards()).toBe("0");
   });
 });

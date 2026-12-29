@@ -1,6 +1,6 @@
 /**
- * Pure derivations behind the Flashcards LIST: the decks its rows show, and
- * the example prompts and figures of Make cards.
+ * Pure derivations behind the Flashcards LIST: the decks its cards show, and
+ * the example prompts of the New flashcard set dialog.
  *
  * A DECK is what the list shows for something reviewable:
  *   - "due":  the cards due today, when due dates are tracked and some are due;
@@ -9,11 +9,11 @@
  * A deck is a list of concept NAMES (a set stores names; see flashcardsModel),
  * so two or more can be mixed by taking the union of their names.
  *
- * The list's rows (listModel.ts) say what a deck holds: its cards, its
+ * The list's cards (listModel.ts) say what a deck holds: its cards, its
  * concepts and how many are due.
  *
  * Playing a saved set generates cards for its concepts that have none, like
- * Start in the builder. The "all" deck never generates: one press would pay to
+ * Make flashcards in the dialog. The "all" deck never generates: one press would pay to
  * make cards for every concept of the course that has none.
  */
 import type { FlashcardSet } from "@/lib/flashcardSetsApi";
@@ -32,40 +32,7 @@ import {
   uniqueNames,
   type ExamRef,
   type HomeModel,
-  YOUR_OWN,
-  hasName,
-  type MapColumn,
 } from "./flashcardsModel";
-
-// ── colour ───────────────────────────────────────────────────────────────────
-
-/** The deck palettes the stylesheet defines (home.module.css, [data-palette]). */
-export const PALETTES = ["green", "blue", "amber", "plum", "clay"] as const;
-export type Palette = (typeof PALETTES)[number];
-/** Olive: the map's "Your own" column. */
-export const PALETTE_ALL: Palette = "green";
-
-/** The colours saved sets take, in order. Olive is not one of them: it is
- *  the "everything" deck's, which sits beside the newest set. */
-export const SET_PALETTES: Palette[] = ["blue", "amber", "plum", "clay"];
-
-/** A column of the builder's map has a colour too: the units take the set
- *  colours left to right, and "Your own" is olive. */
-export function columnPalette(label: string, index: number): Palette {
-  return label === YOUR_OWN ? PALETTE_ALL : SET_PALETTES[index % SET_PALETTES.length];
-}
-
-/** How the selection divides over the map's columns, for the tray's bar: one
- *  entry per column with anything ticked, in the map's order. */
-export function selectionMix(columns: MapColumn[], selected: string[]): { palette: Palette; label: string; count: number }[] {
-  return columns
-    .map((col, i) => ({
-      palette: columnPalette(col.label, i),
-      label: col.label,
-      count: col.items.filter(item => hasName(selected, item.name)).length,
-    }))
-    .filter(part => part.count > 0);
-}
 
 // ── decks ────────────────────────────────────────────────────────────────────
 
@@ -144,7 +111,7 @@ export function mixOf(ticked: Deck[], model: HomeModel) {
 export const namesInSets = (sets: FlashcardSet[] | null): string[] =>
   uniqueNames((sets ?? []).flatMap(set => set.concepts.filter((c): c is string => typeof c === "string")));
 
-// ── the hero ─────────────────────────────────────────────────────────────────
+// ── the examples ─────────────────────────────────────────────────────────────────
 
 /** The next exam still ahead (today counts), or null. `exams` is by date. */
 export const nextExam = (exams: ExamRef[], today: Date): ExamRef | null =>
@@ -161,7 +128,7 @@ export function firstUnit(concepts: Concept[], outline: CategoryTopic[]): string
   return roadmapGroups(concepts).find(label => label !== OTHER_GROUP && units.has(label)) ?? null;
 }
 
-/** The hero's "Try" chips, built from what the course really has. At most 4. */
+/** The describe field's examples, built from what the course really has. At most 4. */
 export function examplePrompts(input: { exam: ExamRef | null; concepts: Concept[]; unit: string | null }): string[] {
   const { exam, concepts, unit } = input;
   const out: string[] = [];

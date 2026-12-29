@@ -26,6 +26,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { FlashcardsList } from '@/components/flashcards/home/FlashcardsList';
 import { homeModel, type Card } from '@/components/flashcards/home/flashcardsModel';
 import { headerPlace } from '@/components/flashcards/home/pageModel';
+import type { SetsView } from '@/components/flashcards/home/SetsLists';
 import type { SetsState } from '@/components/flashcards/home/useFlashcardsData';
 import { Review } from '@/components/flashcards/review/Review';
 import { PageHeader } from '@/components/screens/Flashcards';
@@ -72,7 +73,9 @@ const MODEL = homeModel({
   now: FLASHCARDS_TODAY.getTime(),
 });
 
-const NO_DRAFT = { setId: null, givenName: '' };
+/** The toolbar as the page opens on it, and the course as its cards name it. */
+const VIEW: SetsView = { query: '', setQuery: () => {}, sort: 'recent', setSort: () => {}, dueOnly: false, setDueOnly: () => {} };
+const CLASS = { code: FLASHCARDS_COURSE_LABEL, name: FLASHCARDS_COURSE.course_name, color: FLASHCARDS_ACCENT };
 const saved = { rate: async () => {} };
 
 /** The window's faded foot, and the room the recording leaves over a place
@@ -105,10 +108,10 @@ const AIM: Record<Exclude<Spot, 'rest'>, { x: number; y: number }> = {
 /** The element a spot is on, and where on it the pointer goes. */
 function spotOf(stage: HTMLElement, spot: Spot): { el: Element; x: number; y: number } | null {
   if (spot === 'rest') {
-    // The chart's corner on the list; at the deck's end, "Review the 2 you
+    // The first set's card on the list; at the deck's end, "Review the 2 you
     // missed" (the summary's second button).
-    const chart = stage.querySelector('[data-testid="flashcards-reviewed"]');
-    if (chart) return { el: chart, x: 0.86, y: 0.92 };
+    const set = stage.querySelector('[data-testid="flashcards-deck-auto:all"]');
+    if (set) return { el: set, x: 0.86, y: 0.3 };
     const missed = stage.querySelector('[data-testid="flashcards-summary"] button:not(.btn--primary)');
     return missed ? { el: missed, x: 0.72, y: 0.66 } : null;
   }
@@ -209,7 +212,7 @@ export function FlashcardsRecording({ playing }: { playing: boolean }) {
   }, [review, windowRef]);
 
   const place = useMemo(
-    () => (review ? headerPlace({ kind: 'review', review: { ...review, from: 'home' } }, NO_DRAFT) : null),
+    () => (review ? headerPlace({ kind: 'review', review: { ...review, from: 'home' } }) : null),
     [review],
   );
 
@@ -247,17 +250,24 @@ export function FlashcardsRecording({ playing }: { playing: boolean }) {
                 courseLabel={FLASHCARDS_COURSE_LABEL}
                 courseId={FLASHCARDS_COURSE_ID}
                 concepts={FLASHCARDS_CONCEPTS}
-                outline={[]}
+                course={CLASS}
                 model={MODEL}
                 exams={FLASHCARDS_EXAMS}
                 today={FLASHCARDS_TODAY}
                 sets={SETS}
+                others={[]}
+                view={VIEW}
                 dispatch={still}
                 progress={null}
                 running={false}
                 notice={null}
+                playSetId={null}
+                onPlayed={still}
                 onPlay={still}
                 onPlayDue={playDue}
+                onOther={still}
+                classOf={() => CLASS}
+                onNew={still}
                 onBuild={still}
               />
             </div>

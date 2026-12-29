@@ -1,13 +1,22 @@
 /**
  * Pure derivations behind the Flashcards LIST page (FlashcardsList.tsx): the
- * green "due now" block, the "Cards reviewed" chart and the "Your sets" rows.
+ * green block (the cards due, the week's reviews) and the sets as cards.
  * Everything is read off data the page already has: the course's cards (with
  * their `due_at` and `last_reviewed_at`), the home model and the decks
  * (decksModel.ts).
  */
 import { plural } from "@/lib/plural";
 import type { Deck } from "./decksModel";
-import { summarize, uniqueNames, type Card, type CardIndex, type HomeModel } from "./flashcardsModel";
+import type { Status } from "../../study/studyModel";
+import {
+  hasName,
+  summarize,
+  uniqueNames,
+  type Card,
+  type HomeModel,
+  type MapColumn,
+  type MapItem,
+} from "./flashcardsModel";
 
 // ── the due block ────────────────────────────────────────────────────────────
 
@@ -59,7 +68,7 @@ export function dueSentence(input: {
   return "Every card is up to date. Practice any time.";
 }
 
-// ── the chart ────────────────────────────────────────────────────────────────
+// ── the week ────────────────────────────────────────────────────────────────
 
 export interface ReviewedDay {
   /** Local calendar day, YYYY-MM-DD. */
@@ -105,7 +114,7 @@ export function reviewedWeek(cards: Pick<Card, "last_reviewed_at">[], today: Dat
   return days;
 }
 
-/** The chart's footnote: the week's total, and how recent the last review is. */
+/** The week in a line: its total, and how recent the last review is. */
 export function reviewedFootnote(days: ReviewedDay[]): string {
   const total = days.reduce((n, d) => n + d.count, 0);
   if (!total) return "None reviewed this week";
@@ -118,7 +127,7 @@ export function reviewedFootnote(days: ReviewedDay[]): string {
   return `${total} reviewed this week · ${since}`;
 }
 
-// ── your sets ────────────────────────────────────────────────────────────────
+// ── the sets, as cards ───────────────────────────────────────────────────────
 
 export type SetSort = "recent" | "name" | "due";
 
@@ -128,38 +137,77 @@ export const SET_SORTS: { key: SetSort; label: string }[] = [
   { key: "due", label: "Most due" },
 ];
 
-export const sortLabel = (sort: SetSort): string => SET_SORTS.find(s => s.key === sort)?.label ?? SET_SORTS[0].label;
-
-export interface SetRowModel {
+export interface SetCardModel {
   deck: Deck;
-  /** "Everything", the set's exam, or "Your set". */
-  kind: string;
   concepts: number;
   /** Its cards due now (0 when due dates are not tracked). */
   due: number;
+  /** Due dates are tracked: the card has a figure for them. */
+  showDue: boolean;
+  /** About how long all of its cards take (0 with none). */
+  minutes: number;
+  /** Its concepts by level, least ready first: the card's bar. */
+  levels: { status: Status; count: number }[];
+  /** The concept it needs most, or null when it holds none of the course's. */
+  weakest: MapItem | null;
 }
 
-/** When a saved set last changed: what "Most recent" sorts by. */
-const changedAt = (deck: Deck): string => deck.set?.updated_at || deck.set?.created_at || "";
+/** Least ready first: the order of the bar, and how "weakest" is decided. */
+const LEVELS: Status[] = ["new", "review", "progress", "mastered"];
 
-/**
- * The list's rows: "All of <course>" first (it is the course itself), then the
- * saved sets in the chosen order. The "Due today" deck is not a row: the green
- * block above the list is how it is reviewed.
- */
-export function setRows(decks: Deck[], index: CardIndex, sort: SetSort): SetRowModel[] {
-  const rows = decks
-    .filter(deck => deck.kind !== "due")
-    .map(deck => ({
+/** The course's concepts among `names`, as the map holds them. */
+function conceptsOf(names: string[], columns: MapColumn[]): (MapItem & { status: Status })[] {
+  return columns
+    .flatMap(col => col.items)
+    .filter((item): item is MapItem & { status: Status } => item.status !== null && hasName(names, item.name));
+}
+
+/** The concept to practise first: a started one with the least mastery, else
+ *  one not started yet. */
+function weakestOf(items: (MapItem & { status: Status })[]): MapItem | null {
+  const rank = (item: MapItem) => (item.status === "new" ? 100 : item.m ?? 0);
+  return items.reduce<MapItem | null>((least, item) => (least && rank(least) <= rank(item) ? least : item), null);
+}
+
+/** One card per deck. The "Due today" deck has none: the green block above
+ *  the grid is how it is reviewed. */
+export function setCards(decks: Deck[], model: Pick<HomeModel, "index" | "columns">): SetCardModel[] {
+  return decks.filter(deck => deck.kind !== "due").map(deck => {
+    const items = conceptsOf(deck.names, model.columns);
+    return {
       deck,
-      kind: deck.kind === "all" ? "Everything" : deck.tag ?? "Your set",
       concepts: deck.names.length,
-      due: index.showDue ? summarize(deck.names, index, true).cards : 0,
-    }));
-  const all = rows.filter(r => r.deck.kind === "all");
-  const sets = rows.filter(r => r.deck.kind !== "all");
-  const byName = (a: SetRowModel, b: SetRowModel) => a.deck.name.localeCompare(b.deck.name);
-  const byRecent = (a: SetRowModel, b: SetRowModel) => changedAt(b.deck).localeCompare(changedAt(a.deck));
-  sets.sort(sort === "name" ? byName : sort === "due" ? (a, b) => b.due - a.due || byRecent(a, b) : byRecent);
-  return [...all, ...sets];
+      due: summarize(deck.names, model.index, true).cards,
+      showDue: model.index.showDue,
+      minutes: deck.cards ? reviewMinutes(deck.cards) : 0,
+      levels: LEVELS
+        .map(status => ({ status, count: items.filter(item => item.status === status).length }))
+        .filter(level => level.count > 0),
+      weakest: weakestOf(items),
+    };
+  });
+}
+
+/** When a saved set last changed: its card's date, and what "Most recent" sorts by. */
+export const changedAt = (deck: Deck): string => deck.set?.updated_at || deck.set?.created_at || "";
+
+/** What the toolbar keeps: the cards whose set, exam, class or a concept of
+ *  theirs has the query in it, and with `dueOnly` the ones with cards due. */
+export function keepCards(cards: SetCardModel[], query: string, dueOnly: boolean): SetCardModel[] {
+  const q = query.trim().toLowerCase();
+  const has = (text: string | null) => !!text && text.toLowerCase().includes(q);
+  return cards.filter(({ deck, due }) =>
+    (!dueOnly || due > 0) && (!q || [deck.name, deck.tag, ...deck.names].some(has)));
+}
+
+/** A sorted copy. "All of <course>" stays first: it is the course itself. */
+export function sortCards(cards: SetCardModel[], sort: SetSort): SetCardModel[] {
+  const byRecent = (a: SetCardModel, b: SetCardModel) => changedAt(b.deck).localeCompare(changedAt(a.deck));
+  const order: Record<SetSort, (a: SetCardModel, b: SetCardModel) => number> = {
+    recent: byRecent,
+    name: (a, b) => a.deck.name.localeCompare(b.deck.name),
+    due: (a, b) => b.due - a.due || byRecent(a, b),
+  };
+  const everything = cards.filter(card => card.deck.kind === "all");
+  return [...everything, ...cards.filter(card => card.deck.kind !== "all").sort(order[sort])];
 }

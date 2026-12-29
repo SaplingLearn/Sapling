@@ -81,6 +81,7 @@ vi.mock("@/lib/flashcardSetsApi", async importOriginal => ({
   suggestFlashcardSet: vi.fn(),
 }));
 
+import { createFlashcardSet, type FlashcardSet } from "@/lib/flashcardSetsApi";
 import { Flashcards } from "./Flashcards";
 import { ToastProvider } from "../ToastProvider";
 import {
@@ -149,8 +150,14 @@ afterEach(() => {
 
 // ── helpers ───────────────────────────────────────────────────────────────
 
-/** From the home into the builder, with nothing ticked. */
-const openBuilder = async () => userEvent.click(await screen.findByRole("button", { name: "Build a set by hand" }));
+/** From the list into the New flashcard set dialog, with nothing ticked. */
+const openBuilder = async () => {
+  await userEvent.click(await screen.findByTestId("flashcards-new"));
+  await userEvent.click(await screen.findByRole("button", { name: "None" }));
+};
+/** The server keeps whatever set it is sent. */
+const saves = () => vi.mocked(createFlashcardSet).mockImplementation(async (_user, body) =>
+  ({ set: { id: "s9", exam_id: null, created_at: "", updated_at: "", ...body } as FlashcardSet }));
 
 const card = (id: string, topic = "Bio") => ({ id, front: `Q-${id}`, back: `A-${id}`, topic, course_id: "c1" });
 
@@ -225,15 +232,16 @@ describe("Flashcards — review session state (#769)", () => {
     expect(await screen.findByText("Card 1 of 2")).toBeTruthy();
   });
 
-  it("the same review, entered through the builder's Start", async () => {
+  it("the same review, entered through the set dialog", async () => {
     arriveAt("course=c1");
     mockedRate.mockResolvedValue({ ok: true });
     renderFlashcards();
-    // The home, not a card; then the builder.
+    // The list, not a card; then the dialog.
+    saves();
     await openBuilder();
     await userEvent.click(await screen.findByRole("checkbox", { name: /^Bio/ }));
     expect(screen.queryByText(/Card 1 of/)).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    await userEvent.click(screen.getByTestId("flashcards-set-go"));
     await screen.findByText("Card 1 of 2");
 
     await flipCard();
@@ -245,7 +253,7 @@ describe("Flashcards — review session state (#769)", () => {
     expect(await screen.findByText("Deck complete")).toBeTruthy();
   });
 
-  it("the rating keys do nothing while typing a set's name in the builder", async () => {
+  it("the rating keys do nothing while typing a set's name in the dialog", async () => {
     arriveAt("course=c1");
     renderFlashcards();
     await openBuilder();
@@ -275,14 +283,15 @@ describe("Flashcards — review session state (#769)", () => {
   });
 
   it("generating for a selected course sends that course's id (#829)", async () => {
-    // Chem has no cards: Start makes them, for that concept, on that course.
+    // Chem has no cards: the dialog makes them, for that concept, on that course.
+    saves();
     arriveAt("course=c1");
     mockedGenerate.mockResolvedValue({ flashcards: [card("n", "Chem")], context_used: { documents_found: 2, weak_concepts_found: 0 } });
     renderFlashcards();
     await openBuilder();
     await userEvent.click(await screen.findByRole("checkbox", { name: /^Chem/ }));
     mockedCards.mockResolvedValue({ flashcards: [card("a"), card("b"), card("n", "Chem")] });
-    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    await userEvent.click(screen.getByTestId("flashcards-set-go"));
 
     await waitFor(() => expect(mockedGenerate).toHaveBeenCalled());
     expect(mockedGenerate).toHaveBeenCalledTimes(1);

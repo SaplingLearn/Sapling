@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 /**
  * The Flashcards LIST page, through the page: the header (title, meta,
- * Import), the green "due now" block, the "Cards reviewed" chart, "Your sets"
- * (rows, their menus, the mix bar, the sort, building by hand), "Make cards"
- * (the "What do you want to practice?" prompt in a dialog), the Study
- * sidebar's course picker and the Study hub's deep links.
+ * Import), the green "due now" block, "Your sets" and "Other courses" (cards,
+ * their menus, the mix bar, search, sort and Due), the Study sidebar's course
+ * picker and the Study hub's deep links.
  *
- * The builder the list opens is pinned in SetBuilder.test.tsx; the pure rules
- * are in listModel.test.ts, decksModel.test.ts and flashcardsModel.test.ts.
+ * The dialog that makes and edits sets is pinned in NewSetModal.test.tsx; the
+ * pure rules are in listModel.test.ts, newSetModel.test.ts, decksModel.test.ts
+ * and flashcardsModel.test.ts.
  */
 
 import { clearReadCache } from "@/lib/readCache";
@@ -76,8 +76,6 @@ vi.mock("@/lib/flashcardSetsApi", async importOriginal => ({
 import crisisFixture from "@/test-utils/crisisSupport.json";
 import { nav } from "@/test-utils/mockNavigation";
 import type { getGraph } from "@/lib/api";
-import type { FlashcardSetSuggestion } from "@/lib/flashcardSetsApi";
-import type { TopicChecklist } from "@/lib/topicChecklistApi";
 import {
   CARDS,
   CARDS_NO_DUE,
@@ -91,19 +89,20 @@ import {
   deck,
   deferred,
   dueBlock,
+  figure,
   findTile,
   generated,
   home,
   homeStatus,
   listMeta,
-  makeCards,
   mocks,
   openDeckMenu,
   renderPage,
   resetMocks,
   savedSet,
-  selection,
-  suggestion,
+  setName,
+  keepButton,
+  newSet,
   tickDeck,
   ticked,
 } from "./pageTestKit";
@@ -121,17 +120,13 @@ afterEach(() => {
 });
 
 const VARS_SET = savedSet({ id: "s3", name: "Vars and recursion", concepts: ["Variables", "Recursion"], options: { only_due: false, shuffle: true }, exam_id: null });
-/** The rows' ids in list order (a row is the list item; its parts have testids of their own). */
+/** The cards' ids in list order (a card is the list item; its parts have testids of their own). */
 const deckIds = () => [...document.querySelectorAll("li[data-testid^='flashcards-deck-']")].map(el => el.getAttribute("data-testid")!.replace("flashcards-deck-", ""));
 const mixBar = () => screen.queryByTestId("flashcards-mix");
 const homeStatusOrNull = () => screen.queryByTestId("flashcards-home-status");
-const describeField = () => screen.getByRole("textbox", { name: "Describe a set" });
-const sortIt = () => screen.getByRole("button", { name: /Sort it|Sorting…/ });
-const figure = (kind: "cards" | "concepts" | "sets") =>
-  screen.getByTestId(`flashcards-figure-${kind}`).querySelector("dd")?.textContent;
 const dueChips = () =>
-  within(within(dueBlock()).getByRole("list", { name: "Due concepts" })).getAllByRole("listitem").map(li => li.textContent);
-/** The list is back (after a review or the builder). */
+  within(dueBlock()).getAllByRole("listitem").map(li => li.querySelector("span[title]")?.textContent);
+/** The list is back (after a review). */
 const backOnList = () => screen.findByTestId("flashcards-due");
 /** NOW's local day, `back` days earlier, at `hour`. */
 const daysAgo = (back: number, hour = 10) => new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() - back, hour);
@@ -139,7 +134,7 @@ const daysAgo = (back: number, hour = 10) => new Date(NOW.getFullYear(), NOW.get
 // ── the page ──────────────────────────────────────────────────────────────
 
 describe("Flashcards list: the page", () => {
-  it("is a Study list page: the sidebar, the title and its meta, the green block, the chart and the sets", async () => {
+  it("is a Study list page: the sidebar, the title and its meta, the green block and the sets", async () => {
     await home();
 
     expect(screen.getByRole("heading", { level: 1, name: "Study" })).toBeTruthy();
@@ -148,12 +143,11 @@ describe("Flashcards list: the page", () => {
     expect(listMeta()).toBe("CS101 · 5 cards");
     expect(screen.getByTestId("study-list-back").getAttribute("href")).toBe("/study?course=c1");
     expect(screen.getByRole("region", { name: "Cards due" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Cards reviewed" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Your sets" })).toBeTruthy();
-    // No card, no concept grid, no tray, no prompt until asked.
+    // No card and no dialog until asked.
     expect(screen.queryByText(/Card 1 of/)).toBeNull();
     expect(screen.queryByRole("checkbox", { name: /^Variables/ })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "What do you want to practice?" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("Import is in the header and opens on the page's course", async () => {
@@ -176,10 +170,10 @@ describe("Flashcards list: the page", () => {
     arriveAt("course=c1&concepts=Variables");
     renderPage();
     const user = userEvent.setup();
-    // `concepts=` without `start` opened the builder: back to the list first.
+    // `concepts=` without `start` opened the dialog: close it first.
     await findTile("Variables");
-    await user.click(screen.getByRole("button", { name: "All sets" }));
-    await backOnList();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     await user.click(screen.getByRole("button", { name: /^Course, CS101/ }));
     await user.click(screen.getByRole("option", { name: /MA123/ }));
@@ -233,7 +227,8 @@ describe("Flashcards list: the cards due", () => {
       card("d", "Trees", due), card("e", "Sorting", due),
     ] });
     await home();
-    expect(dueChips()).toEqual(["Variables", "Recursion", "Pointers", "+2 more"]);
+    expect(dueChips()).toEqual(["Variables", "Recursion", "Pointers"]);
+    expect(screen.getByTestId("flashcards-due-rest").textContent).toBe("and 2 more concepts");
     expect(within(dueBlock()).getByText("About 3 minutes, from All of CS101.")).toBeTruthy();
   });
 
@@ -244,6 +239,9 @@ describe("Flashcards list: the cards due", () => {
     expect(block.getByRole("heading", { name: "Nothing due" })).toBeTruthy();
     expect(block.getByText("Every card is up to date. Practice any time.")).toBeTruthy();
     expect(block.queryByRole("button", { name: "Review cards" })).toBeNull();
+
+    // The course's least ready concepts, started ones first; Variables is ready.
+    expect(dueChips()).toEqual(["Recursion", "Pointers", "Sorting"]);
 
     await user.click(block.getByRole("button", { name: "Practice cards" }));
     expect(await screen.findByText("Card 1 of 5")).toBeTruthy();
@@ -260,6 +258,8 @@ describe("Flashcards list: the cards due", () => {
     expect(within(dueBlock()).getByText("Cards are scheduled once you rate them in a review.")).toBeTruthy();
     expect(screen.queryByText(/\d+ due\b/i)).toBeNull();
     expect(deckIds()).toEqual(["auto:all", "s1"]);
+    expect(figure("s1", "due")).toBeUndefined();
+    expect(screen.queryByTestId("flashcards-due-only")).toBeNull();
   });
 
   it("a course with no cards and no concepts has nothing to practice", async () => {
@@ -268,194 +268,31 @@ describe("Flashcards list: the cards due", () => {
     await home();
     expect(within(dueBlock()).getByText("No cards yet. Make some from your course material to start.")).toBeTruthy();
     expect(within(dueBlock()).getByRole("button", { name: "Practice cards" })).toBeDisabled();
-    expect(within(dueBlock()).getByRole("button", { name: "Make cards" })).toBeEnabled();
+    expect(within(dueBlock()).getByRole("button", { name: "New flashcard set" })).toBeEnabled();
   });
 });
 
-// ── the chart ─────────────────────────────────────────────────────────────
+// ── the week ──────────────────────────────────────────────────────────────
 
 describe("Flashcards list: cards reviewed", () => {
-  it("counts the course's cards by the local day of their latest review, over the last seven days", async () => {
+  it("says how many of the course's cards were reviewed over the last seven days", async () => {
     mocks.cards.mockResolvedValue({ flashcards: [
       card("v1", "Variables", { last_reviewed_at: daysAgo(6).toISOString() }),
       card("v2", "Variables", { last_reviewed_at: daysAgo(6, 15).toISOString() }),
       card("r1", "Recursion", { last_reviewed_at: daysAgo(3).toISOString() }),
       // A week and a day ago: not this week.
       card("p1", "Pointers", { last_reviewed_at: daysAgo(8).toISOString() }),
-      card("d1", "CS Basics"),
       // Another course's card.
       card("x1", "Recursion", { course_id: "c2", last_reviewed_at: daysAgo(1).toISOString() }),
     ] });
     await home();
-
-    const tile = screen.getByTestId("flashcards-reviewed");
-    expect(within(tile).getByText("This week")).toBeTruthy();
-    const bars = within(within(tile).getByRole("list", { name: "Cards reviewed" })).getAllByRole("listitem");
-    const weekday = (back: number, style: "short" | "long") => daysAgo(back).toLocaleDateString("en-US", { weekday: style });
-    expect(bars.map(b => b.textContent)).toEqual([
-      `2${weekday(6, "short")}: 2`,
-      ...[5, 4].map(b => `${weekday(b, "short")}: none`),
-      `1${weekday(3, "short")}: 1`,
-      ...[2, 1, 0].map(b => `${weekday(b, "short")}: none`),
-    ]);
-    expect(within(tile).getByText(`3 reviewed this week · none since ${weekday(3, "long")}`)).toBeTruthy();
+    const since = daysAgo(3).toLocaleDateString("en-US", { weekday: "long" });
+    expect(screen.getByTestId("flashcards-reviewed").textContent).toBe(`3 reviewed this week · none since ${since}`);
   });
 
   it("says so when nothing was reviewed this week", async () => {
     await home();
-    expect(within(screen.getByTestId("flashcards-reviewed")).getByText("None reviewed this week")).toBeTruthy();
-  });
-});
-
-// ── make cards ────────────────────────────────────────────────────────────
-
-describe("Flashcards list: Make cards", () => {
-  it("opens the prompt in a dialog, with the course's figures", async () => {
-    const user = await home();
-    const dialog = within(await makeCards(user));
-    expect(dialog.getByRole("heading", { name: "What do you want to practice?" })).toBeTruthy();
-    expect(dialog.getByTestId("flashcards-practice-note").textContent).toMatch(/Retrieval practice/i);
-    // Cards in this course, everything on its map (the course's concepts plus
-    // a card topic that is not one), sets.
-    expect([figure("cards"), figure("concepts"), figure("sets")]).toEqual(["5", "6", "0"]);
-    await user.click(dialog.getByRole("button", { name: "Close dialog" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  });
-
-  it("offers example prompts made from the course; tapping one fills the field and asks nothing", async () => {
-    const user = await home();
-    await makeCards(user);
-    const ideas = ["Everything on Midterm 2", "What I'm struggling with", "Just the basics"];
-    for (const idea of ideas) expect(screen.getByRole("button", { name: idea })).toBeTruthy();
-    // The map's columns are the fallback layers here, not the course's units.
-    expect(screen.queryByRole("button", { name: /from scratch/ })).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "Everything on Midterm 2" }));
-    expect(describeField()).toHaveValue("Everything on Midterm 2");
-    expect(describeField()).toHaveFocus();
-    expect(mocks.suggest).not.toHaveBeenCalled();
-    expect(sortIt()).toBeEnabled();
-  });
-
-  it("names the course's first unit in an example when the outline gives the map units", async () => {
-    mocks.checklist.mockResolvedValue({
-      topics: [
-        { id: "u1", name: "Memory and Data", parent_id: null, node_id: null },
-        { id: "t3", name: "Sorting", parent_id: "u1", node_id: "n3" },
-        { id: "t4", name: "Pointers", parent_id: "u1", node_id: "n4" },
-        { id: "t5", name: "Trees", parent_id: "u1", node_id: "n5" },
-      ],
-    } as unknown as TopicChecklist);
-    const user = await home();
-    await makeCards(user);
-    expect(screen.getByRole("button", { name: "Memory and Data from scratch" })).toBeTruthy();
-  });
-
-  it("Sort it closes the dialog and opens the builder with the described concepts ticked, named, and says what it did", async () => {
-    mocks.suggest.mockResolvedValue(suggestion());
-    const user = await home();
-    await makeCards(user);
-
-    await user.type(describeField(), "  pointers and recursion for the midterm  ");
-    await user.click(sortIt());
-
-    // Trimmed, and always for the course the page is on.
-    await waitFor(() => expect(mocks.suggest).toHaveBeenCalledWith("u1", "pointers and recursion for the midterm", "c1"));
-    await findTile("Variables");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    // Exactly the returned concepts the map has, under the map's spelling;
-    // "Dynamic Programming" is not on this map.
-    expect(ticked()).toEqual(["Pointers", "Recursion"]);
-    expect(screen.queryByRole("checkbox", { name: /^Dynamic Programming/ })).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Set name" })).toHaveValue("Midterm: pointers and recursion");
-    expect(screen.getByTestId("flashcards-build-note").textContent).toBe("Sorted 2 of 5 concepts into this set. Tick or untick to adjust, then save.");
-    // A described selection is a new set, not a loaded one.
-    expect(screen.getByRole("button", { name: "Save set" })).toBeEnabled();
-    expect(screen.queryByRole("button", { name: "Update set" })).toBeNull();
-    expect(screen.getByTestId("flashcards-deck-name").textContent).toBe("New set");
-    expect(selection()).toBe("2 concepts · 2 cards");
-  });
-
-  it("Enter submits; the button reads Sorting… and is disabled while it works", async () => {
-    const pending = deferred<FlashcardSetSuggestion>();
-    mocks.suggest.mockReturnValue(pending.promise);
-    const user = await home();
-    await makeCards(user);
-
-    await user.type(describeField(), "recursion{Enter}");
-    expect(await screen.findByRole("button", { name: "Sorting…" })).toBeDisabled();
-    // A second Enter while it works asks nothing more.
-    await user.type(describeField(), "{Enter}");
-    expect(mocks.suggest).toHaveBeenCalledTimes(1);
-
-    pending.resolve(suggestion());
-    await findTile("Variables");
-    expect(ticked()).toEqual(["Pointers", "Recursion"]);
-  });
-
-  it("does not ask for under three characters, and caps the description at 300", async () => {
-    mocks.suggest.mockResolvedValue(suggestion({ concepts: [] }));
-    const user = await home();
-    await makeCards(user);
-
-    expect(sortIt()).toBeDisabled();
-    await user.type(describeField(), " ab {Enter}");
-    expect(sortIt()).toBeDisabled();
-    expect(mocks.suggest).not.toHaveBeenCalled();
-
-    await user.clear(describeField());
-    await user.click(describeField());
-    await user.paste("x".repeat(400));
-    expect((describeField() as HTMLInputElement).value).toHaveLength(300);
-    await user.click(sortIt());
-    await waitFor(() => expect(mocks.suggest).toHaveBeenCalledTimes(1));
-    expect(mocks.suggest.mock.calls[0][1]).toHaveLength(300);
-  });
-
-  it("stays open and says so under the field when nothing matched", async () => {
-    mocks.suggest.mockResolvedValue(suggestion({ name: "Organic chemistry", concepts: [{ name: "Alkenes", course_id: null, source: "model", confidence: 0.4 }] }));
-    const user = await home();
-    await makeCards(user);
-
-    await user.type(describeField(), "organic chemistry");
-    await user.click(sortIt());
-
-    expect(await screen.findByText(/Nothing on this course's map matched that/)).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "What do you want to practice?" })).toBeTruthy();
-    expect(screen.queryByRole("checkbox", { name: /^Variables/ })).toBeNull();
-    expect(describeField()).toHaveValue("organic chemistry");
-    expect(sortIt()).toBeEnabled();
-  });
-
-  it("a 429 is a toast, and the student stays where they were", async () => {
-    mocks.suggest.mockRejectedValue(Object.assign(new Error("HTTP 429"), { status: 429 }));
-    const user = await home();
-    await makeCards(user);
-    await user.type(describeField(), "recursion please");
-    await user.click(sortIt());
-
-    expect(await screen.findByText("Too many requests right now. Wait a moment and try again.")).toBeTruthy();
-    expect(screen.queryByRole("checkbox", { name: /^Variables/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "Sort it" })).toBeEnabled();
-  });
-
-  it("a 422 shows the server's reason", async () => {
-    mocks.suggest.mockRejectedValue(Object.assign(new Error(JSON.stringify({ detail: "Describe the set in 3 to 300 characters." })), { status: 422 }));
-    const user = await home();
-    await makeCards(user);
-    await user.type(describeField(), "abc");
-    await user.click(sortIt());
-    expect(await screen.findByText("Describe the set in 3 to 300 characters.")).toBeTruthy();
-  });
-
-  it("a course with no concepts: nothing to sort a description into", async () => {
-    mocks.graph.mockResolvedValue({ nodes: [], edges: [], stats: {} });
-    mocks.cards.mockResolvedValue({ flashcards: [] });
-    const user = await home();
-    await makeCards(user);
-    expect(describeField()).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Just the basics" })).toBeNull();
-    expect([figure("cards"), figure("concepts"), figure("sets")]).toEqual(["0", "0", "0"]);
+    expect(screen.getByTestId("flashcards-reviewed").textContent).toBe("None reviewed this week");
   });
 });
 
@@ -467,35 +304,69 @@ describe("Flashcards list: your sets", () => {
     mocks.cards.mockResolvedValue({ flashcards: CARDS_NO_DUE });
   });
 
-  it("shows All of the course, then each saved set: the card count in a ring, its kind and concepts, Practice", async () => {
+  it("shows All of the course, then each saved set as a card: its figures, what it is for, its level, its class", async () => {
     mocks.sets.mockResolvedValue({ sets: [savedSet(), POINTERS_SET] });
     await home();
 
     expect(deckIds()).toEqual(["auto:all", "s1", "s2"]);
     const all = within(deck("auto:all"));
-    expect(all.getByText("All of CS101")).toBeTruthy();
+    expect(all.getByRole("heading", { name: "All of CS101" })).toBeTruthy();
+    expect(all.getByText("Everything")).toBeTruthy();
     // Five concepts and the "CS Basics" deck.
-    expect(all.getByText("Everything · 6 concepts")).toBeTruthy();
-    expect(deck("auto:all").querySelector("svg + span")?.textContent).toBe("5");
+    expect([figure("auto:all", "cards"), figure("auto:all", "concepts"), figure("auto:all", "minutes")]).toEqual(["5", "6", "3"]);
 
     const midterm = within(deck("s1"));
-    expect(midterm.getByText("Midterm crunch")).toBeTruthy();
-    // The exam it is for is its kind.
-    expect(midterm.getByText("Midterm 2 · 3 concepts")).toBeTruthy();
-    expect(deck("s1").querySelector("svg + span")?.textContent).toBe("3");
-    expect(within(deck("s2")).getByText("Your set · 1 concept")).toBeTruthy();
+    expect(midterm.getByRole("heading", { name: "Midterm crunch" })).toBeTruthy();
+    // The exam it is for, and how it plays.
+    expect(midterm.getByText("Midterm 2")).toBeTruthy();
+    expect(midterm.getByText("In order")).toBeTruthy();
+    expect([figure("s1", "cards"), figure("s1", "concepts")]).toEqual(["3", "3"]);
+    // Its concepts by level, and the one to start with ("Graphs" is not the course's).
+    expect(midterm.getByRole("img", { name: /^Concepts by level: 1 .+, 1 .+/ })).toBeTruthy();
+    expect(midterm.getByText("Recursion")).toBeTruthy();
+    expect(within(deck("s2")).getByText("Your set")).toBeTruthy();
     // Every part is a named control.
     expect(midterm.getByRole("button", { name: "Practice Midterm crunch" })).toBeTruthy();
     expect(midterm.getByRole("button", { name: "More for Midterm crunch" })).toBeTruthy();
   });
 
-  it("a set's due cards are a chip on its row", async () => {
+  it("a set's due cards are a figure on its card, and Due keeps the sets that have some", async () => {
     mocks.cards.mockResolvedValue({ flashcards: CARDS });
     mocks.sets.mockResolvedValue({ sets: [savedSet(), POINTERS_SET] });
-    await home();
-    expect(within(deck("s1")).getByText("2 due")).toBeTruthy();
-    expect(within(deck("auto:all")).getByText("2 due")).toBeTruthy();
-    expect(within(deck("s2")).queryByText(/due/)).toBeNull();
+    const user = await home();
+    expect(["auto:all", "s1", "s2"].map(id => figure(id, "due"))).toEqual(["2", "2", "0"]);
+
+    await user.click(screen.getByRole("button", { name: "Due" }));
+    expect(screen.getByRole("button", { name: "Due" })).toHaveAttribute("aria-pressed", "true");
+    expect(deckIds()).toEqual(["auto:all", "s1"]);
+  });
+
+  it("with nothing due, Due says so and gives the sets back", async () => {
+    mocks.cards.mockResolvedValue({ flashcards: CARDS.map(c => ({ ...c, due_at: "2026-11-20T09:00:00Z" })) });
+    mocks.sets.mockResolvedValue({ sets: [POINTERS_SET] });
+    const user = await home();
+    await user.click(screen.getByRole("button", { name: "Due" }));
+    expect(screen.getByText("No set has cards due right now.")).toBeTruthy();
+    expect(deckIds()).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Show all sets" }));
+    expect(deckIds()).toEqual(["auto:all", "s2"]);
+  });
+
+  it("search finds a set by its name, its exam or a concept in it", async () => {
+    mocks.sets.mockResolvedValue({ sets: [savedSet(), POINTERS_SET] });
+    const user = await home();
+    const search = screen.getByRole("searchbox", { name: "Search your flashcard sets" });
+    const found = async (query: string) => {
+      await user.clear(search);
+      await user.type(search, query);
+      return deckIds();
+    };
+    expect(await found("crunch")).toEqual(["s1"]);
+    expect(await found("midterm 2")).toEqual(["s1"]);
+    expect(await found("pointers")).toEqual(["auto:all", "s2"]);
+    expect(await found("nothing like it")).toEqual([]);
+    expect(screen.getByTestId("flashcards-no-match").textContent).toContain("nothing like it");
+    expect(await found(" ")).toEqual(["auto:all", "s1", "s2"]);
   });
 
   it("sorts the saved sets: most recent first, by name, or most due; All of the course stays first", async () => {
@@ -509,12 +380,11 @@ describe("Flashcards list: your sets", () => {
     expect(deckIds()).toEqual(["auto:all", "s2", "s3", "s1"]);
 
     const sortBy = async (label: string) => {
-      fireEvent.pointerDown(screen.getByTestId("flashcards-sets-sort"), { button: 0, ctrlKey: false });
+      fireEvent.pointerDown(screen.getByTestId("flashcards-sort"), { button: 0, ctrlKey: false });
       await user.click(await screen.findByRole("menuitemradio", { name: label }));
     };
     await sortBy("Name");
     expect(deckIds()).toEqual(["auto:all", "s3", "s1", "s2"]);
-    expect(screen.getByTestId("flashcards-sets-sort").textContent).toContain("Name");
     await sortBy("Most due");
     // Midterm crunch and the vars set have two due each: the newer first.
     expect(deckIds()).toEqual(["auto:all", "s3", "s1", "s2"]);
@@ -648,7 +518,7 @@ describe("Flashcards list: your sets", () => {
     expect(mocks.generate.mock.calls[2][1]).toBe("Trees");
   });
 
-  it("Edit set in a row's menu opens the builder with the set loaded", async () => {
+  it("Edit set in a card's menu opens the dialog with the set loaded", async () => {
     mocks.sets.mockResolvedValue({ sets: [VARS_SET] });
     const user = await home();
 
@@ -656,8 +526,8 @@ describe("Flashcards list: your sets", () => {
 
     await findTile("Variables");
     expect(ticked()).toEqual(["Variables", "Recursion"]);
-    expect(screen.getByRole("textbox", { name: "Set name" })).toHaveValue("Vars and recursion");
-    expect(screen.getByTestId("flashcards-deck-name").textContent).toBe("Vars and recursion");
+    expect(setName()).toHaveValue("Vars and recursion");
+    expect(screen.getByRole("dialog", { name: "Edit flashcard set" })).toBeTruthy();
   });
 
   it("renames a set from its menu", async () => {
@@ -735,16 +605,11 @@ describe("Flashcards list: your sets", () => {
     expect(menu.queryByRole("menuitem")).toBeNull();
   });
 
-  it("the last row builds a set by hand: the builder, with nothing ticked", async () => {
+  it("the last tile opens New flashcard set", async () => {
     mocks.sets.mockResolvedValue({ sets: [POINTERS_SET] });
     const user = await home();
-
-    await user.click(screen.getByRole("button", { name: "Build a set by hand" }));
-
-    await findTile("Variables");
-    expect(ticked()).toEqual([]);
-    expect(screen.getByTestId("flashcards-deck-name").textContent).toBe("New set");
-    expect(selection()).toBe("Nothing ticked yet");
+    await user.click(screen.getByTestId("flashcards-new"));
+    expect(await screen.findByRole("dialog", { name: "New flashcard set" })).toBeTruthy();
   });
 
   it("a set saved to review only what's due plays all its cards while due dates are not tracked", async () => {
@@ -770,6 +635,52 @@ describe("Flashcards list: your sets", () => {
     // v1 and r1 are due; "Graphs" has no cards, and only-due never generates.
     expect(await screen.findByText("Card 1 of 2")).toBeTruthy();
     expect(mocks.generate).not.toHaveBeenCalled();
+  });
+});
+
+// ── other courses ─────────────────────────────────────────────────────────
+
+describe("Flashcards list: other courses", () => {
+  const OTHER = { ...COURSE, enrollment_id: "enr-c2", course_id: "c2", course_code: "MA123", course_name: "Calculus" };
+  const LIMITS_SET = savedSet({ id: "m1", name: "Limits and friends", course_id: "c2", concepts: ["Recursion"], options: { only_due: false, shuffle: true }, exam_id: null });
+
+  beforeEach(() => {
+    mocks.courses.mockResolvedValue({ courses: [COURSE, OTHER] });
+    // What the server keeps: every set, or one course's when it is named.
+    mocks.sets.mockImplementation(async (_user, courseId) => ({ sets: [POINTERS_SET, LIMITS_SET].filter(s => !courseId || s.course_id === courseId) }));
+  });
+
+  it("lists the sets of the student's other courses with their class, and no menu", async () => {
+    await home();
+    const others = within(await screen.findByTestId("flashcards-others"));
+    expect(others.getByRole("heading", { name: "Other courses" })).toBeTruthy();
+    expect(others.getByText("MA123")).toBeTruthy();
+    expect(others.getAllByRole("listitem").map(li => li.dataset.testid)).toEqual(["flashcards-deck-m1"]);
+    // Its cards are its own course's.
+    expect(figure("m1", "cards")).toBe("1");
+    expect(others.queryByRole("button", { name: /^More for/ })).toBeNull();
+  });
+
+  it("practicing one moves the page to its course and starts it", async () => {
+    const user = await home();
+    await user.click(await screen.findByRole("button", { name: "Practice Limits and friends" }));
+    expect(await screen.findByText("Card 1 of 1")).toBeTruthy();
+    expect(screen.getByTestId("flashcards-deck-name").textContent).toBe("Limits and friends");
+    expect(new URLSearchParams(window.location.search).get("course")).toBe("c2");
+  });
+
+  it("a search keeps going across a course switch and finds the other courses' sets too", async () => {
+    const user = await home();
+    await screen.findByTestId("flashcards-others");
+    await user.type(screen.getByRole("searchbox", { name: "Search your flashcard sets" }), "limits");
+    expect(deckIds()).toEqual(["m1"]);
+  });
+
+  it("one course has no such section, and does not ask", async () => {
+    mocks.courses.mockResolvedValue({ courses: [COURSE] });
+    await home();
+    expect(screen.queryByTestId("flashcards-others")).toBeNull();
+    expect(mocks.sets.mock.calls).toEqual([["u1", "c1"]]);
   });
 });
 
@@ -926,7 +837,7 @@ describe("Flashcards list: mixing sets and the mix bar", () => {
     expect(mocks.generate).toHaveBeenCalledWith("u1", "Sorting", 5, undefined, "c1");
   });
 
-  it("Merge into one opens the builder with the union ticked, unnamed and attached to no set", async () => {
+  it("Merge into one opens the dialog with the union ticked, unnamed and attached to no set", async () => {
     mocks.sets.mockResolvedValue({ sets: [savedSet({ exam_id: null }), POINTERS_SET] });
     const user = await home();
     await tickDeck("s1");
@@ -937,14 +848,13 @@ describe("Flashcards list: mixing sets and the mix bar", () => {
     await findTile("Variables");
     // "Graphs" is the first set's own concept: it comes along.
     expect(ticked()).toEqual(["Pointers", "Variables", "Recursion", "Graphs"]);
-    expect(screen.getByRole("textbox", { name: "Set name" })).toHaveValue("");
-    expect(screen.getByTestId("flashcards-deck-name").textContent).toBe("New set");
-    expect(screen.queryByRole("button", { name: "Update set" })).toBeNull();
+    expect(setName()).toHaveValue("");
+    expect(screen.getByRole("dialog", { name: "New flashcard set" })).toBeTruthy();
 
     // Naming it saves a NEW set; neither original is touched.
     mocks.create.mockResolvedValue({ set: savedSet({ id: "s9", name: "Both", concepts: ["Variables", "Recursion", "Graphs", "Pointers"], exam_id: null }) });
-    await user.type(screen.getByRole("textbox", { name: "Set name" }), "Both");
-    await user.click(screen.getByRole("button", { name: "Save set" }));
+    await user.type(setName(), "Both");
+    await user.click(keepButton());
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
     expect(mocks.create.mock.calls[0][1]).toMatchObject({ name: "Both", concepts: ["Variables", "Recursion", "Graphs", "Pointers"] });
     expect(mocks.update).not.toHaveBeenCalled();
@@ -989,13 +899,13 @@ describe("Flashcards list: loading, failing and empty", () => {
     expect(listMeta()).toBe("CS101 · 5 cards");
   });
 
-  it("a sets list that fails to load still shows All of the course and the build row", async () => {
+  it("a sets list that fails to load still shows All of the course and the new set tile", async () => {
     mocks.cards.mockResolvedValue({ flashcards: CARDS_NO_DUE });
     mocks.sets.mockRejectedValue(new Error("boom"));
     const user = await home();
 
     expect(deckIds()).toEqual(["auto:all"]);
-    await user.click(screen.getByRole("button", { name: "Build a set by hand" }));
+    await newSet(user);
     await findTile("Variables");
   });
 
@@ -1007,7 +917,7 @@ describe("Flashcards list: loading, failing and empty", () => {
     expect(await screen.findByText(/No concepts for this course yet/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Library" }).getAttribute("href")).toBe("/library");
     expect(screen.queryByTestId(/^flashcards-deck-/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Build a set by hand" })).toBeNull();
+    expect(screen.queryByTestId("flashcards-new")).toBeNull();
   });
 
   it("with the Library hidden from this student, the empty list does not link to it", async () => {
@@ -1102,7 +1012,7 @@ describe("Flashcards deep links from the Study hub", () => {
   it("start=1 followed from the hub starts too: the page first renders while the address bar is still the hub's", async () => {
     // How the hub's "Flashcards" / "Make Flashcards" arrive: a client-side
     // navigation. The page read `start` off the address bar during this first
-    // render, found the hub's URL there, and opened the builder instead.
+    // render, found the hub's URL there, and opened the dialog instead.
     window.history.replaceState(null, "", "/study?course=c1");
     nav.search = "course=c1&concepts=Variables|Recursion&start=1";
     renderPage();
@@ -1152,7 +1062,8 @@ describe("Flashcards deep links from the Study hub", () => {
 
     graph.resolve({ nodes: NODES, edges: EDGES, stats: {} });
     await userEvent.click(screen.getByRole("button", { name: "All sets" }));
-    expect(await within(await screen.findByTestId("flashcards-deck-auto:all")).findByText("Everything · 5 concepts")).toBeTruthy();
+    expect(await within(await screen.findByTestId("flashcards-deck-auto:all")).findByText("Everything")).toBeTruthy();
+    expect(figure("auto:all", "concepts")).toBe("5");
     expect(listMeta()).toBe("CS101 · 2 cards");
   });
 

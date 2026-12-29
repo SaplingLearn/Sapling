@@ -1,6 +1,6 @@
 /**
  * Shared by the Flashcards page suites (FlashcardsList.test.tsx and
- * SetBuilder.test.tsx): the course fixture, the mocks' defaults and the
+ * NewSetModal.test.tsx): the course fixture, the mocks' defaults and the
  * helpers that drive the page. Test-only: nothing in the app imports it.
  *
  * Each suite declares its own `vi.mock(...)` blocks (they are hoisted per
@@ -65,7 +65,7 @@ export const COURSE: EnrolledCourse = {
 export const node = (id: string, name: string, tier: string, score = 0, course = "c1") =>
   ({ id, course_id: course, concept_name: name, mastery_tier: tier, mastery_score: score });
 
-// No usable outline categories, so the builder's columns are the hub's layers:
+// No usable outline categories, so the dialog's units are the hub's layers:
 // Foundations = Pointers, Sorting, Trees, Variables; Core Methods = Recursion.
 export const NODES = [
   node("n1", "Variables", "mastered", 0.9),
@@ -161,8 +161,11 @@ export function renderPage() {
 
 // ── the list ──────────────────────────────────────────────────────────────
 
-/** A row of "Your sets" (the "All of" deck is `auto:all`). */
+/** A card of "Your sets" (the "All of" deck is `auto:all`). */
 export const deck = (id: string) => screen.getByTestId(`flashcards-deck-${id}`);
+/** One of a card's figures: its cards, concepts, due cards or minutes. */
+export const figure = (id: string, kind: "cards" | "concepts" | "due" | "minutes") =>
+  screen.queryByTestId(`flashcards-deck-${kind}-${id}`)?.querySelector("dd")?.textContent;
 export const homeStatus = () => screen.getByTestId("flashcards-home-status").textContent;
 /** The header's line after the title: "CS101 · 5 cards". */
 export const listMeta = () => screen.getByTestId("study-list-meta").textContent;
@@ -178,7 +181,7 @@ export async function openDeckMenu(id: string) {
   return screen.findByRole("menu");
 }
 
-/** Opens a saved set in the builder: "Edit set" in its row's menu. */
+/** Opens a saved set in the dialog: "Edit set" in its card's menu. */
 export async function editSet(name: string) {
   await act(() => new Promise(resolve => setTimeout(resolve, 0)));
   fireEvent.pointerDown(await screen.findByRole("button", { name: `More for ${name}` }), { button: 0, ctrlKey: false });
@@ -198,29 +201,40 @@ export async function home() {
   return userEvent.setup();
 }
 
-/** Opens "Make cards": the "What do you want to practice?" prompt. */
-export async function makeCards(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: "Make cards" }));
-  return screen.findByRole("dialog", { name: "Make cards" });
-}
-
-// ── the builder ───────────────────────────────────────────────────────────
+// ── the set dialog ────────────────────────────────────────────────────────
 
 export const tile = (name: string) => screen.getByRole("checkbox", { name: new RegExp(`^${name}`) });
 export const findTile = (name: string) => screen.findByRole("checkbox", { name: new RegExp(`^${name}`) });
 export const selection = () => screen.getByTestId("flashcards-selection").textContent;
-/** The "Your own" column: decks that are not concepts, and added concepts. */
-export const ownColumn = () => screen.getByRole("checkbox", { name: "Select all of Your own" }).closest("label")!.parentElement as HTMLElement;
-/** The ticked tiles' names, in the map's order. */
+/** "Your own": decks that are not concepts, and added concepts. */
+export const ownColumn = () => screen.getByRole("region", { name: "Your own" });
+/** The ticked concepts' names, in the map's order. */
 export const ticked = () =>
   screen.queryAllByRole("checkbox", { checked: true })
     .filter(box => !box.getAttribute("aria-label"))
-    .map(box => box.closest("label")?.querySelector("span > span")?.textContent);
+    .map(box => box.querySelector("span[title]")?.textContent);
+/** The dialog's two buttons: keep it for later, and make it and practise. */
+export const keepButton = () => screen.getByTestId("flashcards-set-save");
+export const goButton = () => screen.getByTestId("flashcards-set-go");
+export const dialogStatus = () => screen.getByTestId("flashcards-set-status").textContent;
+export const setName = () => screen.getByRole("textbox", { name: "Set name" });
 
-/** The builder, opened from the home with nothing ticked. */
+/** Opens "New flashcard set" from the green block. */
+export async function newSet(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(within(dueBlock()).getByRole("button", { name: "New flashcard set" }));
+  return screen.findByRole("dialog", { name: "New flashcard set" });
+}
+
+/** The dialog, opened from the list, with every concept unticked. */
 export async function builder() {
   const user = await home();
-  await user.click(screen.getByRole("button", { name: "Build a set by hand" }));
+  await newSet(user);
   await findTile("Variables");
+  await user.click(screen.getByRole("button", { name: "None" }));
   return user;
+}
+
+/** The server keeps whatever set it is sent, as `id`. */
+export function savesAs(id: string) {
+  mocks.create.mockImplementation(async (_user, body) => ({ set: savedSet({ ...body, id } as Partial<FlashcardSet>) }));
 }

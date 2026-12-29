@@ -1,7 +1,7 @@
 "use client";
 /**
  * The Flashcards page's state: which course it is on, what it has loaded, and
- * which of its states (home, builder, review) is open. screens/Flashcards.tsx
+ * which of its states (the list, the set dialog over it, a review) is open. screens/Flashcards.tsx
  * renders what this returns; the rules are pure functions in pageModel.ts.
  *
  * One hook per concern, composed by `useFlashcardsPage` at the bottom:
@@ -9,9 +9,10 @@
  *   useTermCourses ..... the student's courses, scoped to the active term
  *   useArrival ......... what the URL asked for, read once
  *   useCourse .......... the course the page is on (the URL's `?course=`)
- *   usePageData ........ the page's reads, the builder's draft, the home model
+ *   usePageData ........ the page's reads, the dialog's draft, the home model
+ *   useSetDialog ....... the New flashcard set dialog over the list
  *   useOpenReview ...... the open review, and what leaving it refreshes
- *   useStarts .......... starting a review: from the builder, a deck, the link
+ *   useStarts .......... starting a review: from the dialog, a deck, the link
  *   useStartOnArrival .. the `start=1` deep link, acted on once
  */
 import React from "react";
@@ -25,6 +26,8 @@ import { courseInTerm, useActiveSemester } from "@/lib/useActiveSemester";
 import { useReviewSession } from "../review/reviewSession";
 import { useBuildSession } from "./buildSession";
 import { namesInSets } from "./decksModel";
+import { firstScope } from "./newSetModel";
+import { useOtherCourses } from "./useOtherCourses";
 import {
   deckTitle,
   draftReducer,
@@ -181,8 +184,8 @@ function useOpenReview(reloadCards: () => Promise<unknown>) {
   const reviewed = React.useRef(false);
   const markReviewed = React.useCallback(() => { reviewed.current = true; }, []);
 
-  // A review started in the builder returns to it (the selection is still
-  // there); any other returns to the home.
+  // A review started from the dialog without saving returns to it (the
+  // selection is still there); any other returns to the list.
   const leaveReview = () => {
     setReview(null);
     if (!reviewed.current) return;
@@ -223,15 +226,16 @@ function useStarts({ userId, courseId, courseName, semester, random, data, onRev
   const starter = useStart({ userId, courseId, courseName, semester, cards, conceptNames, random, onDeck });
   const { start } = starter;
 
-  /** The builder's Start (or the link's): the draft's selection. */
-  const startSelection = (from: ReviewFrom = "build") => {
+  /** The dialog's start (or the link's): the draft's selection. `title`: the
+   *  name it was just saved under. */
+  const startSelection = (from: ReviewFrom = "build", title?: string) => {
     origin.current = from;
     return start({
       names: orderNames(draft.selected, model.columns),
       onlyDue: model.index.showDue && draft.onlyDue,
       shuffle: draft.shuffle,
       perConcept: draft.perConcept,
-      title: deckTitle(draft),
+      title: title ?? deckTitle(draft),
     });
   };
 
@@ -286,6 +290,46 @@ function useStartOnArrival(input: {
   }, [ready]);
 }
 
+// ── the set dialog ───────────────────────────────────────────────────────────
+
+/**
+ * The New flashcard set dialog's state. Opened fresh, the draft takes the
+ * course's own suggestion (the next exam's concepts, else the whole course's)
+ * as soon as the course's concepts are in; `pickCourse` moves the page to
+ * another course and keeps the dialog open for it.
+ */
+function useSetDialog(input: { arrival: Arrival; courseId: string; data: PageData; ready: boolean; pick: (courseId: string) => void }) {
+  const { arrival, courseId, data, ready, pick } = input;
+  const { dispatch, exams, map, today } = data;
+  const [build, setBuild] = React.useState<OpenBuild | null>(() => (opensBuilder(arrival) ? { note: "" } : null));
+  /** The next course switch is the dialog's own. */
+  const staysOpen = React.useRef(false);
+
+  const fresh = build?.fresh === true;
+  React.useEffect(() => {
+    if (!fresh || !ready) return;
+    dispatch({ type: "scope", ...firstScope({ exams, links: map.links, concepts: map.concepts, today }) });
+    setBuild({ note: "" });
+  }, [fresh, ready, dispatch, exams, map.links, map.concepts, today]);
+
+  const openNew = () => {
+    dispatch({ type: "reset" });
+    setBuild({ note: "", fresh: true });
+  };
+  const pickCourse = (id: string) => {
+    if (id === courseId) return;
+    staysOpen.current = true;
+    pick(id);
+  };
+  /** The page moved to another course: what was chosen belonged to the last one. */
+  const courseSwitched = () => {
+    dispatch({ type: "reset" });
+    setBuild(staysOpen.current ? { note: "", fresh: true } : null);
+    staysOpen.current = false;
+  };
+  return { build, setBuild, openNew, pickCourse, courseSwitched };
+}
+
 // ── the page ─────────────────────────────────────────────────────────────────
 
 export interface PageInput extends TermCourses {
@@ -303,26 +347,18 @@ export function useFlashcardsPage(input: PageInput) {
   const courseName = course?.course_name;
   const data = usePageData({ userId, courseId, courseName, semester, semesterReady, now: input.now, arrival });
   const { cards, map, sets, draft, dispatch } = data;
+  const others = useOtherCourses({ userId, courseId, courses, semester, semesterReady, cards, today: data.today });
 
-  const [build, setBuild] = React.useState<OpenBuild | null>(() => (opensBuilder(arrival) ? { note: "" } : null));
   /** Arrived with `start=1`: nothing is shown as the home until it resolves. */
   const [arriving, setArriving] = React.useState(arrival.start);
   const { review, setReview, markReviewed, leaveReview, removeFromDeck } = useOpenReview(cards.reload);
   const starts = useStarts({ userId, courseId, courseName, semester, random, data, onReview: setReview });
   const { cancel, clearNotice, startSelection } = starts;
 
-  // A different course is a different map: the selection, a run in flight, an
-  // open builder and an open review all belong to the one that was left.
-  useOnCourseSwitch(courseId, () => {
-    cancel();
-    dispatch({ type: "reset" });
-    setBuild(null);
-    setReview(null);
-    setArriving(false);
-  });
-
-  // "Why nothing started" is about the selection it was said of.
-  React.useEffect(() => { clearNotice(); }, [draft, clearNotice]);
+  // "Why nothing started" is about the selection it was said of (saving it,
+  // or naming it, changes nothing about that).
+  const { selected, onlyDue } = draft;
+  React.useEffect(() => { clearNotice(); }, [selected, onlyDue, clearNotice]);
 
   const gates = pageGates(arrival, {
     cardsLoaded: cards.loaded,
@@ -333,6 +369,18 @@ export function useFlashcardsPage(input: PageInput) {
     mapReady: map.ready,
     setsSettled: sets.settled,
   });
+  const dialog = useSetDialog({ arrival, courseId, data, ready: gates.home, pick });
+  const { build, setBuild } = dialog;
+
+  // A different course is a different map: the selection, a run in flight and
+  // an open review all belong to the one that was left.
+  useOnCourseSwitch(courseId, () => {
+    cancel();
+    dialog.courseSwitched();
+    setReview(null);
+    setArriving(false);
+  });
+
   useStartOnArrival({
     requested: arrival.start,
     ready: gates.start,
@@ -345,17 +393,24 @@ export function useFlashcardsPage(input: PageInput) {
     clearNotice();
     setBuild({ note });
   };
-  /** Back to the home. A selection that was not saved is let go. */
+  /** Closes the dialog. A selection that was not saved is let go. */
   const closeBuild = () => {
     cancel();
     dispatch({ type: "reset" });
     setBuild(null);
   };
+  /** The dialog's start. `title`: the set it was saved as, so the dialog is
+   *  done and the review's way back is the list; null: nothing was saved, and
+   *  the way back is the dialog with the selection as it was. */
+  const startSet = async (title: string | null) => {
+    if (title === null) await startSelection("build");
+    else if (await startSelection("home", title)) closeBuild();
+  };
 
   // A review survives a reload: it is kept while open and read back here.
   const session = useReviewSession({
     userId, courseId, requested: gates.wantsReview, ready: gates.restoreReview, cards: cards.cards, review,
-    // Started in the builder, and the builder is coming back too: Back
+    // Started from the dialog, and the dialog is coming back too: Back
     // returns to it, as before the reload.
     onRestore: (deck, title) => setReview({ deck, title, from: arrival.build ? "build" : "home" }),
     onLeave: leaveReview,
@@ -376,7 +431,14 @@ export function useFlashcardsPage(input: PageInput) {
     accent: courseAccent(course),
     pick,
     view,
-    place: headerPlace(view, draft),
+    place: headerPlace(view),
+    /** The set dialog, or null while it is closed. */
+    build,
+    openNew: () => { clearNotice(); dialog.openNew(); },
+    pickCourse: dialog.pickCourse,
+    others,
+    /** The list's reads are in. */
+    ready: gates.home,
     importTopic: importTopic(draft),
     session,
     markReviewed,
@@ -384,8 +446,7 @@ export function useFlashcardsPage(input: PageInput) {
     leaveReview,
     openBuild,
     closeBuild,
-    /** The header's way back: out of the review, else out of the builder. */
-    back: review ? leaveReview : closeBuild,
+    startSet: (title: string | null) => { void startSet(title); },
     reloadCards: () => { void cards.reload(); },
     /** "Try again" on the page that could not load. */
     retry: () => {

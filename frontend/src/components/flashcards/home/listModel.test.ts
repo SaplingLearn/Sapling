@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Deck } from "./decksModel";
-import { indexCards, type Card } from "./flashcardsModel";
+import type { Concept, Status } from "../../study/studyModel";
+import { homeModel, type Card } from "./flashcardsModel";
 import {
   dueSentence,
   dueSummary,
@@ -9,8 +10,10 @@ import {
   reviewMinutes,
   reviewedFootnote,
   reviewedWeek,
-  setRows,
-  sortLabel,
+  keepCards,
+  setCards,
+  sortCards,
+  type SetCardModel,
 } from "./listModel";
 
 const NOW = new Date(2026, 10, 12, 15); // a Thursday, local time
@@ -82,20 +85,41 @@ describe("your sets", () => {
     card("r2", "Recursion", { due_at: "2026-11-10T00:00:00Z" }),
     card("p1", "Pointers", { due_at: "2026-12-30T00:00:00Z" }),
   ];
-  const index = (showDue: boolean) => indexCards(cards, ["Variables", "Recursion", "Pointers"], { now: NOW.getTime(), showDue });
+  const concept = (name: string, st: Status, m: number): Concept =>
+    ({ id: name, name, st, m, lastStudied: null, pre: [], post: [], step: 0, group: "Basics", gap: "", weekDelta: 0 });
+  const concepts = [concept("Variables", "mastered", 90), concept("Recursion", "review", 20), concept("Pointers", "new", 0)];
+  const model = (showDue: boolean) =>
+    homeModel({ cards: showDue ? cards : cards.map(c => ({ ...c, due_at: null })), courseId: "c1", concepts, now: NOW.getTime() });
+  const ids = (list: SetCardModel[]) => list.map(c => c.deck.id);
 
-  it("puts All of the course first, drops the due deck, and names each row's kind", () => {
-    const rows = setRows(decks, index(true), "recent");
-    expect(rows.map(r => r.deck.id)).toEqual(["auto:all", "s2", "s3", "s1"]);
-    expect(rows.map(r => r.kind)).toEqual(["Everything", "Midterm 2", "Your set", "Your set"]);
-    expect(rows.map(r => r.concepts)).toEqual([3, 2, 1, 1]);
-    expect(rows.map(r => r.due)).toEqual([3, 2, 0, 1]);
+  it("make a card each, but for the due deck: its figures, its concepts by level, and the one to start with", () => {
+    const made = setCards(decks, model(true));
+    expect(ids(made)).toEqual(["s1", "auto:all", "s2", "s3"]);
+    expect(made.map(c => c.concepts)).toEqual([1, 3, 2, 1]);
+    expect(made.map(c => c.due)).toEqual([1, 3, 2, 0]);
+    // Least ready first; a started concept is started with before a new one.
+    expect(made[1].levels).toEqual([{ status: "new", count: 1 }, { status: "review", count: 1 }, { status: "mastered", count: 1 }]);
+    expect(made.map(c => c.weakest?.name)).toEqual(["Variables", "Recursion", "Recursion", "Pointers"]);
+    const untracked = setCards(decks, model(false));
+    expect(untracked.map(c => [c.due, c.showDue])).toEqual([[0, false], [0, false], [0, false], [0, false]]);
   });
 
-  it("sorts by name or by most due (newest first among equals); due is 0 while not tracked", () => {
-    expect(setRows(decks, index(true), "name").map(r => r.deck.id)).toEqual(["auto:all", "s3", "s2", "s1"]);
-    expect(setRows(decks, index(true), "due").map(r => r.deck.id)).toEqual(["auto:all", "s2", "s1", "s3"]);
-    expect(setRows(decks, index(false), "recent").map(r => r.due)).toEqual([0, 0, 0, 0]);
-    expect([sortLabel("recent"), sortLabel("name"), sortLabel("due")]).toEqual(["Most recent", "Name", "Most due"]);
+  it("a set with none of the course's concepts has no levels", () => {
+    expect(setCards([deck("s9", "Mine", ["Hash tables"])], model(true))[0]).toMatchObject({ levels: [], weakest: null, minutes: 0 });
+  });
+
+  it("sort most recent first, by name or by most due; All of the course stays first", () => {
+    const made = setCards(decks, model(true));
+    expect(ids(sortCards(made, "recent"))).toEqual(["auto:all", "s2", "s3", "s1"]);
+    expect(ids(sortCards(made, "name"))).toEqual(["auto:all", "s3", "s2", "s1"]);
+    expect(ids(sortCards(made, "due"))).toEqual(["auto:all", "s2", "s1", "s3"]);
+  });
+
+  it("are found by name, exam or concept, and Due keeps the ones with cards due", () => {
+    const made = setCards(decks, model(true));
+    expect(ids(keepCards(made, " MIDTERM ", false))).toEqual(["s2"]);
+    expect(ids(keepCards(made, "variables", false))).toEqual(["s1", "auto:all"]);
+    expect(ids(keepCards(made, "", true))).toEqual(["s1", "auto:all", "s2"]);
+    expect(ids(keepCards(made, "alpha", true))).toEqual([]);
   });
 });

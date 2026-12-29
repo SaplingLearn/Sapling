@@ -72,7 +72,7 @@ describe("a starting link's options", () => {
 });
 
 describe("what a link opens", () => {
-  it("concepts without start open the builder", () => {
+  it("concepts without start open the dialog", () => {
     expect(opensBuilder(arrival())).toBe(true);
     expect(opensBuilder(arrival({ start: true }))).toBe(false);
     expect(opensBuilder(arrival({ concepts: [] }))).toBe(false);
@@ -136,32 +136,23 @@ describe("pageView", () => {
     expect(pageView({ ...base, ready: false, build: { note: "" } }).kind).toBe("loading");
   });
 
-  it("else the builder when it is open, else the home", () => {
+  it("else the dialog when it is open, else the home", () => {
     expect(pageView({ ...base, build: { note: "Sorted 2" } })).toEqual({ kind: "build", build: { note: "Sorted 2" } });
     expect(pageView(base)).toEqual({ kind: "home" });
   });
 });
 
 describe("the header", () => {
-  const draft = { setId: null, givenName: null };
-
-  it("a review names its deck; one started in the builder goes back to the selection", () => {
-    expect(headerPlace({ kind: "review", review: review("home") }, draft)).toEqual({ label: "Midterm", back: "All sets" });
-    expect(headerPlace({ kind: "review", review: review("link") }, draft)).toEqual({ label: "Midterm", back: "All sets" });
-    expect(headerPlace({ kind: "review", review: review("build") }, draft))
+  it("a review names its deck; one started unsaved in the dialog goes back to the selection", () => {
+    expect(headerPlace({ kind: "review", review: review("home") })).toEqual({ label: "Midterm", back: "All sets" });
+    expect(headerPlace({ kind: "review", review: review("link") })).toEqual({ label: "Midterm", back: "All sets" });
+    expect(headerPlace({ kind: "review", review: review("build") }))
       .toEqual({ label: "Midterm", back: "Back", backLabel: "Back to your selection" });
   });
 
-  it("the builder names the set being edited, or a new one", () => {
-    const view = { kind: "build", build: { note: "" } } as const;
-    expect(headerPlace(view, draft)?.label).toBe("New set");
-    expect(headerPlace(view, { setId: "s1", givenName: "Week 3" })?.label).toBe("Week 3");
-    expect(headerPlace(view, { setId: "s1", givenName: null })?.label).toBe("Edit set");
-  });
-
-  it("every other state keeps the course field", () => {
+  it("every other state has no such header", () => {
     for (const kind of ["home", "loading", "arriving", "failed"] as const) {
-      expect(headerPlace({ kind }, draft)).toBeNull();
+      expect(headerPlace({ kind })).toBeNull();
     }
   });
 
