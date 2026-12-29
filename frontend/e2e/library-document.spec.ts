@@ -10,9 +10,8 @@
  *   concepts are both named in fixtures/upload-journey.pdf.
  * - An object store. Pages, previews, Read again and Add the file are all the
  *   uploaded file itself, which services/blob_store.py keeps only when a store
- *   is configured (the four ORIGINALS_R2_* variables). scripts/e2e-up.sh
- *   configures none, so there a document reads `unavailable` and
- *   `requireStore` stops the journey with that reason. The first test needs
+ *   is configured. scripts/e2e-up.sh starts a local one; `requireStore` stops
+ *   the journey with that reason on a stack that has none. The first test needs
  *   no store.
  */
 import path from "node:path";
