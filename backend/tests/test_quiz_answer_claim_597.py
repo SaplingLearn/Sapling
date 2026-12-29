@@ -286,33 +286,10 @@ class TestTheRaceHandlerIsNarrow:
                 })
 
 
-class TestTheMigrationShipsTheFunction:
-    """The Python side is useless without the SQL side, and the SQL side is
-    only reachable by name."""
-
-    def test_the_claim_function_is_created_by_a_migration(self):
-        from pathlib import Path
-
-        sql = "\n".join(
-            p.read_text(encoding="utf-8")
-            for p in Path("db/migrations").glob("*.sql")
-        )
-        assert f"CREATE OR REPLACE FUNCTION public.{quiz_attempts.RESPONSE_CLAIM_FN}" in sql
-
-    def test_it_is_not_executable_by_the_anon_or_authenticated_roles(self):
-        """The frontend ships the anon key and PostgREST exposes every
-        public-schema function at /rest/v1/rpc/<name>."""
-        from pathlib import Path
-
-        (migration,) = [
-            p for p in Path("db/migrations").glob("*.sql")
-            if f"CREATE OR REPLACE FUNCTION public.{quiz_attempts.RESPONSE_CLAIM_FN}"
-            in p.read_text(encoding="utf-8")
-        ]
-        sql = migration.read_text(encoding="utf-8")
-        assert "REVOKE ALL ON FUNCTION" in sql
-        assert "'anon', 'authenticated'" in sql
-        assert "GRANT EXECUTE ON FUNCTION" in sql and "service_role" in sql
+class TestTheRouteUsesTheFunction:
+    """That the function exists and what it decides is
+    tests/integration/test_quiz_response_claim_db.py's; who may execute it is
+    test_rls_lockdown_db.py's."""
 
     def test_the_claim_is_a_single_round_trip_through_the_function(self):
         """The route must not re-read the attempt around the claim: the whole
@@ -332,13 +309,3 @@ class TestTheMigrationShipsTheFunction:
         # No second read of the attempt after the claim returns.
         after = source.split(quiz_attempts.RESPONSE_CLAIM_FN, 1)[1]
         assert 'table("quiz_attempts")' not in after
-
-
-def test_the_accepted_risk_comment_is_gone():
-    """#591 shipped option 4 — accept the orphan — with an accepted-risk
-    comment at the insert. The comment outliving the race would be worse than
-    the race: the next reader would re-derive a decision that has been made."""
-    import inspect
-
-    source = inspect.getsource(quiz_attempts)
-    assert "ACCEPTED RISK" not in source

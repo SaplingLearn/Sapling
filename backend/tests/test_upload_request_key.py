@@ -34,116 +34,7 @@ from db.scope import in_service_scope
 from services.documents import library
 from services.documents import persistence
 from tests.split_patches import patch_documents
-
-USER, OFFERING, REQUEST_ID = "u1", "off-1", "req-race-1"
-
-
-def _pg_error(status: int, code: str, message: str, details: str | None = None):
-    """The error `db.connection` raises for a PostgREST refusal: httpx's
-    `raise_for_status()` exception, with PostgREST's JSON body on the response."""
-    request = httpx.Request("POST", "http://test/rest/v1/documents")
-    response = httpx.Response(status, request=request, json={
-        "code": code, "details": details, "hint": None, "message": message,
-    })
-    return httpx.HTTPStatusError(
-        f"Client error '{status}' for url '{request.url}'", request=request, response=response,
-    )
-
-
-def _key_conflict():
-    return _pg_error(
-        409, "23505",
-        'duplicate key value violates unique constraint "documents_user_request_key"',
-        f"Key (user_id, request_id)=({USER}, {REQUEST_ID}) already exists.",
-    )
-
-
-def _result():
-    from tests.test_documents_routes import _make_orchestrator_result
-
-    return _make_orchestrator_result(concept_names=["Backprop"])
-
-
-class _Documents:
-    """The `documents` table as the upload paths use it.
-
-    `unique=True` enforces the key the migration adds, over live rows only,
-    exactly as the partial index does. `racer`, when set, runs once, right
-    after a lookup has answered "no such document": the other attempt of the
-    same request saving first.
-    """
-
-    def __init__(self, *, unique: bool = True):
-        self.unique = unique
-        self.rows: list[dict] = []
-        self.insert_calls = 0
-        self.racer = None
-
-    @staticmethod
-    def _matches(row: dict, filters: dict) -> bool:
-        for key, want in filters.items():
-            have = row.get(key)
-            if want == "is.null":
-                ok = have is None
-            elif want == "not.is.null":
-                ok = have is not None
-            else:
-                assert want.startswith("eq."), want
-                ok = have == want[3:]
-            if not ok:
-                return False
-        return True
-
-    def _holds_key(self, row: dict) -> bool:
-        return any(
-            r.get("deleted_at") is None
-            and r.get("user_id") == row.get("user_id")
-            and r.get("request_id") == row.get("request_id")
-            for r in self.rows
-        )
-
-    def select(self, columns="*", filters=None, **_):
-        hits = [r for r in self.rows if self._matches(r, filters or {})]
-        if not hits and self.racer is not None:
-            racer, self.racer = self.racer, None
-            racer()
-        if columns == "*":
-            return [dict(r) for r in hits]
-        return [{c: r.get(c) for c in columns.split(",")} for r in hits]
-
-    def insert(self, row):
-        self.insert_calls += 1
-        if (self.unique and row.get("request_id") and row.get("deleted_at") is None
-                and self._holds_key(row)):
-            raise _key_conflict()
-        self.rows.append(dict(row))
-        return [dict(row)]
-
-    def update(self, data, filters, **_):
-        hits = [r for r in self.rows if self._matches(r, filters)]
-        for r in hits:
-            after = {**r, **data}
-            if (self.unique and after.get("request_id") and after.get("deleted_at") is None
-                    and any(o is not r and o.get("deleted_at") is None
-                            and o.get("user_id") == after.get("user_id")
-                            and o.get("request_id") == after.get("request_id")
-                            for o in self.rows)):
-                raise _key_conflict()
-        for r in hits:
-            r.update(data)
-        return [dict(r) for r in hits]
-
-    def __call__(self, name):
-        handle = MagicMock()
-        if name == "documents":
-            handle.select.side_effect = self.select
-            handle.insert.side_effect = self.insert
-            handle.update.side_effect = self.update
-            handle.aupdate = AsyncMock(side_effect=self.update)
-        return handle
-
-    def live(self) -> list[dict]:
-        return [r for r in self.rows if r.get("deleted_at") is None]
+from tests.support.uploads import OFFERING, REQUEST_ID, USER, _Documents, _pg_error, _result, _text
 
 
 def _save_as_the_other_attempt(docs: _Documents):
@@ -211,10 +102,6 @@ def _sync_post(client, request_id=REQUEST_ID):
         data={"course_id": "c-1", "user_id": USER},
         headers={"X-Request-ID": request_id},
     )
-
-
-def _text(n: int = 120) -> str:
-    return "document text " * (n // 14 + 1)
 
 
 @contextlib.contextmanager
@@ -297,7 +184,7 @@ def test_sync_upload_still_fails_when_the_insert_is_refused_and_nobody_saved_it(
 
 
 def test_stream_upload_that_loses_the_race_reports_the_document_the_winner_saved():
-    from tests.test_upload_sse_state import _agent_patches, _parse_sse
+    from tests.support.uploads import _agent_patches, _parse_sse
 
     docs = _Documents()
     docs.racer = _save_as_the_other_attempt(docs)

@@ -6,7 +6,7 @@ contract, points only at rows the same seed writes, and is stored exactly as
 the server's own check would leave it; quizzes are in the wire shape; dates
 sit around today."""
 from collections import Counter
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -40,26 +40,9 @@ from services.grounding import documents as grounding_documents
 from services.study_guides import materials as guide_materials
 from services.study_guides.plan import SECTION_COUNT, weights
 from services.study_guides.scopes import Scope
+from tests.support.local_seed import NOW, OWNER, _enrolled, _plan, rows as rows
 
-NOW = datetime(2026, 11, 12, 15, 30, tzinfo=timezone(timedelta(hours=-5)))
-OWNER = "user_1"
 TIERS = {"mastered", "learning", "struggling", "unexplored"}
-
-
-def _enrolled(**overrides):
-    return {
-        c.key: overrides.get(c.key) or data.Enrolled(f"enr-{c.key}", f"off-{c.key}")
-        for c in data.CLASSES
-    }
-
-
-def _plan(now=NOW, owner=OWNER, **overrides):
-    return data.plan(now, owner, _enrolled(**overrides))
-
-
-@pytest.fixture(scope="module")
-def rows():
-    return _plan()
 
 
 @pytest.fixture(scope="module")

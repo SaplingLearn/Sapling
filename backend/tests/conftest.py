@@ -31,6 +31,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
+# The shared helpers hold asserts too: show their values on a failure, as in a
+# test module (pytest rewrites only test modules by default).
+pytest.register_assert_rewrite("tests.loop_support", "tests.support")
+
 os.environ.setdefault("ENCRYPTION_KEY", "0" * 64)  # 32-byte all-zero key for deterministic tests
 # The suite writes the v2 (AAD-bound) envelope, so a writer and a reader that
 # disagree on a binding fail here rather than in production (finding M13,

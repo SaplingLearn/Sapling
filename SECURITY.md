@@ -178,7 +178,7 @@ For each request it (1) reads the session cookie (`__Host-sapling_session`; `lib
 
 ## 3. Encryption at Rest
 
-*Re-checked against the code on **2026-12-06** (#561).* `backend/services/encryption.py::ENCRYPTED_COLUMNS` is the authoritative list of encrypted columns; this section is a reading of that registry and of the migrations that declare the columns. Per-table detail — including the plaintext columns that sit beside encrypted ones, and who reads each table — is in [`docs/security/data-inventory.md`](docs/security/data-inventory.md).
+*Re-checked against the code on **2026-12-29** (#561).* `backend/services/encryption.py::ENCRYPTED_COLUMNS` is the authoritative list of encrypted columns; this section is a reading of that registry and of the migrations that declare the columns. Per-table detail — including the plaintext columns that sit beside encrypted ones, and who reads each table — is in [`docs/security/data-inventory.md`](docs/security/data-inventory.md).
 
 ### 3.1 Primitive
 
@@ -199,7 +199,7 @@ For each request it (1) reads the session cookie (`__Host-sapling_session`; `lib
 - **Refusal signal.** Every refusal is counted in process (`encryption.security_counts()`) and logged as a content-free `encryption.binding_mismatch` / `encryption.legacy_refused` system event carrying table, column, reason and envelope version only — no user id, no value. A row key that is itself personal data (`newsletter_emails`, which binds to the email address) is logged as a truncated SHA-256 fingerprint.
 - **Key ids.** The envelope carries a `kid`; the only key id is `0` = `ENCRYPTION_KEY`, and an unknown kid is a hard failure. There is no keyring and no online key rotation (see §3.4).
 
-**State of the v2 rollout, stated plainly.** Every seal and open in the code passes a binding, and the readers that open v2 shipped together with the writers that produce it, but *writing* v2 is a process-wide setting, `ENCRYPTION_WRITE_V2`, which **defaults to off**. The local E2E and security-range stacks turn it on (`scripts/e2e-up.sh`); production has not, and the per-environment rollout steps are still the open plan in `docs/security/encryption-aad-plan.md` ("Rollout (as built)"). So today's production values are v1: authenticated and unreadable without the key, but **not bound to their cell**, and `ENCRYPTION_LEGACY_READS` is still `allow`, which means a plaintext value written directly into an encrypted column would still be served (the fifth row of that plan's attack table). Nothing in this document should be read as claiming otherwise.
+**State of the v2 rollout, stated plainly.** Every seal and open in the code passes a binding, and the readers that open v2 shipped together with the writers that produce it, but *writing* v2 is a process-wide setting, `ENCRYPTION_WRITE_V2`, which **defaults to off**. The local E2E and security-range stacks turn it on (`scripts/e2e-up.sh`); production has not, and the per-environment rollout steps are still the open plan in `docs/security/encryption-aad-plan.md` ("Rollout (as built)"). So today's production column values are v1: authenticated and unreadable without the key, but **not bound to their cell**, and `ENCRYPTION_LEGACY_READS` is still `allow`, which means a plaintext value written directly into an encrypted column would still be served (the fifth row of that plan's attack table). Nothing in this document should be read as claiming otherwise.
 
 ### 3.2 Helpers and settings
 
@@ -208,7 +208,7 @@ Every seal and open passes `bind=encryption.bind(table, column, row)`; `bind` re
 | Helper                 | Purpose                                                                                     |
 |------------------------|---------------------------------------------------------------------------------------------|
 | `encrypt` / `decrypt`  | String round trip. `decrypt` raises on tamper, wrong key, or a value refused by the binding. |
-| `encrypt_bytes` / `decrypt_bytes` | Binary payloads (a staged upload's file) that `encrypt` would base64 twice. Strict: no plaintext fallback. |
+| `encrypt_bytes` / `decrypt_bytes` | Binary payloads (an uploaded original) that `encrypt` would base64 twice. Strict: no plaintext fallback. |
 | `encrypt_if_present`   | `None` passes through; anything else is stringified and sealed.                              |
 | `decrypt_if_present`   | Returns `None` for a value the binding refuses; falls back to the raw value (with a WARNING) only for a non-encryption error, which is what lets a partially backfilled column keep serving. |
 | `decrypt_numeric`      | As above, then `float`. Native numerics pass through while legacy reads are allowed.         |
@@ -227,42 +227,56 @@ Three settings control the format. They are environment variables rather than fe
 
 ### 3.3 Encrypted columns
 
-44 columns across 24 tables, as registered in `ENCRYPTED_COLUMNS`. "Row key" is what the v2 binding names; it is the primary key unless a reason is given.
+72 columns across 33 tables, as registered in `ENCRYPTED_COLUMNS` (`backend/tests/test_security_doc_encryption.py` fails when this table and the registry differ). "Row key" is what the v2 binding names; it is the primary key unless a reason is given.
 
 | Table | Encrypted column(s) | Row key | Notes |
 |---|---|---|---|
 | `users` | `email` | `id` | The account's email address. |
-| `user_profiles` | `name`, `first_name`, `last_name`, `bio`, `location` | `user_id` | These moved off `users` in the 0024 identity split; read through `services/profiles.py`. |
+| `user_profiles` | `name`, `first_name`, `last_name`, `bio`, `location`, `school_name` | `user_id` | The first five moved off `users` in the 0024 identity split; `school_name` is a school the student typed because it is not listed; read through `services/profiles.py`. |
 | `oauth_tokens` | `access_token`, `refresh_token` | `user_id` | Google OAuth tokens. |
 | `gradescope_credentials` | `email_encrypted`, `password_encrypted`, `cookies_encrypted` | `user_id` | Gradescope session cookies, plus the email/password of legacy rows still being retired. |
 | `newsletter_emails` | `first_name` | `email` | Upserted on the plaintext email (ADR 0026), which is the stable identity the name belongs to. |
 | `messages` | `content` | `session_id` | Tutoring chat. Bound to the session, not the row: `materialize_tutor_session` copies the pending greeting in by SQL, so the row id is unknown at seal time. Stops cross-user and cross-session moves, not reordering inside one session. |
+| `messages` | `activity_json` | `id` | The tutor's activity trail of one reply. Bound to the row, unlike `content`: `save_message` mints the id first. |
 | `tutor_pending_sessions` | `assistant_reply` | `session_id` | Sealed *as* `messages.content`, because materialisation copies it unchanged. |
 | `room_messages` | `text` | `id` | Study-room chat. |
-| `sessions` | `summary_json` | `id` | Tutoring session summary. |
+| `sessions` | `summary_json`, `close_json`, `loop_brief` | `id` | Tutoring session summary, the learning loop's session close, and its learner brief. |
 | `documents` | `summary`, `concept_notes`, `extracted_text` | `id` | `extracted_text` is the full OCR/extraction text of an upload (migration 0030). |
 | `notes` | `title`, `body`, `last_summary` | `id` | Notetaker content. |
 | `course_chunks` | `chunk_text` | `id` | The RAG chunk store (ADR 0025 / #484), uniform across document *and* catalog rows. Ids are content hashes over the plaintext, and sealing happens after the embedding pass. |
 | `topic_checklists` | `content` | `enrollment_id` | The material-derived topic outline. |
 | `assignments` | `notes`, `points_possible`, `points_earned` | `id` | Gradebook; the points columns carry numeric semantics and are read with `decrypt_numeric`. Calendar sync writes through the same columns. |
 | `feedback` | `comment`, `topic` | `id` | Free-text user input (#520). |
-| `issue_reports` | `topic`, `description` | `id` | Bug reports (#520). |
+| `issue_reports` | `topic`, `description`, `details` | `id` | Bug reports (#520); `details` holds the structured fields of a report sent through the MCP tool. |
 | `quiz_attempts` | `questions_json`, `answers_json` | `id` | The quiz payload and the student's answers (#521). |
 | `quiz_context` | `context_json` | `user_id`, `concept_node_id` | Upserted on that natural key; its id is never sent. |
 | `quiz_responses` | `answer_text` | `attempt_id`, `question_index` | Written quiz answers; one row per question of an attempt. |
+| `quiz_v2_sessions` | `plan_json`, `draft_json`, `title` | `id` | Quiz v2: the generation plan, the unsent draft and the quiz title. |
+| `quiz_v2_items` | `payload_json`, `key_json`, `hints_json` | `id` | The question, its answer key and its hints. The key is a separate column so a read that serves an unanswered item cannot carry it. |
+| `quiz_v2_item_responses` | `answer_json`, `feedback_json` | `id` | The student's answer and the feedback on it. |
+| `quiz_v2_blueprints` | `stem_summary` | `id` | A summary of the student's own exam question. |
 | `flashcards` | `front`, `back` | `id` | Derived study content (#518). |
 | `study_guides` | `content`, `previous_content`, `answers` | `id` | Derived study content (#518); the request path reads and writes them only through `services/study_guides/store.py`. |
+| `tutor_artifacts` | `title`, `topic`, `content` | `id` | The Tutor's lesson artifacts. |
+| `plans` | `note` | `id` | The student's note to the tutor on a plan. |
 | `room_summaries` | `summary` | `room_id` | Derived room summary (#518). |
+| `check_items` | `prompt`, `reference_answer`, `final_answer`, `rubric_json`, `common_wrong_json`, `options_json`, `correct_option`, `canonical_answer`, `surface_context` | `id` | Learning-loop check questions and their answer keys (course content, not one student's). |
+| `misconceptions` | `evidence_text` | `user_id`, `node_id`, `wrong_key` | The student's answer a misconception was recorded from. Natural key, because the upsert keeps an existing row's id. |
+| `learning_prequestions` | `guess_json` | `user_id`, `session_id`, `node_id` | The student's guess before a lesson; the id is a database default, so the natural key is used. |
+| `learning_self_explanations` | `reply_text` | `id` | The student's self-explanation. |
 | `encryption_key_check` | `canary` | `id` | Not data: the boot key check (§3.4). Kept as v1 on purpose and never backfilled. |
 
-Not a column, bound the same way: the pending sign-up link's claims (`services/auth/pending.py`) are sealed under the pseudo-table `auth_pending_token`, so the email claim cannot be swapped for the name claim.
+Sealed and bound the same way, but not registered columns:
+
+- **Values inside `sessions.loop_state`**, which is otherwise plaintext JSONB: the student's goal text (`goal.text_encrypted`), a saved grade (`grade_checkpoint`) and the reasoning typed before an answer (`reasoning_encrypted`). `NESTED_CIPHERTEXTS` in `encryption.py` lists them.
+- **Uploaded originals** (`services/documents/originals.py`, #1087), where an object store is configured. The object is sealed with `encrypt_bytes` under its whole storage key and is always v2, whatever `ENCRYPTION_WRITE_V2` says.
+- **The pending sign-up link's claims** (`services/auth/pending.py`), under the pseudo-table `auth_pending_token`, so the email claim cannot be swapped for the name claim.
 
 **Deliberately not encrypted.** Under-claiming is the safe direction, so these are named rather than implied:
 
 - **`newsletter_emails.email`** (ADR 0026). The table doubles as the beta allowlist: a `UNIQUE` constraint, a lookup index and two upserts key on the address, and AES-GCM's per-call nonce breaks value equality. Its `first_name` is encrypted.
 - **`course_chunks.embedding`** (ADR 0025). pgvector must compute distance over it. An embedding is a lossy but real representation of its source text, and embedding inversion recovers substantial content, so encrypting `chunk_text` is defense in depth and **not** chunk confidentiality. This is the largest residual exposure in this section.
 - **Scalar and structural columns beside encrypted payloads**, kept plaintext so the app can filter, sort, count and cache: quiz `score`/`total`/`difficulty`/`completed_at` and the non-text columns of `quiz_responses`; `assignments.title`/`due_date`; `room_summaries.member_hash` (the cache key); `documents.file_name`; `sessions.topic`/`name`; `notes.tags`; `flashcards.topic`; `graph_nodes.concept_name`; and `room_messages.user_name`, which duplicates a display name that *is* encrypted on `user_profiles`. `docs/security/data-inventory.md` §"Plaintext personal fields beside encrypted twins" is the full list.
-- **Job payloads** (`jobs.payload`) carry plaintext ids only; the content stays in the row the job names.
 - **Supabase Storage objects** — avatars, chat images, issue screenshots, résumés — are not application-encrypted. The `avatars` bucket is public.
 - **Telemetry.** `events` and `llm_usage` hold ids, counts, enums, model/token/cost; raw content reaches them only as a 16-hex `content_fp` fingerprint (`services/events_service.py`). PostHog receives the same content-free shapes (ADR 0028).
 - **Storage-layer encryption is Supabase's, not ours.** Disk-level encryption at the provider does not protect against a credential compromise, which is the threat column encryption is for.
@@ -276,7 +290,7 @@ Not a column, bound the same way: the pending sign-up link's claims (`services/a
 
 ### 3.5 Migrations and backfills
 
-- Encrypted columns are declared `TEXT` by the migration that creates them, because base64 does not fit a `NUMERIC` or a `JSONB`. Most are marked `🔒` in the migration source (`0021_gradebook.sql`, `0024_identity_split.sql`, `0025_study_integrity.sql`, `0027_gradescope.sql`, `20261023212748_newsletter_first_name.sql`, `20261108212226_document_uploads.sql`, `20261109024225_tutor_pending_sessions.sql`, `20261112094239_study_guides_durable.sql`); `documents.extracted_text` (`0030_documents_extracted_text.sql`) and `course_chunks.chunk_text` carry no marker, and the registry is what settles it.
+- Encrypted columns are declared `TEXT` by the migration that creates them, because base64 does not fit a `NUMERIC` or a `JSONB`. Most are marked `🔒` in the migration source (`0021_gradebook.sql`, `0024_identity_split.sql`, `0025_study_integrity.sql`, `0027_gradescope.sql`, `20261023212748_newsletter_first_name.sql`, `20261109024225_tutor_pending_sessions.sql`, `20261112094239_study_guides_durable.sql`); `documents.extracted_text` (`0030_documents_extracted_text.sql`) and `course_chunks.chunk_text` carry no marker, and the registry is what settles it.
 - **`backend/db/backfill_encryption.py`** seals legacy plaintext in place: for each candidate row it tries to decrypt and encrypts only on failure, writes only under `--apply`, supports `--table`, and is idempotent.
 - **`backend/db/backfill_encryption_aad.py`** re-seals v1 values as v2 bound to their cell. Its write is a compare-and-swap through the `encryption_aad_swap` SQL function (migration `20261116162200`), conditional on an md5 of the value it read, because a PostgREST equality filter cannot carry a multi-megabyte `documents.extracted_text` or a JSONB column holding a JSON string. The dry run is read-only, also opens every v2 value under its binding, and exits 0 only when nothing but v2-in-place remains — which is the gate for `ENCRYPTION_LEGACY_READS=refuse`.
 - **`backend/scripts/backfill_encrypt_chunk_text.py`** is the one-time ADR 0025 / #484 backfill for `course_chunks.chunk_text`. It must run *after* the code is deployed, never before: backfilling under old code would serve base64 into tutor and quiz prompts.
@@ -457,7 +471,7 @@ Security-relevant packages currently in use:
 | Frontend gate         | Next.js middleware → `/api/auth/me`    | `frontend/src/middleware.ts`                           |
 | Backend gate          | `require_self` / `require_admin`       | `backend/services/auth_guard.py`                       |
 | Approval              | `users.is_approved` + `/pending`       | `backend/routes/auth.py`, `frontend/src/middleware.ts` |
-| Encryption at rest    | AES-256-GCM, random nonce, 44 columns in 24 tables; v2 envelope binds each value to its cell (`ENCRYPTION_WRITE_V2`, default off) | `backend/services/encryption.py` (`ENCRYPTED_COLUMNS`) |
+| Encryption at rest    | AES-256-GCM, random nonce, 72 columns in 33 tables; v2 envelope binds each value to its cell (`ENCRYPTION_WRITE_V2`, default off) | `backend/services/encryption.py` (`ENCRYPTED_COLUMNS`) |
 | Encryption key        | `ENCRYPTION_KEY` required at import; boot canary refuses a key the database was not written under; rotation = re-encrypt | `backend/services/encryption_canary.py`                |
 | Backfill              | Idempotent re-encrypt walker; AAD re-seal via `encryption_aad_swap` CAS | `backend/db/backfill_encryption.py`, `backend/db/backfill_encryption_aad.py` |
 | Supabase key split    | Service (backend) vs anon (frontend)   | `backend/db/connection.py`, `frontend/src/lib/supabase.ts` |

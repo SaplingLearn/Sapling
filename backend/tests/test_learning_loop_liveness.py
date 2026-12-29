@@ -19,7 +19,7 @@ from learning.evidence import PlanningPersistenceUnavailable
 from learning.evidence_transaction import EvidenceTransactionConflict
 from learning.params import LOOP_GRADING_CLAIM_STALE_S
 from models import LoopCheckAnswerBody
-from tests import test_learn_loop_routes as routes
+from tests import loop_support as routes
 from tests.split_patches import patch_loop
 import services.loop.checkpoint
 import services.loop.grading

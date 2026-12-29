@@ -252,7 +252,7 @@ def leases(monkeypatch, pg_lease_db):
     """claim_lease/renew_lease/release_lease at db.connection.rpc (pg_lease's seam)."""
     import db.connection as dbconn
     from services import pg_lease
-    from tests.test_pg_lease import FakeLeases
+    from tests.support.leases import FakeLeases
 
     pg_lease.reset_db_state()
     fake = FakeLeases()

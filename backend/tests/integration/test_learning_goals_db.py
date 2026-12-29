@@ -15,84 +15,16 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from tests.integration.conftest import COURSE_CS, USER_ACTIVE, USER_SECOND, _client_for
+from tests.support.loop_db import LOOP, _body, _goal, _node, _practice_bank, _session
 
 pytestmark = pytest.mark.integration
 
-LOOP = "/api/learn/loop"
-OFFERING = "rich-off-cs101-f25"
 COURSE_OTHER = "rich-course-bio110"
 
 
 @pytest.fixture(autouse=True)
 def _exercise_active_loop(monkeypatch):
     pass
-
-
-def _node(name, *, owner=USER_ACTIVE, course=COURSE_CS):
-    from db.connection import table
-
-    node_id = str(uuid.uuid4())
-    table("graph_nodes").insert(
-        {"id": node_id, "user_id": owner, "course_id": course, "concept_name": name}
-    )
-    return node_id
-
-
-def _session(*, owner=USER_ACTIVE, state=None):
-    from db.connection import table
-
-    session_id = str(uuid.uuid4())
-    table("sessions").insert(
-        {
-            "id": session_id,
-            "user_id": owner,
-            "offering_id": OFFERING,
-            "mode": "socratic",
-            "topic": "Integration goal persistence",
-            "loop_state": state or {"phase": "probe"},
-            "loop_state_rev": 0,
-        }
-    )
-    return session_id
-
-
-def _practice_bank(name, *, course=COURSE_CS):
-    """Two authored synthetic capacity-only assets, never graded in this suite.
-
-    Canonical encryption/hash conventions exercise the real item reader. One
-    item is the protected posttest and the other the probe's practice reserve,
-    leaving no diagnostic item, while allowing an actual practice proposal.
-    """
-    from db.connection import table
-    from learning.checks import question_hash
-    from services.check_item_service import concept_key
-    from services.encryption import encrypt_if_present, encrypt_json
-
-    for variant in range(2):
-        prompt = f"Synthetic integration capacity asset {variant} for {name}."
-        table("check_items").insert({
-            "id": str(uuid.uuid4()), "course_id": course, "concept_key": concept_key(name),
-            "format": "free", "difficulty": 2, "prompt": encrypt_if_present(prompt),
-            "question_hash": question_hash(prompt),
-            "reference_answer": encrypt_if_present("Synthetic capacity fixture, not a real assessment."),
-            "final_answer": encrypt_if_present("fixture response"),
-            "rubric_json": encrypt_json([{"id": "r1", "text": "Synthetic criterion"},
-                                        {"id": "r2", "text": "Synthetic explanation"}]),
-            "common_wrong_json": encrypt_json([{"key": "fixture", "text": "Synthetic mismatch"}]),
-        })
-
-
-def _body(session_id, *, user=USER_ACTIVE):
-    return {"session_id": session_id, "user_id": user}
-
-
-def _goal(
-    client, session_id, target, text="Apply this concept in a private project", *, user=USER_ACTIVE
-):
-    return client.post(
-        f"{LOOP}/goal",
-        json={**_body(session_id, user=user), "goal": {"text": text, "target_node_ids": [target]}},
-    )
 
 
 def _raw(db_conn, session_id):

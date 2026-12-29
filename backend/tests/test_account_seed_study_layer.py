@@ -21,7 +21,7 @@ from services.account_seed.packs import PACKS
 from services.account_seed.schema import MajorPack
 from services.account_seed.seeder import ResolvedCourse, build_rows
 from services.encryption import bind, decrypt_json
-from tests.test_account_seeder import TODAY, USER, _course, db  # noqa: F401 — the fixture
+from tests.support.account_seed import TODAY, USER, _course, db as db
 
 TERM_START = date(2026, 5, 18)  # the long Fall-2026 term
 SEED_DAY = date(2026, 12, 14)

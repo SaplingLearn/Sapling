@@ -16,50 +16,16 @@ import httpx
 import pytest
 
 from tests.integration.conftest import COURSE_CS, USER_ACTIVE, USER_SECOND
-from tests.integration.test_learning_goals_db import _node
+from tests.support.loop_db import _node
+from tests.support.loop_db import apply, evidence, journal
 
 pytestmark = pytest.mark.integration
-
-
-def evidence(node, *, operation=None, tagged=True, **changes):
-    key = uuid.uuid4().hex
-    value = {
-        "node_id": node,
-        "channel": "free_response",
-        "correct": True,
-        "session_id": "atomic-integration-session",
-        "question_hash": hashlib.sha256(key.encode()).hexdigest(),
-        "check_item_id": f"atomic-{key}",
-        "operation_id": operation or str(uuid.uuid4()),
-        **changes,
-    }
-    if tagged:
-        value["planning_provenance"] = {
-            "check_item_id": value["check_item_id"],
-            "difficulty": 2,
-            "synthetic_idk": False,
-            "previously_seen": False,
-        }
-    return value
-
-
-def apply(value, *, owner=USER_ACTIVE):
-    from services.graph_service import apply_graph_update
-
-    return apply_graph_update(owner, {"evidence": [value]}, COURSE_CS)
 
 
 def state(db_conn, node):
     return db_conn.execute(
         "SELECT * FROM learner_state WHERE user_id=%s AND node_id=%s", (USER_ACTIVE, node)
     ).fetchone()
-
-
-def journal(db_conn, node):
-    return db_conn.execute(
-        "SELECT * FROM node_mastery_events WHERE node_id=%s ORDER BY created_at,evidence_seq,id",
-        (node,),
-    ).fetchall()
 
 
 def test_real_atomic_batch_commits_canonical_math_and_receipt_then_replays_once(db_conn):

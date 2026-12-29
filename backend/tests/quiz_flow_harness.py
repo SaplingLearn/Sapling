@@ -36,7 +36,7 @@ def _context_patches(stack: ExitStack, *, material: bool, recent: bool, exam_day
     """Fix every context read `_quiz_via_agent` gathers, so the request is a
     pure function of the variant."""
     from services.quiz.grounding import CourseMaterial, CourseRow
-    from services.quiz.repetition import RecentQuestion
+    from services.quiz_v2.shared.repetition import RecentQuestion
     from services.quiz.signals import QuizSignals
 
     course = CourseRow(code="CS111", name="Intro to CS")

@@ -326,8 +326,12 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
   const grown = React.useMemo(() => sproutConcepts(rows), [rows]);
 
   const n = rows.length;
-  const heading = started ? (busy ? "Reading Your Documents" : "Done") : "Where Does This Belong?";
-  const subtitle = started
+  const state = uploadState(rows, started, busy, finished);
+  const heading = started ? (busy ? "Reading Your Documents" : state === "failed" ? "Upload Failed" : "Done") : "Where Does This Belong?";
+  const failedSubtitle = n === 1
+    ? "This file wasn't added to your Library."
+    : "None of these files were added to your Library.";
+  const subtitle = state === "failed" ? failedSubtitle : started
     ? "Sapling reads each file, summarizes it, and links it to your concepts."
     : n === 1
       ? "Pick a course so Sapling can link this document to the right concepts."
@@ -350,7 +354,7 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
           aria-modal="true"
           aria-label="Choose where the upload belongs"
           data-testid="library-upload-where"
-          data-upload={uploadState(rows, started, busy, finished)}
+          data-upload={state}
           className={cn("pointer-events-auto w-160 max-w-[calc(100vw-2rem)] max-h-full flex flex-col bg-bg-panel rounded-[18px] [box-shadow:0_24px_64px_rgba(25,37,11,0.28)] overflow-hidden", closing ? "[animation:sapModalOut_160ms_cubic-bezier(0.4,_0,_1,_1)_both]" : "[animation:sapModalIn_240ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both]")}
         >
           <div className="pt-7 px-8 pb-5 flex flex-col gap-1.5">

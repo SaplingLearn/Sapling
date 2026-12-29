@@ -66,7 +66,7 @@ class _Result:
 @pytest.mark.parametrize("failed", [False, True], ids=["successful-run", "billed-failed-run"])
 def test_the_session_close_records_the_course_it_is_given(sink, monkeypatch, failed):
     import agents.session_close as sc
-    from tests.test_learning_close_brief import _draft
+    from tests.support.close_brief import _draft
 
     class CloseAgent:
         async def run(self, _message, *, deps, usage, usage_limits):
@@ -89,7 +89,7 @@ def test_closing_a_session_hands_its_course_to_the_close_run(monkeypatch):
     """The close route reads the session row; its offering's abstract course
     goes to the close run with the session id."""
     from services.loop import closing
-    from tests.test_learning_close_brief import EVIDENCE_N1, UID, _close_out, _wire_close, client
+    from tests.support.close_brief import EVIDENCE_N1, UID, _close_out, _wire_close, client
     from tests.split_patches import setattr_loop
 
     tables, _, _ = _wire_close(monkeypatch, evidence=[EVIDENCE_N1], loop_state={"phase": "teach"})
@@ -117,7 +117,7 @@ def test_a_course_that_cannot_be_read_never_fails_the_close(monkeypatch, error):
     client's failures: httpx errors, the scope's RuntimeError, a bad body's
     ValueError) names none, and the model close still runs and is stored."""
     from services.loop import closing
-    from tests.test_learning_close_brief import EVIDENCE_N1, UID, _close_out, _wire_close, client
+    from tests.support.close_brief import EVIDENCE_N1, UID, _close_out, _wire_close, client
     from tests.split_patches import setattr_loop
 
     tables, _, _ = _wire_close(monkeypatch, evidence=[EVIDENCE_N1], loop_state={"phase": "teach"})

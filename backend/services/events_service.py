@@ -114,7 +114,12 @@ study_guide.saved             usage     guide_id (a guide became saved to the Li
                                         saving a saved guide again emits nothing)
 session.started               usage     session_id, mode, offering_id (+ content=topic -> fingerprint)
 session.ended                 usage     session_id, time_spent_minutes, concepts_covered
-rag.retrieval_failed          error     course_id, error_type
+rag.retrieval_failed          error     course_id (the chunk partition), error_type, feature
+learn.turn_grounding          system    course_id, outcome (grounded | ungrounded | failed), reason
+                                        (retrieval_failed | retrieval_off | course_unresolved |
+                                        no_chunks_for_course | no_match_for_concept |
+                                        coverage_unknown), k_chunks, course_chunks,
+                                        course_description — one per tutor turn that searched (#636)
 rag.chunks_dropped            error     doc_id, dropped, total
 rag.index_failed              error     doc_id, status (failed | partial), error_type
                                         (an error CLASS or code, never a message),
@@ -435,6 +440,7 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "session.started",
     "session.ended",
     "rag.retrieval_failed",
+    "learn.turn_grounding",
     "rag.chunks_dropped",
     "rag.relevance_scored",
     # #482: a document that did not finish indexing, and one that later did.

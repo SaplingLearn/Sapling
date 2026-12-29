@@ -15,6 +15,7 @@ from learning import params
 from services.quiz_v2 import types
 from services.quiz_v2.grading import copy_check
 from tests.quiz_v2_fixtures import ITEMS
+from tests.support.ast_scan import imported, within
 
 PASSAGE_SENTENCE = (
     "Before that separation, the homologues pair along their length and "
@@ -186,13 +187,4 @@ def test_the_run_length_is_the_loops_own_constant():
 
 
 def test_the_check_is_pure_and_runs_no_model():
-    import ast
-    import pathlib
-
-    source = (pathlib.Path(__file__).resolve().parents[1] / "services" / "quiz_v2"
-              / "grading" / "copy_check.py").read_text(encoding="utf-8")
-    modules = {
-        node.module for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.ImportFrom) and node.module
-    }
-    assert not any(m.startswith(("agents", "db.", "services.")) for m in modules)
+    assert within(imported("services/quiz_v2/grading/copy_check.py"), ("agents", "db", "services")) == []

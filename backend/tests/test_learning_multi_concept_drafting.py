@@ -25,8 +25,8 @@ from learning.item_alignment import (
     component_ids,
 )
 from learning.multi_concept import SEP, combo_key
-from tests.test_learning_check_items import _cached_tables, _draft, _mc_draft
-from tests.test_learning_varied_drafting import PASSAGES
+from tests.support.check_items import _cached_tables, _draft, _mc_draft
+from tests.support.check_items import PASSAGES
 
 APEX, PRE = "learning rate", "gradient descent"
 LABEL = "Learning Rate + Gradient Descent"

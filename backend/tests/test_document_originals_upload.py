@@ -26,8 +26,8 @@ from services.documents import intake, originals, persistence
 from services.documents.errors import OriginalBlocked
 from services.encryption import bind, decrypt
 from tests.split_patches import patch_documents
-from tests.test_document_originals import OFFERINGS, SCHOOLS, FakeDB
-from tests.test_upload_sse_state import _agent_patches, _parse_sse
+from tests.support.documents import FakeDB, OFFERINGS, SCHOOLS
+from tests.support.uploads import _agent_patches, _parse_sse
 
 PDF = b"%PDF-1.4 week 3 slides"
 SHA = originals.sha256_hex(PDF)

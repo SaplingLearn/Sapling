@@ -57,6 +57,7 @@ from learning.params import BKT_L0, BKT_PROFICIENT
 from main import app
 from services.prompt_safety import wrap_document_input
 from tests.split_patches import patch_documents
+from tests.db_fakes import match_filters
 
 client = TestClient(app)
 
@@ -171,17 +172,8 @@ class _FakeTable:
     def __init__(self, db: _FakeDB, name: str) -> None:
         self.db, self.name = db, name
 
-    @staticmethod
-    def _matches(row: dict, filters: dict | None) -> bool:
-        for col, cond in (filters or {}).items():
-            op, _, value = cond.partition(".")
-            have = "" if row.get(col) is None else str(row.get(col))
-            if (op == "eq" and have != value) or (op == "neq" and have == value):
-                return False
-        return True
-
     def select(self, columns="*", filters=None, order=None, limit=None, offset=None, timeout=None):
-        rows = [dict(r) for r in self.db.rows[self.name] if self._matches(r, filters)]
+        rows = [dict(r) for r in self.db.rows[self.name] if match_filters(r, filters)]
         for part in reversed((order or "").split(",")):
             if part:
                 col, _, direction = part.partition(".")

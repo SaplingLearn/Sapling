@@ -21,51 +21,12 @@ from main import app
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_quiz
 import pytest
+from tests.support.quiz import _attempt_row
 
 # #117: a sync PostgREST call reached on the event loop raises here.
 pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
 
 client = TestClient(app)
-
-
-QUESTIONS = [
-    {
-        "id": 1,
-        "question": "Q1?",
-        "options": [
-            {"label": "A", "text": "a1", "correct": False},
-            {"label": "B", "text": "b1", "correct": True},
-        ],
-        "explanation": "B is right.",
-        "concept_tested": "Loops",
-        "difficulty": "medium",
-    },
-]
-
-
-def _recent() -> str:
-    """A created_at inside the abandon TTL — relative, so the suite doesn't
-    rot as wall-clock time passes the fixture date."""
-    return (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-
-
-def _attempt_row(**overrides) -> dict:
-    row = {
-        "id": "quiz1",
-        "user_id": "user_andres",
-        "concept_node_id": "node1",
-        "difficulty": "medium",
-        "questions_json": QUESTIONS,
-        "score": None,
-        "total": None,
-        "completed_at": None,
-        "abandoned_at": None,
-        "mastery_before": None,
-        "mastery_after": None,
-        "created_at": _recent(),
-    }
-    row.update(overrides)
-    return row
 
 
 # ── D1: mastery snapshot persisted at submit ────────────────────────────────
@@ -511,7 +472,7 @@ class TestAttemptHistory:
         assert first["difficulty"] == "medium"
         # PKG-14b: renamed p_delta (= mastery_after − mastery_before).
         assert first["p_delta"] == 0.05
-        from test_learning_loop_invariants import LEGACY_MASTERY_SYMBOLS
+        from tests.support.loop_invariants import LEGACY_MASTERY_SYMBOLS
 
         assert LEGACY_MASTERY_SYMBOLS[0] not in first  # the retired key (inv_21)
         assert first["created_at"] == attempts[0]["created_at"]

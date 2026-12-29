@@ -25,9 +25,9 @@ import httpx
 import pytest
 
 from services.documents.post_roll import _POST_ROLL_TASKS, drain_post_roll
-from tests.test_upload_request_key import REQUEST_ID, USER, _Documents
-from tests.test_upload_save_before_merge import _upload_env
-from tests.test_upload_sse_state import _parse_sse
+from tests.support.uploads import REQUEST_ID, USER, _Documents
+from tests.support.uploads import _upload_env
+from tests.support.uploads import _parse_sse
 
 SYNC, STREAM = "/api/documents/upload/sync", "/api/documents/upload"
 
@@ -194,7 +194,7 @@ def _relay(read: int):
     """Read ``read`` frames of a fake upload through the relay, drop the
     reader without closing it, and return what the upload got to do."""
     from services.documents import stream
-    from tests.test_upload_save_before_merge import _save
+    from tests.support.uploads import _save
 
     log: list[str] = []
 
@@ -232,7 +232,7 @@ def test_once_the_save_began_the_held_upload_finishes_without_its_reader():
 
 def test_what_the_held_upload_raises_reaches_its_reader_after_the_frames():
     from services.documents import stream
-    from tests.test_upload_save_before_merge import _save
+    from tests.support.uploads import _save
 
     async def frames():
         yield "classify"

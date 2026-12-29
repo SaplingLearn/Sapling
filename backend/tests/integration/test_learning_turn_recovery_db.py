@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from tests.integration.conftest import USER_ACTIVE
-from tests.integration.test_learning_goals_db import _session
+from tests.support.loop_db import _session
 from tests.split_patches import setattr_loop
 
 pytestmark = pytest.mark.integration

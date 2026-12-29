@@ -24,7 +24,7 @@ from learning.evidence_transaction import (
     read_receipt,
 )
 from learning.learner_state import state_row
-from test_learning_evidence_apply import NODES, NOW, _apply, _evidence_factory
+from tests.support.evidence import NODES, NOW, _apply, _evidence_factory
 
 
 def grade(**kwargs):
@@ -48,7 +48,7 @@ def tagged_grade(**kwargs):
 
 def run_with(factory, payload):
     with patch(
-        "test_learning_evidence_apply._evidence_factory", return_value=(factory, factory.mocks)
+        "tests.support.evidence._evidence_factory", return_value=(factory, factory.mocks)
     ):
         return _apply(payload, edges=[])[0]
 
@@ -83,7 +83,7 @@ def test_old_receipt_replay_does_not_mark_a_new_utc_study_day():
     operation = str(uuid4())
     payload = {"evidence": [grade(operation_id=operation)]}
     with patch(
-        "test_learning_evidence_apply._evidence_factory", return_value=(factory, factory.mocks)
+        "tests.support.evidence._evidence_factory", return_value=(factory, factory.mocks)
     ):
         first, _, first_streak = _apply(payload, edges=[], now=NOW)
         replay, _, replay_streak = _apply(payload, edges=[], now=NOW + timedelta(days=1))

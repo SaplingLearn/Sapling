@@ -18,7 +18,7 @@ from unittest.mock import patch
 from db.scope import in_service_scope
 from services.documents import persistence
 from tests.split_patches import patch_documents
-from tests.test_upload_request_key import OFFERING, REQUEST_ID, USER, _Documents, _result
+from tests.support.uploads import OFFERING, REQUEST_ID, USER, _Documents, _result
 
 
 def test_the_documents_insert_runs_as_the_service_role_and_only_the_insert():

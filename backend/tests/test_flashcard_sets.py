@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from main import app
 from services.flashcards import sets as sets_service
+from tests.db_fakes import match_filters
 
 client = TestClient(app, raise_server_exceptions=False)
 
@@ -25,20 +26,6 @@ SET_KEYS = {"id", "name", "course_id", "concepts", "options", "exam_id", "create
 
 
 # ── A tiny PostgREST stand-in ───────────────────────────────────────────────
-
-
-def _matches(row: dict, filters: dict | None) -> bool:
-    for col, cond in (filters or {}).items():
-        value = None if row.get(col) is None else str(row.get(col))
-        if cond.startswith("eq."):
-            if value != cond[3:]:
-                return False
-        elif cond.startswith("in.("):
-            if value not in cond[4:-1].split(","):
-                return False
-        else:
-            raise AssertionError(f"filter {col}={cond} not modelled")
-    return True
 
 
 class FakeDB:
@@ -64,7 +51,7 @@ class FakeDB:
 
         class _T:
             def select(self, columns="*", filters=None, order=None, limit=None, **_):
-                rows = [dict(r) for r in db.rows[name] if _matches(r, filters)]
+                rows = [dict(r) for r in db.rows[name] if match_filters(r, filters)]
                 for part in reversed((order or "").split(",")):
                     if part:
                         col, _, direction = part.partition(".")
@@ -81,14 +68,14 @@ class FakeDB:
 
             def update(self, data, filters, **_):
                 db.writes.append(("update", name))
-                hit = [r for r in db.rows[name] if _matches(r, filters)]
+                hit = [r for r in db.rows[name] if match_filters(r, filters)]
                 for r in hit:
                     r.update(data)
                 return [dict(r) for r in hit]
 
             def delete(self, filters):
                 db.writes.append(("delete", name))
-                gone = [r for r in db.rows[name] if _matches(r, filters)]
+                gone = [r for r in db.rows[name] if match_filters(r, filters)]
                 db.rows[name] = [r for r in db.rows[name] if r not in gone]
                 return gone
 

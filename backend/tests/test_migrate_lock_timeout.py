@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from db import migrate
-from tests.test_migrate_work_mem import _FakeConn, _FakeCursor
+from tests.support.migrate import _FakeConn, _FakeCursor
 
 _SET = "SELECT set_config('lock_timeout', %s, false)"
 

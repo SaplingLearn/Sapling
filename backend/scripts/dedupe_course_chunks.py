@@ -41,12 +41,11 @@ BASE = Path(__file__).parent.parent
 load_dotenv(BASE / ".env")
 sys.path.insert(0, str(BASE))
 
-from db.connection import table  # noqa: E402
+from db.connection import page_all, table  # noqa: E402
 from services.encryption import bind, decrypt_if_present, encrypt_if_present  # noqa: E402
 from services.encryption_canary import abort_unless_key_verified  # noqa: E402
 from services.rag_service import chunk_id  # noqa: E402
 
-PAGE_SIZE = 1000
 UPSERT_BATCH = 200
 DELETE_BATCH = 50
 
@@ -57,26 +56,21 @@ COLUMNS = (
 
 
 def fetch_document_rows() -> list[dict]:
-    rows: list[dict] = []
-    offset = 0
-    while True:
-        page, total = table("course_chunks").select_with_count(
-            COLUMNS,
-            # `neq.catalog` rather than `eq.document`: "document rows" is the
-            # complement of the catalog namespace, not one literal category —
-            # #630 replaces the hardcoded 'document' with the classifier's real
-            # category, at which point `eq.document` would quietly stop matching
-            # anything. `visibility=eq.shared` is the #629 exclusion explained in
-            # the module docstring.
-            filters={"category": "neq.catalog", "visibility": "eq.shared"},
-            order="id.asc",
-            limit=PAGE_SIZE,
-            offset=offset,
-        )
-        rows.extend(page)
-        offset += len(page)
-        if not page or offset >= total:
-            return rows
+    # `page_all`, not a loop on the reported total: that total is 0 whenever the
+    # Content-Range header is missing, which used to end the read after one full
+    # page (#599). `id` is the primary key, so the order is total.
+    return list(page_all(
+        table("course_chunks"),
+        COLUMNS,
+        # `neq.catalog` rather than `eq.document`: "document rows" is the
+        # complement of the catalog namespace, not one literal category —
+        # #630 replaces the hardcoded 'document' with the classifier's real
+        # category, at which point `eq.document` would quietly stop matching
+        # anything. `visibility=eq.shared` is the #629 exclusion explained in
+        # the module docstring.
+        filters={"category": "neq.catalog", "visibility": "eq.shared"},
+        order="id.asc",
+    ))
 
 
 def plan_migration(rows: list[dict]) -> tuple[list[dict], list[str]]:

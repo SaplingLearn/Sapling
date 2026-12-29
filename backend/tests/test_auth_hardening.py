@@ -31,23 +31,8 @@ from services import auth_guard, session_tokens
 from tests.split_patches import set_auth_table
 # Fixtures (`real_guard`, `callback`: imported fixtures register under their
 # declared names) and helpers shared with the #756 suite.
-from tests.test_auth_session_access_756 import (  # noqa: F401
-    SECRET,
-    _request,
-    _row,
-    _callback,
-    _real_guard,
-)
-
-
-def _token_at(iat: float, user_id: str = "user_alice", ttl: int = config.SESSION_MAX_AGE_SECONDS) -> str:
-    """A session token issued at `iat` (unix seconds)."""
-    original = session_tokens._now
-    session_tokens._now = lambda: iat
-    try:
-        return session_tokens.mint_session(user_id, ttl=ttl, secret=SECRET)
-    finally:
-        session_tokens._now = original
+from tests.support.auth import SECRET, _callback as _callback, _real_guard as _real_guard, _request, _row
+from tests.support.auth import _token_at, admin_guard as admin_guard
 
 
 def _signed(claims: dict, *, compact: bool = False) -> str:
@@ -381,17 +366,6 @@ class TestLogout:
 
 
 # ── admin step-up ────────────────────────────────────────────────────────────
-
-
-@pytest.fixture
-def admin_guard(real_guard, monkeypatch):
-    """The real admin guard over an approved account with the admin role."""
-    real_guard.select.return_value = _row()
-    roles = auth_guard.table("user_roles")
-    roles.select.return_value = [{"role_id": 1, "roles": {"slug": "admin"}}]
-    monkeypatch.setattr(auth_guard, "get_session_user_id", auth_guard._real_get_session_user_id)
-    monkeypatch.setattr(auth_guard, "require_admin", auth_guard._real_require_admin)
-    return roles
 
 
 def _reauth(exc: pytest.ExceptionInfo) -> bool:

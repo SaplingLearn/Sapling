@@ -6,7 +6,7 @@ private ones included — kept grounding the tutor. These drive
 `withdraw_document_chunks` against an in-memory PostgREST that honours the
 filters the module sends, so the joint-ownership rules are exercised rather
 than mocked away. The retrieval-side half (the RPC refusing a chunk whose every
-source is deleted) is SQL; its text is pinned at the bottom.
+source is deleted) is SQL: tests/integration/test_document_withdrawal_db.py.
 """
 import pathlib
 import re
@@ -300,39 +300,6 @@ def _migration() -> str:
     hits = sorted(MIG_DIR.glob("*_state_machines_audit.sql"))
     assert len(hits) == 1, hits
     return hits[0].read_text(encoding="utf-8")
-
-
-def _latest_match_course_chunks() -> str:
-    """The body of the LAST migration that defines match_course_chunks."""
-    for path in sorted(MIG_DIR.glob("*.sql"), reverse=True):
-        sql = path.read_text(encoding="utf-8")
-        if "FUNCTION match_course_chunks(" in sql:
-            return sql
-    raise AssertionError("no match_course_chunks definition")
-
-
-def test_retrieval_refuses_a_chunk_whose_every_source_is_deleted():
-    sql = _latest_match_course_chunks()
-    assert "course_chunk_sources" in sql
-    # Since 20261203060408 the check lives in a SECURITY DEFINER helper (so it
-    # holds under db_user_scope=enforce), which names the schema.
-    assert re.search(r"JOIN (?:public\.)?documents d ON d\.id = s\.doc_id", sql)
-    assert "d.deleted_at IS NULL" in sql
-    assert "app_auth.chunk_has_live_source(c.id)" in sql
-    # …and keeps the #629 reader filter it replaced.
-    assert "c.visibility = 'shared'" in sql
-    assert "course_chunk_contributors k" in sql
-
-
-def test_retrieval_keeps_its_signature_so_no_overload_appears():
-    sql = _migration()
-    assert "CREATE OR REPLACE FUNCTION match_course_chunks(" in sql
-    assert re.search(
-        r"query_embedding\s+VECTOR\(768\),\s*match_count\s+INTEGER DEFAULT 5,\s*"
-        r"filter_course_id\s+TEXT DEFAULT NULL,\s*filter_user_id\s+TEXT DEFAULT NULL",
-        sql,
-    )
-    assert "DROP FUNCTION" not in sql
 
 
 def test_sources_cascade_with_the_chunk_but_survive_the_document():

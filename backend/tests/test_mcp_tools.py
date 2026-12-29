@@ -26,7 +26,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_mcp_foundation import USER, MemDB, connect
+from tests.support.mcp import MemDB, USER, connect
+from tests.support.ast_scan import imported, within
 
 BACKEND = Path(__file__).resolve().parents[1]
 OTHER = "user_other"
@@ -605,11 +606,7 @@ def test_no_mcp_tool_runs_a_model():
     (agents/function_handlers_e2e.py): nothing under services/mcp imports
     agents/, and the write tools import nothing that drafts or grades."""
     for path in sorted((BACKEND / "services" / "mcp").glob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            names = ([node.module or ""] if isinstance(node, ast.ImportFrom)
-                     else [a.name for a in node.names] if isinstance(node, ast.Import) else [])
-            assert not [n for n in names if n == "agents" or n.startswith("agents.")], path.name
+        assert within(imported(path), ["agents"]) == [], path.name
 
 
 def test_a_note_claude_saved_reaches_a_model_labelled_in_the_envelope():

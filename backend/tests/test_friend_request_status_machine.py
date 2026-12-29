@@ -30,6 +30,7 @@ import pytest
 from models import FriendRequestBody
 from services.social import friends
 from services.social.errors import Conflict, RateLimited
+from tests.db_fakes import match_filters
 
 A, B = "user_a", "user_b"
 
@@ -43,14 +44,6 @@ LEGAL = {
 
 class Refused(Exception):
     """The database refused a statement (a CHECK or the status trigger)."""
-
-
-def _matches(row: dict, filters: dict) -> bool:
-    for key, cond in (filters or {}).items():
-        assert cond.startswith("eq."), f"the fake only knows eq. filters, got {key}={cond}"
-        if str(row.get(key)) != cond[3:]:
-            return False
-    return True
 
 
 class _Db:
@@ -91,7 +84,7 @@ class _Db:
         rows = {"friend_requests": self.requests, "friendships": self.friendships}[name]
 
         def select(columns="*", filters=None, **_kw):
-            return [dict(r) for r in rows if _matches(r, filters)]
+            return [dict(r) for r in rows if match_filters(r, filters)]
 
         def insert(row, **_kw):
             assert name == "friend_requests"
@@ -104,7 +97,7 @@ class _Db:
 
         def update(data, filters=None, **_kw):
             assert name == "friend_requests"
-            hit = [r for r in rows if _matches(r, filters)]
+            hit = [r for r in rows if match_filters(r, filters)]
             for r in hit:
                 if "status" in data:
                     self._set_status(r, data["status"])
@@ -116,12 +109,12 @@ class _Db:
             if self.fail_friendship_write:
                 raise RuntimeError("friendships write failed")
             for row in new_rows:
-                if not any(_matches(f, {k: f"eq.{v}" for k, v in row.items()}) for f in rows):
+                if not any(match_filters(f, {k: f"eq.{v}" for k, v in row.items()}) for f in rows):
                     rows.append(dict(row))
             return [dict(r) for r in new_rows]
 
         def delete(filters=None, **_kw):
-            gone = [r for r in rows if _matches(r, filters)]
+            gone = [r for r in rows if match_filters(r, filters)]
             for r in gone:
                 rows.remove(r)
                 if name == "friendships" and self.migrated:

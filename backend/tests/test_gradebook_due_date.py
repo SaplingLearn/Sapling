@@ -8,7 +8,7 @@ datetime is accepted and stored as its day; a blank string means no date.
 """
 import pytest
 
-from tests.test_gradebook_routes import _base_rows, _patched, client
+from tests.support.gradebook import _base_rows, _patched, client
 
 
 def _assignment_rows():

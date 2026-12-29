@@ -3,7 +3,6 @@
 Moved here from ``services/quiz/repetition.py`` (quiz-v2 plan Phase 2 step 0):
 quiz v2's checking step runs the same guard over the same stored attempts
 (spec §6.5 step 4), and Phase 4 deletes the old package.
-``services/quiz/repetition.py`` is a sys.modules alias of this module.
 
 NOT pure: reads quiz_attempts through db.connection and decrypts with
 services.encryption. Best-effort by contract — every failure degrades to

@@ -18,6 +18,7 @@ from services.quiz_v2.fit import (
     preview_note,
     substitute_for,
 )
+from tests.support.ast_scan import imported, within
 
 EMPTY = Material()
 RICH = Material(
@@ -240,13 +241,4 @@ def test_scenario_a_library_with_slides_for_some_concepts_only():
 
 
 def test_the_fit_rules_are_pure():
-    import ast
-    import pathlib
-
-    source = (pathlib.Path(__file__).resolve().parents[1] / "services" / "quiz_v2"
-              / "fit.py").read_text(encoding="utf-8")
-    modules = {
-        node.module for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.ImportFrom) and node.module
-    }
-    assert not any(m.startswith(("db.", "agents", "learning")) for m in modules)
+    assert within(imported("services/quiz_v2/fit.py"), ("db", "agents", "learning")) == []

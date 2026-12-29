@@ -202,6 +202,15 @@ def test_a_whole_course_guide_has_no_scope_id_or_date(reads):
     assert seen["scope"] == [(ME, OFFERING, "course", None)]
 
 
+def test_a_guide_on_a_topic_says_its_topic_not_the_whole_course(reads):
+    _, state = reads
+    state["scope"] = WHOLE_COURSE
+    content = _content().model_copy(update={"scope_label": "Recursion", "topic": "Recursion"})
+    out = asyncio.run(detail.abuild_detail(_guide(scope_kind="course", exam_id=None, content=content)))
+    assert (out.scope_kind, out.scope_label) == ("course", "Recursion")
+    assert "topic" not in out.model_dump()["content"]
+
+
 def test_mastery_is_the_live_tier_of_each_concept_the_tree_has(reads):
     seen, _ = reads
     out = asyncio.run(detail.abuild_detail(_guide()))

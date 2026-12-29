@@ -12,6 +12,7 @@ import pytest
 from services import academics
 from services.study_guides import scopes
 from services.study_guides.errors import GuideInvalid, GuideNotFound
+from tests.db_fakes import match_filters
 
 ME, OTHER = "user_me", "user_other"
 COURSE = "course-cs"
@@ -40,27 +41,13 @@ ASSIGNMENTS = [
 ]
 
 
-def _matches(row: dict, filters: dict) -> bool:
-    for column, condition in filters.items():
-        value = str(row.get(column))
-        if condition.startswith("eq."):
-            if value != condition[3:]:
-                return False
-        elif condition.startswith("in.("):
-            if value not in [v.strip('"') for v in condition[4:-1].split(",")]:
-                return False
-        else:
-            raise AssertionError(f"filter {column}={condition} not modelled")
-    return True
-
-
 class _Assignments:
     def __init__(self):
         self.selects: list[str] = []
 
     async def aselect(self, columns="*", filters=None, order=None, limit=None, **_):
         self.selects.append(columns)
-        rows = [r for r in ASSIGNMENTS if _matches(r, filters or {})]
+        rows = [r for r in ASSIGNMENTS if match_filters(r, filters or {})]
         for part in reversed((order or "").split(",")):
             column = part.split(".")[0]
             if column:

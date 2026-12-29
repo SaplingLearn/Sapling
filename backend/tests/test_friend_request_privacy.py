@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 
 from main import app
 from tests.split_patches import patch_social
-from tests.test_social_state_machines import FakeDB
+from tests.support.social import FakeDB
 
 client = TestClient(app)
 

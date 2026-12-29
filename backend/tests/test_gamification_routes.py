@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
+import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -705,28 +706,17 @@ class TestAuthGuard:
         assert r.status_code == 200
         assert guard.call_args[0][0] == "u1"
 
-    def test_me_rejection_propagates(self):
+    @pytest.mark.parametrize("path", [
+        pytest.param("me?user_id=victim", id="me"),
+        pytest.param("leaderboard?user_id=victim&scope=friends", id="leaderboard"),
+        pytest.param("activity?user_id=victim", id="activity"),
+    ])
+    def test_a_rejection_propagates(self, path):
         handles = self._handles()
         with _patched_tables(handles), \
              patch("routes.gamification.require_self",
                    side_effect=HTTPException(status_code=403, detail="nope")):
-            r = client.get("/api/gamification/me?user_id=victim")
-        assert r.status_code == 403
-
-    def test_leaderboard_rejection_propagates(self):
-        handles = self._handles()
-        with _patched_tables(handles), \
-             patch("routes.gamification.require_self",
-                   side_effect=HTTPException(status_code=403, detail="nope")):
-            r = client.get("/api/gamification/leaderboard?user_id=victim&scope=friends")
-        assert r.status_code == 403
-
-    def test_activity_rejection_propagates(self):
-        handles = self._handles()
-        with _patched_tables(handles), \
-             patch("routes.gamification.require_self",
-                   side_effect=HTTPException(status_code=403, detail="nope")):
-            r = client.get("/api/gamification/activity?user_id=victim")
+            r = client.get(f"/api/gamification/{path}")
         assert r.status_code == 403
 
     def test_the_guard_runs_before_any_db_read(self):

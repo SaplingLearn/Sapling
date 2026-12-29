@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_loop_tutor_agent import _loop_eval_module, _reply, _score
+from tests.support.loop_evals import _loop_eval_module, _reply, _score
 
 EVALS = Path(__file__).parent / "evals"
 

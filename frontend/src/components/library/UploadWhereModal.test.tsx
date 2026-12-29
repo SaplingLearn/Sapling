@@ -121,6 +121,9 @@ describe("the upload dialog's data-upload", () => {
   it("is failed when every file failed: Done closes the dialog, and the tour has no step for it", () => {
     modal({ finished: true, rows: rows({ status: "error", error: "Upload failed. Try again." }, { status: "error", error: "Upload failed. Try again." }) });
     expect(dialog().getAttribute("data-upload")).toBe("failed");
+    // The heading must not say the upload is done when nothing was added.
+    expect(within(dialog()).getByRole("heading", { level: 2 }).textContent).toBe("Upload Failed");
+    expect(within(dialog()).getByText("None of these files were added to your Library.")).toBeTruthy();
     expect(doneButton().disabled).toBe(false);
     expect(document.querySelector(DONE_STEP.target)).toBeNull();
   });

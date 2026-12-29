@@ -20,8 +20,8 @@ from fastapi.testclient import TestClient
 
 from learning import item_reports
 from services.check_item_service import RetireOutcome
-from tests.test_learning_item_keys import _AuditTables
-from tests.test_learning_item_quality import _stored
+from tests.support.check_items import _AuditTables
+from tests.support.check_items import _stored
 
 ADMIN = "/api/admin/check-items"
 

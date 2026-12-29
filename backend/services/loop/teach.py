@@ -211,6 +211,8 @@ async def start_session(body: StartSessionBody, request: Request, *, practice_ex
         out["budget"] = result["budget"]
     if result.get("materials_grounded"):
         out["materials_grounded"] = True  # W4.3: present only when true
+    if result.get("sources"):
+        out["sources"] = result["sources"]  # #635: the same
     return out
 
 

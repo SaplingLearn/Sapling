@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 from main import app
 from services import academics
 from services.academics import CourseAtAnotherSchool
-from tests.test_onboarding_routes import TERM, VALID_PAYLOAD, FakeDB  # noqa: F401
+from tests.support.onboarding import FakeDB, TERM, VALID_PAYLOAD
 
 client = TestClient(app)
 

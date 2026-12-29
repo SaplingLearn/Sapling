@@ -35,12 +35,13 @@ from learning.params import (
     MISCONCEPTION_RECENT_DAYS,
     STUDENT_CONFIDENCE_LEVELS,
 )
-from tests import test_learn_loop_routes as _routes
-from tests import test_learning_probe_planner as _planner
-from tests.test_learn_loop_routes import ITEM, _answer, _feedback_agent, _state, client
+from tests import loop_support as _routes
+from tests.support import probe_planner as _planner
+from tests.loop_support import ITEM, _answer, _feedback_agent, _state, client
 from tests.split_patches import patch_loop
 import services.loop.closing
 import services.loop.practice
+from tests.support.misconceptions import FakeMisconceptions, UNASSISTED
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
@@ -51,66 +52,10 @@ probe, _no_rate_limit = _planner.probe, _planner._no_rate_limit
 GUESSING, FAIRLY_SURE, SURE = (
     STUDENT_CONFIDENCE_LEVELS[k] for k in ("guessing", "fairly_sure", "sure")
 )
-KEY = "no_base"  # ITEM's listed wrong reason (tests/test_learn_loop_routes.py)
-UNASSISTED = {
-    "correct": True,
-    "idk": False,
-    "max_rung": 0,
-    "assisted": False,
-    "same_session_recheck": False,
-}
+KEY = "no_base"  # ITEM's listed wrong reason (tests/loop_support.py)
 
 
 # ── the store, in memory (the PostgREST filters resolve() and the readers use) ─
-
-
-class FakeMisconceptions:
-    """`table("misconceptions")` over in-memory rows: select and the
-    conditional update, with the filter ops the store uses (eq, neq, in,
-    is.null, gte, an `or=(…)` tree and `select=`). PostgREST semantics: `neq`
-    is false on NULL."""
-
-    def __init__(self, rows=()):
-        self.rows = [dict(r) for r in rows]
-        self.updates: list[dict] = []
-
-    @staticmethod
-    def _holds(row, col, cond) -> bool:
-        if col == "select":
-            return True
-        if col == "or":
-            parts = cond.strip("()").split(",")
-            return any(FakeMisconceptions._holds(row, *p.split(".", 1)) for p in parts)
-        op, _, target = cond.partition(".")
-        value = row.get(col)
-        if op == "eq":
-            return value is not None and str(value) == target
-        if op == "neq":
-            return value is not None and str(value) != target.strip('"')
-        if op == "is" and target == "null":
-            return value is None
-        if op == "in":
-            return value in [v.strip('"') for v in target.strip("()").split(",")]
-        if op == "gte":
-            return value is not None and str(value) >= target
-        raise AssertionError(f"unsupported filter {col}={cond}")
-
-    def _matching(self, filters):
-        return [r for r in self.rows if all(self._holds(r, c, v) for c, v in filters.items())]
-
-    @staticmethod
-    def _project(row, cols):
-        return {c: row.get(c) for c in cols.split(",")} if cols and cols != "*" else dict(row)
-
-    def select(self, cols="*", filters=None, **_kw):
-        return [self._project(r, cols) for r in self._matching(filters or {})]
-
-    def update(self, data, filters):
-        self.updates.append({"data": dict(data), "filters": dict(filters)})
-        hit = self._matching(filters)
-        for row in hit:
-            row.update(data)
-        return [self._project(r, filters.get("select", "*")) for r in hit]
 
 
 def _row(node="n1", key="k1", item="ci-0", *, days_ago=1, resolved=None, count=1, user="u1"):
@@ -244,7 +189,7 @@ def _deps(**over):
 
 
 def _item(qh="qh-1", item_id="item-1", keys=(KEY,)):
-    from tests.test_learning_check_tool import _item as base
+    from tests.support.check_tool import _item as base
 
     return base(
         id=item_id,
@@ -416,7 +361,7 @@ def test_the_probe_hands_the_label_to_the_grade(probe, label):
 
 
 def test_the_single_writer_journals_the_stated_confidence():
-    from tests.test_learning_evidence_apply import _apply, _event_rows
+    from tests.support.evidence import _apply, _event_rows
 
     base = {"node_id": "n1", "channel": "free_response", "correct": True, "confidence": 0.95}
     _, mocks, _ = _apply({"evidence": [{**base, "student_confidence": SURE}, base]}, edges=[])
@@ -430,7 +375,7 @@ def test_the_single_writer_journals_the_stated_confidence():
 def test_an_out_of_range_stated_confidence_writes_nothing(bad):
     from pydantic import ValidationError
 
-    from tests.test_learning_evidence_apply import _apply
+    from tests.support.evidence import _apply
 
     with pytest.raises(ValidationError):
         _apply(
@@ -739,7 +684,7 @@ def test_the_check_route_stores_the_label_with_the_evidence_it_flushes(real_chec
 def real_probe(probe, grader, store):
     """The probe route with the REAL grade_answer over the fake store."""
     from agents.tools.check import grade_answer
-    from tests.test_learning_probe_misconceptions import _probe_items
+    from tests.support.misconceptions import _probe_items
 
     probe.full = _probe_items()
     probe.grade.side_effect = grade_answer
@@ -750,7 +695,7 @@ def real_probe(probe, grader, store):
 
 
 def _probe_answer(probe, k: int, **extra):
-    from tests.test_learning_probe_misconceptions import _pose
+    from tests.support.misconceptions import _pose
 
     _pose(probe, k)
     r = client.post(
@@ -765,7 +710,7 @@ def _probe_answer(probe, k: int, **extra):
 def test_a_correct_probe_answer_closes_the_key_and_its_response_is_unchanged(real_probe, store):
     """The probe stays a diagnostic (A120 (e)): the same answer, with and
     without an open misconception to close, gets the same response."""
-    from tests.test_learning_probe_misconceptions import KEY as PROBE_KEY
+    from tests.support.misconceptions import KEY as PROBE_KEY
 
     store.rows = [_row(node="A", key=PROBE_KEY, item="A-i1")]
     closing = _probe_answer(real_probe, 2, confidence="sure")
