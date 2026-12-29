@@ -59,6 +59,15 @@
 }
 .ripples circle:nth-child(2) { animation-delay: calc(var(--dur-slower) * 2); }
 
+/* The same ring, once, around a concept that was met again. */
+.answer {
+  fill: none;
+  stroke-width: 1.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sprout-ripple calc(var(--dur-slower) * 1.5) var(--ease-out) both;
+}
+
 /* An empty leaf position, while a file is still being read. */
 .socket {
   fill: none;
@@ -123,7 +132,7 @@
    animations; the stagger and the loops are dropped here. */
 @media (prefers-reduced-motion: reduce) {
   .link, .mark, .name { animation-delay: 0s; }
-  .ripples { display: none; }
+  .ripples, .answer { display: none; }
   .socket, .swell { animation: none; }
 }
 

@@ -23,7 +23,7 @@ const ENFORCED_PROD =
 
 const REPORT_ONLY_PROD =
   "default-src 'self'; " +
-  "script-src 'self' 'unsafe-inline'; " +
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; " +
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
   "font-src 'self' data: https://fonts.saplinglearn.com https://fonts.gstatic.com; " +
   "worker-src 'self' blob:; media-src 'self' blob: data:; manifest-src 'self'; " +
@@ -82,7 +82,7 @@ describe("securityHeaders", () => {
 
   it("allows eval and a websocket only in a dev build", () => {
     const dev = { ...PROD, NODE_ENV: "development" };
-    expect(contentSecurityPolicyReportOnly(dev)).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval';");
+    expect(contentSecurityPolicyReportOnly(dev)).toContain("script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval';");
     expect(contentSecurityPolicy(dev)).toContain("wss://abcd1234.supabase.co ws:;");
     expect(contentSecurityPolicy(PROD)).not.toContain(" ws:");
   });

@@ -9,16 +9,17 @@
  * rather than a separate screen. Everything else is the design's literal.
  *
  * The second phase is where the wait is, so it shows the work: each row has a
- * five-stage bar (`UploadStageBar`), and above the rows the course's small
- * tree (`ConceptSprout`) grows a file's concepts as that file finishes.
+ * five-stage bar (`UploadStageBar`), and above the rows the file being read
+ * turns its own pages beside the course's small tree, which its concepts grow
+ * onto (`ReadingScene`). The dialog is wide only while there are pages.
  */
 import React from "react";
 
 import { useOverlayBehaviour } from "@/components/Dialog";
-import { ConceptSprout } from "@/components/upload/ConceptSprout";
+import { ReadingScene } from "@/components/upload/ReadingScene";
 import { UploadRightsNotice } from "@/components/upload/UploadRightsNotice";
 import { UploadStageBar } from "@/components/upload/UploadStageBar";
-import { sproutConcepts } from "@/lib/upload/sprout";
+import { useReadingFile } from "@/components/upload/useReadingFile";
 import { doingFor } from "@/lib/upload/stages";
 import { useUploadRights } from "@/lib/upload/uploadRights";
 import type { DocFolder } from "@/lib/types";
@@ -301,6 +302,13 @@ function uploadState(rows: UploadRow[], started: boolean, busy: boolean, finishe
   return rows.some(r => r.status === "done") ? "done" : "failed";
 }
 
+const HEADINGS = {
+  pick: "Where Does This Belong?",
+  reading: "Reading Your Documents",
+  done: "Done",
+  failed: "Nothing Was Added",
+} as const;
+
 export function UploadWhereModal(props: UploadWhereModalProps) {
   const {
     userId, rows, courses, folders, courseId, onCourseId, folderId, onFolderId, suggested,
@@ -323,10 +331,12 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
   }, [rights, onConfirm]);
 
   const course = courses.find(c => c.course_id === courseId);
-  const grown = React.useMemo(() => sproutConcepts(rows), [rows]);
+  const reading = useReadingFile(rows);
+  const wide = started && !!reading.pdf;
 
   const n = rows.length;
-  const heading = started ? (busy ? "Reading Your Documents" : "Done") : "Where Does This Belong?";
+  const state = uploadState(rows, started, busy, finished);
+  const heading = HEADINGS[state];
   const subtitle = started
     ? "Sapling reads each file, summarizes it, and links it to your concepts."
     : n === 1
@@ -334,14 +344,14 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
       : `Pick a course for these ${n} documents so Sapling can link them to the right concepts.`;
 
   return (
-    <div className={cn("absolute max-md:fixed inset-0 z-50 bg-[rgba(26,24,20,0.32)] grid grid-rows-[minmax(0,1fr)] place-items-center", closing ? "[animation:sapScrimOut_180ms_ease_both]" : "[animation:sapScrimIn_200ms_ease_both]")}>
+    <div className={cn("absolute max-md:fixed inset-0 z-50 bg-[rgba(26,24,20,0.32)] grid grid-rows-[minmax(0,1fr)] grid-cols-[minmax(0,1fr)] place-items-center", closing ? "[animation:sapScrimOut_180ms_ease_both]" : "[animation:sapScrimIn_200ms_ease_both]")}>
       {/* Clicking away cancels the picker, but never a running upload. */}
       <div onClick={busy ? undefined : onClose} className="absolute inset-0" />
 
       {/* The design's 860px cap, and never taller than the Library panel:
           the progress phase is taller than the picker. Clicks fall through
           to the scrim's click-away layer everywhere but the dialog. */}
-      <div className="relative h-[calc(100%-var(--sp-12))] max-h-215 flex items-center pointer-events-none">
+      <div className="relative h-[calc(100%-var(--sp-12))] max-h-215 w-full px-4 flex items-center justify-center pointer-events-none">
         <div
           ref={panelRef}
           tabIndex={-1}
@@ -350,8 +360,8 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
           aria-modal="true"
           aria-label="Choose where the upload belongs"
           data-testid="library-upload-where"
-          data-upload={uploadState(rows, started, busy, finished)}
-          className={cn("pointer-events-auto w-160 max-w-[calc(100vw-2rem)] max-h-full flex flex-col bg-bg-panel rounded-[18px] [box-shadow:0_24px_64px_rgba(25,37,11,0.28)] overflow-hidden", closing ? "[animation:sapModalOut_160ms_cubic-bezier(0.4,_0,_1,_1)_both]" : "[animation:sapModalIn_240ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both]")}
+          data-upload={state}
+          className={cn("pointer-events-auto max-w-full max-h-full flex flex-col bg-bg-panel rounded-[18px] [box-shadow:0_24px_64px_rgba(25,37,11,0.28)] overflow-hidden", wide ? "w-260" : "w-160", closing ? "[animation:sapModalOut_160ms_cubic-bezier(0.4,_0,_1,_1)_both]" : "[animation:sapModalIn_240ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both]")}
         >
           <div className="pt-7 px-8 pb-5 flex flex-col gap-1.5">
             <h2 className="m-0 font-serif text-[28px] font-semibold tracking-[-0.015em] text-ink-800">{heading}</h2>
@@ -360,12 +370,10 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
 
           {/* In a short panel the tree gives up height first, then the rows scroll. */}
           {started && course && (
-            <div className="pt-0 px-8 pb-3 flex flex-col min-h-56 shrink-[2]">
-              <ConceptSprout
-                courseLabel={courseLabel(course)}
-                courseId={course.course_id}
-                courseColor={course.color}
-                concepts={grown}
+            <div className={cn("pt-0 px-8 max-md:px-4 pb-3 flex flex-col min-h-56 shrink-[2]", wide && "max-md:min-h-72")}>
+              <ReadingScene
+                {...reading}
+                course={{ id: course.course_id, label: courseLabel(course), color: course.color }}
                 active={busy}
                 testid="library-upload-sprout"
               />

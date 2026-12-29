@@ -1,0 +1,80 @@
+@layer components {
+/* The reading graphic (ReadingScene.tsx): a stack of paper being read. */
+
+/* The paper under the page. */
+.under {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-sm);
+}
+.under:nth-child(1) { transform: translate(7px, 8px) rotate(0.5deg); }
+.under:nth-child(2) { transform: translate(4px, 4px) rotate(-0.35deg); }
+
+.desk { perspective: 2400px; }
+
+.sheet {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-md);
+  transform-origin: left center;
+}
+/* Drawn, but under the page being read. */
+.waiting { z-index: 0; visibility: hidden; }
+.resting { z-index: 1; }
+.leaving, .arriving { z-index: 2; backface-visibility: hidden; }
+.leaving { animation: reading-turn var(--dur-slow) var(--ease-in-out) both; }
+.arriving { animation: reading-turn var(--dur-slow) var(--ease-in-out) reverse both; }
+
+@keyframes reading-turn {
+  0% { transform: rotateY(0deg); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: rotateY(-88deg); opacity: 0; }
+}
+
+/* The page under the eye: it moves and grows, the sheet does not. */
+.camera {
+  transform-origin: 0 0;
+  transition: transform var(--dur-slow) var(--ease-in-out);
+}
+
+/* A soft band of light going down the page as it is read. */
+.band {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  pointer-events: none;
+}
+.band::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    transparent 28%,
+    color-mix(in srgb, var(--scene-colour) 24%, transparent) 50%,
+    transparent 72%
+  );
+  animation: reading-band calc(var(--dur-slower) * 4.5) var(--ease-in-out) infinite;
+}
+
+@keyframes reading-band {
+  0% { transform: translateY(-62%); opacity: 0; }
+  18% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { transform: translateY(62%); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .band { display: none; }
+  .camera { transition: none; }
+}
+}
