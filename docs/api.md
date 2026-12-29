@@ -104,6 +104,7 @@ A study guide is the student's own durable document: many per class, for an exam
 
 - `POST` `/api/documents/upload` — **Streaming SSE upload.** Runs the agentic pipeline (classifier → parallel summary/concepts/syllabus → graph merge) and emits typed SSE events the client renders as live progress: `status:start`, `progress:classify`, `progress:classified`, `progress:extract`, `progress:extracted`, `progress:graph_update`, `progress:graph_updated`, `result:finalize`, `status:done`. Errors emit `error:failed` (terminal). Idempotent on `X-Request-ID` — a retry with the same ID returns the previously persisted document without re-running the pipeline.
 - `POST` `/api/documents/upload/sync` — Non-streaming JSON upload. Same orchestrator under the hood, returns the persisted document as a single JSON response. Used by callers that don't need progress events.
+- `POST` `/api/documents/doc/{document_id}/rerun` — **Streaming SSE.** Read the student's own document again from its saved original: the upload's steps (`status:start`, `progress:extracting_text`, `progress:extracted_text`, `progress:classify` … `progress:graph_updated`, `result:finalize`, `status:done` with `document_id`). `progress:extracted` carries `concepts` (names, in order), as the upload's does. The `result` is the upload's plus `rerun: {added, kept, not_found}` (names, against the document's earlier concepts; a new concept the per-document cap left out is in none of them and is counted in `concepts_capped`), with `syllabus` always null; its `classification` is this reading's and is not saved. It saves the summary and this run's concepts followed by the earlier ones it did not find; the category, assignments, XP and mastery never change and nothing leaves the tree. A failure is `error:failed` then `status:done`: the document is unchanged, except with `code: "graph_merge_failed"`, where the summary and concepts were saved and the tree was not updated (run it again). Before the stream: 404 not the caller's live document, or its course was dropped; 409 no saved original, no course, or a run in progress; 429 past 10 runs an hour (scaled by `ABUSE_RATE_LIMIT_MULTIPLIER`); 503 the file store could not be read
 - `GET` `/api/documents/user/{user_id}` — List a user's documents
 - `DELETE` `/api/documents/doc/{doc_id}` — Delete a document
 - `POST` `/api/documents/doc/{doc_id}/scan-concepts` — Re-extract concepts from a stored document into the course graph
@@ -309,11 +310,12 @@ Generated from the app's OpenAPI schema (`app.openapi()` in `backend/main.py`) o
 
 </details>
 
-<details><summary><code>/api/documents</code> (7)</summary>
+<details><summary><code>/api/documents</code> (8)</summary>
 
 - `POST /api/documents/course/{course_id}/scan-concepts`
 - `DELETE /api/documents/doc/{document_id}`
 - `PATCH /api/documents/doc/{document_id}`
+- `POST /api/documents/doc/{document_id}/rerun`
 - `POST /api/documents/doc/{document_id}/scan-concepts`
 - `POST /api/documents/upload`
 - `POST /api/documents/upload/sync`

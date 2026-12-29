@@ -99,6 +99,7 @@ def test_event_taxonomy_is_pinned():
         "promo_card.claimed",
         "document.upload",
         "document.processed",
+        "document.rerun",  # test_document_rerun.py
         "quiz.started",
         "quiz.completed",
         "quiz.context_write_failed",  # #529/B3
