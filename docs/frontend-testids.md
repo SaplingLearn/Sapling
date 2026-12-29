@@ -1334,17 +1334,17 @@ page, so a page's own testids can match more than once: scope them to the pane.
 
 | testid | element |
 | --- | --- |
-| `workspace-tabs` / `workspace-tabs-right` | the tab row (absent below 768px); with two windows, the left one's and the right one's |
+| `workspace-tabs`, `workspace-tabs-2` … `-4` | a window's tab row (absent below 768px): the left column from the top, then the right one |
 | `workspace-tab-{tab}` | one tab (`role="tab"`, `aria-selected`) |
 | `workspace-tab-writing` / `workspace-tab-failed` | inside a tab: Clov is writing; a save failed or was refused |
 | `workspace-close-{tab}` | its close button, for the pointer only (Delete and the menu close it too) |
-| `workspace-add` / `workspace-add-right` | the row's plus: a new Library tab in that window |
-| `workspace-drop` | where a tab held out of its row would land: `data-in` is `side` (a new window), `page` or `row` (the other window), `data-side` which one |
-| `workspace-divider` | between two windows (`role="separator"`) |
-| `workspace-menu-window-left` / `-window-right` | a tab's menu, from 1000px with one window: a window of its own on that side |
-| `workspace-menu-other-window` / `-merge` | the same with two: to the other window, or all tabs in one |
+| `workspace-add`, `workspace-add-2` … `-4` | the row's plus: a new Library tab in that window |
+| `workspace-drop` | where a tab held out of its row would land: `data-in` is `edge` (a new window; `data-edge` says where), `page` or `row`, and `data-at` the number of the window, from 0 |
+| `workspace-divider` / `workspace-divider-row` | between the columns, and between the two windows of one (`role="separator"`) |
+| `workspace-menu-window-left` / `-right` / `-top` / `-bottom` | a tab's menu, from 1000px: a window of its own there, where there is room for one |
+| `workspace-menu-to-{name}` / `workspace-menu-merge` | the same with several: to the window of that name (`left`, `top-right`), or all tabs in one |
 | `workspace-menu-close` / `-close-others` / `-reopen` / `-left` / `-right` | a tab's menu |
-| `workspace-pane-{tab}` | the tab's page; `inert` while it is not shown. `data-half` when its window is one of two |
+| `workspace-pane-{tab}` | the tab's page; `inert` while it is not shown. `data-half` when its window has half of the width |
 | `workspace-keep-open` / `workspace-close-anyway` | the question asked before closing notes that could not be saved |
 | `notes-conflict` / `notes-conflict-mine` / `notes-conflict-newer` | the notes were changed in another window; the two ways to end it |
 

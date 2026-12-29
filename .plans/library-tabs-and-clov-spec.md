@@ -375,17 +375,17 @@ Built as commits on PR 1's branch, behind the same flag.
 
 The first half is built as commits on PR 1's branch. The same document twice is not started.
 
-- **Changed from section 3 (owner, 2026-12-29):** the two sides are real windows. Each has its own row of tabs, its own plus and its own tab on the page, with a gap between them. There are at most two.
-- A tab dragged onto a side of the page becomes a window there. Both windows are shown as they will be before it is let go. Escape, or back into the row, cancels it. A tab that is alone leaves a Library in the other window, to pick a document in.
-- With two windows, a tab goes to the other one when it is dropped in its row, at the place shown, or on its page, where it goes last. The page is not loaded again, so writing and unsaved edits carry on.
-- A window goes when its last tab is closed or moved out.
+- **Changed from section 3 (owner, 2026-12-29):** the sides are real windows. Each has its own row of tabs, its own plus and its own tab on the page. There can be up to four: one or two columns, with one or two windows in each. A thin line is between them, with a grip to resize them, and the whole stays one panel.
+- A tab dropped at an edge of a window splits it there: left or right makes the second column, top or bottom splits that column. Where it will go is shown before it is let go. Escape, or back into the row, cancels it. A tab that is alone leaves a Library in the other half, to pick a document in.
+- A tab goes to another window when it is dropped in its row, at the place shown, or in the middle of its page, where it goes last. The page is not loaded again, so writing and unsaved edits carry on.
+- A window goes when its last tab is closed or moved out, and the others take its room.
 - The plus, and a document picked in a Library, open in their own window. The keys act on the window in use, which has a green line over its tab.
-- The tab menu does all of this without a drag: New Window on the Left, New Window on the Right, Move to Other Window and Merge Windows.
-- **Changed from section 3:** each window keeps its own bar, instead of one bar that follows the side in use.
+- The tab menu does all of this without a drag: New Window on the Left, on the Right, Above and Below, Move to (name) Window, and Merge Windows.
+- **Changed from section 3:** each window keeps its own bar, instead of one bar that follows the window in use.
 - Clicking or typing in a window brings it to the front. This is not a step for Back.
-- In half of the page, the Library lists names and dates only, the notes tools take a row of their own under 760px, and Clov opens over its window and starts closed.
-- Two windows need 1000px. Below that all the tabs are in one row, and the windows are back when there is room.
-- The browser remembers the windows and their widths. A Library is remembered only on the page of one of two windows.
+- In half of the width, the Library lists names and dates only, the notes tools take a row of their own under 760px, and Clov opens over its window and starts closed.
+- More than one window needs 1000px of width, and one on top of another 560px of height. Without that all the tabs are in one row, and the windows are back when there is room.
+- The browser remembers the windows and their sizes. A Library is remembered only on the page of one of several windows.
 
 ## 8. Checks
 

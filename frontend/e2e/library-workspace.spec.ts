@@ -183,28 +183,31 @@ test("a tab dragged onto the page is a window with tabs of its own, and both can
   await page.getByTestId("notes-write-own").click({ timeout: 30_000 });
   const pane = (tab: string) => page.getByTestId(`workspace-pane-${tab}`);
   const notes = pane(`notes:${id}`);
-  const hold = async (tab: string, side: "left" | "right") => {
+  /** Hold a tab over the page, at a share of its width and height. */
+  const hold = async (tab: string, x: number, y: number, lands: Record<string, string>) => {
     const from = (await page.getByTestId(`workspace-tab-${tab}`).boundingBox())!;
-    const { width, height } = page.viewportSize()!;
+    const all = (await page.getByTestId("app-shell").boundingBox())!;
     await page.mouse.move(from.x + 40, from.y + 12);
     await page.mouse.down();
     await page.mouse.move(from.x + 60, from.y + 80, { steps: 4 });
-    await page.mouse.move(side === "right" ? width - 150 : 250, height / 2, { steps: 4 });
-    await expect(page.getByTestId("workspace-drop")).toHaveAttribute("data-side", side);
+    await page.mouse.move(all.x + all.width * x, all.y + all.height * y, { steps: 4 });
+    for (const [name, value] of Object.entries(lands)) {
+      await expect(page.getByTestId("workspace-drop")).toHaveAttribute(name, value);
+    }
   };
 
   const row = (testid: string) => page.getByTestId(testid).getByRole("tab")
     .evaluateAll(all => all.map(tab => (tab as HTMLElement).dataset.id));
-  const [LEFT, RIGHT] = ["workspace-tabs", "workspace-tabs-right"];
+  const [LEFT, RIGHT] = ["workspace-tabs", "workspace-tabs-2"];
 
   // ── Alone, it leaves a Library in the other window ────────────────────
-  await hold(`notes:${id}`, "right");
+  await hold(`notes:${id}`, 0.9, 0.5, { "data-edge": "right" });
   await page.mouse.up();
   const library = pane("library:1");
   await expect(library.getByTestId(`library-doc-${id}`)).toBeVisible({ timeout: 30_000 });
   await expect(notes).toBeVisible();
   const [left, right] = [(await library.boundingBox())!, (await notes.boundingBox())!];
-  expect(Math.round(left.x + left.width) + 8).toBe(Math.round(right.x));
+  expect(Math.round(left.x + left.width)).toBe(Math.round(right.x));
   await expectAccessible(page, "workspace, a window with the Library and one with notes");
 
   // ── Typing goes to the window that was clicked, and is saved ──────────
@@ -224,7 +227,7 @@ test("a tab dragged onto the page is a window with tabs of its own, and both can
   await divider.dblclick();
 
   // ── Each window has its own plus and tabs ─────────────────────────────
-  await page.getByTestId("workspace-add-right").click();
+  await page.getByTestId("workspace-add-2").click();
   await expect.poll(() => row(RIGHT)).toEqual([`notes:${id}`, "library:2"]);
   await library.getByTestId(/^library-doc-/).filter({ hasNot: page.getByTestId("library-notes-mark") }).first().click();
   await expect.poll(() => row(LEFT)).toEqual([expect.not.stringMatching(/^library:/)]);
@@ -233,7 +236,7 @@ test("a tab dragged onto the page is a window with tabs of its own, and both can
 
   // ── A tab goes to the other window, and all is there after a reload ───
   await page.getByTestId(`workspace-tab-notes:${id}`).click();
-  await hold(`notes:${id}`, "left");
+  await hold(`notes:${id}`, 0.25, 0.5, { "data-in": "page", "data-at": "0" });
   await page.mouse.up();
   await expect.poll(() => row(LEFT)).toEqual([picked, `notes:${id}`]);
   await expect.poll(() => row(RIGHT)).toEqual(["library:2"]);
@@ -242,11 +245,22 @@ test("a tab dragged onto the page is a window with tabs of its own, and both can
   await expect(notes.getByTestId("notes-editor")).toContainText("side by side", { timeout: 30_000 });
   expect([await row(LEFT), await row(RIGHT)]).toEqual([[picked, `notes:${id}`], ["library:2"]]);
 
-  // ── The last tab of a window takes the window with it ─────────────────
-  await page.getByTestId("workspace-tab-library:2").click();
-  await page.keyboard.press("Alt+KeyW");
-  await expect(page.getByTestId(RIGHT)).toHaveCount(0);
+  // ── Four, a quarter of the page each ──────────────────────────────────
+  await hold(`notes:${id}`, 0.25, 0.95, { "data-edge": "bottom", "data-at": "0" });
+  await page.mouse.up();
+  await page.getByTestId("workspace-add-3").click();
+  await expect.poll(() => row("workspace-tabs-3")).toEqual(["library:2", "library:1"]);
+  await hold("library:1", 0.75, 0.95, { "data-edge": "bottom", "data-at": "2" });
+  await page.mouse.up();
+  await expect.poll(async () => Promise.all([LEFT, RIGHT, "workspace-tabs-3", "workspace-tabs-4"].map(row)))
+    .toEqual([[picked], [`notes:${id}`], ["library:2"], ["library:1"]]);
   await expect(notes).toBeVisible();
+  await expectAccessible(page, "workspace, four windows");
+
+  // ── The last tab of a window takes the window with it ─────────────────
+  await page.keyboard.press("Alt+KeyW");
+  await expect(page.getByTestId("workspace-tabs-4")).toHaveCount(0);
+  await expect(page.getByTestId("workspace-tabs-3")).toBeVisible();
 });
 
 test("the same notes in two windows never write over each other", async ({ page, context }) => {
