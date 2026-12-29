@@ -86,22 +86,18 @@ export_e2e_seed_python() {
   export E2E_SEED_PYTHON
 }
 
-# npm on Windows runs every package.json script through cmd.exe, which cannot
-# read the POSIX `VAR=value cmd` prefixes or the `${E2E_BACKEND_URL:-…}`
-# defaults that `build:test` / `start:test` are written in:
+# npm on Windows runs every package.json script through cmd.exe. The scripts
+# this lane runs (`build:test` / `start:test`) no longer need a POSIX shell:
+# they go through frontend/scripts/with-env.mjs, which works from either.
 #
-#   'NEXT_PUBLIC_TEST_MODE' is not recognized as an internal or external command
-#   ✗ frontend build failed
-#
-# So point npm's script-shell at the bash we are already running in — the
-# documented workaround (#532 blocker 2), applied by the lane instead of by
-# hand. npm spawns that shell as a native Windows process, so the path has to
-# be native: /usr/bin/bash means nothing to it.
+# This still points npm's script-shell at the bash we are already running in,
+# because that is the setup the lane has actually been brought up with on
+# Windows (#532 blocker 2). npm spawns that shell as a native Windows process,
+# so the path has to be native: /usr/bin/bash means nothing to it.
 #
 # This is deliberately NOT `script-shell` in frontend/.npmrc: that would also
 # redirect a PowerShell or cmd.exe user's `npm run build`, where no bash is
-# necessarily on PATH. The proper fix for hand-run scripts is cross-env in
-# package.json, which needs a lockfile change (see frontend/.npmrc).
+# necessarily on PATH.
 set_npm_script_shell() {
   [ -n "${npm_config_script_shell:-}" ] && return 0
   command -v cygpath >/dev/null 2>&1 || return 0
@@ -114,6 +110,16 @@ set_npm_script_shell() {
   [ -n "$sh" ] || return 0
   export npm_config_script_shell="$sh"
   echo "  ℹ npm script-shell → $sh (Git Bash: npm would run package.json scripts through cmd.exe)"
+}
+
+# The Windows pid listening on a TCP port, or nothing. Only ever answers on
+# Windows (`taskkill` is the tell): Linux has a `netstat` too, with other
+# columns. Native programs end their lines in CRLF, and a pid that carries the
+# CR matches nothing.
+windows_port_owner() { # port
+  command -v taskkill >/dev/null 2>&1 && command -v netstat >/dev/null 2>&1 || return 0
+  netstat -ano -p tcp 2>/dev/null | tr -d '\r' \
+    | awk -v p=":$1" '$2 ~ p"$" && $4 == "LISTENING" {print $5; exit}'
 }
 
 # Point the Supabase CLI at the rootless podman socket, but ONLY when that
