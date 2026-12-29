@@ -205,7 +205,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
             {menu === "upload" && (
               <>
                 <MenuScrim onClick={() => onMenu(null)} />
-                <div role="menu" className="absolute right-0 z-31 w-59 [transform-origin:top_right] max-md:right-auto max-md:left-0 max-md:[transform-origin:top_left] half:right-auto half:left-0 half:[transform-origin:top_left] bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] p-1.5 flex flex-col gap-px" style={{ top: CONTROL_H + 6, animation: menuAnim }}>
+                <div role="menu" className="absolute right-0 z-31 w-59 [transform-origin:top_right] max-md:right-auto max-md:left-0 max-md:[transform-origin:top_left] bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] p-1.5 flex flex-col gap-px" style={{ top: CONTROL_H + 6, animation: menuAnim }}>
                   <button
                     role="menuitem" data-testid="library-upload-documents"
                     className={MENU_ITEM}
