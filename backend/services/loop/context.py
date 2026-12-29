@@ -172,10 +172,12 @@ def _prepare_loop_run(
     nonce: str | None = None,
     focus_block: str | None = None,
     extra_blocks: list[str] | None = None,
+    query: str | None = None,
     out: dict | None = None,
 ) -> tuple:
     """One loop run's agent, user message, run kwargs and deps. `user_message`
-    is the retrieval query and — unless `trusted` (server text: an [ACTION: ...]
+    is the retrieval query (unless `query` gives another: a server cue's turn
+    looks its material up by the concept, #633) and — unless `trusted` (server text: an [ACTION: ...]
     line) — the student's words, which reach the model only inside the nonce
     envelope (review round 3, C1(a)); `instruction` is server text placed
     verbatim before it. The history's user rows are the student's words too
@@ -199,7 +201,7 @@ def _prepare_loop_run(
     blocks = _context_blocks(
         user_id=user_id,
         course_id=course_id,
-        user_message=user_message,
+        user_message=query or user_message,
         context=context,
         item=item,
         out=out,

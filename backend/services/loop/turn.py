@@ -780,6 +780,8 @@ class _LoopTurn:
             session_id=self.session_id,
             course_id=self.course_id,
             user_message=self.message,
+            # #633: a canned cue says nothing to search on; the concept being taught does
+            query=self.focus[0] if self.trusted and self.focus else None,
             message_history=_guard_history(
                 history, nonce=nonce, withheld=self.item.prompt if withhold else None
             ),
