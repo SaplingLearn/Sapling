@@ -12,6 +12,7 @@ import { safeNotes } from "@/lib/notes/sanitize";
 import type { DocumentNotesState } from "@/lib/notes/useDocumentNotes";
 import { useNotesDraft } from "@/lib/notes/useNotesDraft";
 
+import { usePane } from "../workspace/WorkspaceContext";
 import { NotesOffer, NotesUnfinished, WritingLines, WritingStatus } from "./NotesDraft";
 
 /** A section Clov just wrote fades up into place. */
@@ -39,6 +40,7 @@ export function useNotesWriting(input: NotesWritingInput) {
   const { documentId, userId, create, notes, editorRef, flash } = input;
   const router = useRouter();
   const workspace = useFlag("library_workspace") === "on";
+  const { workspace: tabs, tabId } = usePane();
 
   /** Counts the sections put on the page, so the page can draw what is in them. */
   const [sections, setSections] = React.useState(0);
@@ -66,13 +68,20 @@ export function useNotesWriting(input: NotesWritingInput) {
     asked.current = false;
     // Used up: a reload, or a shared link, must not ask for it again.
     window.history.replaceState(null, "", window.location.pathname);
+    if (tabId) tabs?.wrote(tabId);
     if (absent) start(false);
-  }, [absent, settled, start]);
+  }, [absent, settled, start, tabs, tabId]);
+  /** Asked for by a Create Notes button while the page was already open. */
+  const write = () => {
+    if (!settled) asked.current = true;
+    else if (absent) start(false);
+  };
 
   const { flush, writeOwn } = notes;
   const openOriginal = React.useCallback(() => {
+    if (tabs) { tabs.open(documentId, "original"); return; }
     void flush().finally(() => router.push(`/library/${documentId}`));
-  }, [flush, router, documentId]);
+  }, [flush, router, documentId, tabs]);
 
   const own = () => {
     writeOwn();
@@ -82,6 +91,8 @@ export function useNotesWriting(input: NotesWritingInput) {
   const unfinished = notes.unfinished && !writing && !notes.final;
   return {
     sections,
+    write,
+    active: !!writing,
     absent,
     /** The page is about to change under the student, or is not there yet. */
     locked: notes.replacing || !notes.exists || !!writing,

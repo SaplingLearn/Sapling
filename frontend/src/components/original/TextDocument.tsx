@@ -1,8 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import dynamic from "next/dynamic";
 
+import { useTabScroll } from "@/components/workspace/WorkspaceContext";
 import type { DocumentView } from "@/lib/api/documentView";
 
 import { DocumentScreen } from "./DocumentScreen";
@@ -16,9 +17,12 @@ const MarkdownChat = dynamic(
 
 export function TextDocument({ view }: { view: DocumentView }) {
   const text = view.text?.trim() ?? "";
+  const ref = useRef<HTMLDivElement>(null);
+  useTabScroll(ref, true);
   return (
     <DocumentScreen bar={<OriginalBar view={view} />}>
       <div
+        ref={ref}
         data-testid="original-viewer"
         tabIndex={0}
         role="region"

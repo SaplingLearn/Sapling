@@ -8,6 +8,8 @@ import Link from "next/link";
 
 import { documentOriginalUrl } from "@/lib/api";
 import type { DocumentView } from "@/lib/api/documentView";
+import { usePane, useNotesState } from "@/components/workspace/WorkspaceContext";
+import { cn } from "@/lib/cn";
 import { notesAction } from "@/lib/original/notesAction";
 
 import { BAR } from "./bar";
@@ -15,7 +17,16 @@ import { ICON_BUTTON } from "./IconButton";
 import { Glyph } from "./icons";
 
 export function OriginalBar({ view, tools }: { view: DocumentView; tools?: React.ReactNode }) {
-  const action = notesAction(view.document_id, view.notes);
+  const { workspace } = usePane();
+  // A tab with its notes knows better than what was read when this one opened.
+  const notes = useNotesState(view.document_id) ?? view.notes;
+  const action = notesAction(view.document_id, notes);
+  /** In a tab a plain click opens another; a new browser tab still can. */
+  const inTab = (go: () => void) => (e: React.MouseEvent) => {
+    if (!workspace || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    go();
+  };
   return (
     <header className={BAR}>
       <div className="flex-[1_1_0] min-w-0 flex items-center gap-1.5">
@@ -24,7 +35,9 @@ export function OriginalBar({ view, tools }: { view: DocumentView; tools?: React
           title="Back to Library"
           aria-label="Back to Library"
           data-testid="original-back"
-          className="sapHoverMint w-8.5 h-8.5 shrink-0 grid place-items-center rounded-md text-brand-forest"
+          onClick={inTab(() => workspace?.toLibrary())}
+          // Above a phone's width the tab row has the Library.
+          className={cn(workspace && "md:hidden", "sapHoverMint w-8.5 h-8.5 shrink-0 grid place-items-center rounded-md text-brand-forest")}
         >
           <Glyph of="back" size={18} />
         </Link>
@@ -55,6 +68,7 @@ export function OriginalBar({ view, tools }: { view: DocumentView; tools?: React
         <Link
           href={action.href}
           data-testid="original-notes"
+          onClick={inTab(() => workspace?.open(view.document_id, "notes", { write: notes === "none" }))}
           className="sapHoverForestLight h-8.5 shrink-0 inline-flex items-center px-3.5 max-md:px-2.5 rounded-md border border-brand-forest bg-brand-forest text-sidenav-fg text-base font-bold whitespace-nowrap no-underline"
         >
           {action.label}

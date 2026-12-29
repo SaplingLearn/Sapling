@@ -16,6 +16,7 @@ import React from "react";
 
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/Menu";
 import { cn } from "@/lib/cn";
+import { usePane } from "../workspace/WorkspaceContext";
 
 export type HeaderMenu = "actions" | "download" | null;
 
@@ -153,6 +154,7 @@ export function NotesHeader(props: NotesHeaderProps) {
     onToggleFinal, onRegenerate, regenerating, onRestore, replacing, menu, onMenu, downloads,
     tools,
   } = props;
+  const inTab = usePane().workspace !== null;
 
   return (
     <header className={cn("[animation:sapFadeIn_var(--dur)_var(--ease)_var(--notes-arrive)_both] relative z-20 shrink-0 min-h-15 flex items-center gap-2 py-2 bg-bg-panel border-b border-b-border", narrow ? "px-2" : "px-3")}>
@@ -164,7 +166,8 @@ export function NotesHeader(props: NotesHeaderProps) {
         title="Back to Library"
         aria-label="Back to Library"
         data-testid="notes-back"
-        className="sapHoverMint w-8.5 h-8.5 shrink-0 grid place-items-center border-0 rounded-md [background:transparent] text-brand-forest cursor-pointer"
+        // Above a phone's width the tab row has the Library.
+        className={cn("sapHoverMint w-8.5 h-8.5 shrink-0 grid place-items-center border-0 rounded-md [background:transparent] text-brand-forest cursor-pointer", inTab && "md:hidden")}
       >
         <svg
           width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor"

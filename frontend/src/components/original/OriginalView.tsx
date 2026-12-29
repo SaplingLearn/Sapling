@@ -7,6 +7,7 @@
 import React, { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
+import { usePane } from "@/components/workspace/WorkspaceContext";
 import { useFlagMap } from "@/context/FlagsContext";
 import { notesHref } from "@/lib/original/notesAction";
 import type { DocumentView } from "@/lib/api/documentView";
@@ -29,10 +30,18 @@ export function OriginalView({ documentId }: { documentId: string }) {
   const on = flags.library_workspace === "on";
   const { view, error, retry } = useDocumentView(documentId, ready && on);
   const toNotes = ready && (!on || view?.kind === "notes");
+  const { workspace, tabId } = usePane();
 
   useEffect(() => {
-    if (toNotes) router.replace(notesHref(documentId));
-  }, [toNotes, router, documentId]);
+    if (!toNotes) return;
+    if (workspace && tabId) workspace.showInstead(tabId, documentId, "notes");
+    else router.replace(notesHref(documentId));
+  }, [toNotes, router, documentId, workspace, tabId]);
+
+  const name = view?.file_name;
+  useEffect(() => {
+    if (workspace && tabId && name) workspace.report(tabId, { name });
+  }, [workspace, tabId, name]);
 
   if (error) return <LoadError error={error} onRetry={retry} />;
   if (!view || toNotes) return <OriginalSkeleton />;

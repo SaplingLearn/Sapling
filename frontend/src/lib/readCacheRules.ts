@@ -102,6 +102,8 @@ export const WRITE_RULES: readonly WriteRule[] = [
   // A blank document is created empty, so it has no concepts and no dates:
   // only the Library's own lists have changed.
   rule(`POST ${DOCUMENTS}blank`, [DOCUMENTS], "a blank document is created"),
+  rule(`POST ${DOCUMENTS}doc/${ID}/notes/create`, [DOCUMENTS], "a document's notes are written (its row shows a mark)"),
+  rule(`(?:PUT|POST) ${DOCUMENTS}doc/${ID}/notes(?:/.+)?`, [], "a document's notes saved as they are typed, or asked about"),
   rule(`${W} ${DOCUMENTS}(?:doc|course)/.+`, DOCUMENT_READS, "a document edited, deleted, restored or scanned"),
   rule(`POST ${GRAPH}${ID}/concept-description`, [GRAPH], "a concept's description"),
 

@@ -90,7 +90,7 @@ export function useNotesDraft(input: NotesDraftInput): NotesDraft {
           ended({ message: written.stopped, retry: true });
           return;
         }
-        latest.current.notes.completed();
+        latest.current.notes.completed(written.version);
         latest.current.onDone(written.covered);
       } catch (err) {
         if (!mine()) return;

@@ -15,6 +15,7 @@ import * as flashcardSetsApi from "@/lib/flashcardSetsApi";
 import * as libraryApi from "@/lib/libraryApi";
 import * as loopExam from "@/lib/loopExam";
 import * as plansApi from "@/lib/plans/api";
+import * as notesApi from "@/lib/notesApi";
 import * as quizApi from "@/lib/quiz/api";
 import * as quizV2Api from "@/lib/quizV2/api";
 import * as studyApi from "@/lib/studyApi";
@@ -23,7 +24,7 @@ import * as topicChecklistApi from "@/lib/topicChecklistApi";
 import { ruleFor, WRITE_RULES } from "./readCacheRules";
 
 const CLIENTS: Record<string, Record<string, unknown>> = {
-  api, artifactsApi, flashcardSetsApi, libraryApi, loopExam, plansApi, quizApi, quizV2Api, studyApi, studyGuideApi,
+  api, artifactsApi, flashcardSetsApi, libraryApi, loopExam, notesApi, plansApi, quizApi, quizV2Api, studyApi, studyGuideApi,
   topicChecklistApi,
 };
 

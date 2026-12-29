@@ -52,6 +52,7 @@ export const USER_SCOPED_LOCAL_PREFIXES = [
   'sapling.flags.v1:', // context/FlagsContext.tsx last-known flags per user, #771
   'sapling.getting-started.v1:', // components/dashboard/gettingStartedSteps.ts: the dashboard's Getting started card
   'sapling.tour.v1:', // components/tour/tourStore.ts: the guided tours (welcome seen, a tour queued for its page)
+  'sapling.library-tabs.v1:', // components/workspace/workspaceMemory.ts: the Library's open tabs
 ] as const;
 
 /** sessionStorage keys holding one account's data. */

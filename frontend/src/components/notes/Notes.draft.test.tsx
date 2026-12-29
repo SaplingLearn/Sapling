@@ -161,7 +161,7 @@ it("opens an empty page of the student's own", async () => {
   expect(locked()).toBe(false);
   await waitFor(() => expect(saveDocumentNotes).toHaveBeenCalled());
   expect(vi.mocked(saveDocumentNotes).mock.calls[0][2]).toEqual({
-    content: "<p><br></p>", title: "Week 3.pdf", unfinished: false,
+    content: "<p><br></p>", title: "Week 3.pdf", unfinished: false, base_version: null,
   });
 });
 

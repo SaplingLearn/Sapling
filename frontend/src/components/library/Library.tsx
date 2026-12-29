@@ -30,7 +30,7 @@ import { LibraryBody } from "./LibraryBody";
 import { LibraryHeader } from "./LibraryHeader";
 import { LibraryScopeBar } from "./LibraryScopeBar";
 import { LibrarySkeleton } from "./LibrarySkeleton";
-import { courseLabel, dedupeCourses, fromFile, titleOf } from "./libraryModel";
+import { courseLabel, dedupeCourses, fromFile, titleOf, viewOf } from "./libraryModel";
 import { scopeLabels, scopeOptions } from "./scopeText";
 import { UploadWhereModal } from "./UploadWhereModal";
 import { useLibraryActions } from "./useLibraryActions";
@@ -40,6 +40,7 @@ import { useLibraryScope } from "./useLibraryScope";
 import { useLibraryUi } from "./useLibraryUi";
 import { useLibraryUpload } from "./useLibraryUpload";
 import { filesFromDrop } from "@/lib/upload/folderFiles";
+import { usePane } from "../workspace/WorkspaceContext";
 import { useRowProps } from "./useRowProps";
 
 export function Library() {
@@ -62,18 +63,20 @@ export function Library() {
     ui, data.documents, data.trash, data.folders, courses, courseById,
   );
 
-  // Outside the workspace a document opens on its notes. In it, on its file,
-  // unless it is a page made in Sapling, which is only its notes.
+  // Outside the workspace a document opens on its notes.
   const workspace = useFlag("library_workspace") === "on";
+  const { workspace: tabs, active } = usePane();
   const openDoc = React.useCallback((doc: Doc) => {
-    const file = workspace && (fromFile(doc) || !doc.has_notes);
+    if (tabs) { tabs.open(doc.id, viewOf(doc)); return; }
+    const file = workspace && viewOf(doc) === "original";
     router.push(file ? `/library/${doc.id}` : `/library/${doc.id}/notes`);
-  }, [router, workspace]);
+  }, [router, workspace, tabs]);
   /** To its notes. A document without any has them written there. */
   const openNotes = React.useCallback((doc: Doc) => {
     const write = workspace && !doc.has_notes && fromFile(doc);
+    if (tabs) { tabs.open(doc.id, "notes", { write }); return; }
     router.push(`/library/${doc.id}/notes${write ? "?create=1" : ""}`);
-  }, [router, workspace]);
+  }, [router, workspace, tabs]);
 
   // Checking rows takes over from the single current row: it clears, so it
   // does not come back when the checks are cleared.
@@ -125,6 +128,7 @@ export function Library() {
     ids: React.useMemo(() => scope.rows.map(d => d.id), [scope.rows]),
     searchRef,
     setSelected: ui.setSelected,
+    enabled: active,
   });
 
   const labels = scopeLabels({

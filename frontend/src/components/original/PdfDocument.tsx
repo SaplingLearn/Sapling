@@ -5,6 +5,7 @@ import "pdfjs-dist/legacy/web/pdf_viewer.css";
 
 import { documentOriginalUrl } from "@/lib/api";
 import type { DocumentView } from "@/lib/api/documentView";
+import { useTabScroll } from "@/components/workspace/WorkspaceContext";
 import { cn } from "@/lib/cn";
 
 import { DocumentScreen } from "./DocumentScreen";
@@ -45,6 +46,7 @@ export function PdfDocument({ view }: { view: DocumentView }) {
   const pdf = usePdfViewer(attempt ? `${url}#${attempt}` : url, containerRef, pagesRef);
   const ready = pdf.status === "ready" && pdf.doc !== null;
   const failed = pdf.status !== "ready" && pdf.status !== "loading" ? pdf.status : null;
+  useTabScroll(containerRef, ready);
   const findButton = useRef<HTMLButtonElement>(null);
   const find = useFind(pdf.busRef, ready, findButton);
   const canFind = ready && pdf.hasText !== false;

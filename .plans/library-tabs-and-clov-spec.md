@@ -354,6 +354,19 @@ Everything is behind the flag `library_workspace`, which is off until it is turn
 - The extracted text has no page numbers yet. They come with `document_pages` in PR 6.
 - Ask Clov and Add to Notes on a selection in an original are not in PR 1. They need Clov to read originals (PR 6).
 
+### PR 2 as built
+
+Built as commits on PR 1's branch, behind the same flag.
+
+- One tab for each view of a document. Duplicate, Open Beside and Open in New Tab come with PR 3.
+- The tab menu also has Move Left and Move Right, so that reordering does not need a drag.
+- The address says which tab is in front. A reload stays on it. Coming back through the sidebar opens the Library tab, with the other tabs still in the row.
+- Five tabs stay loaded: the one in front and the last four used. One that Clov is writing in, or that has an unsaved edit, stays as well. The rest are loaded again at the place they were scrolled to.
+- The browser keeps document ids, order and scroll positions. It keeps no names, and signing out clears it.
+- Closing a tab whose notes could not be saved asks first. So does closing the browser window.
+- The version a save names is the row's `updated_at`, so there is no migration. Saves without it behave as before.
+- On a phone the oldest tab closes by itself at the limit of 20, because there is no row to close one in.
+
 ## 8. Checks
 
 - **Unit:** the workspace model, note store (views, undo, save order, version conflict), page ranking, link checking and suggestion conflicts.

@@ -15,13 +15,16 @@ export interface LibraryKeysInput {
   ids: string[];
   searchRef: React.RefObject<HTMLInputElement | null>;
   setSelected: React.Dispatch<React.SetStateAction<string | null>>;
+  /** False while another tab is in front of the Library. */
+  enabled?: boolean;
 }
 
-export function useLibraryKeys({ ids, searchRef, setSelected }: LibraryKeysInput): void {
+export function useLibraryKeys({ ids, searchRef, setSelected, enabled = true }: LibraryKeysInput): void {
   const idsRef = React.useRef<string[]>(ids);
   React.useEffect(() => { idsRef.current = ids; }, [ids]);
 
   React.useEffect(() => {
+    if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const tag = (target?.tagName || "").toLowerCase();
@@ -47,5 +50,5 @@ export function useLibraryKeys({ ids, searchRef, setSelected }: LibraryKeysInput
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [searchRef, setSelected]);
+  }, [searchRef, setSelected, enabled]);
 }

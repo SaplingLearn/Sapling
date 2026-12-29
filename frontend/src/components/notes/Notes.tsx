@@ -39,11 +39,13 @@ import { posAt, useNoteMath } from "@/lib/notes/useNoteMath";
 
 import { ChartCard, useChartCard } from "./ChartCard";
 import { CodeLangMenu, useCodeLangMenu } from "./CodeLangMenu";
+import { usePane } from "../workspace/WorkspaceContext";
 import { ClovButton, ClovPanel } from "./ClovPanel";
 import { MathPalette } from "./MathPalette";
+import { NotesConflict } from "./NotesConflict";
 import { NotesLoadError, NotesTitle } from "./NotesDocHead";
 import { NotesHeader, type HeaderMenu } from "./NotesHeader";
-import { NotesSkeleton } from "./NotesSkeleton";
+import { NotesCover } from "./NotesSkeleton";
 import { NotesToast, useNotesToast } from "./NotesToast";
 import { LinkPopover } from "./LinkPopover";
 import { SelectionBubble } from "./SelectionBubble";
@@ -53,6 +55,7 @@ import { BlockTools } from "./BlockTools";
 import { TableTools } from "./TableTools";
 import { useDeckMaker } from "./useDeckMaker";
 import { useBlockTools } from "./useBlockTools";
+import { useNotesTab } from "./useNotesTab";
 import { useNotesWriting } from "./useNotesWriting";
 import { useTableTools } from "./useTableTools";
 import { useNoteLists } from "./useNoteLists";
@@ -128,6 +131,7 @@ export function Notes({ documentId, create = false }: NotesProps) {
   const router = useRouter();
   const toast = useNotesToast();
   const { userId, userReady } = useUser();
+  const { workspace, active } = usePane();
 
   const editorRef = React.useRef<HTMLDivElement>(null);
   const titleRef = React.useRef<HTMLDivElement>(null);
@@ -144,8 +148,10 @@ export function Notes({ documentId, create = false }: NotesProps) {
   const [clovOpen, setClovOpen] = React.useState(true);
   const narrowBar = useNarrowBar(clovOpen);
   React.useEffect(() => {
+    // Again on each return to this tab: another may have opened or closed it.
+    if (!active) return;
     try { setClovOpen(localStorage.getItem(CLOV_KEY) !== "1"); } catch { /* private mode */ }
-  }, []);
+  }, [active]);
   const toggleClov = React.useCallback(() => {
     setClovOpen(open => {
       try { localStorage.setItem(CLOV_KEY, open ? "1" : "0"); } catch { /* private mode */ }
@@ -447,9 +453,25 @@ export function Notes({ documentId, create = false }: NotesProps) {
       () => { void restoreRef.current(); });
   });
 
+  const chooseVersion = (keep: "newer" | "mine") => {
+    void notes.resolve(keep).then(problem => {
+      if (problem) { toast.flash(problem); return; }
+      if (keep === "newer") afterInsert();
+      toast.flash(keep === "newer"
+        ? "These are the newer notes. Your version is kept too."
+        : "Your version is saved. The other one is kept too.");
+    });
+  };
+
+  useNotesTab({
+    documentId, notes, writing: writing.active, write: writing.write, name: docTitle, scrollRef,
+    onLeave: () => { closeMenus(); selection.hide(); },
+  });
+
   const back = React.useCallback(() => {
+    if (workspace) { workspace.toLibrary(); return; }
     void notes.flush().finally(() => router.push("/library"));
-  }, [notes, router]);
+  }, [notes, router, workspace]);
 
   return (
     <FullHeightScreen>
@@ -465,7 +487,7 @@ export function Notes({ documentId, create = false }: NotesProps) {
         // keeps anything else from reintroducing a whole-page scroll.
         className="relative flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col bg-ink-0 text-ink-800 text-base leading-[1.45] [-webkit-font-smoothing:antialiased]"
       >
-        {!booted && <NotesSkeleton clovOpen={clovOpen} />}
+        <NotesCover clovOpen={clovOpen} loading={notes.loading} booted={booted} />
 
         {regenerate.armed && (
           <div role="alert" data-testid="notes-regenerate-confirm" className="absolute top-18 z-13 w-75 py-3 px-3.5 bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] text-base text-ink-600 [transition:right_var(--dur-slow)_var(--ease)]" style={{ right: clovOpen ? CLOV_WIDTH + CONFIRM_INSET : CONFIRM_INSET }}>
@@ -522,6 +544,8 @@ export function Notes({ documentId, create = false }: NotesProps) {
                 </div>
               ))}
             />
+
+            {notes.conflict && <NotesConflict busy={notes.replacing} onChoose={chooseVersion} />}
 
             <div
               ref={scrollRef}

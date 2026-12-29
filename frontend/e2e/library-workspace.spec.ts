@@ -1,5 +1,6 @@
 /**
- * Journey: a student opens an upload, sees the file itself, and asks for notes.
+ * Journeys: a student opens an upload, sees the file itself, and asks for
+ * notes; works across tabs; and has the same notes open in two windows.
  *
  * With flag `library_workspace` a document has no notes until the student asks.
  * What the unit tests cannot see: the real file drawn from the real bytes, the
@@ -65,7 +66,8 @@ test("one click opens the file; notes are written on request, stopped and finish
   // ── Between the two, and the Library's mark ───────────────────────────
   await page.getByTestId("notes-original").click();
   await expect(page.getByTestId("original-notes")).toHaveText(/Open Notes/, { timeout: 30_000 });
-  await page.getByTestId("original-back").click();
+  await expect(page.getByTestId("original-back"), "the tab row has the Library").toBeHidden();
+  await page.getByTestId("workspace-tab-library").click();
   await row.getByTestId("library-notes-mark").click();
   await expect(page).toHaveURL(new RegExp(`/library/${id}/notes$`));
 });
@@ -86,4 +88,111 @@ test("a document with too little to read offers a blank page, not an error to re
   await expect(page.getByTestId("notes-save-state")).toHaveText(/saved/i, { timeout: 15_000 });
   await page.reload();
   await expect(page.getByTestId("notes-editor")).toContainText("words of my own", { timeout: 30_000 });
+});
+
+test("tabs keep their place, their caret and Clov's writing, and come back after a reload", async ({ page }) => {
+  test.setTimeout(180_000);
+  const id = await uploadSource(page);
+  const tabs = page.getByTestId("workspace-tabs").getByRole("tab");
+  const [original, notes] = [page.getByTestId(`workspace-tab-original:${id}`), page.getByTestId(`workspace-tab-notes:${id}`)];
+  await page.getByTestId(`library-doc-${id}`).click();
+  await page.getByTestId("original-notes").click();
+
+  // ── Clov goes on writing behind another tab ───────────────────────────
+  await expect(page.getByTestId("notes-writing")).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Alt+2");
+  await expect(original).toHaveAttribute("aria-selected", "true");
+  await expect(notes.getByTestId("workspace-tab-writing")).toBeVisible();
+  await expectAccessible(page, "workspace, a tab being written");
+  await expect(notes.getByTestId("workspace-tab-writing")).toHaveCount(0, { timeout: 90_000 });
+  await expect(page.getByTestId("original-notes")).toHaveText(/Open Notes/);
+  expect((await notesRows(id))[0].draft_part, "nothing was cut off").toBeNull();
+
+  // ── The caret and the scroll are where they were left ─────────────────
+  await notes.click();
+  const editor = page.getByTestId("notes-editor");
+  await expect(editor.getByRole("heading", { name: LAST })).toHaveCount(1);
+  await editor.getByRole("heading", { name: LAST }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" be");
+  const scroller = page.locator("[data-edscroll]");
+  const top = await scroller.evaluate(el => el.scrollTop);
+  expect(top).toBeGreaterThan(100);
+  await page.keyboard.press("Alt+2");
+  await expect(original).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Alt+3");
+  await page.keyboard.type("fore");
+  await expect(editor.getByRole("heading", { name: `${LAST} before` })).toHaveCount(1);
+  expect(Math.abs((await scroller.evaluate(el => el.scrollTop)) - top)).toBeLessThan(4);
+  await expect(page.getByTestId("notes-save-state")).toHaveText("Saved", { timeout: 15_000 });
+
+  // ── Dragged into another order, and the same after a reload ───────────
+  const [from, to] = [(await notes.boundingBox())!, (await original.boundingBox())!];
+  await page.mouse.move(from.x + 40, from.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 60, to.y + 12, { steps: 6 });
+  await page.mouse.move(to.x + 10, to.y + 12, { steps: 3 });
+  await page.mouse.up();
+  const order = () => tabs.evaluateAll(all => all.map(tab => (tab as HTMLElement).dataset.id));
+  const moved = ["library", `notes:${id}`, `original:${id}`];
+  await expect.poll(order).toEqual(moved);
+  await page.waitForTimeout(600); // the scroll is remembered a moment after it stops
+  await page.reload();
+  await expect.poll(order, { timeout: 30_000 }).toEqual(moved);
+  await expect(editor.getByRole("heading", { name: `${LAST} before` })).toBeInViewport({ timeout: 30_000 });
+
+  // ── Found by name, closed, and gone back from ─────────────────────────
+  await page.keyboard.press("Alt+t");
+  await page.getByTestId("workspace-search-input").fill("notes-sou");
+  await expect(page.getByTestId("workspace-search").getByRole("option")).toHaveCount(1);
+  await expectAccessible(page, "workspace, document search");
+  await page.keyboard.press("Enter");
+  await expect(original).toHaveAttribute("aria-selected", "true");
+  await page.goBack();
+  await expect(notes).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Alt+w");
+  await expect.poll(order).toEqual(["library", `original:${id}`]);
+  await expect(page).toHaveURL(new RegExp(`/library/${id}$`));
+});
+
+test("the same notes in two windows never write over each other", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const id = "rich-doc-bio-studyguide";
+  await queryRaw("DELETE FROM document_notes WHERE document_id = $1", [id]);
+  await page.goto(`/library/${id}/notes`);
+  await page.getByTestId("notes-write-own").click({ timeout: 30_000 });
+  await page.keyboard.type("shared");
+  await expect.poll(async () => (await notesRows(id)).length).toBe(1);
+  await expect(page.getByTestId("notes-save-state")).toHaveText("Saved", { timeout: 15_000 });
+
+  const editorOf = (p: typeof page) => p.getByTestId("notes-editor");
+  const add = async (p: typeof page, text: string) => {
+    await editorOf(p).locator("p").first().click();
+    await p.keyboard.press("End");
+    await p.keyboard.type(text);
+  };
+  const other = await context.newPage();
+  await other.goto(`/library/${id}/notes`);
+  await expect(editorOf(other)).toContainText("shared", { timeout: 30_000 });
+  await add(other, " newer");
+  await expect(other.getByTestId("notes-save-state")).toHaveText("Saved", { timeout: 15_000 });
+
+  // ── The older window is refused, and keeps what was typed ─────────────
+  await add(page, " mine");
+  await expect(page.getByTestId("notes-conflict")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("workspace-tab-failed")).toBeVisible();
+  await expect(editorOf(page)).toContainText("shared mine");
+  await expectAccessible(page, "notes, changed in another window");
+  await page.getByTestId("notes-conflict-mine").click();
+  await expect(page.getByTestId("notes-conflict")).toHaveCount(0);
+  await add(page, " still");
+  await expect(page.getByTestId("notes-save-state")).toHaveText("Saved", { timeout: 15_000 });
+
+  // ── Now the other one is older; it takes the newer notes ──────────────
+  await add(other, " lost?");
+  await other.getByTestId("notes-conflict-newer").click({ timeout: 15_000 });
+  await expect(editorOf(other)).toContainText("shared mine still");
+  await other.getByTestId("notes-actions").click();
+  await other.getByTestId("notes-restore").click();
+  await expect(editorOf(other), "the version not chosen was kept").toContainText("shared newer lost?");
 });

@@ -13,6 +13,7 @@ import React from "react";
 import { cn } from "@/lib/cn";
 
 import { Skeleton } from "../Skeleton";
+import { usePane } from "../workspace/WorkspaceContext";
 
 function Bar({
   width, height, radius, className,
@@ -71,4 +72,14 @@ export function NotesSkeleton({ clovOpen, hold = false }: { clovOpen: boolean; h
       </div>
     </div>
   );
+}
+
+/** Over the page while it opens. A tab shows its notes the moment they are
+ *  here; outside the workspace the skeleton keeps the design's beat. */
+export function NotesCover({ clovOpen, loading, booted }: {
+  clovOpen: boolean; loading: boolean; booted: boolean;
+}) {
+  const { workspace } = usePane();
+  if (workspace) return loading ? <NotesSkeleton clovOpen={clovOpen} hold /> : null;
+  return booted ? null : <NotesSkeleton clovOpen={clovOpen} />;
 }

@@ -20,6 +20,7 @@ import { cn } from "@/lib/cn";
 import { FOLDER_INPUT_PROPS } from "@/lib/upload/folderFiles";
 import { SearchField } from "@/components/ui/SearchField";
 import { SearchFieldDivider, SearchFieldMenu, type SearchFieldMenuOption } from "@/components/ui/SearchFieldMenu";
+import { usePane } from "../workspace/WorkspaceContext";
 
 /**
  * The header's one hand-built popover, the Upload split button's New menu.
@@ -102,6 +103,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
     query, onQuery, searchRef, fileRef, onFiles, onNewDocument, onNewFolder,
     sort, onSort, type, onType, typeCounts, scopedCount, menu, onMenu, menuClosing, canUpload, canNewDocument,
   } = props;
+  const { active } = usePane();
   const menuAnim = menuClosing ? MENU_OUT : MENU_IN;
   // Picks a whole folder; its files are sorted like any other pick.
   const folderRef = React.useRef<HTMLInputElement>(null);
@@ -135,7 +137,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
         onChange={onQuery}
         label="Search documents"
         placeholder="Search titles, summaries, and concepts"
-        shortcut="/"
+        shortcut={active ? "/" : undefined}
         className="flex-1 max-w-210 ml-6 max-md:order-last max-md:basis-full max-md:ml-0 max-md:max-w-none"
         trailing={
           <>

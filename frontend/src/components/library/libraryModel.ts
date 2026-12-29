@@ -230,3 +230,10 @@ export function foldersAtLoc(folders: DocFolder[], loc: Loc, q: string): DocFold
  */
 export const fromFile = (doc: Doc): boolean =>
   !!(doc.has_original || doc.summary || doc.concept_notes?.length);
+
+/**
+ * What the Library workspace opens a document on: its file, unless it is a
+ * page made in Sapling, which is only its notes.
+ */
+export const viewOf = (doc: Doc): "original" | "notes" =>
+  fromFile(doc) || !doc.has_notes ? "original" : "notes";

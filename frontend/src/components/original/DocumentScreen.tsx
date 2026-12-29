@@ -3,6 +3,7 @@
 import React, { useEffect, useRef } from "react";
 
 import { FullHeightScreen } from "@/components/FullHeightScreen";
+import { usePane } from "@/components/workspace/WorkspaceContext";
 
 interface Props {
   bar: React.ReactNode;
@@ -14,9 +15,10 @@ interface Props {
 /** The page's frame: the bar, and a row under it that scrolls inside itself. */
 export function DocumentScreen({ bar, children, onFindShortcut }: Props) {
   const ref = useRef<HTMLElement>(null);
+  const { active } = usePane();
 
   useEffect(() => {
-    if (!onFindShortcut) return;
+    if (!onFindShortcut || !active) return;
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
       if (event.key.toLowerCase() !== "f") return;
@@ -28,7 +30,7 @@ export function DocumentScreen({ bar, children, onFindShortcut }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onFindShortcut]);
+  }, [onFindShortcut, active]);
 
   return (
     <FullHeightScreen>
