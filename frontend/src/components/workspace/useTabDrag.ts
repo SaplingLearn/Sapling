@@ -3,18 +3,20 @@
  * Dragging a tab. Along its own row it follows the pointer and the others step
  * aside, and the order changes only when it is let go; past the last tab the row
  * grows with it, which takes the plus along. Out of the row it is lifted off,
- * and goes where it is let go: in the other window's row, on its page, or on a
- * side of the page to be a window there. Escape puts it back.
+ * and goes where it is let go: in another window's row, in the middle of its
+ * page, or at an edge of any page to be a window there. Escape puts it back.
  * (The tab's menu does all of it without a drag.)
  */
 import React from "react";
 
-import type { Side } from "./workspaceModel";
+import type { Edge } from "./workspaceModel";
 
 /** How far the pointer moves before a press is a drag and not a click. */
 const SLOP = 5;
 /** How far above or under its row it is out of it. */
 const OUT = 14;
+/** How much of another window's page, at each edge, is for splitting it. */
+const RIM = 0.25;
 
 interface Drag {
   id: string;
@@ -29,13 +31,13 @@ interface Drag {
 
 interface Box { left: number; top: number; width: number; height: number }
 
-/** Where a lifted tab would go. */
+/** Where a lifted tab would go. `window`: the one under the pointer. */
 export type Target =
-  /** A window of its own, where there is one. `box`: the page. */
-  | { kind: "side"; side: Side; box: Box }
-  /** The end of the other window. `box`: its page. */
+  /** A window of its own at an edge of that one. */
+  | { kind: "edge"; edge: Edge; window: number }
+  /** The end of that one. `box`: its page. */
   | { kind: "page"; window: number; box: Box }
-  /** A place in the other window's row. `box`: the line there. */
+  /** A place in its row. `box`: the line there. */
   | { kind: "row"; window: number; to: number; box: Box };
 
 /** A tab held out of its row. */
@@ -49,8 +51,9 @@ export interface Lift {
 
 export interface TabDrop {
   onMove: (id: string, to: number, window: number) => void;
-  /** Null where there is no room for two windows. */
-  onSplit: ((id: string, side: Side) => void) | null;
+  onSplit: (id: string, edge: Edge, window: number) => void;
+  /** Whether that can be done; null where there is no room for more windows. */
+  canSplit: ((id: string, edge: Edge, window: number) => boolean) | null;
 }
 
 /** The empty space after the plus, which the row can grow into. */
@@ -70,29 +73,38 @@ const tabsIn = (el: Element) => [...el.querySelectorAll<HTMLElement>("[data-tab]
   return { id: tab.dataset.tab, left: box.left, right: box.right, top: box.top, height: box.height, middle: box.left + box.width / 2, width: box.width };
 });
 
-/** What is under the pointer, for a tab from `from`. */
-function targetAt(root: HTMLElement, from: number, x: number, y: number): Target | null {
-  const all = root.getBoundingClientRect();
-  const bars = [...root.querySelectorAll<HTMLElement>("[data-window]")];
-  if (!holds(all, x, y)) return null;
-  for (const [window, bar] of bars.entries()) {
-    const box = bar.getBoundingClientRect();
-    if (x < box.left || x > box.right) continue;
-    if (y <= box.bottom) {
-      if (window === from) return null;
-      const tabs = tabsIn(bar);
-      const to = tabs.filter(t => t.middle < x).length;
-      const at = tabs[to]?.left ?? tabs.at(-1)?.right ?? box.left;
-      return { kind: "row", window, to, box: { left: at, top: box.top, width: 2, height: box.height } };
-    }
-    const page = { left: box.left, top: box.bottom, width: box.width, height: all.bottom - box.bottom };
-    if (bars.length < 2) return { kind: "side", side: x < box.left + box.width / 2 ? "left" : "right", box: page };
-    return window === from ? null : { kind: "page", window, box: page };
-  }
-  return null;
+/** The edge of `page` the pointer is at, of those that can be split at. */
+function edgeAt(page: Box, x: number, y: number, can: (edge: Edge) => boolean, all: boolean): Edge | null {
+  const [fx, fy] = [(x - page.left) / page.width, (y - page.top) / page.height];
+  const far: [Edge, number][] = [["left", fx], ["right", 1 - fx], ["top", fy], ["bottom", 1 - fy]];
+  const [nearest] = far.filter(([edge, by]) => (all || by < RIM) && can(edge)).sort((a, b) => a[1] - b[1]);
+  return nearest?.[0] ?? null;
 }
 
-export function useTabDrag(rootRef: React.RefObject<HTMLElement | null>, { onMove, onSplit }: TabDrop) {
+/** What is under the pointer, for a tab from `from`. */
+function targetAt(root: HTMLElement, from: number, x: number, y: number, can: (edge: Edge, window: number) => boolean): Target | null {
+  const all = root.getBoundingClientRect();
+  if (!holds(all, x, y)) return null;
+  const bars = [...root.querySelectorAll<HTMLElement>("[data-window]")].map(el => ({ el, box: el.getBoundingClientRect() }));
+  // The lowest row in its column that is over the pointer.
+  const window = bars.findLastIndex(({ box }) => x >= box.left && x <= box.right && y >= box.top);
+  if (window < 0) return null;
+  const { el, box } = bars[window];
+  if (y <= box.bottom) {
+    if (window === from) return null;
+    const tabs = tabsIn(el);
+    const to = tabs.filter(t => t.middle < x).length;
+    const at = tabs[to]?.left ?? tabs.at(-1)?.right ?? box.left;
+    return { kind: "row", window, to, box: { left: at, top: box.top, width: 2, height: box.height } };
+  }
+  const under = bars.find(b => b.box.left === box.left && b.box.top > box.top);
+  const page = { left: box.left, top: box.bottom, width: box.width, height: (under?.box.top ?? all.bottom) - box.bottom };
+  const edge = edgeAt(page, x, y, e => can(e, window), window === from);
+  if (edge) return { kind: "edge", edge, window };
+  return window === from ? null : { kind: "page", window, box: page };
+}
+
+export function useTabDrag(rootRef: React.RefObject<HTMLElement | null>, { onMove, onSplit, canSplit }: TabDrop) {
   const [lift, setLift] = React.useState<Lift | null>(null);
   const [drag, setDrag] = React.useState<Drag | null>(null);
   /** A drag just ended, so the click that comes with it is not one. */
@@ -116,12 +128,12 @@ export function useTabDrag(rootRef: React.RefObject<HTMLElement | null>, { onMov
     let last: Drag | null = null;
     let held: Lift | null = null;
 
-    /** Out of its row, where there can be another window to go to. */
+    /** Out of its row, where there can be more than one window. */
     const over = (ev: PointerEvent): Lift | null => {
       const { clientX: x, clientY: y } = ev;
       const inRow = y > edge.top - OUT && y < edge.bottom + OUT;
-      if (!onSplit) return null;
-      const target = targetAt(root, window_, x, y);
+      if (!canSplit) return null;
+      const target = targetAt(root, window_, x, y, (edge, at) => canSplit(id, edge, at));
       return inRow && target?.kind !== "row" ? null : { id, x, y, target };
     };
     const move = (ev: PointerEvent) => {
@@ -146,7 +158,7 @@ export function useTabDrag(rootRef: React.RefObject<HTMLElement | null>, { onMov
     const end = () => {
       stop.current?.();
       const target = held?.target;
-      if (target?.kind === "side") onSplit?.(id, target.side);
+      if (target?.kind === "edge") onSplit(id, target.edge, target.window);
       else if (target) onMove(id, target.kind === "row" ? target.to : Infinity, target.window);
       else if (!held && last && last.to !== from) onMove(id, last.to, window_);
     };
@@ -169,7 +181,7 @@ export function useTabDrag(rootRef: React.RefObject<HTMLElement | null>, { onMov
       setDrag(null);
       setLift(null);
     };
-  }, [rootRef, onMove, onSplit]);
+  }, [rootRef, onMove, onSplit, canSplit]);
 
   /** One row's part of it. */
   const rowOf = (window: number) => {

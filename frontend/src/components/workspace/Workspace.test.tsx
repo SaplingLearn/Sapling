@@ -92,7 +92,7 @@ const names = () => screen.getAllByRole("tab").map(tab => tab.textContent);
 const front = () => screen.getByRole("tab", { selected: true }).textContent;
 const alt = (code: string, over = {}) => fireEvent.keyDown(document.body, { code, altKey: true, ...over });
 
-const last = (tabs: Tab[]) => start([{ tabs, active: tabs.at(-1)!.id }]);
+const last = (tabs: Tab[]) => start([{ id: 1, col: 0, tabs, active: tabs.at(-1)!.id }]);
 const remember = (tabs: Tab[], scrolls = {}) => writeTabs("u1", last(tabs), scrolls);
 
 async function open(path = "/library", ...docs: string[]) {
@@ -245,7 +245,7 @@ describe("closing", () => {
   });
 });
 
-describe("two windows", () => {
+describe("windows", () => {
   const pane = (tab: string) => screen.getByTestId(`workspace-pane-${tab}`);
   const shown = (tab: string) => !pane(tab).hasAttribute("inert");
   const tab = (id: string) => screen.getByTestId(`workspace-tab-original:${id}`);
@@ -256,15 +256,15 @@ describe("two windows", () => {
     fireEvent.contextMenu(tab(id));
     fireEvent.click(screen.getByRole("menuitem", { name: item }));
   };
-  /** The page is 1000 by 600, a row 36 high, a tab 100 wide. */
+  /** The page is 1000 by 600, a row 36 high, a tab 100 wide; all windows equal. */
   const place = () => {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function box(this: Element) {
-      const bars = [...document.querySelectorAll("[data-window]")];
-      const bar = bars.indexOf(this.closest("[data-window]")!);
-      if (bar < 0) return new DOMRect(0, 0, 1000, 600);
-      const wide = 1000 / bars.length;
-      const at = [...bars[bar].querySelectorAll("[data-tab]")].indexOf(this);
-      return at < 0 ? new DOMRect(bar * wide, 0, wide, 36) : new DOMRect(bar * wide + at * 100, 0, 100, 36);
+      const bar = this.closest<HTMLElement>("[data-window]");
+      if (!bar) return new DOMRect(0, 0, 1000, 600);
+      const name = bar.querySelector('[role="tablist"]')!.getAttribute("aria-label")!;
+      const [x, y] = [/right/.test(name) ? 500 : 0, /bottom/.test(name) ? 300 : 0];
+      const at = [...bar.querySelectorAll("[data-tab]")].indexOf(this);
+      return at < 0 ? new DOMRect(x, y, /left|right/.test(name) ? 500 : 1000, 36) : new DOMRect(x + at * 100, y, 100, 36);
     });
   };
   /** Press a tab and hold it at a place. */
@@ -280,9 +280,9 @@ describe("two windows", () => {
   it("shows where a tab held over the page will go, and makes it a window there", async () => {
     await open("/library/a", "a", "b");
     hold("b", 900, 300);
-    expect(landing()).toMatchObject({ in: "side", side: "right" });
+    expect(landing()).toMatchObject({ in: "edge", edge: "right" });
     fireEvent.pointerMove(window, { clientX: 100, clientY: 300 });
-    expect(landing()).toMatchObject({ in: "side", side: "left" });
+    expect(landing()).toMatchObject({ in: "edge", edge: "left" });
     drop();
     expect(landing()).toBeUndefined();
     expect(rows()).toEqual(["b!", "a!"]);
@@ -307,21 +307,61 @@ describe("two windows", () => {
     choose("c", "New Window on the Right");
     expect(rows()).toEqual(["a! b", "c!"]);
     hold("b", 520, 20);
-    expect(landing()).toMatchObject({ in: "row", side: "right" });
+    expect(landing()).toMatchObject({ in: "row", at: "1" });
     drop();
     expect(rows()).toEqual(["a!", "b! c"]);
-    // Over its own window's page there is nowhere to go.
-    hold("c", 900, 300);
-    expect(landing()).toBeUndefined();
-    fireEvent.pointerMove(window, { clientX: 200, clientY: 300 });
-    expect(landing()).toMatchObject({ in: "page", side: "left" });
+    hold("c", 250, 300);
+    expect(landing()).toMatchObject({ in: "page", at: "0" });
     drop();
     expect(rows()).toEqual(["a c!", "b!"]);
     // The last one of a window takes the window with it.
-    hold("b", 200, 300);
+    hold("b", 250, 300);
     drop();
     expect(rows()).toEqual(["a c b!"]);
     expect(env.mounts, "no page was loaded again").toBe(6);
+  });
+
+  it("makes four, a quarter of the page each, and no more", async () => {
+    await open("/library/a", "a", "b", "c", "d", "e");
+    hold("b", 900, 300);
+    drop();
+    // At the bottom of its own window, then of the other.
+    hold("c", 250, 560);
+    expect(landing()).toMatchObject({ in: "edge", edge: "bottom", at: "0" });
+    drop();
+    hold("d", 750, 560);
+    expect(landing()).toMatchObject({ in: "edge", edge: "bottom", at: "2" });
+    drop();
+    expect(rows()).toEqual(["a! e", "c!", "b!", "d!"]);
+    expect(screen.getAllByRole("tablist").map(list => list.getAttribute("aria-label"))).toEqual(
+      ["top left", "bottom left", "top right", "bottom right"].map(name => `Open documents, ${name} window`));
+    expect(["a", "b", "c", "d"].map(d => shown(`original:${d}`))).toEqual([true, true, true, true]);
+    expect(screen.getAllByRole("separator")).toHaveLength(3);
+    // At its own window's edge there is nowhere to go; on another's it joins it.
+    hold("e", 250, 290);
+    expect(landing()).toBeUndefined();
+    fireEvent.pointerMove(window, { clientX: 750, clientY: 590 });
+    expect(landing()).toMatchObject({ in: "page", at: "3" });
+    drop();
+    expect(rows()).toEqual(["a!", "c!", "b!", "d e!"]);
+    choose("e", "Move to Top Left Window");
+    expect(rows()).toEqual(["a e!", "c!", "b!", "d!"]);
+    fireEvent.contextMenu(tab("e"));
+    expect(screen.queryByRole("menuitem", { name: /New Window/ })).toBeNull();
+  });
+
+  it("puts windows above and below from the menu, and remembers them", async () => {
+    const { unmount } = await open("/library/a", "a", "b", "c");
+    choose("b", "New Window on the Right");
+    choose("c", "New Window Below");
+    expect(rows()).toEqual(["a!", "c!", "b!"]);
+    const divider = () => screen.getByRole("separator", { name: "Resize the top and bottom windows on the left" });
+    fireEvent.keyDown(divider(), { key: "ArrowDown", shiftKey: true });
+    expect(divider().getAttribute("aria-valuenow")).toBe("60");
+    unmount();
+    await open("/library/c");
+    expect(rows()).toEqual(["a!", "c!", "b!"]);
+    expect(divider().getAttribute("aria-valuenow")).toBe("60");
   });
 
   it("has a plus in each window, for a tab there", async () => {
@@ -365,7 +405,7 @@ describe("two windows", () => {
   });
 
   it("is resized with the keyboard, and is there after a reload", async () => {
-    const divider = () => screen.getByRole("separator", { name: "Resize the two windows" });
+    const divider = () => screen.getByRole("separator", { name: "Resize the left and right windows" });
     const { unmount } = await open("/library/a", "a", "b", "c");
     choose("b", "New Window on the Right");
     fireEvent.keyDown(divider(), { key: "ArrowRight", shiftKey: true });
@@ -415,7 +455,7 @@ describe("memory", () => {
   it("keeps the place in a page, and survives what it cannot read", () => {
     remember([tabFor("a", "notes")], { "notes:a": 0.123456789 });
     expect(readTabs("u1")).toEqual({
-      windows: [{ tabs: [tabFor("a", "notes")], active: "notes:a" }], share: 0.5, scrolls: { "notes:a": 0.12346 },
+      windows: [{ id: 1, col: 0, tabs: [tabFor("a", "notes")], active: "notes:a" }], share: 0.5, rows: [0.5, 0.5], scrolls: { "notes:a": 0.12346 },
     });
     localStorage.setItem(KEY, "{nope");
     expect(readTabs("u1").windows).toEqual([]);

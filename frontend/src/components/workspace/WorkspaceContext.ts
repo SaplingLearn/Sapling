@@ -56,9 +56,9 @@ export const NotesStateContext = React.createContext<Record<string, NotesState>>
 
 export interface PaneState {
   id: string | null;
-  /** It is in front: with two windows, in the one being worked in. */
+  /** It is in front: with several windows, in the one being worked in. */
   active: boolean;
-  /** Its window is one of two. */
+  /** Its window has half of the width. */
   half: boolean;
 }
 

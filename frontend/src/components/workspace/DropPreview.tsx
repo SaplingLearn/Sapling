@@ -1,18 +1,19 @@
 "use client";
 /**
  * What is shown while a tab is held out of its row: where it would go, and the
- * tab under the pointer. On the page of the only window, that is the two windows
- * as they will be; on the other window's, all of it; in its row, the place.
+ * tab under the pointer. At an edge of the only window, that is the two windows
+ * as they will be; of one of several, the new one; in the middle of a page, all
+ * of it; in a row, the place.
  */
 import React from "react";
 
 import { cn } from "@/lib/cn";
 
 import { Glyph } from "./icons";
-import { placeOf } from "./layout";
-import type { Lift, Target } from "./useTabDrag";
+import { pagePlace, placeOf, WHOLE } from "./layout";
+import type { Lift } from "./useTabDrag";
 import type { TabInfo } from "./WorkspaceContext";
-import { split, tabOf, type Side, type Tab, type Workspace } from "./workspaceModel";
+import { split, tabOf, windowOf, type Edge, type Tab, type Workspace } from "./workspaceModel";
 
 type Describe = (tab: Tab) => TabInfo;
 
@@ -28,33 +29,20 @@ function Chip({ tab, describe, className, style }: { tab: Tab; describe: Describ
   );
 }
 
-/** The two windows there will be. */
-function Sides({ w, tab, side, describe }: { w: Workspace; tab: Tab; side: Side; describe: Describe }) {
-  const after = split(w, tab.id, side);
-  const sides = ["left", "right"] as const;
-  return sides.map((name, i) => {
-    const win = after.windows[i];
-    return (
-      <div key={name} className="absolute inset-y-0 p-2" style={placeOf(name, after.share)}>
-        <div className={cn(LANDS, name !== side && "border-border bg-transparent")}>
-          <Chip
-            tab={tabOf(after, win.active)!} describe={describe}
-            className={name === side ? "border-accent text-ink-800" : "border-border text-ink-600"}
-          />
-        </div>
+/** The new window, and beside the only one there was, that one too. */
+function Split({ w, tab, edge, window, describe }: { w: Workspace; tab: Tab; edge: Edge; window: number; describe: Describe }) {
+  const after = split(w, tab.id, edge, window);
+  const mine = windowOf(after, tab.id);
+  return after.windows.map((win, i) => (i === mine || w.windows.length === 1) && (
+    <div key={win.id} className="absolute p-2" style={placeOf(after, i)}>
+      <div className={cn(LANDS, i !== mine && "border-border bg-transparent")}>
+        <Chip
+          tab={tabOf(after, win.active)!} describe={describe}
+          className={i === mine ? "border-accent text-ink-800" : "border-border text-ink-600"}
+        />
       </div>
-    );
-  });
-}
-
-function Landing({ target, w, tab, describe }: { target: Target; w: Workspace; tab: Tab; describe: Describe }) {
-  if (target.kind === "row") return <div className="size-full rounded-full bg-accent" />;
-  if (target.kind === "side") return <Sides w={w} tab={tab} side={target.side} describe={describe} />;
-  return (
-    <div className="size-full p-2">
-      <div className={LANDS}><Chip tab={tab} describe={describe} className="border-accent text-ink-800" /></div>
     </div>
-  );
+  ));
 }
 
 export function DropPreview({ lift, w, describe }: { lift: Lift; w: Workspace; describe: Describe }) {
@@ -66,12 +54,21 @@ export function DropPreview({ lift, w, describe }: { lift: Lift; w: Workspace; d
       {target && (
         <div
           data-testid="workspace-drop"
-          data-side={target.kind === "side" ? target.side : target.window ? "right" : "left"}
           data-in={target.kind}
-          className={cn("fixed z-40 cursor-grabbing", target.kind !== "row" && "bg-bg-panel/85")}
-          style={{ ...target.box }}
+          data-edge={target.kind === "edge" ? target.edge : undefined}
+          data-at={target.window}
+          className={cn(
+            "z-40 cursor-grabbing", target.kind === "edge" ? "absolute" : "fixed",
+            // The only window's page fades, for the two it will be.
+            target.kind === "edge" ? w.windows.length === 1 && "bg-bg-panel/85" : target.kind === "page" && "p-2",
+          )}
+          style={target.kind !== "edge" ? { ...target.box } : w.windows.length === 1 ? pagePlace(WHOLE) : WHOLE}
         >
-          <Landing target={target} w={w} tab={tab} describe={describe} />
+          {target.kind === "row" && <div className="size-full rounded-full bg-accent" />}
+          {target.kind === "page" && (
+            <div className={LANDS}><Chip tab={tab} describe={describe} className="border-accent text-ink-800" /></div>
+          )}
+          {target.kind === "edge" && <Split w={w} tab={tab} edge={target.edge} window={target.window} describe={describe} />}
         </div>
       )}
       <Chip

@@ -18,16 +18,16 @@ import { reads } from "@/lib/screenReads";
 import type { Document as Doc } from "@/lib/types";
 import { useIsMobile } from "@/lib/useIsMobile";
 
+import { inColumn } from "./layout";
+import { useRoom } from "./useRoom";
 import type { NotesState, TabHandle, TabInfo, WorkspaceActions } from "./WorkspaceContext";
 import {
   MAX_TABS, close, documentsIn, hrefOf, libraryIn, merge, mounted, move, moveInOne, newLibrary, onPage, open, reopen, split,
-  start, swap, tabAt, tabFor, tabOf, takesPlace, visit, windowOf, without, type Side, type Tab, type Workspace,
+  start, swap, tabAt, tabFor, tabOf, takesPlace, visit, without, type Edge, type Tab, type Workspace,
 } from "./workspaceModel";
 import { readTabs, writeTabs } from "./workspaceMemory";
 
 const SCROLL_SAVE_MS = 400;
-/** Below this much window there is no room for two windows. */
-const SPLIT_W = 1000;
 
 const same = (a: TabInfo, b: TabInfo) =>
   a.name === b.name && a.writing === b.writing && a.unsaved === b.unsaved && a.failed === b.failed;
@@ -53,13 +53,13 @@ function nameOf(tab: Tab, doc: Doc | undefined, info: TabInfo | undefined): stri
 export function useWorkspace(userId: string) {
   const pathname = usePathname();
   const phone = useIsMobile();
-  const canSplit = !useIsMobile(SPLIT_W);
+  const room = useRoom();
   const { info: say, warn } = useToast();
 
   // ── the tabs, and the address ───────────────────────────────────────────
   const [memory] = React.useState(() => readTabs(userId));
   const [w, setW] = React.useState(() => {
-    const before = start(memory.windows, memory.share);
+    const before = start(memory.windows, memory.share, memory.rows);
     return visit(before, addressed(before, pathname));
   });
   const [seen, setSeen] = React.useState(pathname);
@@ -115,7 +115,7 @@ export function useWorkspace(userId: string) {
     else window.history.pushState(entry, "", hrefOf(tab));
   }, [set]);
 
-  /** The other window comes to the front. Both stay on the page, so this is no
+  /** Another window comes to the front. Both stay on the page, so this is no
    *  step for Back. `focus`: the focus is not in it yet. */
   const front = React.useCallback((id: string, focus: boolean) => {
     const tab = tabOf(now.current, id);
@@ -136,7 +136,7 @@ export function useWorkspace(userId: string) {
     clearTimeout(scrollTimer.current);
     scrollTimer.current = setTimeout(save, SCROLL_SAVE_MS);
   }, [save]);
-  React.useEffect(saveSoon, [w.share, saveSoon]);
+  React.useEffect(saveSoon, [w.share, w.rows, saveSoon]);
   React.useEffect(() => {
     window.addEventListener("pagehide", save);
     return () => {
@@ -274,20 +274,27 @@ export function useWorkspace(userId: string) {
       });
   }, [drop]);
 
-  const splitNow = React.useRef(canSplit);
-  React.useInsertionEffect(() => { splitNow.current = canSplit; }, [canSplit]);
+  /** Each window is drawn on its own. Without the room, all tabs are in one. */
+  const many = w.windows.length > 1 && room.beside
+    && (room.stacked || [0, 1].every(col => inColumn(w, col).length < 2));
+  const manyNow = React.useRef(many);
+  React.useInsertionEffect(() => { manyNow.current = many; }, [many]);
   const row = React.useMemo(() => ({
     go: (id: string, focus = true) => {
       const tab = tabOf(now.current, id);
       if (!tab) return;
-      if (onPage(now.current, id) && splitNow.current) front(id, focus);
+      if (onPage(now.current, id) && manyNow.current) front(id, focus);
       else show(visit(now.current, tab), { focus });
     },
     front,
-    /** `id` in a window of its own on `side`. */
-    split: (id: string, side: Side) => show(split(now.current, id, side)),
+    /** `id` in a window of its own at an edge of window `onto`. */
+    split: (id: string, edge: Edge, onto?: number) => show(split(now.current, id, edge, onto)),
     merge: () => show(merge(now.current)),
     resize: (share: number) => set({ ...now.current, share }),
+    /** The two windows of one column. */
+    resizeRows: (col: number, share: number) => set({
+      ...now.current, rows: col ? [now.current.rows[0], share] : [share, now.current.rows[1]],
+    }),
     /** In window `into`, or the one in front. */
     newTab: (into?: number) => {
       const from = withRoom(now.current);
@@ -297,7 +304,6 @@ export function useWorkspace(userId: string) {
     /** `into`: a window, where each has a row of its own. */
     move: (id: string, to: number, into?: number) =>
       show(into === undefined ? moveInOne(now.current, id, to) : move(now.current, id, to, into)),
-    toOther: (id: string) => show(move(now.current, id, Infinity, windowOf(now.current, id) ? 0 : 1)),
     reopen: () => {
       const { next, tab } = reopen(now.current);
       if (tab) show(visit(next, tab));
@@ -306,8 +312,13 @@ export function useWorkspace(userId: string) {
     closeAnyway: (ids: string[]) => { setUnsaved([]); drop(ids); },
   }), [show, set, front, closeTabs, drop, withRoom]);
 
+  const canSplit = React.useCallback((id: string, edge: Edge, onto: number) =>
+    (room.stacked || edge === "left" || edge === "right") && split(w, id, edge, onto) !== w, [w, room.stacked]);
+
   return {
-    w, actions, row, phone, canSplit, two: canSplit && w.windows.length > 1, unsaved, notes, takeFocus, writes,
+    w, actions, row, phone, many,
+    // Tabs drawn in one row for want of room are not split any further.
+    canSplit: room.beside && (many || w.windows.length === 1) ? canSplit : null, unsaved, notes, takeFocus, writes,
     panes: mounted(w, id => !!(infos[id]?.writing || infos[id]?.unsaved)),
     describe: (tab: Tab) => ({ ...infos[tab.id], name: nameOf(tab, byId.get(tab.docId), infos[tab.id]) }),
   };

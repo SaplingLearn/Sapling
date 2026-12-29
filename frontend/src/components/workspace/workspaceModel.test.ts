@@ -57,7 +57,7 @@ describe("opening", () => {
   });
 
   it("opens a link beside the tabs from last time", () => {
-    const before = start([{ tabs: [t("a"), t("b")], active: t("a").id }]);
+    const before = start([{ id: 1, col: 0, tabs: [t("a"), t("b")], active: t("a").id }]);
     expect(ids(visit(before, t("z")))).toBe("azb");
   });
 });
@@ -116,14 +116,17 @@ describe("order", () => {
   });
 });
 
-describe("two windows", () => {
+describe("windows", () => {
   const id = (docId: string) => t(docId).id;
   /** Each window's row; the tab on its page in brackets, the front window's in both. */
-  const show = (w: Workspace) => w.windows.map((win, i) => win.tabs.map(x => {
+  const row = (w: Workspace, i: number) => w.windows[i].tabs.map(x => {
     const name = x.docId || "*";
-    if (x.id !== win.active) return name;
+    if (x.id !== w.windows[i].active) return name;
     return i === w.front ? `[[${name}]]` : `[${name}]`;
-  }).join("")).join(" | ");
+  }).join("");
+  /** Columns apart by |, the windows of one by /. */
+  const show = (w: Workspace) => [0, 1].map(col => w.windows
+    .flatMap((win, i) => (win.col === col ? [row(w, i)] : [])).join(" / ")).filter(Boolean).join(" | ");
   /** a and b on the left, c on the right and in front. */
   const two = () => split(open("a", "b", "c"), id("c"), "right");
 
@@ -185,6 +188,51 @@ describe("two windows", () => {
     expect(show(moveInOne(two(), id("a"), 1))).toBe("[b]a | [[c]]");
     expect(show(moveInOne(two(), id("a"), 2))).toBe("[b] | c[[a]]");
     expect(show(moveInOne(two(), id("c"), 0))).toBe("[[c]]ab");
+  });
+
+  /** Four, one tab in each: a over b on the left, c over d on the right. */
+  const four = () => {
+    const beside = split(open("a", "b", "c", "d"), id("c"), "right");
+    const left = split(visit(beside, t("b")), id("b"), "bottom");
+    return split(left, id("d"), "bottom", 2);
+  };
+
+  it("goes up to four, in two columns of two", () => {
+    expect(show(split(open("a", "b"), id("b"), "bottom"))).toBe("[a] / [[b]]");
+    expect(show(split(open("a", "b"), id("b"), "top"))).toBe("[[b]] / [a]");
+    expect(show(four())).toBe("[a] / [b] | [c] / [[d]]");
+    const more = visit(four(), t("e"));
+    for (const edge of ["left", "right", "top", "bottom"] as const) {
+      for (const onto of [0, 1, 2, 3]) expect(split(more, id("e"), edge, onto)).toBe(more);
+    }
+  });
+
+  it("splits a window other than the tab's own", () => {
+    expect(show(split(two(), id("a"), "top", 1))).toBe("[b] | [[a]] / [c]");
+    // Its own window went, so there is a column free on both sides of the other.
+    expect(show(split(two(), id("c"), "left", 0))).toBe("[[c]] | a[b]");
+    expect(show(split(two(), id("c"), "bottom", 0))).toBe("a[b] / [[c]]");
+    expect(split(two(), id("a"), "left", 1).windows).toHaveLength(2);
+  });
+
+  it("puts a new column beside two on top of each other", () => {
+    const stacked = split(open("a", "b", "c"), id("c"), "bottom");
+    const w = split({ ...stacked, rows: [0.7, 0.5] }, id("a"), "left", 1);
+    expect(show(w)).toBe("[[a]] | [b] / [c]");
+    expect(w.rows).toEqual([0.5, 0.7]);
+  });
+
+  it("closes the gap when a window goes", () => {
+    expect(show(close(four(), [id("a")]))).toBe("[b] | [c] / [[d]]");
+    const right = close({ ...four(), rows: [0.3, 0.6] }, [id("a"), id("b")]);
+    expect([show(right), right.rows[0]]).toEqual(["[c] / [[d]]", 0.6]);
+    expect(show(merge(four()))).toBe("abc[[d]]");
+  });
+
+  it("reopens a tab in its own window though others went", () => {
+    const w = close(close(visit(four(), t("e")), [id("e")]), [id("a")]);
+    const back = reopen({ ...w, closed: w.closed.slice(1) });
+    expect(show(back.next)).toBe("[b] | [c] / [[d]]e");
   });
 
   it("keeps both pages", () => {

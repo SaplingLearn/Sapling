@@ -4,17 +4,16 @@
  * and out of reach (`inert`), so it comes back exactly as it was left: how far
  * it was scrolled, where the caret was, and with Clov still writing.
  *
- * With two windows, each shows one. The one last clicked in, or typed in, is in
+ * With several windows, each shows one. The one last clicked in, or typed in, is in
  * front: the address and the keys follow it. The pages are not inside anything
- * of their window's, so one can go to the other window without a new start.
+ * of their window's, so one can go to another window without a new start.
  */
 import React from "react";
 
 import { cn } from "@/lib/cn";
 
-import { placeOf } from "./layout";
+import { pagePlace, type Place } from "./layout";
 import { PaneContext } from "./WorkspaceContext";
-import type { Side } from "./workspaceModel";
 
 interface Props {
   id: string;
@@ -22,12 +21,12 @@ interface Props {
   active: boolean;
   /** It is on the page of its window. */
   shown: boolean;
-  /** Its window's side, when there are two. */
-  side: Side | null;
-  /** The left window's share of the width. */
-  share: number;
+  /** Its window's place. */
+  place: Place;
   /** There is a row of tabs over it. */
   under: boolean;
+  /** Its window has half of the width. */
+  half: boolean;
   /** It was clicked in or typed in. `focus`: the focus is not in it yet. */
   onFront: (id: string, focus: boolean) => void;
   /** Whether the tab was brought to the front to be worked in. */
@@ -37,7 +36,7 @@ interface Props {
 
 export const paneId = (id: string) => `workspace-pane-${id}`;
 
-export function Pane({ id, label, active, shown, side, share, under, onFront, takeFocus, children }: Props) {
+export function Pane({ id, label, active, shown, place, under, half, onFront, takeFocus, children }: Props) {
   const ref = React.useRef<HTMLDivElement>(null);
   /** Where the focus, and the caret in a text, were when it was left. */
   const left = React.useRef<{ el: HTMLElement; range: Range | null } | null>(null);
@@ -60,7 +59,6 @@ export function Pane({ id, label, active, shown, side, share, under, onFront, ta
     }
   }, [active, takeFocus]);
 
-  const half = side !== null;
   const context = React.useMemo(() => ({ id, active, half }), [id, active, half]);
   return (
     <div
@@ -84,10 +82,10 @@ export function Pane({ id, label, active, shown, side, share, under, onFront, ta
       }}
       // Isolated, and under the tab in front: nothing in it can show through.
       className={cn(
-        "absolute inset-y-0 isolate flex flex-col outline-none [--notes-arrive:0ms]", shown ? "z-1" : "z-0 invisible",
-        under && "top-9", half && "rounded-b-md overflow-clip",
+        "absolute isolate flex flex-col outline-none [--notes-arrive:0ms]", shown ? "z-1" : "z-0 invisible",
+        "overflow-clip",
       )}
-      style={placeOf(side, share)}
+      style={under ? pagePlace(place) : place}
     >
       <PaneContext.Provider value={context}>{children}</PaneContext.Provider>
     </div>

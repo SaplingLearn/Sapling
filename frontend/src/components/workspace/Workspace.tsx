@@ -1,8 +1,8 @@
 "use client";
 /**
- * The Library as a workspace (flag `library_workspace`): one window, or two side
- * by side, each a row of tabs over the page of one of them. It lives in the
- * Library's layout, so moving between tabs never loads a page.
+ * The Library as a workspace (flag `library_workspace`): one window, or up
+ * to four in two columns, each a row of tabs over the page of one of them. It
+ * lives in the Library's layout, so moving between tabs never loads a page.
  */
 import React from "react";
 import dynamic from "next/dynamic";
@@ -13,9 +13,9 @@ import { NotesLoading } from "../notes/NotesLoading";
 import { OriginalSkeleton } from "../original/states";
 import { Button } from "../ui/Button";
 import Dialog from "../Dialog";
-import { cn } from "@/lib/cn";
 
 import { DropPreview } from "./DropPreview";
+import { columns, inColumn, nameOf, placeOf, WHOLE } from "./layout";
 import { Pane, paneId } from "./Pane";
 import { SplitDivider } from "./SplitDivider";
 import { TabRow } from "./TabRow";
@@ -23,12 +23,14 @@ import { useTabDrag } from "./useTabDrag";
 import { useWorkspace } from "./useWorkspace";
 import { useWorkspaceKeys } from "./useWorkspaceKeys";
 import { ActionsContext, NotesStateContext } from "./WorkspaceContext";
-import { onPage, windowOf, type Side, type Tab } from "./workspaceModel";
+import { onPage, windowOf, type Edge, type Tab, type Window } from "./workspaceModel";
 
 const loadNotes = () => import("../notes/Notes").then(m => m.Notes);
 const loadOriginal = () => import("../original/OriginalView").then(m => m.OriginalView);
 const Notes = dynamic(loadNotes, { ssr: false, loading: () => <NotesLoading /> });
 const OriginalView = dynamic(loadOriginal, { ssr: false, loading: () => <OriginalSkeleton /> });
+
+const EDGES: Edge[] = ["left", "right", "top", "bottom"];
 
 /** How long the Library has to itself before the other pages' code is fetched. */
 const WARM_MS = 1500;
@@ -64,16 +66,20 @@ function UnsavedDialog({ count, onStay, onClose }: { count: number; onStay: () =
 
 export function Workspace({ userId }: { userId: string }) {
   const {
-    w, actions, row, phone, canSplit, two, unsaved, notes, takeFocus, writes, panes, describe,
+    w, actions, row, phone, canSplit, many, unsaved, notes, takeFocus, writes, panes, describe,
   } = useWorkspace(userId);
   const rootRef = React.useRef<HTMLDivElement>(null);
-  /** The rows. Without the width for two windows, all the tabs are in one. */
-  const rows = two ? w.windows : [{ tabs: w.tabs, active: w.active }];
-  const sideAt = (window: number): Side | null => (two ? (window ? "right" : "left") : null);
+  /** The rows. Without the room for windows, all the tabs are in one. */
+  const rows: Pick<Window, "id" | "tabs" | "active">[] = many ? w.windows : [{ id: 0, tabs: w.tabs, active: w.active }];
+  const nameAt = (at: number) => (many ? nameOf(w, at) : "");
+  const placeAt = (at: number) => (many ? placeOf(w, at) : WHOLE);
+  const two = many && columns(w) > 1;
   /** The row's own number for a window, as `move` wants it. */
-  const into = (window: number) => (two ? window : undefined);
-  const onSplit = canSplit ? row.split : null;
-  const drag = useTabDrag(rootRef, { onMove: (id, to, window) => row.move(id, to, into(window)), onSplit });
+  const into = (window: number) => (many ? window : undefined);
+  const drag = useTabDrag(rootRef, {
+    onMove: (id, to, window) => row.move(id, to, into(window)), onSplit: row.split, canSplit,
+  });
+  const pagesOf = (windows: Window[]) => windows.map(win => paneId(win.active)).join(" ");
 
   React.useEffect(() => {
     const timer = setTimeout(() => { void loadNotes(); void loadOriginal(); }, WARM_MS);
@@ -82,7 +88,7 @@ export function Workspace({ userId }: { userId: string }) {
 
   useWorkspaceKeys({
     goAt: index => {
-      const tab = rows[two ? w.front : 0].tabs[index];
+      const tab = rows[many ? w.front : 0].tabs[index];
       if (tab) row.go(tab.id);
     },
     newTab: () => row.newTab(),
@@ -93,30 +99,45 @@ export function Workspace({ userId }: { userId: string }) {
     <ActionsContext.Provider value={actions}>
       <NotesStateContext.Provider value={notes}>
         <FullHeightScreen>
-          <div ref={rootRef} className={cn("relative flex-1 min-h-0", two && "bg-sidenav-bg")}>
+          <div ref={rootRef} className="relative flex-1 min-h-0">
             {!phone && rows.map((win, at) => (
               <TabRow
-                key={at} at={at} side={sideAt(at)} share={w.share} inFront={!two || at === w.front}
+                key={win.id} at={at} name={nameAt(at)} place={placeAt(at)} inFront={!many || at === w.front}
                 tabs={win.tabs} active={win.active} describe={describe} drag={drag.rowOf(at)}
-                windows={{ two, onSplit, onToOther: row.toOther, onMerge: row.merge }}
+                windows={{
+                  edges: canSplit ? EDGES.filter(edge => canSplit(win.active, edge, at)) : [], onSplit: row.split,
+                  others: rows.map((_, i) => ({ at: i, name: nameAt(i) })).filter(other => other.at !== at),
+                  onTo: (id, to) => row.move(id, Infinity, to), onMerge: row.merge,
+                }}
                 onGo={row.go} onClose={row.close} onMove={(id, to) => row.move(id, to, into(at))}
                 onReopen={w.closed.length ? row.reopen : null} onNew={() => row.newTab(into(at))}
               />
             ))}
             {panes.map(tab => (
               <Pane
-                key={tab.id} id={tab.id} label={describe(tab).name ?? "Document"} under={!phone}
-                active={tab.id === w.active} shown={two ? onPage(w, tab.id) : tab.id === w.active}
-                side={sideAt(windowOf(w, tab.id))} share={w.share} onFront={row.front} takeFocus={takeFocus}
+                key={tab.id} id={tab.id} label={describe(tab).name ?? "Document"} under={!phone} half={two}
+                active={tab.id === w.active} shown={many ? onPage(w, tab.id) : tab.id === w.active}
+                place={placeAt(windowOf(w, tab.id))} onFront={row.front} takeFocus={takeFocus}
               >
                 <Page tab={tab} create={writes.has(tab.id)} />
               </Pane>
             ))}
             {two && (
               <SplitDivider
-                share={w.share} onResize={row.resize} controls={w.windows.map(win => paneId(win.active)).join(" ")}
+                axis="x" share={w.share} onResize={row.resize} label="Resize the left and right windows"
+                controls={pagesOf(w.windows)}
               />
             )}
+            {many && [0, 1].filter(col => inColumn(w, col).length > 1).map(col => {
+              const { left, right } = placeOf(w, w.windows.findIndex(win => win.col === col));
+              return (
+                <SplitDivider
+                  key={col} axis="y" share={w.rows[col]} onResize={share => row.resizeRows(col, share)} within={{ left, right }}
+                  label={`Resize the top and bottom windows${two ? (col ? " on the right" : " on the left") : ""}`}
+                  controls={pagesOf(inColumn(w, col))}
+                />
+              );
+            })}
             {drag.lift && <DropPreview lift={drag.lift} w={w} describe={describe} />}
           </div>
         </FullHeightScreen>

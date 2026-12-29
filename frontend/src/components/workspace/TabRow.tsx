@@ -2,7 +2,7 @@
 /**
  * One window's row of tabs, in the order the student has put them, then its
  * plus, which brings up the Library in a new one there. A tab can be dragged
- * along it, to the other window, or out to be a window of its own.
+ * along it, to another window, or out to be a window of its own.
  *
  * It is one stop for the Tab key. The arrow keys move along it, Delete closes
  * the tab they are on, and the Menu key (or a right click) opens its menu.
@@ -12,19 +12,19 @@ import React from "react";
 import { cn } from "@/lib/cn";
 
 import { Glyph } from "./icons";
-import { placeOf } from "./layout";
+import { rowPlace, type Place } from "./layout";
 import { paneId } from "./Pane";
 import { TabMenu, type WindowActions } from "./TabMenu";
 import type { RowDrag } from "./useTabDrag";
 import type { TabInfo } from "./WorkspaceContext";
-import type { Side, Tab } from "./workspaceModel";
+import type { Tab } from "./workspaceModel";
 
 export interface TabRowProps {
-  /** Its window: the place of it, and its side when there are two. */
+  /** Its window: the number of it, what it is called ("" for the only one), and
+   *  its place. */
   at: number;
-  side: Side | null;
-  /** The left window's share of the width. */
-  share: number;
+  name: string;
+  place: Place;
   /** It is the window being worked in. */
   inFront: boolean;
   tabs: Tab[];
@@ -45,7 +45,7 @@ export interface TabRowProps {
 const TAB = "relative h-8 box-border inline-flex items-center gap-1.5 border border-b-0 rounded-t-sm text-md select-none cursor-pointer";
 const FRONT = "border-border text-ink-800 font-semibold";
 const BEHIND = "border-transparent text-ink-600 font-medium hover:bg-bg-soft";
-/** Of two windows, a line over the tab of the one being worked in. */
+/** Of several windows, a line over the tab of the one being worked in. */
 const IN_USE = "before:absolute before:inset-x-2 before:top-0 before:h-0.5 before:rounded-full before:bg-accent";
 /** Covers the line under the row, so the tab and its page are one surface. */
 const JOIN = "after:absolute after:inset-x-0 after:-bottom-px after:h-px after:bg-inherit";
@@ -70,7 +70,7 @@ function Mark({ info }: { info: TabInfo }) {
 }
 
 export function TabRow(props: TabRowProps) {
-  const { at, side, share, inFront, tabs, active, describe, drag, windows, onGo, onClose, onMove, onReopen, onNew } = props;
+  const { at, name, place, inFront, tabs, active, describe, drag, windows, onGo, onClose, onMove, onReopen, onNew } = props;
   const rowRef = React.useRef<HTMLDivElement>(null);
   const [menu, setMenu] = React.useState<{ id: string; x: number; y: number } | null>(null);
 
@@ -86,7 +86,7 @@ export function TabRow(props: TabRowProps) {
 
   const all = tabs.map(t => t.id);
   /** One Library tab and nothing else: there is nothing to close it for. */
-  const last = !windows.two && tabs.length === 1 && tabs[0].view === "library";
+  const last = !name && tabs.length === 1 && tabs[0].view === "library";
   /** To a tab, with the focus staying in the row. */
   const step = (id: string | undefined) => {
     if (!id) return;
@@ -128,15 +128,15 @@ export function TabRow(props: TabRowProps) {
 
   return (
     <div
-      data-testid={side === "right" ? "workspace-tabs-right" : "workspace-tabs"}
+      data-testid={at ? `workspace-tabs-${at + 1}` : "workspace-tabs"}
       data-window={at}
-      className={cn("absolute top-0 z-30 h-9 box-border flex items-end gap-1 px-2 bg-bg-subtle border-b border-b-border", side && "rounded-t-md")}
-      style={placeOf(side, share)}
+      className="absolute z-30 h-9 box-border flex items-end gap-1 px-2 bg-bg-subtle border-b border-b-border"
+      style={rowPlace(place)}
     >
       <div
         ref={rowRef}
         role="tablist"
-        aria-label={side ? `Open documents, ${side} window` : "Open documents"}
+        aria-label={name ? `Open documents, ${name} window` : "Open documents"}
         onWheel={e => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY; }}
         // One pixel over the line, for the front tab to cover it.
         className="min-w-0 h-9 -mb-px flex items-end gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
@@ -159,7 +159,7 @@ export function TabRow(props: TabRowProps) {
               onMouseDown={e => { if (e.button === 1) e.preventDefault(); }}
               className={cn(
                 TAB, "group w-55 shrink min-w-30 pr-1", last && "w-auto min-w-0 pr-3", front ? [FRONT, "bg-bg-panel", JOIN] : BEHIND,
-                front && side && (inFront ? IN_USE : "text-ink-600 font-medium"),
+                front && name && (inFront ? IN_USE : "text-ink-600 font-medium"),
                 drag.lifted === tab.id && "opacity-50",
                 drag.dragging === tab.id
                   ? "z-2 bg-bg-panel border-border shadow-md"
@@ -199,9 +199,9 @@ export function TabRow(props: TabRowProps) {
         type="button"
         onClick={onNew}
         title={inFront ? "New tab (Alt+T)" : "New tab"}
-        aria-label={side ? `New tab, ${side} window` : "New tab"}
+        aria-label={name ? `New tab, ${name} window` : "New tab"}
         aria-keyshortcuts={inFront ? "Alt+T" : undefined}
-        data-testid={side === "right" ? "workspace-add-right" : "workspace-add"}
+        data-testid={at ? `workspace-add-${at + 1}` : "workspace-add"}
         className="sapHoverWarm shrink-0 size-7 mb-0.5 grid place-items-center border-0 rounded-sm bg-transparent text-ink-600 cursor-pointer"
       >
         <Glyph of="plus" />

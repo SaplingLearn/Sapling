@@ -10,9 +10,9 @@
  * of their own. Library tabs share one, so Back between them also needs the id
  * kept with each history entry (useWorkspace).
  *
- * There are one or two windows, side by side, each with a row of tabs of its own
- * and one of them on its page. A tab is in one window at a time. A window goes
- * when its last tab does.
+ * There are one to four windows: one or two columns, each with one or two on top
+ * of each other. Each has a row of tabs of its own and one of them on its page.
+ * A tab is in one window at a time. A window goes when its last tab does.
  */
 
 /** What a tab can show of a document. */
@@ -35,25 +35,34 @@ export const MAX_TABS = 20;
 const KEPT = 4;
 /** How many closed tabs can be opened again. */
 const REMEMBERED = 10;
+const HALF = 0.5;
 
-export type Side = "left" | "right";
+/** Where a new window goes, seen from another. */
+export type Edge = "left" | "right" | "top" | "bottom";
 
 export interface Window {
+  /** Its own for as long as it is there. */
+  id: number;
+  /** 0 is the left one. */
+  col: 0 | 1;
   tabs: Tab[];
   /** The one on this window's page. */
   active: string;
 }
 
 interface Parts {
-  /** From left to right. */
+  /** The left column from the top, then the right one. */
   windows: Window[];
   /** The window being worked in: its place in `windows`. */
   front: number;
-  /** How much of the width the left one has, from 0 to 1. */
+  /** How much of the width the left column has, from 0 to 1. */
   share: number;
+  /** How much of its column's height the upper window has, for each column. */
+  rows: readonly [number, number];
   /** Tab ids, the last used first, for deciding what stays in the page. */
   recent: string[];
-  /** Tabs that were closed, the last one first, and where each stood. */
+  /** Tabs that were closed, the last one first, and where each stood: the
+   *  window's id, and the place in its row. */
   closed: { tab: Tab; window: number; at: number }[];
 }
 
@@ -64,12 +73,15 @@ export interface Workspace extends Parts {
   active: string;
 }
 
-/** The whole from its parts. Windows with nothing in them go. */
+/** The whole from its parts. Windows with nothing in them go, and a right column
+ *  with nothing on its left is the only one. */
 function made(p: Parts): Workspace {
-  const windows = p.windows.filter(win => win.tabs.length);
-  const front = Math.max(0, windows.indexOf(p.windows[p.front]));
+  const left = p.windows.filter(win => win.tabs.length);
+  const front = Math.max(0, left.indexOf(p.windows[p.front]));
+  const moved = left.length > 0 && left.every(win => win.col === 1);
+  const windows = moved ? left.map(win => ({ ...win, col: 0 as const })) : left;
   return {
-    windows, front, share: p.share, recent: p.recent, closed: p.closed,
+    windows, front, share: p.share, rows: moved ? [p.rows[1], HALF] : p.rows, recent: p.recent, closed: p.closed,
     tabs: windows.flatMap(win => win.tabs), active: windows[front]?.active ?? "",
   };
 }
@@ -110,17 +122,20 @@ const change = (w: Workspace, at: number, to: (win: Window) => Window): Window[]
 function less(win: Window, gone: (t: Tab) => boolean): Window {
   const at = win.tabs.findIndex(t => t.id === win.active);
   const next = [win.tabs[at], ...win.tabs.slice(at + 1), ...win.tabs.slice(0, at).reverse()].find(t => !gone(t));
-  return { tabs: win.tabs.filter(t => !gone(t)), active: next?.id ?? "" };
+  return { ...win, tabs: win.tabs.filter(t => !gone(t)), active: next?.id ?? "" };
 }
 
 const add = (win: Window, tab: Tab, at: number): Window =>
-  ({ tabs: win.tabs.toSpliced(at, 0, tab), active: tab.id });
+  ({ ...win, tabs: win.tabs.toSpliced(at, 0, tab), active: tab.id });
 
 export const documentsIn = (w: Workspace): Tab[] => w.tabs.filter(t => t.view !== "library");
 
 /** The windows from last time. */
-export const start = (windows: Window[], share = 0.5): Workspace =>
-  made({ windows, share, front: 0, recent: [], closed: [] });
+export const start = (windows: Window[], share = HALF, rows: Workspace["rows"] = [HALF, HALF]): Workspace =>
+  made({ windows, share, rows, front: 0, recent: [], closed: [] });
+
+/** An id no window has, or had when a tab in it was closed. */
+const newId = (w: Workspace) => 1 + Math.max(0, ...w.windows.map(win => win.id), ...w.closed.map(c => c.window));
 
 /** One more Library tab. */
 export function newLibrary(w: Workspace): Tab {
@@ -130,7 +145,7 @@ export function newLibrary(w: Workspace): Tab {
 }
 
 /** The Library tab that `/library` means: the one named, the one in front, the
- *  last in this window's row, the last in the other's, or a new one. */
+ *  last in this window's row, the last in another's, or a new one. */
 export function libraryIn(w: Workspace, id?: string): Tab {
   const isLibrary = (t: Tab) => t.view === "library";
   return w.tabs.find(t => t.id === id && isLibrary(t)) ?? w.tabs.find(t => t.id === w.active && isLibrary(t))
@@ -143,7 +158,7 @@ export function visit(w: Workspace, tab: Tab, into = w.front): Workspace {
   const recent = first(tab.id, w.recent);
   const at = windowOf(w, tab.id);
   if (at >= 0) return made({ ...w, recent, front: at, windows: change(w, at, win => ({ ...win, active: tab.id })) });
-  if (!w.windows.length) return made({ ...w, recent, front: 0, windows: [{ tabs: [tab], active: tab.id }] });
+  if (!w.windows.length) return made({ ...w, recent, front: 0, windows: [{ id: newId(w), col: 0, tabs: [tab], active: tab.id }] });
   const windows = change(w, into, win => add(
     win, tab, tab.view === "library" ? win.tabs.length : win.tabs.findIndex(t => t.id === win.active) + 1,
   ));
@@ -154,16 +169,16 @@ export function visit(w: Workspace, tab: Tab, into = w.front): Workspace {
  *  Library tab. */
 export const takesPlace = (w: Workspace): boolean => tabOf(w, w.active)?.view === "library";
 
-/** What is on the other window's page is only gone to: the Library stays. */
+/** What is on another window's page is only gone to: the Library stays. */
 export const open = (w: Workspace, tab: Tab): Workspace =>
   takesPlace(w) && !onPage(w, tab.id) ? swap(w, w.active, tab) : visit(w, tab);
 
 /** `ids` closed. The caller also has to move the address. The next tab of the
- *  same window comes to the front, or the other window; one is always left. */
+ *  same window comes to the front, or another window; one is always left. */
 export function close(w: Workspace, ids: string[]): Workspace {
   const gone = (t: Tab) => ids.includes(t.id);
   if (!w.tabs.some(gone)) return w;
-  const documents = w.windows.flatMap((win, window) => win.tabs.map((tab, at) => ({ tab, window, at })))
+  const documents = w.windows.flatMap(win => win.tabs.map((tab, at) => ({ tab, window: win.id, at })))
     .filter(c => gone(c.tab) && c.tab.view !== "library").reverse();
   const left = made({
     ...w,
@@ -179,9 +194,10 @@ export function reopen(w: Workspace): { next: Workspace; tab: Tab | null } {
   const closed = w.closed.filter(c => !tabOf(w, c.tab.id));
   const [last, ...rest] = closed;
   if (!last) return { next: { ...w, closed }, tab: null };
-  // Its window may be gone: then it goes last in the one there is.
-  const into = w.windows[last.window] ? last.window : w.front;
-  const at = into === last.window ? last.at : Infinity;
+  // Its window may be gone: then it goes last in the one in front.
+  const own = w.windows.findIndex(win => win.id === last.window);
+  const into = own < 0 ? w.front : own;
+  const at = own < 0 ? Infinity : last.at;
   const windows = change(w, into, win => ({ ...win, tabs: win.tabs.toSpliced(at, 0, last.tab) }));
   return { next: made({ ...w, windows, closed: rest }), tab: last.tab };
 }
@@ -204,8 +220,8 @@ export function move(w: Workspace, id: string, to: number, into = windowOf(w, id
   return made({ ...w, windows, front: into, recent: first(id, w.recent) });
 }
 
-/** The same where both windows' tabs are in one row, for want of width. Between
- *  the two, it stays in its own. */
+/** The same where all windows' tabs are in one row, for want of room. Between
+ *  two windows, it stays in its own. */
 export function moveInOne(w: Workspace, id: string, to: number): Workspace {
   const others = w.tabs.filter(t => t.id !== id);
   const at = Math.max(0, Math.min(others.length, to));
@@ -215,31 +231,49 @@ export function moveInOne(w: Workspace, id: string, to: number): Workspace {
   return move(w, id, others.slice(0, at).filter(t => windowOf(w, t.id) === into).length, into);
 }
 
-/** `id` in a window of its own on `side`, where there is one window. The other
- *  keeps the rest, or gets a Library tab, to pick a document in. */
-export function split(w: Workspace, id: string, side: Side): Workspace {
+/** `id` in a window of its own at an edge of window `onto`: left and right are
+ *  new columns, top and bottom are in that window's. The same workspace where
+ *  there are two of those already. A window left with no tab goes, but if it is
+ *  the one split it gets a Library tab, to pick a document in. */
+export function split(w: Workspace, id: string, edge: Edge, onto = windowOf(w, id)): Workspace {
   const tab = tabOf(w, id);
-  if (!tab || w.windows.length > 1) return w;
-  const kept = less(w.windows[0], t => t.id === id);
+  const from = windowOf(w, id);
+  if (!tab || !w.windows[onto]) return w;
+  let kept = less(w.windows[from], t => t.id === id);
   // The one used before it, if it was on the page itself.
-  const last = w.active === id ? w.recent.find(x => kept.tabs.some(t => t.id === x)) : undefined;
-  const library = newLibrary(w);
-  const rest = kept.tabs.length ? { ...kept, active: last ?? kept.active } : { tabs: [library], active: library.id };
-  const mine = { tabs: [tab], active: id };
-  return made({
-    ...w, share: 0.5,
-    windows: side === "left" ? [mine, rest] : [rest, mine],
-    front: side === "left" ? 0 : 1,
-    recent: first(id, first(rest.active, w.recent)),
-  });
+  const last = w.windows[from].active === id ? w.recent.find(x => kept.tabs.some(t => t.id === x)) : undefined;
+  if (last) kept = { ...kept, active: last };
+  if (!kept.tabs.length && from === onto) {
+    const library = newLibrary(w);
+    kept = { ...kept, tabs: [library], active: library.id };
+  }
+  const others = change(w, from, () => kept).filter(win => win.tabs.length);
+  const by = from === onto ? kept : w.windows[onto];
+  const across = edge === "left" || edge === "right";
+  if (across ? new Set(others.map(win => win.col)).size > 1 : others.filter(win => win.col === by.col).length > 1) return w;
+
+  const before = edge === "left" || edge === "top";
+  const mine: Window = { id: newId(w), col: across ? (before ? 0 : 1) : by.col, tabs: [tab], active: id };
+  const recent = first(id, first(by.active, w.recent));
+  if (across) {
+    const rest = others.map(win => ({ ...win, col: before ? 1 as const : 0 as const }));
+    const windows = before ? [mine, ...rest] : [...rest, mine];
+    const height = w.rows[by.col];
+    return made({
+      ...w, windows, recent, front: windows.indexOf(mine), share: HALF, rows: before ? [HALF, height] : [height, HALF],
+    });
+  }
+  const windows = others.toSpliced(others.indexOf(by) + (before ? 0 : 1), 0, mine);
+  const rows = by.col ? [w.rows[0], HALF] as const : [HALF, w.rows[1]] as const;
+  return made({ ...w, windows, recent, front: windows.indexOf(mine), rows });
 }
 
 /** All in one window again, with the same tab in front. */
 export const merge = (w: Workspace): Workspace =>
-  made({ ...w, front: 0, windows: [{ tabs: w.tabs, active: w.active }] });
+  made({ ...w, front: 0, windows: [{ ...w.windows[w.front], col: 0, tabs: w.tabs }] });
 
-/** `tab` in the place of `id`. If it is open in this row, or on the other
- *  window's page, that one is gone to; from behind the other's page it is
+/** `tab` in the place of `id`. If it is open in this row, or on another
+ *  window's page, that one is gone to; from behind another's page it is
  *  brought here. */
 export function swap(w: Workspace, id: string, tab: Tab): Workspace {
   const here = windowOf(w, id);
@@ -252,7 +286,7 @@ export function swap(w: Workspace, id: string, tab: Tab): Workspace {
     return front ? visit(next, tab) : next;
   }
   const windows = w.windows.map((win, i) => (i === here ? {
-    tabs: win.tabs.map(t => (t.id === id ? tab : t)), active: win.active === id ? tab.id : win.active,
+    ...win, tabs: win.tabs.map(t => (t.id === id ? tab : t)), active: win.active === id ? tab.id : win.active,
   } : less(win, t => t.id === tab.id)));
   return made({ ...w, recent, windows });
 }
