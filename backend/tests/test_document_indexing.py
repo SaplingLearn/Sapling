@@ -16,6 +16,7 @@ import httpx
 import pytest
 
 from services import document_indexing as di
+from services.chunk_origin import ChunkOrigin
 from services.document_indexing import IndexOutcome, index_document
 from services.encryption import encrypt_if_present
 
@@ -94,6 +95,7 @@ def db(monkeypatch):
     fake = FakeDB()
     monkeypatch.setattr(di, "table", fake.table)
     monkeypatch.setattr(di, "offering_course_id", lambda off: "course-1")
+    monkeypatch.setattr(di, "chunk_origin", lambda off: ChunkOrigin(f"term-of-{off}", "bu"))
     monkeypatch.setattr(di, "_BACKOFF_SECONDS", (0, 0))
     monkeypatch.setattr(di, "_observe_course_relevance", lambda *a, **k: None)
     fake.sources = []
@@ -132,10 +134,10 @@ def _rag(monkeypatch, *results):
     calls = []
     queue = list(results)
 
-    def fake(course_code, doc_id, uploader_id, chunks, *, visibility, category):
+    def fake(course_code, doc_id, uploader_id, chunks, *, visibility, category, origin):
         calls.append(dict(course_code=course_code, doc_id=doc_id,
                           uploader_id=uploader_id, n_chunks=len(chunks),
-                          visibility=visibility, category=category))
+                          visibility=visibility, category=category, origin=origin))
         item = queue.pop(0) if len(queue) > 1 else queue[0]
         if isinstance(item, Exception):
             raise item
@@ -185,6 +187,7 @@ def test_reads_everything_off_the_row(db, events, visibility, monkeypatch):
     assert calls[0]["uploader_id"] == "u1"
     assert calls[0]["category"] == "lecture_notes"
     assert calls[0]["visibility"] == "shared"
+    assert calls[0]["origin"] == ChunkOrigin("term-of-off-1", "bu")  # #560
     # The stored text, decrypted, went through the category's chunker.
     from services.chunker import chunk_for_category
     assert calls[0]["n_chunks"] == len(chunk_for_category(TEXT, "lecture_notes"))
@@ -537,7 +540,7 @@ def test_a_private_reindex_withdraws_the_shared_copy_an_earlier_index_wrote(
     monkeypatch.setattr(di, "withdraw_document_chunks",
                         lambda doc_id, user_id: order.append(("withdraw", doc_id, user_id)))
 
-    def index(course_code, doc_id, uploader_id, chunks, *, visibility, category):
+    def index(course_code, doc_id, uploader_id, chunks, *, visibility, category, origin):
         order.append(("index", visibility))
         return _Chunks(4, 4)
 

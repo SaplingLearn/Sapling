@@ -29,6 +29,7 @@ import httpx
 from db.connection import table
 from db.scope import runs_as_service
 from services.academics import offering_course_id
+from services.chunk_origin import ChunkOrigin, chunk_origin
 from services.chunk_visibility import (
     PRIVATE,
     decide_visibility,
@@ -517,7 +518,8 @@ def _run(row: dict) -> IndexOutcome:
         return IndexOutcome(FAILED, error=EMBEDDINGS_UNAVAILABLE)
 
     tried = _index_with_retries(
-        doc_id, course_code, user_id, chunks, visibility=visibility, category=category
+        doc_id, course_code, user_id, chunks, visibility=visibility, category=category,
+        origin=chunk_origin(row.get("offering_id")),
     )
     if isinstance(tried, IndexOutcome):
         return tried
@@ -541,14 +543,13 @@ def _run(row: dict) -> IndexOutcome:
 
 
 def _index_with_retries(
-    doc_id: str, course_code: str, user_id: str, chunks: list[str], *, visibility, category: str
+    doc_id: str, course_code: str, user_id: str, chunks: list[str], *, visibility, category: str, origin: ChunkOrigin,
 ):
     """Up to _INLINE_TRIES index attempts: (the best try, its error), or the
     SKIPPED outcome when the seam turned embedding off.
 
-    The best try, not the last: chunk ids are content-addressed, so whatever
-    ANY try upserted is in course_chunks now, and the best count is the
-    honest lower bound on what retrieval is serving."""
+    The best try, not the last: chunk ids are content-addressed, so whatever ANY try upserted is in
+    course_chunks now, and the best count is the honest lower bound on what retrieval is serving."""
     best = None
     error: str | None = None
     for attempt in range(_INLINE_TRIES):
@@ -557,7 +558,7 @@ def _index_with_retries(
         try:
             result = index_document_chunks_detailed(
                 course_code, doc_id, user_id, chunks,
-                visibility=visibility, category=category,
+                visibility=visibility, category=category, origin=origin,
             )
         except Exception as exc:
             if _is_transient(exc) and attempt < _INLINE_TRIES - 1:
@@ -572,9 +573,8 @@ def _index_with_retries(
             error = type(exc).__name__
             break
 
-        # Every try, not just the best: ids are content-addressed, so what any
-        # try upserted is live now and must be findable when the document is
-        # deleted (#758).
+        # Every try, not just the best: ids are content-addressed, so what any try upserted is
+        # live now and must be findable when the document is deleted (#758).
         record_sources(getattr(result, "chunk_ids", ()), doc_id)
         _schedule_quiz_v2_profiles(getattr(result, "chunk_ids", ()),
                                 doc_id=doc_id, user_id=user_id)
