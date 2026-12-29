@@ -726,18 +726,19 @@ def test_a_grounded_retrieval_serves_materials_grounded_on_the_turn(gate_on, sea
     seams.store["doc"] = {"phase": "teach", "concept": "node-1"}
 
     def _grounded(**kw):
-        kw["out"]["materials_grounded"] = True
+        kw["out"].update(materials_grounded=True, passages=[{"category": "slides", "chunk_text": "r"}])
         return ["CTX"]
 
     seams.blocks.side_effect = _grounded
     r = _teach_json_turn()
     assert r.status_code == 200 and r.json()["materials_grounded"] is True
+    assert r.json()["sources"] == [{"category": "slides"}]  # #635
     assert "materials_unavailable" not in r.json()
 
     seams.blocks.side_effect = None  # clean: seams' default reports nothing
     seams.blocks.return_value = ["CTX"]
     clean = _teach_json_turn("and then?")
-    assert clean.status_code == 200 and "materials_grounded" not in clean.json()
+    assert clean.status_code == 200 and not {"materials_grounded", "sources"} & clean.json().keys()
 
 
 def test_source_chunks_mark_materials_grounded():

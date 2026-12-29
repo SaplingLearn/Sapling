@@ -14,8 +14,8 @@ there too.
 #: caller. Deleted rather than left unwired: it decided what a citation may
 #: say about a classmate's upload, and dead code on that surface is the kind
 #: a later caller adopts without the review that justified it. Git history
-#: has the whole of it, and the reasoning is in PR #996. Re-citing inside the
-#: loop's own teach turn (`services/loop/context.py`) is the follow-up.
+#: has the whole of it, and the reasoning is in PR #996. A loop turn's
+#: `sources` are payload only (`services/passage_sources.py`).
 
 def format_rag_context(chunks: list[dict]) -> str:
     """Format retrieved chunks into a text block for prompt assembly.
