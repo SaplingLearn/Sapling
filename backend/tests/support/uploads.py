@@ -14,6 +14,7 @@ import httpx
 from services.documents import persistence
 from services.documents.persistence import DocumentSave
 from tests.split_patches import patch_documents
+from tests.db_fakes import match_filters
 
 
 USER, OFFERING, REQUEST_ID = "u1", "off-1", "req-race-1"
@@ -60,21 +61,6 @@ class _Documents:
         self.insert_calls = 0
         self.racer = None
 
-    @staticmethod
-    def _matches(row: dict, filters: dict) -> bool:
-        for key, want in filters.items():
-            have = row.get(key)
-            if want == "is.null":
-                ok = have is None
-            elif want == "not.is.null":
-                ok = have is not None
-            else:
-                assert want.startswith("eq."), want
-                ok = have == want[3:]
-            if not ok:
-                return False
-        return True
-
     def _holds_key(self, row: dict) -> bool:
         return any(
             r.get("deleted_at") is None
@@ -84,7 +70,7 @@ class _Documents:
         )
 
     def select(self, columns="*", filters=None, **_):
-        hits = [r for r in self.rows if self._matches(r, filters or {})]
+        hits = [r for r in self.rows if match_filters(r, filters or {})]
         if not hits and self.racer is not None:
             racer, self.racer = self.racer, None
             racer()
@@ -101,7 +87,7 @@ class _Documents:
         return [dict(row)]
 
     def update(self, data, filters, **_):
-        hits = [r for r in self.rows if self._matches(r, filters)]
+        hits = [r for r in self.rows if match_filters(r, filters)]
         for r in hits:
             after = {**r, **data}
             if (self.unique and after.get("request_id") and after.get("deleted_at") is None

@@ -5,8 +5,6 @@ stand-in and the two databases (#927).
 from __future__ import annotations
 
 import base64
-import csv
-import io
 import json
 import os
 import uuid
@@ -16,6 +14,7 @@ import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from services import academics, account_bundle, encryption
+from tests.db_fakes import match_filters
 
 
 KEY_A = AESGCM(bytes.fromhex("11" * 32))  # source environment
@@ -31,32 +30,6 @@ def enc(aes: AESGCM, value) -> str:
 
 def enc_json(aes: AESGCM, value) -> str:
     return enc(aes, json.dumps(value, separators=(",", ":")))
-
-
-def _parse_in(arg: str) -> set[str]:
-    inner = arg[len("in.("):-1]
-    return set(next(csv.reader(io.StringIO(inner), quotechar='"', escapechar="\\")))
-
-
-def _match(row: dict, filters: dict | None) -> bool:
-    for col, cond in (filters or {}).items():
-        v = row.get(col)
-        sv = None if v is None else str(v)
-        if cond == "is.null":
-            if v is not None:
-                return False
-        elif cond.startswith("eq."):
-            if sv != cond[3:]:
-                return False
-        elif cond.startswith("neq."):
-            if sv == cond[4:]:
-                return False
-        elif cond.startswith("in.("):
-            if sv not in _parse_in(cond):
-                return False
-        else:
-            raise AssertionError(f"fake does not understand filter {col}={cond}")
-    return True
 
 
 class FakeTable:
@@ -92,7 +65,7 @@ class FakeTable:
 
     def select(self, columns="*", filters=None, order=None, limit=None, offset=None, timeout=None):
         self._check_columns(columns)
-        rows = self._sorted([r for r in self.rows if _match(r, filters)], order)
+        rows = self._sorted([r for r in self.rows if match_filters(r, filters)], order)
         rows = rows[offset or 0:]
         if limit:
             rows = rows[:limit]
@@ -100,7 +73,7 @@ class FakeTable:
 
     def select_with_count(self, columns="*", filters=None, order=None, limit=None, offset=None,
                           timeout=None):
-        total = len([r for r in self.rows if _match(r, filters)])
+        total = len([r for r in self.rows if match_filters(r, filters)])
         return self.select(columns, filters, order, limit, offset), total
 
     def insert(self, data):
@@ -116,7 +89,7 @@ class FakeTable:
 
     def update(self, data, filters, *, prefer_return_minimal=False):
         self.db.writes.append(("update", self.name))
-        hit = [r for r in self.rows if _match(r, filters)]
+        hit = [r for r in self.rows if match_filters(r, filters)]
         for r in hit:
             r.update(data)
         return [dict(r) for r in hit]
@@ -136,7 +109,7 @@ class FakeTable:
         return out
 
     def delete(self, filters):
-        gone = [r for r in self.rows if _match(r, filters)]
+        gone = [r for r in self.rows if match_filters(r, filters)]
         self.db.data[self.name] = [r for r in self.rows if r not in gone]
         return gone
 

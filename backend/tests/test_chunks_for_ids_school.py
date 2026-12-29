@@ -8,30 +8,11 @@ faked over one in-memory catalog."""
 
 from __future__ import annotations
 
-import re
 from unittest.mock import MagicMock
 
 import pytest
 
-_QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"|([^,]+)')
-
-
-def _matches(row: dict, filters: dict) -> bool:
-    for col, op in (filters or {}).items():
-        val = row.get(col)
-        if op.startswith("eq."):
-            if str(val) != op[3:]:
-                return False
-        elif op.startswith("in.(") and op.endswith(")"):
-            wanted = {
-                (q.replace('\\"', '"').replace("\\\\", "\\") if q else b)
-                for q, b in _QUOTED.findall(op[4:-1])
-            }
-            if val not in wanted:
-                return False
-        else:  # pragma: no cover - a filter this fake does not know
-            raise AssertionError(f"unexpected filter {col}={op}")
-    return True
+from tests.db_fakes import match_filters
 
 
 @pytest.fixture
@@ -66,7 +47,7 @@ def db(monkeypatch):
 
         def select(columns="*", filters=None, **kw):
             calls.append(name)
-            return [dict(r) for r in tables[name] if _matches(r, filters)]
+            return [dict(r) for r in tables[name] if match_filters(r, filters)]
 
         handle.select.side_effect = select
         return handle

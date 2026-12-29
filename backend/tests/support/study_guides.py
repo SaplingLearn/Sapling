@@ -37,7 +37,7 @@ from services.study_guides import generation, materials, plan, scopes, signals, 
 from services.study_guides.legacy import content_from_topics
 from services.study_guides.materials import SourceText
 from services.study_guides.signals import QuizMistake
-from tests.db_fakes import TWINS
+from tests.db_fakes import TWINS, match_filters
 
 
 COURSE = "course-cs"
@@ -308,24 +308,6 @@ def _content(title: str = "Midterm 1") -> GuideContent:
                         scope_label=title)
 
 
-def _matches(row: dict, filters: dict | None) -> bool:
-    for col, cond in (filters or {}).items():
-        value = row.get(col)
-        if cond == "is.null":
-            ok = value is None
-        elif cond == "not.is.null":
-            ok = value is not None
-        elif cond.startswith("eq."):
-            ok = value is not None and str(value) == cond[3:]
-        elif cond.startswith("lt."):
-            ok = value is not None and str(value) < cond[3:]
-        else:
-            raise AssertionError(f"filter {col}={cond} not modelled")
-        if not ok:
-            return False
-    return True
-
-
 class FakeGuides:
     """The `study_guides` table. `before_update`, when set, runs just before
     every update is applied, to play a concurrent writer."""
@@ -358,7 +340,7 @@ class FakeGuides:
         return next(r for r in self.rows if r["id"] == guide_id)
 
     def select(self, columns="*", filters=None, order=None, limit=None, **_):
-        rows = [dict(r) for r in self.rows if _matches(r, filters)]
+        rows = [dict(r) for r in self.rows if match_filters(r, filters)]
         for part in reversed((order or "").split(",")):
             if part:
                 col, _, direction = part.partition(".")
@@ -377,7 +359,7 @@ class FakeGuides:
     def update(self, data, filters, prefer_return_minimal=False):
         if self.before_update is not None:
             self.before_update()
-        hit = [r for r in self.rows if _matches(r, filters)]
+        hit = [r for r in self.rows if match_filters(r, filters)]
         for row in hit:
             row.update(data)
             row["updated_at"] = self._tick()

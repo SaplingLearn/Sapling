@@ -7,6 +7,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from main import app
+from tests.db_fakes import match_filters
 
 
 client = TestClient(app)
@@ -25,22 +26,8 @@ class _FakeTable:
         self.rows = rows
         self.recorder = recorder
 
-    def _match(self, row, filters):
-        for col, expr in (filters or {}).items():
-            if col in ("or",):  # unsupported here; treat as no-op pass
-                continue
-            if expr.startswith("eq."):
-                if str(row.get(col)) != expr[3:]:
-                    return False
-            elif expr.startswith("in."):
-                inner = expr[len("in.("):-1]
-                wanted = set(inner.split(",")) if inner else set()
-                if str(row.get(col)) not in wanted:
-                    return False
-        return True
-
     def select(self, _cols="*", filters=None, order=None, limit=None):
-        out = [dict(r) for r in self.rows if self._match(r, filters)]
+        out = [dict(r) for r in self.rows if match_filters(r, filters)]
         if limit is not None:
             out = out[:limit]
         return out
