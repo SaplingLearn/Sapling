@@ -30,7 +30,6 @@ function FirstPage({ docId, phase, onPhase, className }: {
   return (
     // A plain img: next/image would proxy the student's private page through
     // the optimiser. The title beside it names the document, so no alt text.
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={documentThumbnailUrl(docId)}
       alt=""
