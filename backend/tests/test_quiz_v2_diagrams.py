@@ -70,26 +70,17 @@ MATERIAL = (
 # ── the model cannot write markup, because the models refuse it ─────────────
 
 
-def test_a_colour_that_is_not_a_palette_token_is_refused():
-    """Not a prompt instruction — a validator. A model that ignores "use a
-    token" fails here rather than setting a CSS colour."""
+@pytest.mark.parametrize("field,value", [
+    # Not a prompt instruction — a validator. A model that ignores "use a
+    # token" fails here rather than setting a CSS colour.
+    pytest.param("fill_token", "#ff0000", id="a_colour_that_is_not_a_palette_token"),
+    pytest.param("stroke_token", "url(#x)", id="a_colour_cannot_be_a_url"),
+    # So a model cannot smuggle in an element by naming it.
+    pytest.param("kind", "foreignObject", id="a_shape_kind_outside_the_list"),
+])
+def test_a_shape_value_outside_its_list_is_refused(field, value):
     spec, _, _ = as_payload(drawn())
-    spec["shapes"][0]["fill_token"] = "#ff0000"
-    with pytest.raises(ValidationError):
-        label_type.DiagramSpec(**spec)
-
-
-def test_a_colour_cannot_be_a_url():
-    spec, _, _ = as_payload(drawn())
-    spec["shapes"][0]["stroke_token"] = "url(#x)"
-    with pytest.raises(ValidationError):
-        label_type.DiagramSpec(**spec)
-
-
-def test_a_shape_kind_outside_the_list_is_refused():
-    """So a model cannot smuggle in an element by naming it."""
-    spec, _, _ = as_payload(drawn())
-    spec["shapes"][0]["kind"] = "foreignObject"
+    spec["shapes"][0][field] = value
     with pytest.raises(ValidationError):
         label_type.DiagramSpec(**spec)
 

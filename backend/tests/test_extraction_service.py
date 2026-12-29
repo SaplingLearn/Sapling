@@ -23,14 +23,13 @@ from tests.support.documents import _fake_pdf
 # ── _clean_text ───────────────────────────────────────────────────────────────
 
 class TestCleanText:
-    def test_strips_trailing_whitespace_on_lines(self):
-        assert _clean_text("hello   \nworld  ") == "hello\nworld"
-
-    def test_strips_leading_and_trailing_blank_lines(self):
-        assert _clean_text("\n\nhello\n\n") == "hello"
-
-    def test_empty_string_returns_empty(self):
-        assert _clean_text("") == ""
+    @pytest.mark.parametrize("raw,cleaned", [
+        pytest.param("hello   \nworld  ", "hello\nworld", id="strips_trailing_whitespace_on_lines"),
+        pytest.param("\n\nhello\n\n", "hello", id="strips_leading_and_trailing_blank_lines"),
+        pytest.param("", "", id="empty_string_returns_empty"),
+    ])
+    def test_cleans(self, raw, cleaned):
+        assert _clean_text(raw) == cleaned
 
     def test_preserves_internal_blank_lines(self):
         result = _clean_text("line1\n\nline2")
@@ -581,16 +580,15 @@ class TestGotOcrGate:
     def test_fires_on_auto_and_enabled(self, monkeypatch):
         assert self._run(monkeypatch, "auto", "true").called
 
-    def test_silent_when_disabled_on_auto(self, monkeypatch):
-        assert not self._run(monkeypatch, "auto", "false").called
-
-    def test_silent_on_the_default_engine(self, monkeypatch):
-        """`docling` is the default; GOT-OCR has never run there and must not
-        start now that the two rescuers are sequenced."""
-        assert not self._run(monkeypatch, "docling", "true").called
-
-    def test_silent_on_tesseract(self, monkeypatch):
-        assert not self._run(monkeypatch, "tesseract", "true").called
+    @pytest.mark.parametrize("engine,enabled", [
+        pytest.param("auto", "false", id="when_disabled_on_auto"),
+        # `docling` is the default; GOT-OCR has never run there and must not
+        # start now that the two rescuers are sequenced.
+        pytest.param("docling", "true", id="on_the_default_engine"),
+        pytest.param("tesseract", "true", id="on_tesseract"),
+    ])
+    def test_silent(self, monkeypatch, engine, enabled):
+        assert not self._run(monkeypatch, engine, enabled).called
 
 
 class TestVisionPageCap:

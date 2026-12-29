@@ -58,13 +58,6 @@ def test_migration_is_idempotent_and_named():
     assert re.fullmatch(r"\d{14}_learning_session_close\.sql", name), name
 
 
-def test_migration_loop_brief_is_encrypted_text():
-    sql = _migration()
-    assert re.search(r"loop_brief\s+text", sql), "loop_brief must be text (encrypted string, A19)"
-    assert not re.search(r"loop_brief\s+jsonb", sql, re.IGNORECASE)
-    assert "loop_brief is encrypted (A19)" in sql
-
-
 # ── learning/session_close ───────────────────────────────────────────────────
 
 

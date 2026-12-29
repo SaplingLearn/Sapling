@@ -3,8 +3,8 @@
 Phase 4 deletes ``services/quiz/``, so everything v2 also needs had to move
 into ``services/quiz_v2/shared/`` first. These tests pin two things:
 
-1. the move changed no behaviour — the old import paths still resolve, and the
-   old module objects still carry the names callers import from them;
+1. the move changed no behaviour — ``services.quiz.grading`` and
+   ``services.quiz.identity`` still carry the names callers import from them;
 2. the normalisers and the parser keep the properties the graders rely on
    (spec §5.2), so a later edit to one of them is caught here and not in a
    student's score.
@@ -184,27 +184,6 @@ def test_wire_question_hash_recomputes_for_rows_written_before_e5():
 )
 def test_wire_question_hash_is_none_when_the_shape_has_no_identity(value):
     assert identity.wire_question_hash(value) is None
-
-
-# ── The modules that moved whole, as sys.modules aliases ────────────────────
-
-
-@pytest.mark.parametrize(
-    "old,new",
-    [
-        ("services.quiz.algebra", "services.quiz_v2.shared.algebra"),
-        ("services.quiz.repetition", "services.quiz_v2.shared.repetition"),
-    ],
-)
-def test_a_module_that_moved_whole_is_one_object_under_every_path(old, new):
-    """``algebra`` and ``repetition`` moved into shared/ wholesale. The old
-    path is a sys.modules ALIAS, not a re-export, so a
-    ``patch("services.quiz.repetition.<name>")`` — which the E6 tests use —
-    still reaches the code that runs. A re-export would silently stop
-    intercepting."""
-    import importlib
-
-    assert importlib.import_module(old) is importlib.import_module(new)
 
 
 def test_algebra_still_decides_equivalence_the_same_way():

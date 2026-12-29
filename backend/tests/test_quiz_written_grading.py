@@ -2,7 +2,7 @@ import pytest
 
 from models import AnswerQuestionBody
 from services.quiz.grading import grade_written
-from services.quiz.algebra import equivalent_algebra
+from services.quiz_v2.shared.algebra import equivalent_algebra
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_quiz
 

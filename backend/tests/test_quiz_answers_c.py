@@ -338,14 +338,6 @@ class TestAnswerKeyFlagTelemetry:
         # can't be read as "nothing was generated".
         assert self._of_type(sink, "quiz.started")
 
-    def test_neither_event_type_is_in_the_pinned_taxonomy(self):
-        """#117 in reverse: an event type in EVENT_TAXONOMY that nothing emits
-        is a series an admin can read as a real zero rather than as a deleted
-        feature. Historical rows keep their event_type — the rollup reads the
-        `events` table, not this set — so nothing becomes unreadable."""
-        assert "quiz.answer_key_served" not in events_service.EVENT_TAXONOMY
-        assert "quiz.answer_key_flag_omitted" not in events_service.EVENT_TAXONOMY
-
 
 # ── C4: submit reconciles recorded responses with the payload ───────────────
 

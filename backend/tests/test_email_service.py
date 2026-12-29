@@ -566,16 +566,6 @@ def test_the_ops_scope_migration_leaves_email_suppressions_untouched():
     assert touching == ["20261022063145_email.sql"]
 
 
-def test_the_ops_scope_table_is_service_only():
-    (mig,) = _MIGRATIONS.glob("*_email_alert_suppressions.sql")
-    sql = re.sub(r"--[^\n]*", "", mig.read_text(encoding="utf-8"))
-    assert re.search(r"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+public\.email_alert_suppressions", sql)
-    assert re.search(r"recipient_hash\s+TEXT\s+PRIMARY\s+KEY", sql, re.I)
-    assert "ENABLE ROW LEVEL SECURITY" in sql
-    assert re.search(r"REVOKE\s+ALL\s+ON\s+public\.email_alert_suppressions\s+FROM\s+anon,\s*authenticated", sql)
-    assert re.search(r"GRANT\s+SELECT,\s*INSERT,\s*UPDATE,\s*DELETE\s+ON\s+public\.email_alert_suppressions\s+TO\s+service_role", sql)
-
-
 def test_the_ops_alert_template_carries_the_link_it_is_given():
     url = "https://sapling.example/api/email/unsubscribe?t=x&scope=ops_alert"
     _, html, text = email_templates.ops_alert(

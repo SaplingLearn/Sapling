@@ -969,7 +969,7 @@ def test_quiz_started_dimensions_report_grounding_and_repetition(sink):
     """F6: the dimensions have to actually vary with the prompt, or they
     measure nothing. Same route, a grounded run with history."""
     from agents.quiz import Quiz, QuizQuestion
-    from services.quiz.repetition import RecentQuestion
+    from services.quiz_v2.shared.repetition import RecentQuestion
 
     fake_quiz = Quiz(questions=[
         QuizQuestion(
