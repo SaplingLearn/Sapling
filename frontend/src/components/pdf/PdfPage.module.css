@@ -1,9 +1,14 @@
 @layer components {
+/* The ink. On light paper it soaks in under the words, which stay as dark as
+   they were; on a dark slide it lies over them, thin enough to read through. */
+.ink { background: var(--pdf-mark, var(--sap-300)); }
+.ink[data-paper="light"] { mix-blend-mode: multiply; opacity: 0.6; }
+.ink[data-paper="dark"] { opacity: 0.5; }
+
 /* One line's highlight: drawn left to right, as a pen would (PdfPage.tsx). */
 .mark {
   position: absolute;
   border-radius: var(--r-xs);
-  background: var(--pdf-mark, color-mix(in srgb, var(--sap-400) 42%, transparent));
   transform-origin: left center;
   animation: pdf-mark-sweep var(--dur-slow) var(--ease-in-out) var(--mark-delay, 0s) both;
 }

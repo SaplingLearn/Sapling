@@ -12,6 +12,7 @@ import React from "react";
 import { cn } from "@/lib/cn";
 import type { PageBox, PdfPages } from "@/lib/pdf/openPdf";
 
+import { paperUnder } from "./paper";
 import styles from "./PdfPage.module.css";
 
 /** US Letter, until the page has said its own size. */
@@ -68,7 +69,7 @@ export function PdfPage({ pdf, page, width, boxes, label, className, onDrawn }: 
       aria-hidden={label ? undefined : true}
       data-state={state}
       data-page={page}
-      className={cn("relative overflow-hidden bg-bg-panel", className)}
+      className={cn("relative isolate overflow-hidden bg-bg-panel", className)}
       style={{ width, height: (width * size.height) / size.width }}
     >
       <canvas ref={canvas} className="block size-full" />
@@ -79,7 +80,8 @@ export function PdfPage({ pdf, page, width, boxes, label, className, onDrawn }: 
           <span
             key={`${b.x}-${b.y}-${i}`}
             data-testid="pdf-page-mark"
-            className={styles.mark}
+            ref={el => { if (el) el.dataset.paper = paperUnder(canvas.current, b); }}
+            className={cn(styles.mark, styles.ink)}
             style={{
               left: `${(b.x - overX) * 100}%`,
               top: `${(b.y - over) * 100}%`,

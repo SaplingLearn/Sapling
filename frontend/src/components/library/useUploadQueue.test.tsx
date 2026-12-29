@@ -69,6 +69,25 @@ describe("useUploadQueue", () => {
     expect(result.current.rows[0]).toMatchObject({ status: "done", concepts: ["Graphs", "Heaps"], finishedSeq: 1 });
   });
 
+  it("takes the concepts the server names before the file is saved, and none from a server that does not", async () => {
+    const held = holdUploads();
+    const { result } = start(["a.pdf", "b.pdf"]);
+    await waitFor(() => expect(held).toHaveLength(2));
+    act(() => {
+      held[0].emit({ type: "progress", step: "extracted", message: "Extracted 2.", data: { concepts: ["Graphs", " ", 7, "Trees"] } });
+      held[1].emit({ type: "progress", step: "extracted", message: "Extracted 2." });
+    });
+    expect(result.current.rows[0]).toMatchObject({ step: "extracted", found: ["Graphs", "Trees"] });
+    expect(result.current.rows[0].concepts).toBeUndefined();
+    expect(result.current.rows[1].found).toBeUndefined();
+
+    // The saved result is the last word on what was linked; a retry forgets both.
+    await act(async () => { held[0].end({ kind: "failed", message: "Nope.", afterResult: false }); });
+    act(() => { result.current.retry(result.current.rows[0].id, "c1"); });
+    await waitFor(() => expect(held).toHaveLength(3));
+    expect(result.current.rows[0].found).toBeUndefined();
+  });
+
   it("leaves a failed row on the step it failed at, and clears it on retry", async () => {
     const held = holdUploads();
     const { result } = start(["a.pdf"]);
