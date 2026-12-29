@@ -9,9 +9,9 @@ import React from "react";
 import { useLatest } from "@/lib/notes/useLatest";
 
 export interface WorkspaceKeys {
-  /** The tab at `index`; 0 is the Library. */
+  /** The tab at `index`, from 0. */
   goAt: (index: number) => void;
-  search: () => void;
+  newTab: () => void;
   closeFront: () => void;
 }
 
@@ -25,7 +25,7 @@ export function useWorkspaceKeys(keys: WorkspaceKeys): void {
       const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
       const run = digit
         ? () => latest.current.goAt(Number(digit[1]) - 1)
-        : { KeyT: latest.current.search, KeyW: latest.current.closeFront }[e.code];
+        : { KeyT: latest.current.newTab, KeyW: latest.current.closeFront }[e.code];
       if (!run) return;
       e.preventDefault();
       e.stopPropagation();

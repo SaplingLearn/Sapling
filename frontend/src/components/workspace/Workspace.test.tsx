@@ -4,7 +4,7 @@
  * for order and closing are in workspaceModel.test.ts.
  */
 import React from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const env = vi.hoisted(() => ({
@@ -112,44 +112,67 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("opening and switching", () => {
-  it("opens a document in a tab, names it and moves the address", async () => {
+  it("turns the Library's tab into the document picked in it", async () => {
     await open();
     fireEvent.click(screen.getByText("open b"));
-    expect(names()).toEqual(["Library", "Doc b"]);
+    expect(names()).toEqual(["Doc b"]);
     expect(front()).toBe("Doc b");
     expect(window.location.pathname).toBe("/library/b");
+  });
+
+  it("opens a new Library tab each time, each its own, and Back goes between them", async () => {
+    await open("/library");
+    fireEvent.click(screen.getByText("open b"));
+    alt("KeyT");
+    alt("KeyT");
+    expect(names()).toEqual(["Doc b", "Library", "Library"]);
+    const chosen = () => screen.getAllByRole("tab").findIndex(tab => tab.ariaSelected === "true"
+      || tab.getAttribute("aria-selected") === "true");
+    expect(chosen()).toBe(2);
+    await act(async () => { window.history.back(); await new Promise(done => setTimeout(done, 50)); });
+    expect(chosen()).toBe(1);
+    expect(names()).toHaveLength(3);
+  });
+
+  it("brings the Library up with the plus, and goes to a document already open", async () => {
+    await open("/library/a", "a", "b");
+    fireEvent.click(screen.getByTestId("workspace-add"));
+    expect(names()).toEqual(["Doc a", "Doc b", "Library"]);
+    expect(window.location.pathname).toBe("/library");
+    expect(front()).toBe("Library");
+    fireEvent.click(screen.getByText("open b"));
+    expect(names()).toEqual(["Doc a", "Doc b"]);
+    expect(front()).toBe("Doc b");
   });
 
   it("keeps a page as it was left, out of reach until it is back", async () => {
     await open("/library/a", "a", "b");
     fireEvent.click(await screen.findByText("count a 0"));
-    alt("Digit3");
+    alt("Digit2");
     expect(front()).toBe("Doc b");
     expect(screen.getByTestId("workspace-pane-original:a").hasAttribute("inert")).toBe(true);
-    alt("Digit2");
+    alt("Digit1");
     expect(screen.getByText("count a 1")).toBeTruthy();
     expect(screen.getByTestId("workspace-pane-original:a").hasAttribute("inert")).toBe(false);
-    alt("Digit1");
-    expect(front()).toBe("Library");
   });
 
   it("asks for the notes once, in a tab beside the original", async () => {
     await open("/library/a", "a", "b");
     fireEvent.click(await screen.findByText("notes of a"));
     expect(await screen.findByLabelText("editor a write")).toBeTruthy();
-    await waitFor(() => expect(names()).toEqual(["Library", "Doc a", "Notes a notes", "Doc b"]));
+    await waitFor(() => expect(names()).toEqual(["Doc a", "Notes a notes", "Doc b"]));
   });
 
   it("ignores the keys while a character is being typed with AltGr", async () => {
     await open("/library", "a");
-    alt("Digit2", { ctrlKey: true });
+    alt("Digit1", { ctrlKey: true });
     expect(front()).toBe("Library");
   });
 
   it("stops at the limit and says why", async () => {
-    await open("/library", ...Array.from({ length: MAX_TABS }, (_, i) => `x${i}`));
-    fireEvent.click(screen.getByText("open b"));
-    expect(front()).toBe("Library");
+    await open("/library/x0", ...Array.from({ length: MAX_TABS }, (_, i) => `x${i}`));
+    fireEvent.click(screen.getByTestId("workspace-add"));
+    expect(names()).toHaveLength(MAX_TABS);
     expect(await screen.findByText(/Close one to open another/)).toBeTruthy();
   });
 });
@@ -164,7 +187,7 @@ describe("the row from the keyboard", () => {
     expect(front()).toBe("Doc b");
     expect(tab().textContent).toBe("Doc b");
     fireEvent.keyDown(tab(), { key: "Delete" });
-    expect(names()).toEqual(["Library", "Doc a"]);
+    expect(names()).toEqual(["Doc a"]);
     expect(tab().textContent).toBe("Doc a");
   });
 
@@ -175,11 +198,11 @@ describe("the row from the keyboard", () => {
       fireEvent.click(screen.getByRole("menuitem", { name: item }));
     };
     choose("a", "Move Right");
-    expect(names()).toEqual(["Library", "Doc b", "Doc a", "Doc c"]);
+    expect(names()).toEqual(["Doc b", "Doc a", "Doc c"]);
     choose("a", "Close Others");
-    expect(names()).toEqual(["Library", "Doc a"]);
+    expect(names()).toEqual(["Doc a"]);
     choose("a", "Reopen Closed Tab");
-    expect(names()).toHaveLength(3);
+    expect(names()).toHaveLength(2);
   });
 });
 
@@ -188,37 +211,25 @@ describe("closing", () => {
     await open("/library/a", "a", "b");
     const before = window.history.length;
     alt("KeyW");
-    expect(names()).toEqual(["Library", "Doc b"]);
+    expect(names()).toEqual(["Doc b"]);
     expect(window.location.pathname).toBe("/library/b");
     expect(window.history.length).toBe(before);
+    alt("KeyW");
+    expect(names()).toEqual(["Library"]);
+    alt("KeyW");
+    expect(names()).toEqual(["Library"]);
   });
 
   it("asks before closing notes that could not be saved", async () => {
     env.saved = false;
     await open("/library/a/notes");
-    await waitFor(() => expect(names()).toEqual(["Library", "Notes a notes! (not saved)"]));
+    await waitFor(() => expect(names()).toEqual(["Notes a notes! (not saved)"]));
     alt("KeyW");
     fireEvent.click(await screen.findByTestId("workspace-keep-open"));
-    expect(names()).toHaveLength(2);
+    expect(names()).toEqual(["Notes a notes! (not saved)"]);
     alt("KeyW");
     fireEvent.click(await screen.findByTestId("workspace-close-anyway"));
     expect(names()).toEqual(["Library"]);
-  });
-});
-
-describe("finding a document", () => {
-  it("opens the match with Alt+T, a few letters and Enter", async () => {
-    await open("/library", "g");
-    alt("KeyT");
-    const box = await screen.findByTestId("workspace-search-input");
-    const list = within(screen.getByTestId("workspace-search"));
-    expect(list.getAllByRole("option")[0].textContent).toContain("Doc g");
-    fireEvent.change(box, { target: { value: "g doc" } });
-    expect(list.getAllByRole("option")).toHaveLength(1);
-    expect(list.getByRole("option").textContent).toContain("Open");
-    fireEvent.keyDown(box, { key: "Enter" });
-    expect(front()).toBe("Doc g");
-    expect(screen.queryByTestId("workspace-search")).toBeNull();
   });
 });
 
@@ -237,7 +248,7 @@ describe("memory", () => {
     unmount();
     expect(localStorage.getItem(KEY)).not.toContain("Doc");
     await open("/library");
-    expect(names()).toEqual(["Library", "Doc a", "Doc b"]);
+    expect(names()).toEqual(["Doc a", "Doc b", "Library"]);
   });
 
   it("keeps the place in a page, and survives what it cannot read", () => {

@@ -5,7 +5,8 @@
  *
  * The address names the tab in front. Changing tabs writes the address with
  * the History API, which Next follows without asking the server for a page,
- * so the switch is immediate and Back goes to the tab before.
+ * so the switch is immediate and Back goes to the tab before. All Library tabs
+ * have one address, so a history entry of theirs also carries the tab's id.
  */
 import React from "react";
 import { usePathname } from "next/navigation";
@@ -19,8 +20,8 @@ import { useIsMobile } from "@/lib/useIsMobile";
 
 import type { NotesState, TabHandle, TabInfo, WorkspaceActions } from "./WorkspaceContext";
 import {
-  MAX_TABS, close, hrefOf, mounted, move, reopen, start, swap, tabAt, tabFor,
-  tabOf, visit, without, type Tab, type Workspace,
+  MAX_TABS, close, documentsIn, hrefOf, libraryIn, mounted, move, newLibrary, open, reopen, start, swap, tabAt, tabFor,
+  tabOf, takesPlace, visit, without, type Tab, type Workspace,
 } from "./workspaceModel";
 import { readTabs, writeTabs } from "./workspaceMemory";
 
@@ -29,9 +30,20 @@ const SCROLL_SAVE_MS = 400;
 const same = (a: TabInfo, b: TabInfo) =>
   a.name === b.name && a.writing === b.writing && a.unsaved === b.unsaved && a.failed === b.failed;
 
+/** The tab an address names. */
+function addressed(w: Workspace, pathname: string): Tab {
+  const at = tabAt(pathname);
+  return at.view === "library" ? libraryIn(w, window.history.state?.tab) : at;
+}
+
+/** Whether the history entry the browser is on is for `tab`. */
+const isAt = (tab: Tab) => window.location.pathname === hrefOf(tab)
+  && (tab.view !== "library" || window.history.state?.tab === tab.id);
+
 /** An open document's name for its tab, as the Library writes it; undefined
  *  until it is known. Notes have a title of their own once it is changed. */
 function nameOf(tab: Tab, doc: Doc | undefined, info: TabInfo | undefined): string | undefined {
+  if (tab.view === "library") return "Library";
   const own = tab.view === "notes" && info?.name !== doc?.file_name ? info?.name : undefined;
   return own || (doc ? titleOf(doc) : info?.name);
 }
@@ -48,11 +60,28 @@ export function useWorkspace(userId: string) {
   if (seen !== pathname) {
     // A link, or Back: the address moved first.
     setSeen(pathname);
-    if (pathname.startsWith("/library")) setW(visit(w, tabAt(pathname)));
+    if (pathname.startsWith("/library")) setW(visit(w, addressed(w, pathname)));
   }
   const now = React.useRef(w);
   React.useInsertionEffect(() => { now.current = w; }, [w]);
   const set = React.useCallback((next: Workspace) => { now.current = next; setW(next); }, []);
+
+  // Back from one Library tab to another, which leaves the address as it was.
+  React.useEffect(() => {
+    const onBack = () => {
+      const at = window.location.pathname;
+      if (at === "/library") set(visit(now.current, addressed(now.current, at)));
+    };
+    window.addEventListener("popstate", onBack);
+    return () => window.removeEventListener("popstate", onBack);
+  }, [set]);
+  // A Library tab reached by a link: its entry does not say which one yet.
+  React.useEffect(() => {
+    if (window.location.pathname !== "/library" || tabOf(now.current, w.active)?.view !== "library") return;
+    if (window.history.state?.tab !== w.active) {
+      window.history.replaceState({ tab: w.active }, "", window.location.href);
+    }
+  }, [w.active]);
 
   /** The next tab in front takes the keyboard's focus. */
   const focusNext = React.useRef(false);
@@ -71,11 +100,12 @@ export function useWorkspace(userId: string) {
       const at = document.activeElement;
       if (at instanceof HTMLElement && at.closest("[data-workspace-pane]")) at.blur();
     }
-    const href = hrefOf(tabOf(next, next.active));
+    const tab = tabOf(next, next.active)!;
     set(next);
-    if (href === window.location.pathname) return;
-    if (replace) window.history.replaceState(null, "", href);
-    else window.history.pushState(null, "", href);
+    if (isAt(tab)) return;
+    const entry = tab.view === "library" ? { tab: tab.id } : null;
+    if (replace) window.history.replaceState(entry, "", hrefOf(tab));
+    else window.history.pushState(entry, "", hrefOf(tab));
   }, [set]);
 
   // ── what is remembered ──────────────────────────────────────────────────
@@ -129,7 +159,7 @@ export function useWorkspace(userId: string) {
     if (!documents || error || !reading.current) return;
     const before = known.current;
     known.current = new Set(documents.map((d: Doc) => d.id));
-    const gone = now.current.tabs.filter(t =>
+    const gone = documentsIn(now.current).filter(t =>
       t.id !== now.current.active && !known.current!.has(t.docId) && (!before || before.has(t.docId)));
     if (!gone.length) return;
     set(without(now.current, gone.map(t => t.docId)));
@@ -146,27 +176,33 @@ export function useWorkspace(userId: string) {
   const phoneNow = React.useRef(phone);
   React.useInsertionEffect(() => { phoneNow.current = phone; }, [phone]);
 
+  /** The tabs with room for one more, or null, with the reason said. */
+  const withRoom = React.useCallback((from: Workspace): Workspace | null => {
+    if (from.tabs.length < MAX_TABS) return from;
+    // A phone has no tab row to close one in, so the oldest one goes.
+    const oldest = phoneNow.current && from.tabs.find(t => !from.recent.slice(0, 5).includes(t.id));
+    if (oldest) return close(from, [oldest.id]);
+    warn(`${MAX_TABS} tabs are open. Close one to open another.`);
+    return null;
+  }, [warn]);
+
   const actions = React.useMemo<WorkspaceActions>(() => ({
     open: (docId, view, { write = false } = {}) => {
       const tab = tabFor(docId, view);
-      let from = now.current;
-      if (!tabOf(from, tab.id) && from.tabs.length >= MAX_TABS) {
-        // A phone has no tab row to close one in, so the oldest one goes.
-        const oldest = phoneNow.current && from.tabs.find(t => !from.recent.slice(0, 5).includes(t.id));
-        if (!oldest) {
-          warn(`${MAX_TABS} tabs are open. Close one to open another.`);
-          return;
-        }
-        from = close(from, [oldest.id]);
-      }
+      const adds = !tabOf(now.current, tab.id) && !takesPlace(now.current);
+      const from = adds ? withRoom(now.current) : now.current;
+      if (!from) return;
       if (write) {
         const page = handles.current.get(tab.id);
         if (page) page.write();
         else setWrites(prev => new Set(prev).add(tab.id));
       }
-      show(visit(from, tab));
+      show(open(from, tab));
     },
-    toLibrary: () => show(visit(now.current, null)),
+    toLibrary: () => {
+      const from = withRoom(now.current) ?? now.current;
+      show(visit(from, libraryIn(from)));
+    },
     showInstead: (tabId, docId, view) => show(swap(now.current, tabId, tabFor(docId, view)), { replace: true }),
     report: (tabId, info) => setInfos(prev => (
       prev[tabId] && same(prev[tabId], info) ? prev : { ...prev, [tabId]: info }
@@ -190,7 +226,7 @@ export function useWorkspace(userId: string) {
       clearTimeout(scrollTimer.current);
       scrollTimer.current = setTimeout(save, SCROLL_SAVE_MS);
     },
-  }), [show, save, warn]);
+  }), [show, save, withRoom]);
 
   // ── what the tab row can ask for ────────────────────────────────────────
   const drop = React.useCallback((ids: string[], focus = true) => {
@@ -218,7 +254,14 @@ export function useWorkspace(userId: string) {
   }, [drop]);
 
   const row = React.useMemo(() => ({
-    go: (id: string, focus = true) => show(visit(now.current, tabOf(now.current, id)), { focus }),
+    go: (id: string, focus = true) => {
+      const tab = tabOf(now.current, id);
+      if (tab) show(visit(now.current, tab), { focus });
+    },
+    newTab: () => {
+      const from = withRoom(now.current);
+      if (from) show(visit(from, newLibrary(from)));
+    },
     close: closeTabs,
     move: (id: string, to: number) => set(move(now.current, id, to)),
     reopen: () => {
@@ -227,11 +270,10 @@ export function useWorkspace(userId: string) {
     },
     keepOpen: () => setUnsaved([]),
     closeAnyway: (ids: string[]) => { setUnsaved([]); drop(ids); },
-  }), [show, set, closeTabs, drop]);
+  }), [show, set, closeTabs, drop, withRoom]);
 
   return {
-    w, actions, row, phone, unsaved, notes, takeFocus, documents,
-    writes,
+    w, actions, row, phone, unsaved, notes, takeFocus, writes,
     panes: mounted(w, id => !!(infos[id]?.writing || infos[id]?.unsaved)),
     describe: (tab: Tab) => ({ ...infos[tab.id], name: nameOf(tab, byId.get(tab.docId), infos[tab.id]) }),
   };

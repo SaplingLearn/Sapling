@@ -3,24 +3,28 @@
  * is in front. No React and no browser, so every rule here can be read and
  * tested alone.
  *
- * The address says which tab is in front, so links, reloads and the browser's
- * Back button need no rules of their own.
+ * A Library tab is like a browser's new tab: a document picked in it takes its
+ * place. Any number can be open, and one is left when everything is closed.
+ *
+ * The address says which tab is in front, so links and reloads need no rules
+ * of their own. Library tabs share one, so Back between them also needs the id
+ * kept with each history entry (useWorkspace).
  */
 
-/** What a tab shows of its document. */
+/** What a tab can show of a document. */
 export type View = "original" | "notes";
 
 export interface Tab {
-  /** One tab for each view of a document. */
+  /** One tab for each view of a document, and `library:1`, `library:2`, … */
   id: string;
+  /** Empty for a Library tab. */
   docId: string;
-  view: View;
+  view: View | "library";
 }
 
-/** The first tab: always there, never closed or moved. */
-export const LIBRARY = "library";
+const libraryTab = (n: number): Tab => ({ id: `library:${n}`, docId: "", view: "library" });
 
-/** The most document tabs that can be opened. */
+/** The most tabs that can be opened. */
 export const MAX_TABS = 20;
 
 /** How many tabs behind the one in front stay in the page, as they were left. */
@@ -30,7 +34,7 @@ const REMEMBERED = 10;
 
 export interface Workspace {
   tabs: Tab[];
-  /** The tab in front: LIBRARY, or the id of one of `tabs`. */
+  /** The tab in front: the id of one of `tabs`. */
   active: string;
   /** Tab ids, the last used first, for deciding what stays in the page. */
   recent: string[];
@@ -40,16 +44,16 @@ export interface Workspace {
 
 export const tabFor = (docId: string, view: View): Tab => ({ id: `${view}:${docId}`, docId, view });
 
-export function hrefOf(tab: Tab | null): string {
-  if (!tab) return "/library";
+export function hrefOf(tab: Tab): string {
+  if (tab.view === "library") return "/library";
   const base = `/library/${encodeURIComponent(tab.docId)}`;
   return tab.view === "notes" ? `${base}/notes` : base;
 }
 
-/** The tab an address names; null for the Library itself. */
-export function tabAt(pathname: string): Tab | null {
+/** The tab an address names. */
+export function tabAt(pathname: string): Tab {
   const [, , docId, rest] = pathname.split("/");
-  if (!docId) return null;
+  if (!docId) return libraryTab(1);
   let id = docId;
   try { id = decodeURIComponent(docId); } catch { /* a stray % in a typed address */ }
   return tabFor(id, rest === "notes" ? "notes" : "original");
@@ -59,18 +63,41 @@ export const tabOf = (w: Workspace, id: string): Tab | null => w.tabs.find(t => 
 
 const first = (id: string, ids: string[]) => [id, ...ids.filter(x => x !== id)];
 
-export const start = (tabs: Tab[], at: Tab | null): Workspace =>
-  visit({ tabs, active: LIBRARY, recent: [], closed: [] }, at);
+export const documentsIn = (w: Workspace): Tab[] => w.tabs.filter(t => t.view !== "library");
 
-/** Bring `tab` to the front, adding it after the tab it was opened from. */
-export function visit(w: Workspace, tab: Tab | null): Workspace {
-  if (!tab) return { ...w, active: LIBRARY };
+export const start = (tabs: Tab[], at: Tab): Workspace =>
+  visit({ tabs, active: "", recent: [], closed: [] }, at);
+
+/** One more Library tab. */
+export function newLibrary(w: Workspace): Tab {
+  let n = 1;
+  while (tabOf(w, libraryTab(n).id)) n += 1;
+  return libraryTab(n);
+}
+
+/** The Library tab that `/library` means: the one named, the one in front, the
+ *  last in the row, or a new one. */
+export function libraryIn(w: Workspace, id?: string): Tab {
+  const all = w.tabs.filter(t => t.view === "library");
+  return all.find(t => t.id === id) ?? all.find(t => t.id === w.active) ?? all.at(-1) ?? newLibrary(w);
+}
+
+/** Bring `tab` to the front. A new one goes after the tab it was opened from;
+ *  a Library tab goes last, beside the plus. */
+export function visit(w: Workspace, tab: Tab): Workspace {
   const next = { ...w, active: tab.id, recent: first(tab.id, w.recent) };
   if (tabOf(w, tab.id)) return next;
-  const from = w.tabs.findIndex(t => t.id === w.active);
+  const from = tab.view === "library" ? -1 : w.tabs.findIndex(t => t.id === w.active);
   const at = from < 0 ? w.tabs.length : from + 1;
   return { ...next, tabs: [...w.tabs.slice(0, at), tab, ...w.tabs.slice(at)] };
 }
+
+/** A document opened from the tab in front takes its place if that is a
+ *  Library tab. */
+export const takesPlace = (w: Workspace): boolean => tabOf(w, w.active)?.view === "library";
+
+export const open = (w: Workspace, tab: Tab): Workspace =>
+  takesPlace(w) ? swap(w, w.active, tab) : visit(w, tab);
 
 /** What comes to the front when `ids` close: the nearest tab that stays. */
 export function afterClose(w: Workspace, ids: string[]): Tab | null {
@@ -85,12 +112,14 @@ export function afterClose(w: Workspace, ids: string[]): Tab | null {
 export function close(w: Workspace, ids: string[]): Workspace {
   const gone = w.tabs.flatMap((tab, at) => (ids.includes(tab.id) ? [{ tab, at }] : []));
   if (!gone.length) return w;
-  return {
+  const documents = gone.filter(g => g.tab.view !== "library").reverse();
+  const left = {
     tabs: w.tabs.filter(t => !ids.includes(t.id)),
-    active: afterClose(w, ids)?.id ?? LIBRARY,
+    active: afterClose(w, ids)?.id ?? "",
     recent: w.recent.filter(id => !ids.includes(id)),
-    closed: [...gone.reverse(), ...w.closed].slice(0, REMEMBERED),
+    closed: [...documents, ...w.closed].slice(0, REMEMBERED),
   };
+  return left.active ? left : visit(left, newLibrary(left));
 }
 
 /** The last closed tab back where it stood, unless it is open already. */
@@ -102,7 +131,7 @@ export function reopen(w: Workspace): { next: Workspace; tab: Tab | null } {
   return { next: { ...w, tabs, closed: rest }, tab: last.tab };
 }
 
-/** `id` moved to position `to` among the document tabs. */
+/** `id` moved to position `to` in the row. */
 export function move(w: Workspace, id: string, to: number): Workspace {
   const from = w.tabs.findIndex(t => t.id === id);
   const at = Math.max(0, Math.min(w.tabs.length - 1, to));
@@ -110,7 +139,7 @@ export function move(w: Workspace, id: string, to: number): Workspace {
   return { ...w, tabs: w.tabs.toSpliced(from, 1).toSpliced(at, 0, w.tabs[from]) };
 }
 
-/** `tab` in the place of `id`: a document whose other view is the right one. */
+/** `tab` in the place of `id`, or where it is already open. */
 export function swap(w: Workspace, id: string, tab: Tab): Workspace {
   const tabs = tabOf(w, tab.id)
     ? w.tabs.filter(t => t.id !== id)

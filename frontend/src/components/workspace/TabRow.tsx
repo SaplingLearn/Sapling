@@ -1,7 +1,7 @@
 "use client";
 /**
- * The row of open tabs above the page: the Library, then each document in the
- * order the student has put them, then the button that finds another.
+ * The row of open tabs above the page, in the order the student has put them,
+ * then the plus, which brings up the Library in a new one.
  *
  * It is one stop for the Tab key. The arrow keys move along it, Delete closes
  * the tab they are on, and the Menu key (or a right click) opens its menu.
@@ -15,7 +15,7 @@ import { paneId } from "./Pane";
 import { TabMenu } from "./TabMenu";
 import { useTabDrag } from "./useTabDrag";
 import type { TabInfo } from "./WorkspaceContext";
-import { LIBRARY, type Tab, type Workspace } from "./workspaceModel";
+import type { Tab, Workspace } from "./workspaceModel";
 
 export interface TabRowProps {
   w: Workspace;
@@ -24,7 +24,8 @@ export interface TabRowProps {
   onClose: (ids: string[], focus?: boolean) => void;
   onMove: (id: string, to: number) => void;
   onReopen: () => void;
-  onSearch: () => void;
+  /** The plus. */
+  onNew: () => void;
 }
 
 const TAB = "relative h-8 box-border inline-flex items-center gap-1.5 border border-b-0 rounded-t-sm text-md select-none cursor-pointer";
@@ -53,7 +54,7 @@ function Mark({ info }: { info: TabInfo }) {
 }
 
 export function TabRow(props: TabRowProps) {
-  const { w, describe, onGo, onClose, onMove, onReopen, onSearch } = props;
+  const { w, describe, onGo, onClose, onMove, onReopen, onNew } = props;
   const rowRef = React.useRef<HTMLDivElement>(null);
   const [menu, setMenu] = React.useState<{ id: string; x: number; y: number } | null>(null);
   const drag = useTabDrag(rowRef, onMove);
@@ -67,7 +68,9 @@ export function TabRow(props: TabRowProps) {
     tabEl(w.active)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [w.active, w.tabs.length, tabEl]);
 
-  const all = [LIBRARY, ...w.tabs.map(t => t.id)];
+  const all = w.tabs.map(t => t.id);
+  /** One Library tab alone in the row: there is nothing to close it for. */
+  const last = w.tabs.length === 1 && w.tabs[0].view === "library";
   /** To a tab, with the focus staying in the row. */
   const step = (id: string | undefined) => {
     if (!id) return;
@@ -83,7 +86,7 @@ export function TabRow(props: TabRowProps) {
       Home: () => step(all[0]),
       End: () => step(all.at(-1)),
       Delete: () => {
-        if (id === LIBRARY) return;
+        if (last) return;
         tabEl(all[at + 1] ?? all[at - 1])?.focus();
         onClose([id], false);
       },
@@ -117,16 +120,6 @@ export function TabRow(props: TabRowProps) {
         // One pixel over the line, for the front tab to cover it.
         className="min-w-0 h-9 -mb-px flex items-end gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
       >
-        <button
-          type="button"
-          {...tabProps(LIBRARY)}
-          data-testid="workspace-tab-library"
-          onContextMenu={e => openMenu(e, LIBRARY)}
-          className={cn(TAB, "shrink-0 px-3 [font-family:inherit]", w.active === LIBRARY ? [FRONT, "bg-ink-0", JOIN] : [BEHIND, "bg-transparent"])}
-        >
-          <Glyph of="library" />Library
-        </button>
-
         {w.tabs.map((tab, index) => {
           const info = describe(tab);
           const front = tab.id === w.active;
@@ -143,7 +136,7 @@ export function TabRow(props: TabRowProps) {
               // A middle press would start the browser's scrolling.
               onMouseDown={e => { if (e.button === 1) e.preventDefault(); }}
               className={cn(
-                TAB, "group flex-[0_1_220px] min-w-30 pr-1", front ? [FRONT, "bg-bg-panel", JOIN] : BEHIND,
+                TAB, "group w-55 shrink min-w-30 pr-1", last && "w-auto min-w-0 pr-3", front ? [FRONT, "bg-bg-panel", JOIN] : BEHIND,
                 drag.dragging === tab.id
                   ? "z-2 bg-bg-panel border-border shadow-md"
                   : drag.dragging && "[transition:transform_var(--dur-fast)_var(--ease)] motion-reduce:transition-none",
@@ -164,7 +157,7 @@ export function TabRow(props: TabRowProps) {
               </button>
               {/* For the pointer only: the tab itself closes with Delete, and
                   its menu has Close. A tab may not hold a second control. */}
-              <button
+              {!last && <button
                 type="button"
                 tabIndex={-1}
                 aria-hidden="true"
@@ -173,16 +166,16 @@ export function TabRow(props: TabRowProps) {
                 className={cn("shrink-0 size-5.5 grid place-items-center border-0 rounded-xs bg-transparent text-ink-600 cursor-pointer hover:bg-bg-soft", !front && "invisible group-hover:visible")}
               >
                 <Glyph of="close" size={12} />
-              </button>
+              </button>}
             </div>
           );
         })}
       </div>
       <button
         type="button"
-        onClick={onSearch}
-        title="Open a document (Alt+T)"
-        aria-label="Open a document"
+        onClick={onNew}
+        title="New tab (Alt+T)"
+        aria-label="New tab"
         aria-keyshortcuts="Alt+T"
         data-testid="workspace-add"
         className="sapHoverWarm shrink-0 size-7 mb-0.5 grid place-items-center border-0 rounded-sm bg-transparent text-ink-600 cursor-pointer"

@@ -1328,7 +1328,7 @@ under its Saved toggle).
 ### `workspace`
 
 The Library's tabs (flag `library_workspace`). `{tab}` is `original:{docId}` or
-`notes:{docId}`; the Library's own is `library`. Up to five tabs stay in the
+`notes:{docId}`, or `library:1`, `library:2`, … for a Library tab. Up to five tabs stay in the
 page, so a page's own testids can match more than once: scope them to the pane.
 
 | testid | element |
@@ -1337,10 +1337,9 @@ page, so a page's own testids can match more than once: scope them to the pane.
 | `workspace-tab-{tab}` | one tab (`role="tab"`, `aria-selected`) |
 | `workspace-tab-writing` / `workspace-tab-failed` | inside a tab: Clov is writing; a save failed or was refused |
 | `workspace-close-{tab}` | its close button, for the pointer only (Delete and the menu close it too) |
-| `workspace-add` | the row's plus, which opens the search |
-| `workspace-menu-close` / `-close-others` / `-close-all` / `-reopen` / `-left` / `-right` | a tab's menu |
+| `workspace-add` | the row's plus: a new Library tab |
+| `workspace-menu-close` / `-close-others` / `-reopen` / `-left` / `-right` | a tab's menu |
 | `workspace-pane-{tab}` | the tab's page; `inert` while another is in front |
-| `workspace-search` / `workspace-search-input` / `workspace-search-{docId}` | the document search, its box and a result |
 | `workspace-keep-open` / `workspace-close-anyway` | the question asked before closing notes that could not be saved |
 | `notes-conflict` / `notes-conflict-mine` / `notes-conflict-newer` | the notes were changed in another window; the two ways to end it |
 

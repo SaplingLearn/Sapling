@@ -6,7 +6,6 @@ const PATHS = {
   notes: ["M10.8 2.7l2.5 2.5-7.6 7.6-3.2.7.7-3.2z"],
   plus: ["M8 3.5v9M3.5 8h9"],
   close: ["M4.5 4.5l7 7M11.5 4.5l-7 7"],
-  search: ["M7 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10z", "M10.6 10.6L14 14"],
 };
 
 export function Glyph({ of, size = 14 }: { of: keyof typeof PATHS; size?: number }) {

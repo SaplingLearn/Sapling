@@ -1,18 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  LIBRARY, afterClose, close, hrefOf, mounted, move, reopen, start, swap, tabAt, tabFor, visit,
+  afterClose, close, hrefOf, libraryIn, mounted, move, newLibrary, open as openTab, reopen, start, swap, tabAt, tabFor, visit,
   without, type Workspace,
 } from "./workspaceModel";
 
 const t = (docId: string) => tabFor(docId, "original");
-const ids = (w: Workspace) => w.tabs.map(x => x.docId).join("");
-const open = (...docs: string[]) => docs.reduce((w, d) => visit(w, t(d)), start([], null));
+/** The row, with the Library as "*". */
+const ids = (w: Workspace) => w.tabs.map(x => x.docId || "*").join("");
+const open = (...docs: string[]) => docs.slice(1).reduce((w, d) => visit(w, t(d)), start([], t(docs[0])));
 
 describe("addresses", () => {
   it("names the Library, an original and its notes, both ways", () => {
-    expect(tabAt("/library")).toBeNull();
-    expect(tabAt("/library/")).toBeNull();
+    expect(tabAt("/library").view).toBe("library");
+    expect(tabAt("/library/").view).toBe("library");
     for (const tab of [tabFor("a b/c", "original"), tabFor("a", "notes")]) {
       expect(tabAt(hrefOf(tab))).toEqual(tab);
     }
@@ -21,10 +22,32 @@ describe("addresses", () => {
 });
 
 describe("opening", () => {
-  it("puts a new tab after the one it came from, and at the end from the Library", () => {
-    const w = visit(visit(open("a", "b"), t("a")), t("c"));
-    expect(ids(w)).toBe("acb");
-    expect(ids(visit(visit(w, null), t("d")))).toBe("acbd");
+  it("puts a new tab after the one it came from", () => {
+    expect(ids(visit(visit(open("a", "b"), t("a")), t("c")))).toBe("acb");
+  });
+
+  it("puts each new Library tab last, and turns it into the document picked there", () => {
+    const from = visit(open("a", "b"), t("a"));
+    const w = visit(from, newLibrary(from));
+    expect(ids(w)).toBe("ab*");
+    const two = visit(w, newLibrary(w));
+    expect(ids(two)).toBe("ab**");
+    expect(ids(openTab(two, t("c")))).toBe("ab*c");
+    expect(ids(openTab(w, t("c")))).toBe("abc");
+    expect(openTab(w, t("c")).active).toBe(t("c").id);
+    // Already open: that tab comes to the front, and the Library goes.
+    expect(ids(openTab(w, t("a")))).toBe("ab");
+    expect(openTab(w, t("a")).active).toBe(t("a").id);
+  });
+
+  it("takes /library to the tab named, the one in front, or the last one", () => {
+    const one = visit(open("a"), libraryIn(open("a")));
+    const two = visit(one, newLibrary(one));
+    const [, first, second] = two.tabs;
+    expect(libraryIn(two, first.id)).toBe(first);
+    expect(libraryIn(two, "library:9")).toBe(second);
+    expect(libraryIn(visit(two, first))).toBe(first);
+    expect(libraryIn(visit(two, t("a")))).toBe(second);
   });
 
   it("goes to a document that is already open", () => {
@@ -44,7 +67,11 @@ describe("closing", () => {
     expect(afterClose(w, [t("b").id])).toEqual(t("c"));
     expect(afterClose(w, [t("b").id, t("c").id])).toEqual(t("a"));
     expect(afterClose(w, w.tabs.map(x => x.id))).toBeNull();
-    expect(close(w, w.tabs.map(x => x.id)).active).toBe(LIBRARY);
+    const none = close(w, w.tabs.map(x => x.id));
+    expect(ids(none)).toBe("*");
+    expect(none.active).toBe(none.tabs[0].id);
+    const again = close(none, [none.active]);
+    expect([ids(again), again.closed]).toEqual(["*", none.closed]);
   });
 
   it("leaves the front tab alone when another closes", () => {
@@ -67,7 +94,7 @@ describe("closing", () => {
 
   it("forgets the tabs of a document that is gone", () => {
     const w = without(close(open("a", "b"), [t("a").id]), ["a", "b"]);
-    expect(w.tabs).toHaveLength(0);
+    expect(ids(w)).toBe("*");
     expect(reopen(w).tab).toBeNull();
   });
 });

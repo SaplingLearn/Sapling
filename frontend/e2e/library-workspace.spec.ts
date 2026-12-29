@@ -66,8 +66,8 @@ test("one click opens the file; notes are written on request, stopped and finish
   // ── Between the two, and the Library's mark ───────────────────────────
   await page.getByTestId("notes-original").click();
   await expect(page.getByTestId("original-notes")).toHaveText(/Open Notes/, { timeout: 30_000 });
-  await expect(page.getByTestId("original-back"), "the tab row has the Library").toBeHidden();
-  await page.getByTestId("workspace-tab-library").click();
+  await expect(page.getByTestId("original-back"), "the plus brings up the Library").toBeHidden();
+  await page.getByTestId("workspace-add").click();
   await row.getByTestId("library-notes-mark").click();
   await expect(page).toHaveURL(new RegExp(`/library/${id}/notes$`));
 });
@@ -100,7 +100,7 @@ test("tabs keep their place, their caret and Clov's writing, and come back after
 
   // ── Clov goes on writing behind another tab ───────────────────────────
   await expect(page.getByTestId("notes-writing")).toBeVisible({ timeout: 30_000 });
-  await page.keyboard.press("Alt+2");
+  await page.keyboard.press("Alt+1");
   await expect(original).toHaveAttribute("aria-selected", "true");
   await expect(notes.getByTestId("workspace-tab-writing")).toBeVisible();
   await expectAccessible(page, "workspace, a tab being written");
@@ -118,9 +118,9 @@ test("tabs keep their place, their caret and Clov's writing, and come back after
   const scroller = page.locator("[data-edscroll]");
   const top = await scroller.evaluate(el => el.scrollTop);
   expect(top).toBeGreaterThan(100);
-  await page.keyboard.press("Alt+2");
+  await page.keyboard.press("Alt+1");
   await expect(original).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("Alt+3");
+  await page.keyboard.press("Alt+2");
   await page.keyboard.type("fore");
   await expect(editor.getByRole("heading", { name: `${LAST} before` })).toHaveCount(1);
   expect(Math.abs((await scroller.evaluate(el => el.scrollTop)) - top)).toBeLessThan(4);
@@ -134,25 +134,34 @@ test("tabs keep their place, their caret and Clov's writing, and come back after
   await page.mouse.move(to.x + 10, to.y + 12, { steps: 3 });
   await page.mouse.up();
   const order = () => tabs.evaluateAll(all => all.map(tab => (tab as HTMLElement).dataset.id));
-  const moved = ["library", `notes:${id}`, `original:${id}`];
+  const moved = [`notes:${id}`, `original:${id}`];
   await expect.poll(order).toEqual(moved);
   await page.waitForTimeout(600); // the scroll is remembered a moment after it stops
   await page.reload();
   await expect.poll(order, { timeout: 30_000 }).toEqual(moved);
   await expect(editor.getByRole("heading", { name: `${LAST} before` })).toBeInViewport({ timeout: 30_000 });
 
-  // ── Found by name, closed, and gone back from ─────────────────────────
+  // ── Two Library tabs, each its own; a document takes the place of one ──
+  await page.getByTestId("workspace-add").click();
   await page.keyboard.press("Alt+t");
-  await page.getByTestId("workspace-search-input").fill("notes-sou");
-  await expect(page.getByTestId("workspace-search").getByRole("option")).toHaveCount(1);
-  await expectAccessible(page, "workspace, document search");
-  await page.keyboard.press("Enter");
-  await expect(original).toHaveAttribute("aria-selected", "true");
+  await expect.poll(order).toEqual([...moved, "library:1", "library:2"]);
+  const inFront = (tab: string) => expect(page.getByTestId(`workspace-tab-${tab}`)).toHaveAttribute("aria-selected", "true");
+  await inFront("library:2");
   await page.goBack();
-  await expect(notes).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("Alt+w");
-  await expect.poll(order).toEqual(["library", `original:${id}`]);
-  await expect(page).toHaveURL(new RegExp(`/library/${id}$`));
+  await inFront("library:1");
+  await page.goForward();
+  await inFront("library:2");
+  await expectAccessible(page, "workspace, two Library tabs");
+  await page.getByTestId("workspace-pane-library:2").getByTestId("library-doc-rich-doc-bio-studyguide").click();
+  await expect.poll(order).toEqual([...moved, "library:1", expect.stringMatching(/:rich-doc-bio-studyguide$/)]);
+
+  // ── Closed, down to the one Library tab that is always left ───────────
+  for (let left = 4; left > 0; left -= 1) {
+    await expect(tabs).toHaveCount(left);
+    await page.keyboard.press("Alt+w");
+  }
+  await expect.poll(order).toEqual([expect.stringMatching(/^library:/)]);
+  await expect(page).toHaveURL(/\/library$/);
 });
 
 test("the same notes in two windows never write over each other", async ({ page, context }) => {

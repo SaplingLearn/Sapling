@@ -358,9 +358,11 @@ Everything is behind the flag `library_workspace`, which is off until it is turn
 
 Built as commits on PR 1's branch, behind the same flag.
 
+- **Changed by the owner on 2026-12-29:** there is no fixed Library tab and no quick search. The plus, or Alt+T, opens a Library tab, and any number can be open. A document picked in one takes its place. If the document is already open, its tab comes to the front and the Library tab closes. One Library tab is left when everything is closed. This replaces what sections 3 and 4 say about the Library tab, `+` and Alt+T.
 - One tab for each view of a document. Duplicate, Open Beside and Open in New Tab come with PR 3.
+- Back from a document opened in a Library tab opens the Library again beside it. The document stays open, so nothing being written is lost.
 - The tab menu also has Move Left and Move Right, so that reordering does not need a drag.
-- The address says which tab is in front. A reload stays on it. Coming back through the sidebar opens the Library tab, with the other tabs still in the row.
+- The address says which tab is in front. A reload stays on it. Library in the sidebar goes to a Library tab, with the other tabs still in the row. Library tabs themselves are not remembered after a reload.
 - Five tabs stay loaded: the one in front and the last four used. One that Clov is writing in, or that has an unsaved edit, stays as well. The rest are loaded again at the place they were scrolled to.
 - The browser keeps document ids, order and scroll positions. It keeps no names, and signing out clears it.
 - Closing a tab whose notes could not be saved asks first. So does closing the browser window.

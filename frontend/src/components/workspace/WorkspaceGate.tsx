@@ -19,7 +19,7 @@ const FLAG = "library_workspace";
 
 function Loading() {
   const tab = tabAt(usePathname());
-  if (!tab) return <LibraryLoading />;
+  if (tab.view === "library") return <LibraryLoading />;
   return tab.view === "notes" ? <NotesLoading /> : <OriginalSkeleton />;
 }
 

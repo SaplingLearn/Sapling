@@ -16,11 +16,10 @@ import Dialog from "../Dialog";
 
 import { Pane } from "./Pane";
 import { TabRow } from "./TabRow";
-import { TabSearch } from "./TabSearch";
 import { useWorkspace } from "./useWorkspace";
 import { useWorkspaceKeys } from "./useWorkspaceKeys";
 import { ActionsContext, NotesStateContext } from "./WorkspaceContext";
-import { LIBRARY, type Tab } from "./workspaceModel";
+import type { Tab } from "./workspaceModel";
 
 const loadNotes = () => import("../notes/Notes").then(m => m.Notes);
 const loadOriginal = () => import("../original/OriginalView").then(m => m.OriginalView);
@@ -32,11 +31,11 @@ const WARM_MS = 1500;
 
 /** Drawn again only for its own document, never for a change in the row. */
 const Page = React.memo(function Page({ tab, create }: { tab: Tab; create: boolean }) {
+  if (tab.view === "library") return <Library />;
   return tab.view === "notes"
     ? <Notes documentId={tab.docId} create={create} />
     : <OriginalView documentId={tab.docId} />;
 });
-const Home = React.memo(Library);
 
 function UnsavedDialog({ count, onStay, onClose }: { count: number; onStay: () => void; onClose: () => void }) {
   const stay = React.useRef<HTMLButtonElement>(null);
@@ -60,8 +59,7 @@ function UnsavedDialog({ count, onStay, onClose }: { count: number; onStay: () =
 }
 
 export function Workspace({ userId }: { userId: string }) {
-  const { w, actions, row, phone, unsaved, notes, takeFocus, documents, writes, panes, describe } = useWorkspace(userId);
-  const [searching, setSearching] = React.useState(false);
+  const { w, actions, row, phone, unsaved, notes, takeFocus, writes, panes, describe } = useWorkspace(userId);
 
   React.useEffect(() => {
     const timer = setTimeout(() => { void loadNotes(); void loadOriginal(); }, WARM_MS);
@@ -70,16 +68,12 @@ export function Workspace({ userId }: { userId: string }) {
 
   useWorkspaceKeys({
     goAt: index => {
-      const id = index === 0 ? LIBRARY : w.tabs[index - 1]?.id;
-      if (id) row.go(id);
+      const tab = w.tabs[index];
+      if (tab) row.go(tab.id);
     },
-    search: () => setSearching(true),
-    closeFront: () => { if (w.active !== LIBRARY) row.close([w.active]); },
+    newTab: row.newTab,
+    closeFront: () => row.close([w.active]),
   });
-
-  // The Library is drawn once it has been in front, and then stays.
-  const [homeSeen, setHomeSeen] = React.useState(w.active === LIBRARY);
-  if (!homeSeen && w.active === LIBRARY) setHomeSeen(true);
 
   return (
     <ActionsContext.Provider value={actions}>
@@ -88,15 +82,10 @@ export function Workspace({ userId }: { userId: string }) {
           {!phone && (
             <TabRow
               w={w} describe={describe} onGo={row.go} onClose={row.close} onMove={row.move}
-              onReopen={row.reopen} onSearch={() => setSearching(true)}
+              onReopen={row.reopen} onNew={row.newTab}
             />
           )}
           <div className="relative flex-1 min-h-0">
-            {homeSeen && (
-              <Pane id={LIBRARY} label="Library" active={w.active === LIBRARY} takeFocus={takeFocus}>
-                <Home />
-              </Pane>
-            )}
             {panes.map(tab => (
               <Pane key={tab.id} id={tab.id} label={describe(tab).name ?? "Document"} active={tab.id === w.active} takeFocus={takeFocus}>
                 <Page tab={tab} create={writes.has(tab.id)} />
@@ -104,12 +93,6 @@ export function Workspace({ userId }: { userId: string }) {
             ))}
           </div>
         </FullHeightScreen>
-        {searching && (
-          <TabSearch
-            userId={userId} documents={documents} open={w.tabs}
-            onOpen={actions.open} onClose={() => setSearching(false)}
-          />
-        )}
         {unsaved.length > 0 && (
           <UnsavedDialog count={unsaved.length} onStay={row.keepOpen} onClose={() => row.closeAnyway(unsaved)} />
         )}

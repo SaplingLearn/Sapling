@@ -33,7 +33,8 @@ export function readTabs(userId: string): { tabs: Tab[]; scrolls: Scrolls } {
 }
 
 export function writeTabs(userId: string, tabs: Tab[], scrolls: Scrolls): void {
-  const stored: Stored[] = tabs.map(t => ({
+  // Library tabs hold nothing to bring back: one opens when it is asked for.
+  const stored: Stored[] = tabs.filter(t => t.view !== "library").map(t => ({
     d: t.docId, v: t.view === "notes" ? "n" : "o",
     ...(scrolls[t.id] ? { s: Math.round(scrolls[t.id] * 1e5) / 1e5 } : {}),
   }));

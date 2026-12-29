@@ -32,7 +32,8 @@ export interface TabHandle {
 }
 
 export interface WorkspaceActions {
-  /** Bring a view of a document to the front, in a new tab if it has none.
+  /** Bring a view of a document to the front. If it is not open, it takes the
+   *  Library's tab when asked for there, and a new one beside this otherwise.
    *  `write`: have Clov write the notes, if there are none. */
   open: (docId: string, view: View, options?: { write?: boolean }) => void;
   toLibrary: () => void;
