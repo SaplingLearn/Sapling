@@ -133,9 +133,7 @@ export type NestedEncryptedCell = EncryptedCell & { path: string };
 export function decryptNestedTexts(values: NestedEncryptedCell[]): Promise<string[]> {
   const repoRoot = path.resolve(__dirname, "..", "..", "..");
   const backendDir = path.join(repoRoot, "backend");
-  const python =
-    process.env.E2E_SEED_PYTHON?.trim() ||
-    path.join(backendDir, "venv", "bin", "python");
+  const python = venvPython(backendDir);
 
   return new Promise((resolve, reject) => {
     const child = spawn(python, ["-c", PY_DECRYPT_NESTED], {
