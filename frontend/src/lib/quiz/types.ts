@@ -402,12 +402,12 @@ export interface SubmitAward {
  *  `/me` fallback that would otherwise supply it is aimed at the same database
  *  that just failed.
  *
- *  READ THIS BEFORE MIGRATING OFF `useGamificationDelta` (R-9a).
+ *  READ THIS BEFORE DROPPING THE PRE-SESSION `/me` READ (R-9a).
  *  `xp_awarded` is the `quiz_completed` ledger amount — NOT the student's
  *  total XP change across the submit. A badge earned by the same quiz pays
  *  its own `xp_reward`, which lands in `total_xp` here but not in
- *  `xp_awarded`. Today's line renders `after - before` from two `/me` reads
- *  and therefore INCLUDES that badge XP; a client that drops the pre-session
+ *  `xp_awarded`. Today's line renders this `total_xp` minus the pre-session
+ *  one and therefore INCLUDES that badge XP; a client that drops the pre-session
  *  read and renders `xp_awarded` will show the smaller number on those
  *  submits. Deliberate — the ledger amount is the one value the server can
  *  name without guessing. If the badge delta must survive the migration, the
@@ -499,9 +499,8 @@ export interface SubmitResult {
     correct_answer: string;
     explanation: string;
   }[];
-  /** Optional while `useGamificationDelta` still reads `/me` around the
-   *  submit (R-9); the client migration to this field is a later pass. The
-   *  `?` also covers the deploy window against a backend older than G8.
+  /** The "after" half of the XP line (`useGamificationDelta`). The `?` covers
+   *  the deploy window against a backend older than G8.
    *
    *  Not `| null`: the server always sends the block. A failed snapshot read
    *  ships the award half ALONE rather than nulling the whole thing, so

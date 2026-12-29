@@ -211,6 +211,27 @@ describe("start → answer → answer → submit", () => {
     expect(loadSession()).toBeNull();
   });
 
+  it("reads /me once: the after half is the submit reply's own snapshot (#598)", async () => {
+    quizApi.generateQuiz.mockResolvedValue(generated(1));
+    quizApi.submitQuiz.mockResolvedValue({
+      ...SUBMIT_RESULT,
+      gamification: { xp_awarded: 30, leveled_up: false, duplicate: false, ...me(145, 5) },
+    });
+    const { result } = mount();
+    await waitFor(() => expect(result.current.config).not.toBeNull());
+
+    act(() => result.current.actions.start(START));
+    await waitFor(() => expect(result.current.session.phase).toBe("active"));
+    act(() => result.current.actions.select(1));
+    await act(async () => {
+      result.current.actions.submitAnswer();
+    });
+
+    await waitFor(() => expect(result.current.session.phase).toBe("results"));
+    expect(result.current.session.xp).toEqual({ before: 100, after: 145, streak: 5 });
+    expect(gamification.fetchGamificationMe).toHaveBeenCalledTimes(1);
+  });
+
   it("omits the XP line when a gamification read failed (R-9 — never invented)", async () => {
     gamification.fetchGamificationMe.mockReset();
     gamification.fetchGamificationMe.mockRejectedValue(new Error("down"));

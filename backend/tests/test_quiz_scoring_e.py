@@ -547,11 +547,12 @@ LOOP_QUESTIONS = [
 # not add a table to it.
 # The pre-series route's tables in #760's order: the attempt load, the concept
 # node read (BEFORE the claim, so a missing node never strands an attempt), the
-# claim, the graded responses, the score write, the mastery snapshot write, and
-# the concept-name re-read.
+# claim, the graded responses, the score write and the mastery snapshot write.
+# The concept-name re-read that ended the list is gone (#598): the name comes
+# off the first node read.
 LEGACY_SUBMIT_TABLES = [
     "quiz_attempts", "graph_nodes", "quiz_attempts", "quiz_responses",
-    "quiz_attempts", "quiz_attempts", "graph_nodes",
+    "quiz_attempts", "quiz_attempts",
 ]
 
 
