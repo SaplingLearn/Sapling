@@ -1,10 +1,11 @@
 "use client";
 /**
- * Ask Clov: the chat beside the notes.
+ * Ask Clov: the chat beside the notes, or beside an original.
  *
  * Each question carries the notes text AS SHOWN (the student may have unsaved
- * edits), the last few turns, and the passage they selected. A reply is plain
- * text; the panel offers to drop it into the notes or copy it.
+ * edits), the last few turns, and the passage they selected. About an original
+ * it carries no text: the server reads the document. A reply is plain text; the
+ * panel offers to drop it into the notes or copy it.
  */
 import React from "react";
 
@@ -35,13 +36,24 @@ export interface ClovMessage {
   aside?: boolean;
 }
 
+/** What a chat is about: the student's notes, or the file they uploaded. */
+export type ClovAbout = "notes" | "original";
+
 /** The empty state's four openers, from the design. */
-export const SUGGESTIONS = [
-  "Explain the difficult parts",
-  "How can I improve these notes?",
-  "What's missing from my notes?",
-  "Quiz me on this",
-];
+export const SUGGESTIONS: Record<ClovAbout, string[]> = {
+  notes: [
+    "Explain the difficult parts",
+    "How can I improve these notes?",
+    "What's missing from my notes?",
+    "Quiz me on this",
+  ],
+  original: [
+    "Summarize the main points",
+    "Explain the difficult parts",
+    "What should I remember from this?",
+    "Quiz me on this",
+  ],
+};
 
 export interface ClovChat {
   messages: ClovMessage[];
@@ -58,8 +70,9 @@ export interface ClovChat {
 export interface ClovChatInput {
   documentId: string;
   userId: string;
-  /** The notes text as currently shown. */
-  readNotes: () => string;
+  about?: ClovAbout;
+  /** The notes text as currently shown; none for an original. */
+  readNotes?: () => string;
   /** Opens the panel when a selection action asks a question. */
   openPanel: () => void;
 }
@@ -70,7 +83,7 @@ export function canAct(m: ClovMessage): boolean {
 }
 
 export function useClovChat(input: ClovChatInput): ClovChat {
-  const { documentId, userId, readNotes, openPanel } = input;
+  const { documentId, userId, about = "notes", readNotes, openPanel } = input;
   const [messages, setMessages] = React.useState<ClovMessage[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [text, setText] = React.useState("");
@@ -101,7 +114,8 @@ export function useClovChat(input: ClovChatInput): ClovChat {
       try {
         const res = await askDocumentNotes(documentId, userId, {
           message: body,
-          notes: readRef.current(),
+          about,
+          notes: readRef.current?.() ?? "",
           quote: withQuote ?? null,
           history,
         });
@@ -131,7 +145,7 @@ export function useClovChat(input: ClovChatInput): ClovChat {
         setBusy(false);
       }
     })();
-  }, [busy, messages, documentId, userId]);
+  }, [busy, messages, documentId, userId, about]);
 
   return {
     messages,

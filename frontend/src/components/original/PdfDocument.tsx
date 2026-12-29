@@ -76,6 +76,7 @@ export function PdfDocument({ view }: { view: DocumentView }) {
 
   return (
     <DocumentScreen
+      view={view}
       bar={<OriginalBar view={view} tools={tools} />}
       onFindShortcut={canFind ? find.show : undefined}
     >

@@ -20,7 +20,7 @@ export function TextDocument({ view }: { view: DocumentView }) {
   const ref = useRef<HTMLDivElement>(null);
   useTabScroll(ref, true);
   return (
-    <DocumentScreen bar={<OriginalBar view={view} />}>
+    <DocumentScreen view={view} bar={<OriginalBar view={view} />}>
       <div
         ref={ref}
         data-testid="original-viewer"

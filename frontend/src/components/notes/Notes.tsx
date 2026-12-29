@@ -51,6 +51,7 @@ import { LinkPopover } from "./LinkPopover";
 import { SelectionBubble } from "./SelectionBubble";
 import { NotesToolbar, useNarrowBar, type ToolbarMenu } from "./NotesToolbar";
 import { CLOV_WIDTH } from "./toolbarModel";
+import { useClovOpen } from "./useClovOpen";
 import { BlockTools } from "./BlockTools";
 import { TableTools } from "./TableTools";
 import { useDeckMaker } from "./useDeckMaker";
@@ -68,8 +69,6 @@ const BOOT_MS = 980;
 
 /** How far the regenerate confirmation sits from the page (or panel) edge. */
 const CONFIRM_INSET = 28;
-/** Where the collapsed state of Ask Clov is remembered. */
-const CLOV_KEY = "sapling:clovClosed";
 
 /**
  * Put an empty inline equation at the caret and return it.
@@ -131,7 +130,7 @@ export function Notes({ documentId, create = false }: NotesProps) {
   const router = useRouter();
   const toast = useNotesToast();
   const { userId, userReady } = useUser();
-  const { workspace, active } = usePane();
+  const { workspace } = usePane();
 
   const editorRef = React.useRef<HTMLDivElement>(null);
   const titleRef = React.useRef<HTMLDivElement>(null);
@@ -145,19 +144,8 @@ export function Notes({ documentId, create = false }: NotesProps) {
     return () => clearTimeout(t);
   }, []);
 
-  const [clovOpen, setClovOpen] = React.useState(true);
+  const { open: clovOpen, setOpen: setClovOpen, toggle: toggleClov } = useClovOpen("notes");
   const narrowBar = useNarrowBar(clovOpen);
-  React.useEffect(() => {
-    // Again on each return to this tab: another may have opened or closed it.
-    if (!active) return;
-    try { setClovOpen(localStorage.getItem(CLOV_KEY) !== "1"); } catch { /* private mode */ }
-  }, [active]);
-  const toggleClov = React.useCallback(() => {
-    setClovOpen(open => {
-      try { localStorage.setItem(CLOV_KEY, open ? "1" : "0"); } catch { /* private mode */ }
-      return !open;
-    });
-  }, []);
 
   const menus = useNotesMenus<ToolbarMenu, HeaderMenu>();
   const { closing: menuClosing, close: closeMenus } = menus;
@@ -255,7 +243,6 @@ export function Notes({ documentId, create = false }: NotesProps) {
   }, [notes.loading, notes.error, writing.sections, afterInsert]);
 
   // ── Ask Clov ────────────────────────────────────────────────────────────
-  const [copied, setCopied] = React.useState<number | null>(null);
   const clov = useClovChat({
     documentId,
     userId,
@@ -689,25 +676,12 @@ export function Notes({ documentId, create = false }: NotesProps) {
           <ClovButton open={clovOpen} onToggle={toggleClov} />
 
           <ClovPanel
+            about="notes"
             open={clovOpen}
             onToggle={toggleClov}
             docTitle={docTitle}
-            messages={clov.messages}
-            busy={clov.busy}
-            input={clov.input}
-            onInput={clov.setInput}
-            quote={clov.quote}
-            onClearQuote={() => clov.setQuote(null)}
-            onSend={clov.send}
-            onAsk={text => clov.ask(text)}
-            onClear={clov.clear}
+            chat={clov}
             onInsert={insertReply}
-            copied={copied}
-            onCopy={(i, text) => {
-              void navigator.clipboard?.writeText(text);
-              setCopied(i);
-              setTimeout(() => setCopied(null), 1500);
-            }}
           />
         </div>
         {toast.message && <NotesToast message={toast.message} onUndo={toast.undo} />}

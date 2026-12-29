@@ -38,6 +38,9 @@ class NotesAskBody(BaseModel):
 
     user_id: Id
     message: str = Field(max_length=CHAT_MESSAGE_MAX)
+    #: What the student has open. For their original nothing on screen is sent:
+    #: the server reads the document.
+    about: Literal["notes", "original"] = "notes"
     notes: str = ""
     quote: str | None = None
     history: list[NotesTurn] = []
@@ -130,7 +133,7 @@ async def resolve_document_notes(document_id: str, request: Request, body: Notes
 
 @router.post("/doc/{document_id}/notes/ask")
 async def ask_document_notes(document_id: str, request: Request, body: NotesAskBody):
-    """Ask Clov one question about the notes on screen."""
+    """Ask Clov one question about the notes on screen, or the original."""
     # docs/safety/crisis-support.md: the typed message blocks, before every limit and budget
     if crisis := await crisis_support.screen_async(
         request, body.user_id, "document_notes_chat", body.message,

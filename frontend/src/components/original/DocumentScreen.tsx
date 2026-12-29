@@ -4,16 +4,20 @@ import React, { useEffect, useRef } from "react";
 
 import { FullHeightScreen } from "@/components/FullHeightScreen";
 import { usePane } from "@/components/workspace/WorkspaceContext";
+import type { DocumentView } from "@/lib/api/documentView";
+
+import { OriginalClov } from "./OriginalClov";
 
 interface Props {
+  view: DocumentView;
   bar: React.ReactNode;
   children: React.ReactNode;
   /** Ctrl/Cmd+F opens this page's find; absent, the browser's own opens. */
   onFindShortcut?: () => void;
 }
 
-/** The page's frame: the bar, and a row under it that scrolls inside itself. */
-export function DocumentScreen({ bar, children, onFindShortcut }: Props) {
+/** The page's frame: the bar, and under it the document with Ask Clov beside it. */
+export function DocumentScreen({ view, bar, children, onFindShortcut }: Props) {
   const ref = useRef<HTMLElement>(null);
   const { active } = usePane();
 
@@ -40,7 +44,10 @@ export function DocumentScreen({ bar, children, onFindShortcut }: Props) {
         className="relative flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col bg-ink-0 text-ink-800 text-base"
       >
         {bar}
-        <div className="flex-1 min-h-0 flex">{children}</div>
+        <div className="relative flex-1 min-h-0 flex">
+          {children}
+          <OriginalClov view={view} />
+        </div>
       </main>
     </FullHeightScreen>
   );

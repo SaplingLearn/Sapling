@@ -1320,6 +1320,7 @@ under its Saved toggle).
 | `original-find-previous` / `original-find-next` / `original-find-close` | find's buttons |
 | `original-download` | the bar's Download link, only when the file was kept |
 | `original-notes` | the primary button: Create Notes, Continue Notes or Open Notes |
+| `notes-clov-open` / `notes-clov` / `notes-clov-input` / `notes-clov-send` | Ask Clov beside the original (every kind): its button, the panel, the box and Send, the same as beside notes |
 | `original-viewer` | the scrolling region under the bar (every kind) |
 | `original-image` | the image |
 | `original-text` | the extracted text column |

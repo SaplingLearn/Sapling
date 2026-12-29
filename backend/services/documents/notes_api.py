@@ -40,6 +40,12 @@ _HISTORY_TURNS = 5
 _MAX_QUOTE = 4_000
 _MAX_HISTORY = 6_000
 
+#: Asked about an original with no text in it, such as a photo of a page.
+UNREADABLE_REPLY = (
+    "I can't read any text in this file, so I can't answer questions about it. "
+    "If it is a scan or a photo, try uploading a version with selectable text."
+)
+
 
 def agent_failure(e: Exception, action: str) -> HTTPException:
     """What a failed document-notes run answers, logged.
@@ -323,6 +329,10 @@ class Question:
     notes: str
     quote: str
     history: list[dict]
+    #: The original's text, when that is what is open and not the notes. It is
+    #: uploaded course material, which is neither screened nor guarded (the
+    #: reply is guarded as always).
+    original: str | None = None
 
     def student_texts(self) -> tuple[str, ...]:
         """The student's writing around the message: the document's name, the
@@ -346,13 +356,29 @@ class Question:
             f"{'Student' if h['role'] == 'user' else 'Tutor'}: {h['text']}" for h in self.history
         )[:_MAX_HISTORY]
         return (
-            f'The student is working in their notes document '
-            f'"{self.doc.get("file_name") or "Untitled"}".\n\n'
-            'Their current notes:\n"""\n' + self.notes + '\n"""\n'
+            self._page()
             + (f"\nEarlier in this chat:\n{turns}\n" if turns else "")
-            + (f'\nThe student selected this passage from their notes:\n"{self.quote}"\n'
+            + (f'\nThe student selected this passage:\n"{self.quote}"\n'
                if self.quote else "")
             + f"\nStudent: {self.message}"
+        )
+
+    def _page(self) -> str:
+        """What the student has open, as the model reads it."""
+        name = self.doc.get("file_name") or "Untitled"
+        if self.original is None:
+            return (
+                f'The student is working in their notes document "{name}".\n\n'
+                'Their current notes:\n"""\n' + self.notes + '\n"""\n'
+            )
+        cut = len(self.original) > doc_notes.MAX_SOURCE_CHARS
+        return (
+            f'The student is reading "{name}", a document they uploaded. They '
+            "are not in their notes, so answer from the document.\n\n"
+            'The text of the document:\n"""\n'
+            + self.original[:doc_notes.MAX_SOURCE_CHARS] + '\n"""\n'
+            + ("\nThat is only the first part of a longer document. If the answer "
+               "is not in it, say that you could read only the first part.\n" if cut else "")
         )
 
 
@@ -361,15 +387,19 @@ async def question(document_id: str, user_id: str, body: dict) -> Question:
 
     The client sends the notes text it is actually showing, since the student
     may have unsaved edits, along with the recent turns and the passage they
-    selected.
+    selected. About the original it sends no text, and any it does is dropped:
+    the document is read here.
     """
     message = (body.get("message") or "").strip()
     if not message:
         raise HTTPException(status_code=400, detail="Ask Clov a question first.")
+    about_original = body.get("about") == "original"
+    doc = await load_document(document_id, user_id, limit=None)
     return Question(
-        doc=await load_document(document_id, user_id),
+        doc=doc,
         message=message,
-        notes=(body.get("notes") or "")[:doc_notes.MAX_SOURCE_CHARS],
+        original=(doc.get("_source_text") or "") if about_original else None,
+        notes="" if about_original else (body.get("notes") or "")[:doc_notes.MAX_SOURCE_CHARS],
         quote=(body.get("quote") or "")[:_MAX_QUOTE],
         history=[
             {**h, "text": h["text"][:_MAX_HISTORY]}
@@ -387,6 +417,8 @@ async def ask(asked: Question, user_id: str, request_id: str) -> dict:
     guard = await open_note_guard(user_id, "document_notes_chat", asked.guarded_texts())
     if guard.refused:
         return {"reply": integrity_guard.REFUSED_REPLY, "integrity": "refused"}
+    if asked.original is not None and not asked.original.strip():
+        return {"reply": UNREADABLE_REPLY}
     reply = (await run_agent(
         document_notes_chat_agent, asked.prompt(),
         _deps(user_id, asked.doc, request_id, "document_notes_chat"),

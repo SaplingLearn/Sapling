@@ -214,7 +214,8 @@ never an integrity refusal.
   "ask the tutor" rides the tutor chat, which is covered.
 - `/api/graph/{user}/concept-description` takes a concept name off the
   student's map, not a message.
-- Uploaded course material is not screened: document uploads, library
+- Uploaded course material is not screened: document uploads, the text of an
+  original that Ask Clov is asked about (`about: "original"`), library
   documents (`import/generate` with `source: "library_doc"`), Anki / xlsx /
   URL / OCR imports (`import/parse`). Screening course readings would mostly
   flag the readings.

@@ -455,12 +455,12 @@ def test_note_chat_instructions_carry_the_integrity_rule():
 
 
 def _ask_clov(message: str = "Can you explain this?", *, reply: str = "Here is a quick answer.",
-              file_name: str = "Week 3.pdf", user: str = "u1", **sent):
+              file_name: str = "Week 3.pdf", user: str = "u1", source: str = "", **sent):
     run = AsyncMock(return_value=reply)
     with (
         patch("services.documents.notes_api.run_agent", run),
         patch("services.documents.notes_api.load_document",
-              AsyncMock(return_value={"file_name": file_name, "course_id": "c1"})),
+              AsyncMock(return_value={"file_name": file_name, "course_id": "c1", "_source_text": source})),
         patch("routes.documents._validate_user"),
         patch("routes.document_notes._require_owned_document", AsyncMock()),
     ):
@@ -484,6 +484,11 @@ def test_an_open_check_never_reaches_ask_clov(posed, records, sent):
     run.assert_not_awaited()
     records.help.assert_called_once()
     assert records.event.call_args.kwargs["surface"] == "document_notes_chat"
+
+
+def test_ask_clov_guards_the_reply_about_an_original_too(posed, records):
+    r, _ = _ask_clov(about="original", reply=LEAKING_REPLY, source="Course text.")
+    assert r.json() == {"reply": WITHHELD_REPLY, "integrity": "withheld"}
 
 
 def test_ask_clov_withholds_a_reply_stating_an_open_key(posed, records):

@@ -1,6 +1,6 @@
 "use client";
 /**
- * Ask Clov: the 440px panel on the right, and the round button that brings it
+ * Ask Clov, beside notes or an original: the 440px panel on the right, and the round button that brings it
  * back once it is closed.
  *
  * The panel does not unmount when it closes — its width animates to zero and
@@ -11,29 +11,30 @@ import React from "react";
 
 import { Glyph } from "../library/primitives";
 import { CrisisSupportCard } from "../safety/CrisisSupportCard";
-import { canAct, SUGGESTIONS, type ClovMessage } from "@/lib/notes/useClovChat";
+import { canAct, SUGGESTIONS, type ClovAbout, type ClovChat, type ClovMessage } from "@/lib/notes/useClovChat";
 import { cn } from "@/lib/cn";
 
 
 export interface ClovPanelProps {
   open: boolean;
   onToggle: () => void;
+  /** What the page beside it is. */
+  about: ClovAbout;
   docTitle: string;
-  messages: ClovMessage[];
-  busy: boolean;
-  input: string;
-  onInput: (v: string) => void;
-  quote: string | null;
-  onClearQuote: () => void;
-  onSend: () => void;
-  onAsk: (text: string) => void;
-  onClear: () => void;
-  /** Put a reply into the notes; `forRewrite` replaces the quoted passage. */
-  onInsert: (m: ClovMessage) => void;
-  /** Which message was just copied, so its button can say so. */
-  copied: number | null;
-  onCopy: (index: number, text: string) => void;
+  chat: ClovChat;
+  /** Put a reply into the notes; `forRewrite` replaces the quoted passage.
+   *  Absent beside an original, which nothing can be added to. */
+  onInsert?: (m: ClovMessage) => void;
 }
+
+const WORDS: Record<ClovAbout, { hint: string; ask: string; label: string }> = {
+  notes: {
+    hint: ", or select text in your notes to ask about that part",
+    ask: "Ask about these notes, or how to improve them…",
+    label: "Ask Clov about your notes",
+  },
+  original: { hint: "", ask: "Ask about this document…", label: "Ask Clov about this document" },
+};
 
 /** Clov's mark, the one glyph this panel repeats. */
 function ClovMark({ size }: { size: number }) {
@@ -52,8 +53,9 @@ function Typing() {
 }
 
 function EmptyState({
-  docTitle, onAsk,
+  about, docTitle, onAsk,
 }: {
+  about: ClovAbout;
   docTitle: string;
   onAsk: (text: string) => void;
 }) {
@@ -66,10 +68,10 @@ function EmptyState({
         Hi, I&apos;m Clov. How can I help?
       </span>
       <span className="max-w-80 text-base text-text-muted text-pretty">
-        Ask about anything in {docTitle}, or select text in your notes to ask about that part.
+        Ask about anything in {docTitle}{WORDS[about].hint}.
       </span>
       <div className="flex flex-col items-stretch gap-2 w-full mt-2">
-        {SUGGESTIONS.map(s => (
+        {SUGGESTIONS[about].map(s => (
           <button
             key={s}
             className="sapHoverSuggest flex items-center justify-between gap-2.5 h-11.5 py-0 px-4 border border-border rounded-md [background:var(--bg-panel)] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer"
@@ -94,7 +96,7 @@ function Message({
 }: {
   m: ClovMessage;
   index: number;
-  onInsert: (m: ClovMessage) => void;
+  onInsert?: (m: ClovMessage) => void;
   copied: number | null;
   onCopy: (index: number, text: string) => void;
 }) {
@@ -118,10 +120,10 @@ function Message({
         <span className="text-base leading-[1.6] text-ink-800 whitespace-pre-wrap text-pretty">{m.text}</span>
         {canAct(m) && (
           <div className="flex gap-1.5">
-            <button
+            {onInsert && <button
               className="sapHoverTint inline-flex items-center gap-1.5 h-8 py-0 px-3 border border-sap-200 rounded-md bg-sap-50 text-brand-forest [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-bold cursor-pointer"
               onClick={() => onInsert(m)}
-            >{m.forRewrite ? "Replace Selection" : "Add to Notes"}</button>
+            >{m.forRewrite ? "Replace Selection" : "Add to Notes"}</button>}
             <button
               className="sapHoverWarmerInk h-8 py-0 px-3 border-0 rounded-md [background:transparent] text-text-muted [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-semibold cursor-pointer"
               onClick={() => onCopy(index, m.text)}
@@ -141,7 +143,6 @@ function Message({
   );
 }
 
-/** The button that reopens the panel, shown only while it is closed. */
 /**
  * Focus `ref` when the panel turns to `when`: the button pressed is gone by
  * then. Not when nothing was focused, which is the page loading with the panel
@@ -156,7 +157,13 @@ function useHandOff(ref: React.RefObject<HTMLElement | null>, open: boolean, whe
   }, [ref, open, when]);
 }
 
-export function ClovButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+/** The button that opens the panel, shown only while it is closed. */
+export function ClovButton({ open, onToggle, top = "top-18" }: {
+  open: boolean;
+  onToggle: () => void;
+  /** Its place just under the page's bar. */
+  top?: string;
+}) {
   const ref = React.useRef<HTMLButtonElement>(null);
   useHandOff(ref, open, false);
   return (
@@ -171,7 +178,7 @@ export function ClovButton({ open, onToggle }: { open: boolean; onToggle: () => 
       style={{ transition: `opacity var(--dur) ease ${open ? "0ms" : "var(--dur)"}, `
           + `transform var(--dur) var(--ease) ${open ? "0ms" : "var(--dur)"}, `
           + "background var(--dur-fast)" }}
-      className={cn("sapHoverTintStrong", "absolute top-18 right-5 z-6 w-10 h-10 grid place-items-center border-0 rounded-md bg-leaf-50 text-brand-forest cursor-pointer", open ? "opacity-0" : "opacity-100", open ? "pointer-events-none" : "pointer-events-auto", open ? "[transform:scale(0.6)]" : "[transform:scale(1)]")}
+      className={cn("sapHoverTintStrong", top, "absolute right-5 z-6 w-10 h-10 grid place-items-center border-0 rounded-md bg-leaf-50 text-brand-forest cursor-pointer", open ? "opacity-0" : "opacity-100", open ? "pointer-events-none" : "pointer-events-auto", open ? "[transform:scale(0.6)]" : "[transform:scale(1)]")}
     >
       <Glyph name="clov" size={22} fill="var(--brand-forest)" />
     </button>
@@ -179,10 +186,16 @@ export function ClovButton({ open, onToggle }: { open: boolean; onToggle: () => 
 }
 
 export function ClovPanel(props: ClovPanelProps) {
-  const {
-    open, onToggle, docTitle, messages, busy, input, onInput, quote, onClearQuote,
-    onSend, onAsk, onClear, onInsert, copied, onCopy,
-  } = props;
+  const { open, onToggle, about, docTitle, chat, onInsert } = props;
+  const { messages, busy, input, quote } = chat;
+
+  /** Which message was just copied, so its button can say so. */
+  const [copied, setCopied] = React.useState<number | null>(null);
+  const onCopy = (index: number, text: string) => {
+    void navigator.clipboard?.writeText(text);
+    setCopied(index);
+    setTimeout(() => setCopied(null), 1500);
+  };
 
   const listRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
@@ -207,9 +220,11 @@ export function ClovPanel(props: ClovPanelProps) {
       // Closed it is still here, at no width, and nothing in it can be reached.
       inert={!open}
       data-testid="notes-clov"
-      className={cn("[animation:sapFadeIn_var(--dur-slow)_var(--ease)_var(--notes-arrive)_both] shrink-0 overflow-hidden bg-bg-panel [transition:width_var(--dur-slow)_var(--ease),_border-color_var(--dur-slow)]", open ? "w-110" : "w-0", open ? "border-l border-l-border" : "border-l border-l-transparent")}
+      className={cn("[animation:sapFadeIn_var(--dur-slow)_var(--ease)_var(--notes-arrive)_both] shrink-0 overflow-hidden bg-bg-panel [transition:width_var(--dur-slow)_var(--ease),_border-color_var(--dur-slow)]", open ? "w-110" : "w-0", open ? "border-l border-l-border" : "border-l border-l-transparent",
+        // On a phone it covers the document: beside it there is no room for one.
+        about === "original" && "max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-20 max-md:max-w-full")}
     >
-      <div className={cn("w-110 h-full flex flex-col", open ? "opacity-100" : "opacity-0", open ? "[transition:opacity_var(--dur)_ease_var(--dur-fast)]" : "[transition:opacity_var(--dur)_ease_0ms]")}>
+      <div className={cn("w-110 h-full flex flex-col", about === "original" && "max-md:w-full", open ? "opacity-100" : "opacity-0", open ? "[transition:opacity_var(--dur)_ease_var(--dur-fast)]" : "[transition:opacity_var(--dur)_ease_0ms]")}>
         <div className="h-15 shrink-0 flex items-center justify-between pt-0 pr-5 pb-0 pl-3">
           <div className="flex items-center gap-1.5">
             <button
@@ -236,7 +251,7 @@ export function ClovPanel(props: ClovPanelProps) {
           {messages.length > 0 && (
             <button
               className="sapHoverWarmerInk h-8 py-0 px-2.5 border-0 rounded-sm [background:transparent] text-text-muted [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-semibold cursor-pointer"
-              onClick={onClear}
+              onClick={chat.clear}
             >New Chat</button>
           )}
         </div>
@@ -247,7 +262,7 @@ export function ClovPanel(props: ClovPanelProps) {
           className="flex-1 min-h-0 overflow-y-auto pt-1 px-6 pb-4 flex flex-col gap-4.5"
         >
           {messages.length === 0 && !busy
-            ? <EmptyState docTitle={docTitle} onAsk={onAsk} />
+            ? <EmptyState about={about} docTitle={docTitle} onAsk={text => chat.ask(text)} />
             : messages.map((m, i) => (
               <Message
                 key={i}
@@ -275,7 +290,7 @@ export function ClovPanel(props: ClovPanelProps) {
                 <span className="flex-1 min-w-0 font-serif text-base italic text-ink-600 [display:-webkit-box] [-webkit-line-clamp:2] [-webkit-box-orient:vertical] overflow-hidden">“{quote}”</span>
                 <button
                   className="sapHoverAsh w-5.5 h-5.5 shrink-0 grid place-items-center border-0 rounded-sm [background:transparent] text-text-muted cursor-pointer"
-                  onClick={onClearQuote}
+                  onClick={() => chat.setQuote(null)}
                   aria-label="Remove selected text"
                 >
                   <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
@@ -292,19 +307,19 @@ export function ClovPanel(props: ClovPanelProps) {
                 ref={inputRef}
                 data-testid="notes-clov-input"
                 value={input}
-                onChange={e => onInput(e.target.value)}
+                onChange={e => chat.setInput(e.target.value)}
                 onKeyDown={e => {
-                  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); onSend(); }
+                  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); chat.send(); }
                 }}
                 rows={1}
                 placeholder={quote
                   ? "Ask about the selected text…"
-                  : "Ask about these notes, or how to improve them…"}
-                aria-label="Ask Clov about your notes"
+                  : WORDS[about].ask}
+                aria-label={WORDS[about].label}
                 className="flex-1 min-w-0 resize-none border-0 outline-none bg-transparent [font-family:inherit] [font-weight:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] text-base leading-[1.5] text-ink-800 py-1.5 px-0 max-h-35 [field-sizing:content]"
               />
               <button
-                onClick={onSend}
+                onClick={chat.send}
                 aria-label="Send"
                 data-testid="notes-clov-send"
                 className={cn("w-9 h-9 shrink-0 grid place-items-center border-0 rounded-md text-sidenav-fg cursor-pointer", input.trim() && !busy ? "bg-brand-forest" : "bg-sap-200")}

@@ -115,7 +115,7 @@ export type ClovReply =
 export const askDocumentNotes = (
   documentId: string,
   userId: string,
-  body: { message: string; notes: string; quote?: string | null; history?: NotesChatTurn[] },
+  body: { message: string; about: "notes" | "original"; notes: string; quote?: string | null; history?: NotesChatTurn[] },
 ) =>
   fetchJSON<ClovReply>(`/api/documents/doc/${documentId}/notes/ask`, {
     method: "POST",

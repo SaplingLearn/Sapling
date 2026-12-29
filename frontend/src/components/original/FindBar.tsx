@@ -16,7 +16,7 @@ export function FindBar({ find }: { find: Find }) {
   return (
     <div
       role="search"
-      className="absolute top-2 right-4 max-md:right-2 max-md:left-2 z-10 flex items-center gap-0.5 p-1.5 rounded-md bg-bg-panel border border-border-strong shadow-md"
+      className="absolute top-2 right-18 max-md:left-2 z-10 flex items-center gap-0.5 p-1.5 rounded-md bg-bg-panel border border-border-strong shadow-md"
     >
       <input
         ref={inputRef}

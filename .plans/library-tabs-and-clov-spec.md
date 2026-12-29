@@ -352,7 +352,8 @@ Everything is behind the flag `library_workspace`, which is off until it is turn
 - Create Notes reads up to six parts of 24,000 characters. Regenerate still reads only the first part.
 - `document_notes.draft_part` remembers the part that writing stopped in.
 - The extracted text has no page numbers yet. They come with `document_pages` in PR 6.
-- Ask Clov and Add to Notes on a selection in an original are not in PR 1. They need Clov to read originals (PR 6).
+- Ask Clov and Add to Notes on a selection in an original are not in PR 1. They come with PR 6.
+- **Added by the owner on 2026-12-29:** the same Ask Clov button and panel sit beside every original. The panel starts closed. The server reads the document's text, up to its first 24,000 characters, and tells Clov when it was cut. PR 5 replaces this panel with the floating Clov, and PR 6 sends the matching pages instead.
 
 ### PR 2 as built
 
@@ -360,6 +361,7 @@ Built as commits on PR 1's branch, behind the same flag.
 
 - **Changed by the owner on 2026-12-29:** there is no fixed Library tab and no quick search. The plus, or Alt+T, opens a Library tab, and any number can be open. A document picked in one takes its place. If the document is already open, its tab comes to the front and the Library tab closes. One Library tab is left when everything is closed. This replaces what sections 3 and 4 say about the Library tab, `+` and Alt+T.
 - One tab for each view of a document. Duplicate, Open Beside and Open in New Tab come with PR 3.
+- A tab dragged past the end of the row takes the plus with it.
 - Back from a document opened in a Library tab opens the Library again beside it. The document stays open, so nothing being written is lost.
 - The tab menu also has Move Left and Move Right, so that reordering does not need a drag.
 - The address says which tab is in front. A reload stays on it. Library in the sidebar goes to a Library tab, with the other tabs still in the row. Library tabs themselves are not remembered after a reload.
