@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from datetime import datetime, timezone
 
 from fastapi import HTTPException
 
@@ -85,10 +86,13 @@ def _open(row: dict) -> tuple[Version, list[Version]]:
     )
 
 
-async def _swap(document_id: str, user_id: str, change: Change) -> dict | None:
+async def _swap(
+    document_id: str, user_id: str, change: Change, *, reopen: bool = True,
+) -> dict | None:
     """Apply ``change`` to the stored notes in one update, or ``None`` when
     there are none. The update names the ``updated_at`` it read, so an autosave
-    landing in between is read again and put away too, never written over."""
+    landing in between is read again and put away too, never written over.
+    ``reopen`` makes finalized notes editable again."""
     for _ in range(_TRIES):
         rows = await table("document_notes").aselect(
             f"{doc_notes.COLS},earlier_versions",
@@ -101,7 +105,7 @@ async def _swap(document_id: str, user_id: str, change: Change) -> dict | None:
             {
                 "title": doc_notes.sealed("title", page["title"], document_id),
                 "content": doc_notes.sealed("content", page["content"], document_id),
-                "final": False,
+                **({"final": False} if reopen else {}),
                 "earlier_versions": encrypt_json(
                     kept, bind=bind("document_notes", "earlier_versions", document_id),
                 ) if kept else None,
@@ -141,6 +145,26 @@ async def restore(document_id: str, user_id: str) -> dict:
     notes = await _swap(document_id, user_id, change)
     if notes is None:
         raise HTTPException(status_code=404, detail="There are no earlier notes to go back to.")
+    return notes
+
+
+async def keep_both(
+    document_id: str, user_id: str, *, title: str, content: str, mine: bool,
+) -> dict:
+    """The student's page and the stored notes went separate ways, and they
+    chose one. It goes on the page and the other is kept."""
+    def change(current: Version, earlier: list[Version]) -> tuple[Version, list[Version]]:
+        page = {
+            "title": title or current["title"], "content": content,
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+        if _same(page, current):
+            return current, earlier
+        return (page, put_away(current, earlier)) if mine else (current, put_away(page, earlier))
+
+    notes = await _swap(document_id, user_id, change, reopen=mine)
+    if notes is None:
+        raise HTTPException(status_code=404, detail="These notes are no longer there.")
     return notes
 
 

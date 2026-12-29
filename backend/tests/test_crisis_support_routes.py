@@ -1939,6 +1939,8 @@ _MODULE_PREFIX: dict[str, str] = {"document_notes": "/api/documents"}
 
 NOT_SCREENED: dict[str, str] = {
     "learn PATCH /sessions/{session_id}": "renames a session; no model",
+    "document_notes POST /doc/{document_id}/notes/resolve":
+        "stores the page after a refused save; no model (asking Clov about it is screened)",
     "notes POST ": "creates a note; no model (its agent actions screen the stored note)",
     "notes PATCH /{note_id}": "edits a note; no model (its agent actions screen the stored note)",
     "flashcards POST /sets": "saves a set's name and concepts; no model",

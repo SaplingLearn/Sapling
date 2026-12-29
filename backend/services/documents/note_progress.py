@@ -100,13 +100,14 @@ async def write(
     return written[0]["updated_at"]
 
 
-async def settle(document_id: str, user_id: str) -> None:
-    """The notes are the student's as they stand: stop offering to carry on."""
-    await table("document_notes").aupdate(
+async def settle(document_id: str, user_id: str) -> str | None:
+    """The notes are the student's as they stand: stop offering to carry on.
+    The new ``updated_at``, or ``None`` when nothing was on offer."""
+    settled = await table("document_notes").aupdate(
         {"draft_part": None},
         filters=_mine(document_id, user_id) | {"draft_part": "not.is.null"},
-        prefer_return_minimal=True,
     )
+    return settled[0]["updated_at"] if settled else None
 
 
 async def attach_has_notes(user_id: str, docs: list[dict]) -> None:

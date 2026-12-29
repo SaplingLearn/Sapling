@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
+from typing import Literal
 
 from fastapi import HTTPException
 
@@ -23,7 +24,7 @@ from agents.document_notes import document_notes_agent, document_notes_chat_agen
 from agents.usage import record_agent_usage
 from services import abuse_limits, integrity_guard
 from services.academics import offering_course_id
-from services.documents import doc_notes, note_progress, note_versions
+from services.documents import doc_notes, note_progress, note_saves, note_versions
 from services.documents.library import read_owned_document
 from services.llm_budget import budget_error_in
 from services.note_guard import open_note_guard
@@ -110,6 +111,14 @@ async def load_document(
         if doc.get("offering_id") else None
     )
     return doc
+
+
+def _fits(content: str | None) -> None:
+    if content is not None and len(content) > doc_notes.MAX_CONTENT:
+        raise HTTPException(
+            status_code=413,
+            detail="These notes are too long to save. Try removing some blocks.",
+        )
 
 
 def _deps(user_id: str, doc: dict, request_id: str, feature: str) -> SaplingDeps:
@@ -231,12 +240,19 @@ async def _read(document_id: str, user_id: str, request_id: str) -> dict:
 async def save(document_id: str, user_id: str, body: dict) -> dict:
     """Save the notes. The editor autosaves on a debounce, so this is called
     often and writes only the fields it is given — an autosaved body must not
-    clear the title, and Finalize must not clear the body."""
+    clear the title, and Finalize must not clear the body.
+
+    A body with ``base_version`` (the Library workspace) is refused when the
+    stored notes have moved on from it (note_saves.py)."""
     content = body.get("content")
-    if content is not None and len(content) > doc_notes.MAX_CONTENT:
-        raise HTTPException(
-            status_code=413,
-            detail="These notes are too long to save. Try removing some blocks.",
+    _fits(content)
+    if "base_version" in body:
+        return await note_saves.save(
+            document_id, user_id, base=body["base_version"],
+            fields={
+                k: body[k] for k in ("title", "content", "final") if body.get(k) is not None
+            },
+            settled=body.get("unfinished") is False,
         )
     saved = await doc_notes.save_notes(
         document_id, user_id,
@@ -247,6 +263,18 @@ async def save(document_id: str, user_id: str, body: dict) -> dict:
     if body.get("unfinished") is False:
         await note_progress.settle(document_id, user_id)
     return saved
+
+
+async def resolve(
+    document_id: str, user_id: str, *, keep: Literal["newer", "mine"], title: str, content: str,
+) -> dict:
+    """End a save that was refused: put the student's page (``mine``) or the
+    stored notes (``newer``) first, and keep the other as an earlier version."""
+    _fits(content)
+    notes = await note_versions.keep_both(
+        document_id, user_id, title=title, content=content, mine=keep == "mine",
+    )
+    return notes | await note_versions.choices(document_id, user_id)
 
 
 async def regenerate(document_id: str, user_id: str, request_id: str) -> dict:
@@ -273,7 +301,8 @@ async def regenerate(document_id: str, user_id: str, request_id: str) -> dict:
         document_id, user_id, title=doc.get("file_name") or "Notes", content=content,
     )
     if await note_progress.workspace_on(user_id):
-        await note_progress.settle(document_id, user_id)
+        at = await note_progress.settle(document_id, user_id)
+        notes = notes | ({"updated_at": at} if at else {})
     return notes | await note_versions.choices(document_id, user_id)
 
 

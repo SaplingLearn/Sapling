@@ -469,6 +469,9 @@ BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/documents/doc/{document_id}/notes/regenerate"): {"user_id": SELF},
     ("POST", "/api/documents/doc/{document_id}/notes/restore"): {"user_id": SELF},
     ("POST", "/api/documents/doc/{document_id}/notes/create"): {"user_id": SELF, "resume": False},
+    ("POST", "/api/documents/doc/{document_id}/notes/resolve"): {
+        "user_id": SELF, "keep": "mine", "content": "<p>matrix probe</p>",
+    },
     # Likewise `ask`: an empty `message` is a 400 before ownership.
     ("POST", "/api/documents/doc/{document_id}/notes/ask"): {
         "user_id": SELF, "message": "matrix probe",

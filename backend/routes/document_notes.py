@@ -43,6 +43,15 @@ class NotesAskBody(BaseModel):
     history: list[NotesTurn] = []
 
 
+class NotesResolveBody(BaseModel):
+    """The page as the student has it, and which of the two they chose."""
+
+    user_id: Id
+    keep: Literal["newer", "mine"]
+    title: str = ""
+    content: str
+
+
 @router.get("/doc/{document_id}/notes")
 async def get_document_notes(
     document_id: str, request: Request, user_id: str | None = None,
@@ -56,7 +65,8 @@ async def get_document_notes(
 
 @router.put("/doc/{document_id}/notes")
 async def save_document_notes(document_id: str, request: Request, body: dict = Body(...)):
-    """Save the notes. Called on the editor's autosave debounce."""
+    """Save the notes. Called on the editor's autosave debounce. With a
+    ``base_version`` that is out of date, 409 ``notes_changed``."""
     user_id = await _session_or_self(body.get("user_id"), request)
     await _require_owned_document(document_id, user_id)
     return await notes_api.save(document_id, user_id, body)
@@ -105,6 +115,17 @@ async def restore_document_notes(
     user_id = await _session_or_self(body.get("user_id"), request)
     await _require_owned_document(document_id, user_id)
     return await notes_api.restore(document_id, user_id)
+
+
+@router.post("/doc/{document_id}/notes/resolve")
+async def resolve_document_notes(document_id: str, request: Request, body: NotesResolveBody):
+    """End a refused save: keep the student's page or the stored notes, and
+    put the other away as an earlier version."""
+    user_id = await _session_or_self(body.user_id, request)
+    await _require_owned_document(document_id, user_id)
+    return await notes_api.resolve(
+        document_id, user_id, keep=body.keep, title=body.title, content=body.content,
+    )
 
 
 @router.post("/doc/{document_id}/notes/ask")

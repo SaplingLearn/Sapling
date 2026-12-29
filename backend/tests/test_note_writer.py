@@ -103,7 +103,7 @@ def test_sections_arrive_one_at_a_time_and_a_block_is_never_cut(db):
     assert got[0] == INTRO and got[1] == ONE and got[3] == REVIEW
     assert len(got) == 4, "a heading inside a block does not end the section"
     assert 'data-act="open"' in got[2], "each section gets its block controls back"
-    assert events[-1].type == "done" and events[-1].data == {"covered": True}
+    assert events[-1].type == "done" and events[-1].data["covered"] is True
     assert page() == "".join(got)
     assert progress() == "ready"
 
@@ -211,7 +211,7 @@ def test_a_long_document_is_written_part_by_part_and_resumes_in_its_part(db):
 def test_a_very_long_document_says_the_rest_was_not_covered(db):
     text = "word " * (note_writer.PART_CHARS * (note_writer.MAX_PARTS + 1) // 5)
     events = create(Model(*[[ONE]] * note_writer.MAX_PARTS), source=text)
-    assert events[-1].data == {"covered": False}
+    assert events[-1].data["covered"] is False
 
 
 # ── reading, in the workspace ────────────────────────────────────────────────

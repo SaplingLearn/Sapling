@@ -242,7 +242,8 @@ async def _write(draft: Draft) -> AsyncIterator[SaplingEvent]:
             part=draft.part if draft.part <= total else None,
         )
     yield SaplingEvent(
-        type="done", step="notes", message="Notes written.", data={"covered": draft.covered},
+        type="done", step="notes", message="Notes written.",
+        data={"covered": draft.covered, "version": draft.at},
     )
 
 
