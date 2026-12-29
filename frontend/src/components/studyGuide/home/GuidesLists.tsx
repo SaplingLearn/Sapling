@@ -10,11 +10,10 @@
  */
 import React from "react";
 
-import { Icon } from "@/components/Icon";
 import type { EnrolledCourse } from "@/lib/api";
 import type { GuideCard as Guide } from "@/lib/studyGuide/types";
 
-import { ListSection, useShellHeadings } from "../../study/shell";
+import { DashedAddTile, ListSection, useShellHeadings } from "../../study/shell";
 import { classColor } from "../shared/classColor";
 import { GuideCard } from "./GuideCard";
 import { savedGuides } from "./guidesModel";
@@ -22,21 +21,6 @@ import { GUIDE_GRID, GuidesEmpty, GuidesLoadError, GuidesNoMatch, GuidesNoneSave
 import { GuidesToolbar } from "./GuidesToolbar";
 import type { GuidesState } from "./useGuides";
 import type { GuidesView } from "./useGuidesView";
-
-/** The last tile of "Your guides": a real button that opens the dialog. */
-function NewGuideTile({ onNew }: { onNew: () => void }) {
-  return (
-    <li className="flex min-w-0">
-      <button type="button" data-testid="guides-new" onClick={onNew}
-        className="group flex min-h-60 flex-1 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border-strong bg-transparent p-5 text-center transition-colors duration-(--dur-fast) hover:border-brand-forest">
-        <span className="inline-flex items-center gap-2 text-base font-semibold text-text transition-colors duration-(--dur-fast) group-hover:text-brand-forest">
-          <Icon name="plus" size={14} />New study guide
-        </span>
-        <span className="text-sm text-text-muted">For an exam, an assignment or the whole course</span>
-      </button>
-    </li>
-  );
-}
 
 function GuideGrid({ guides, label, testId, now, enrolled, children }: {
   guides: Guide[];
@@ -95,7 +79,7 @@ export function GuidesLists(props: GuidesListsProps) {
       <ListSection label="Your guides" control={toolbar} testId="guides-yours" className="gap-3 border-t border-border pt-4">
         {state ?? (
           <GuideGrid guides={own} label={`Your ${saved}study guides`} testId="guides-grid" now={now} enrolled={enrolled}>
-            <NewGuideTile onNew={onNew} />
+            <DashedAddTile label="New study guide" note="For an exam, an assignment or the whole course" onClick={onNew} testId="guides-new" />
           </GuideGrid>
         )}
       </ListSection>

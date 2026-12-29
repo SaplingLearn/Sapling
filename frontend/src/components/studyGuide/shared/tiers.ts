@@ -13,6 +13,14 @@ const STATUS: Record<Tier, Status> = {
   unexplored: "new",
 };
 
+/** A Study hub status as the guide tier it is drawn as. */
+export const TIER: Record<Status, Tier> = {
+  mastered: "mastered",
+  progress: "learning",
+  review: "struggling",
+  new: "unexplored",
+};
+
 /** The one ladder's words (spec §13 A160; lib/levels.ts): "Proficient",
  *  "Developing", "Getting started" or "Not started". The backend cuts the
  *  tiers from the skill every screen shows; Mastered is the earned badge. */

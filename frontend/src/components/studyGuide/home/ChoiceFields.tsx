@@ -29,7 +29,7 @@ export const depthNote = (depth: Depth, minutes: number | null): string =>
  * A pick-one row as one grey track: the pressed option is the raised one.
  * Each option is a toggle button (aria-pressed), the group named by its label.
  */
-function Segments<T extends string>({ options, value, onChange, testid, labelledBy }: {
+export function Segments<T extends string>({ options, value, onChange, testid, labelledBy }: {
   options: { value: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
