@@ -278,7 +278,7 @@ AI writing.
 | `POST …/notes/create` | Writes notes as a stream of finished sections. Each one is cleaned and stored before it is sent. Refuses if notes exist |
 | `PUT …/notes` | Takes `base_version`. Answers 409 with the current version when it is out of date |
 | Library list | Adds `has_notes` for each document |
-| `GET …/view` | The file to show: the original PDF or image, or the converted PDF |
+| `GET …/view` | How to show the document: a file, its text or a page made in Sapling, and how far its notes are. The bytes stay on `GET …/original` |
 | `GET …/pages` | The extracted text by page, for documents with no file to show |
 | `POST /api/clov/ask` | Message, thread, active document, added documents and selection. Returns the reply, links, suggestions and blocks |
 | `/api/clov/threads` | List, read, rename and delete |
@@ -341,6 +341,18 @@ riskiest part. If it is not reliable, the fallback is that the second view is re
 offers "Edit here".
 
 PR 4 depends only on PR 1, so it can be built at any time after it.
+
+### PR 1 as built
+
+Everything is behind the flag `library_workspace`, which is off until it is turned on in Admin.
+
+- One click opens a folder too, so that every row behaves the same. The Trash keeps select on click.
+- A row or card with notes has a **Notes** button that opens them directly.
+- Until the tab row exists (PR 2), leaving the notes page stops the writing. Finished sections are kept, and Continue Writing picks up from them.
+- Create Notes reads up to six parts of 24,000 characters. Regenerate still reads only the first part.
+- `document_notes.draft_part` remembers the part that writing stopped in.
+- The extracted text has no page numbers yet. They come with `document_pages` in PR 6.
+- Ask Clov and Add to Notes on a selection in an original are not in PR 1. They need Clov to read originals (PR 6).
 
 ## 8. Checks
 

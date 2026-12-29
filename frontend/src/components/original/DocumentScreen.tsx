@@ -1,0 +1,45 @@
+"use client";
+
+import React, { useEffect, useRef } from "react";
+
+import { FullHeightScreen } from "@/components/FullHeightScreen";
+
+interface Props {
+  bar: React.ReactNode;
+  children: React.ReactNode;
+  /** Ctrl/Cmd+F opens this page's find; absent, the browser's own opens. */
+  onFindShortcut?: () => void;
+}
+
+/** The page's frame: the bar, and a row under it that scrolls inside itself. */
+export function DocumentScreen({ bar, children, onFindShortcut }: Props) {
+  const ref = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!onFindShortcut) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "f") return;
+      // Focus in this page, or nowhere (a click on the page's text).
+      const target = event.target as Node;
+      if (target !== document.body && !ref.current?.contains(target)) return;
+      event.preventDefault();
+      onFindShortcut();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onFindShortcut]);
+
+  return (
+    <FullHeightScreen>
+      <main
+        ref={ref}
+        data-sap-surface=""
+        className="relative flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col bg-ink-0 text-ink-800 text-base"
+      >
+        {bar}
+        <div className="flex-1 min-h-0 flex">{children}</div>
+      </main>
+    </FullHeightScreen>
+  );
+}

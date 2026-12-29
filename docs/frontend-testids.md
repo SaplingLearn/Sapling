@@ -90,6 +90,7 @@ renders the element.
 | Study rooms | `social` | `frontend/src/components/screens/Social.tsx` (rooms sidebar, chat, overview, study match, directory — added with the #394 two-context journey) |
 | Dashboard | `dashboard` | `frontend/src/components/screens/Dashboard.tsx` (rendered by `(shell)/dashboard/page.tsx`) |
 | Library | `library` | `frontend/src/components/library/` (the `/library` document screen, rebuilt in #717 — header, course switcher, folders, document rows, the upload dialog) |
+| Original document | `original` | `frontend/src/components/original/` (the `/library/{docId}` page, flag `library_workspace`: the bar, the PDF, image and text views, the page list and find) |
 | Study guide reader | `guide` | `frontend/src/components/studyGuide/reader/**` (the `/study/guide/{guideId}` screen: `GuideReader.tsx` mounts `ReaderTopBar`, `GuideHeader` + `GuideMenu`, `GenerationBanner`, `SectionView` + `Prose`, one file per block type under `blocks/` inside the shared `BlockFrame`, `Sources`, `FeedbackRow` and the rail under `rail/`); `guide-space-bar` is `studyGuide/shared/SpaceBar.tsx`. The ids on `ui/Toggle`, `ui/AnswerOption` and `ui/InlineBanner` are passed in as a `testid` prop |
 | Study guides page | `guides` | `frontend/src/components/studyGuide/home/GuidesHome.tsx` (the `/study/guide` screen, a Study list page in `components/study/shell/StudyListShell`) + `GuidesNext.tsx`, `GuidesLists.tsx`, `GuidesToolbar.tsx`, `GuideCard.tsx`, `GuidesStates.tsx`, `GuidesHomeSkeleton.tsx`. The header's `study-list-back` / `study-list-meta` are the shell's (`shell/ListParts.tsx`) |
 | New study guide dialog | `guide-new` | `frontend/src/components/studyGuide/home/NewGuideModal.tsx` (opened from the home) + `ScopeFields.tsx`, `ChoiceFields.tsx`, `MaterialTiles.tsx`, `PlannedOutline.tsx`. The ids on `CustomSelect`, `ui/Toggle` and `ui/Switch` are passed in as a `testId` / `testid` prop |
@@ -1285,8 +1286,10 @@ under its Saved toggle).
 | `library-folder-{folderId}` | one folder row / tile |
 | `library-doc-{docId}` | one document row (list view) / tile (panel view); its subtitle is the summary |
 | `library-doc-menu` | a document's menu (summary, key concepts, actions) |
+| `library-notes-mark` | the "Notes" button on a row or card whose file has notes (flag `library_workspace`): opens them, where a click elsewhere on the row opens the original |
+| `library-doc-notes` | that menu's notes item: Download Notes, or with flag `library_workspace` Open Notes / Create Notes; absent there for a page made in Sapling |
 | `library-detail-scan` / `library-detail-delete` | that menu's concept scan and delete |
-| `library-doc-original` | that menu's "View original" link: the uploaded file, `GET /api/documents/doc/{id}/original`, in a new tab (#1087). Only while flag `document_originals` is on and the document has `has_original` |
+| `library-doc-original` | that menu's "View original" link: the uploaded file, `GET /api/documents/doc/{id}/original`, in a new tab (#1087). Only while the document has `has_original`, and never with flag `library_workspace`, where Open is the original |
 | `library-bulk-reveal` / `library-bulk-bar` / `library-bulk-menu` | the selection bar for checked rows and its menu |
 | `library-empty` / `library-empty-trash` | the empty state / "Empty Trash" |
 | `library-skeleton` | the first-load skeleton |
@@ -1298,6 +1301,29 @@ under its Saved toggle).
 | `upload-next-status` / `upload-next-tree` / `upload-next-quiz` | upload-success twins of the library-next ids |
 | `library-load-error` | load-failure notice (#769): the full error state when nothing has loaded, or an inline banner over the last-loaded list |
 | `library-load-retry` | that notice's "Try again" / "Retry" button |
+
+### `original`
+
+| testid | element |
+| --- | --- |
+| `original-back` | the bar's back arrow to `/library` |
+| `original-name` | the file name |
+| `original-pages-toggle` | opens and closes the page list (PDF only) |
+| `original-pages` | the page list panel; its buttons are `original-pages-page-{n}` |
+| `original-page-input` | the current page number, editable (Enter or blur goes there) |
+| `original-page-count` | "/ N" |
+| `original-zoom-out` / `original-zoom-in` | the next zoom step down or up |
+| `original-zoom` | the percentage button and its menu (Fit Width, Fit Page, 50 to 200) |
+| `original-find` | opens find; `aria-disabled` for a scan |
+| `original-find-input` | the find box |
+| `original-find-count` | "3 of 12", "Searching" or "No matches" |
+| `original-find-previous` / `original-find-next` / `original-find-close` | find's buttons |
+| `original-download` | the bar's Download link, only when the file was kept |
+| `original-notes` | the primary button: Create Notes, Continue Notes or Open Notes |
+| `original-viewer` | the scrolling region under the bar (every kind) |
+| `original-image` | the image |
+| `original-text` | the extracted text column |
+| `original-error` | why there is nothing to show; with it `original-retry`, `original-error-download` or `original-error-back` |
 
 ### `guide`
 

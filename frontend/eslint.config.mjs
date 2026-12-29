@@ -94,6 +94,8 @@ const eslintConfig = [
       "storybook-static/**",
       "design-system/project/**",
       "design-system-previews/**",
+      // Copied from pdfjs-dist by scripts/copy-pdf-assets.mjs.
+      "public/pdfjs/**",
     ],
   },
   ...nextCoreWebVitals,
