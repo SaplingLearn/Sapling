@@ -8,7 +8,11 @@
  * maths can be tested on its own.
  */
 
-/** The plot's intrinsic size. Everything is drawn in this space and scaled. */
+/**
+ * A graph's height, and its width where the page cannot say. On the page it is
+ * drawn as wide as it is shown and always this tall, so nothing in it changes
+ * size when its place gets wider or narrower.
+ */
 export const W = 720;
 export const H = 420;
 
@@ -188,11 +192,11 @@ export function parseView(raw: string | null | undefined): View {
 export const viewAttr = (v: View) => `${v.cx},${v.cy},${v.s}`;
 
 /** Zoom by `factor` about the pixel (px, py), keeping that point still. */
-export function zoomView(v: View, factor: number, px: number, py: number): View {
-  const x = v.cx + (px - W / 2) * v.s;
+export function zoomView(v: View, factor: number, px: number, py: number, width = W): View {
+  const x = v.cx + (px - width / 2) * v.s;
   const y = v.cy - (py - H / 2) * v.s;
   const s = Math.min(50, Math.max(1e-4, v.s * factor));
-  return { cx: x - (px - W / 2) * s, cy: y + (py - H / 2) * s, s };
+  return { cx: x - (px - width / 2) * s, cy: y + (py - H / 2) * s, s };
 }
 
 export interface PlotRow {
@@ -220,11 +224,11 @@ export interface Trace { px: number; py: number }
  * model the pointer handlers need to turn pixels back into world units.
  */
 export function renderPlot(
-  rows: PlotRow[], view: View, params: Record<string, number>, trace?: Trace,
+  rows: PlotRow[], view: View, params: Record<string, number>, trace?: Trace, width = W,
 ): { svg: string; model: PlotModel } {
-  const X = (px: number) => view.cx + (px - W / 2) * view.s;
+  const X = (px: number) => view.cx + (px - width / 2) * view.s;
   const Y = (py: number) => view.cy - (py - H / 2) * view.s;
-  const PX = (x: number) => W / 2 + (x - view.cx) / view.s;
+  const PX = (x: number) => width / 2 + (x - view.cx) / view.s;
   const PY = (y: number) => H / 2 - (y - view.cy) / view.s;
 
   const step = nice(80 * view.s);
@@ -232,19 +236,19 @@ export function renderPlot(
   const minor = step / minorDiv;
 
   let g = "";
-  for (let x = Math.ceil(X(0) / minor) * minor; x <= X(W); x += minor) {
+  for (let x = Math.ceil(X(0) / minor) * minor; x <= X(width); x += minor) {
     g += `<line x1="${PX(x).toFixed(1)}" y1="0" x2="${PX(x).toFixed(1)}" y2="${H}" stroke="var(--ink-50)"/>`;
   }
   for (let y = Math.ceil(Y(H) / minor) * minor; y <= Y(0); y += minor) {
-    g += `<line x1="0" y1="${PY(y).toFixed(1)}" x2="${W}" y2="${PY(y).toFixed(1)}" stroke="var(--ink-50)"/>`;
+    g += `<line x1="0" y1="${PY(y).toFixed(1)}" x2="${width}" y2="${PY(y).toFixed(1)}" stroke="var(--ink-50)"/>`;
   }
 
   // The axes stay on screen when the origin is panned off it, so the numbers
   // always have something to hang from.
   const ax = Math.min(H - 6, Math.max(14, PY(0)));
-  const ay = Math.min(W - 6, Math.max(6, PX(0)));
+  const ay = Math.min(width - 6, Math.max(6, PX(0)));
 
-  for (let x = Math.ceil(X(0) / step) * step; x <= X(W); x += step) {
+  for (let x = Math.ceil(X(0) / step) * step; x <= X(width); x += step) {
     const px = PX(x);
     g += `<line x1="${px.toFixed(1)}" y1="0" x2="${px.toFixed(1)}" y2="${H}" stroke="var(--ink-200)"/>`;
     if (Math.abs(x) > step / 2) {
@@ -255,14 +259,14 @@ export function renderPlot(
   }
   for (let y = Math.ceil(Y(H) / step) * step; y <= Y(0); y += step) {
     const py = PY(y);
-    g += `<line x1="0" y1="${py.toFixed(1)}" x2="${W}" y2="${py.toFixed(1)}" stroke="var(--ink-200)"/>`;
+    g += `<line x1="0" y1="${py.toFixed(1)}" x2="${width}" y2="${py.toFixed(1)}" stroke="var(--ink-200)"/>`;
     if (Math.abs(y) > step / 2) {
       const left = ay - 6 < 20;
       g += `<text x="${(left ? ay + 6 : ay - 6).toFixed(1)}" y="${(py + 4).toFixed(1)}" `
         + `text-anchor="${left ? "start" : "end"}" class="pl-num">${fmt(+y.toPrecision(10))}</text>`;
     }
   }
-  g += `<line x1="0" y1="${PY(0).toFixed(1)}" x2="${W}" y2="${PY(0).toFixed(1)}" `
+  g += `<line x1="0" y1="${PY(0).toFixed(1)}" x2="${width}" y2="${PY(0).toFixed(1)}" `
     + 'stroke="var(--text-muted)" stroke-width="1.2"/>'
     + `<line x1="${PX(0).toFixed(1)}" y1="0" x2="${PX(0).toFixed(1)}" y2="${H}" `
     + 'stroke="var(--text-muted)" stroke-width="1.2"/>';
@@ -274,7 +278,7 @@ export function renderPlot(
       if (r.kind === "fn" && r.fn) {
         let d = "";
         let prev: number | null = null;
-        for (let px = -2; px <= W + 2; px += 1.5) {
+        for (let px = -2; px <= width + 2; px += 1.5) {
           const y = r.fn(X(px), params);
           const py = PY(y);
           // A jump bigger than the canvas is an asymptote, not a line: break.
@@ -322,7 +326,7 @@ export function renderPlot(
       const b = best as { x: number; y: number; px: number; py: number; c: string };
       const t = `(${fmt(b.x)}, ${fmt(b.y)})`;
       const tw = t.length * 7.6 + 16;
-      const tx = Math.min(W - tw - 4, b.px + 12);
+      const tx = Math.min(width - tw - 4, b.px + 12);
       const ty = Math.max(4, b.py - 34);
       g += `<g class="pl-trace"><circle cx="${b.px.toFixed(1)}" cy="${b.py.toFixed(1)}" r="5" fill="var(--bg-panel)" `
         + `stroke="${esc(b.c)}" stroke-width="2.5" pointer-events="none"/>`

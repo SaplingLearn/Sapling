@@ -316,7 +316,7 @@ textarea::placeholder { color: var(--ink-400); }
 [data-notes] .gx[data-final="1"] .g-body { grid-template-columns: minmax(0, 1fr) !important; }
 [data-notes] .gx:not([data-kind="fn"]) .g-side { position: relative; } [data-notes] .ch-side { position: absolute; inset: 0; }
 [data-notes] .gx[data-final="1"] .g-side, [data-notes] .gx[data-final="1"] .pl-zoom { display: none; }
-[data-notes] .gx[data-final="1"] { background: transparent; border-color: transparent; padding: var(--sp-3) 0; }
+[data-notes] .gx[data-final="1"] { background: transparent; border-color: transparent; padding: var(--sp-6) 0; }
 [data-notes] .gx[data-kind="fn"] .ch-side, [data-notes] .gx[data-kind="fn"] .ch-svg, [data-notes] .gx[data-kind="fn"] .ch-tip { display: none; }
 [data-notes] .gx:not([data-kind="fn"]) .fn-side, [data-notes] .gx:not([data-kind="fn"]) .pl-svg, [data-notes] .gx:not([data-kind="fn"]) .pl-zoom, [data-notes] .gx:not([data-kind="fn"]) .pl-legend { display: none; }
 [data-notes] .g-side, [data-notes] .fn-side, [data-notes] .ch-side { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
@@ -342,14 +342,15 @@ textarea::placeholder { color: var(--ink-400); }
 [data-notes] .pl-sl { display: grid; grid-template-columns: 16px minmax(0, 1fr) 38px; align-items: center; gap: var(--sp-5); padding: var(--sp-3) var(--sp-5); border-radius: var(--r-sm); background: var(--bg-subtle); font-family: var(--font-mono); font-size: var(--fs-md); color: var(--ink-800); }
 [data-notes] .pl-sl input { width: 100%; accent-color: var(--brand-forest); margin: 0; } [data-notes] .pl-sl output { text-align: right; }
 [data-notes] .pl-canvas { position: relative; min-width: 0; }
-[data-notes] .pl-svg, [data-notes] .ch-svg { display: block; width: 100%; height: auto; border-radius: var(--r-md); background: var(--bg-panel); border: 1px solid var(--border); touch-action: none; user-select: none; }
+/* Always as tall, and drawn as wide as it is (`fit` in useNoteGraphs): the 420
+   it is drawn in, and its border. */
+[data-notes] .pl-svg, [data-notes] .ch-svg { display: block; box-sizing: border-box; width: 100%; height: 422px; border-radius: var(--r-md); background: var(--bg-panel); border: 1px solid var(--border); touch-action: none; user-select: none; }
 [data-notes] .pl-svg { cursor: grab; } [data-notes] .gx.dragging .pl-svg, [data-notes] .gx.dragging .pl-svg * { cursor: grabbing !important; } [data-notes] .gx[data-final="1"] .pl-svg { cursor: crosshair; }
 [data-notes] .pl-vis { fill: none; stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; transition: stroke-width var(--dur-fast); pointer-events: none; }
 [data-notes] .pl-hit { fill: none; stroke: transparent; stroke-width: 18; pointer-events: stroke; cursor: move; } [data-notes] .pl-hit-x { cursor: ew-resize; }
 [data-notes] .gx[data-final="0"] .pl-fg:hover .pl-vis { stroke-width: 4.5; } [data-notes] .gx[data-final="1"] .pl-hit { pointer-events: none; }
 [data-notes] .pl-pt { stroke: var(--bg-panel); stroke-width: 2; transition: r var(--dur-fast); } [data-notes] .gx[data-final="0"] .pl-drag { cursor: move; } [data-notes] .gx[data-final="0"] .pl-drag:hover { r: 9px; }
 [data-notes] .pl-num { font-family: var(--font-mono); font-size: var(--fs-xs); fill: var(--ink-400); } [data-notes] .pl-lab { font-family: var(--font-sans); font-size: var(--fs-md); font-weight: 600; fill: var(--ink-600); pointer-events: none; } [data-notes] .pl-tip { font-family: var(--font-mono); font-size: var(--fs-sm); fill: var(--bg-panel); }
-/* The drawing is shown at about four fifths of its size. */
 [data-notes] .ch-num, [data-notes] .ch-lab, [data-notes] .ch-ax { font-family: var(--font-sans); font-size: var(--fs-base); fill: var(--ink-600); }
 [data-notes] .ch-lab { font-size: var(--fs-lg); fill: var(--ink-800); } [data-notes] .ch-pct { fill: var(--ink-600); } [data-notes] .ch-ax { font-size: var(--fs-lg); font-weight: 600; }
 [data-notes] .ch-svg .ch-empty { fill: var(--text-muted); font-weight: 400; } [data-notes][data-reading] .ch-empty { display: none; }
@@ -463,14 +464,18 @@ textarea::placeholder { color: var(--ink-400); }
 [data-notes] .col > .blk:first-child { margin-top: 0; }
 [data-notes]:not([contenteditable="false"]) .col > p:only-child:has(> br:only-child)::before { content: "Type here"; float: left; height: 0; color: var(--text-muted); pointer-events: none; }
 /* Half a page is too narrow for a list beside a chart or a card: a chart's
-   goes under it and a deck's over it, and the kinds of chart are icons. */
-@container (max-width: 520px) {
-  [data-notes] .gx { padding: 0; } [data-notes] .gx .g-head { padding: 0 0 var(--sp-3); }
+   goes under it and a deck's over it, and the kinds of chart are icons. A
+   chart's half is that at its widest too, so resizing one never moves its list. */
+[data-notes] .gx { container-type: inline-size; } [data-notes] .col .gx { padding: 0; }
+@container (max-width: 560px) {
+  [data-notes] .gx .g-head { padding: 0 0 var(--sp-3); }
   [data-notes] .gx .g-kinds button { gap: 0; padding: 0 var(--sp-4); font-size: 0; }
   [data-notes] .gx .g-side { order: 1; }
   [data-notes] .blk.gx > .g-body { padding: 0; }
   [data-notes] .gx .g-body, [data-notes] .gx:not([data-kind="fn"]) .g-body { grid-template-columns: minmax(0, 1fr); }
   [data-notes] .ch-side { position: static; max-height: 180px; }
+}
+@container (max-width: 520px) {
   [data-notes] .blk[data-blk="card"][data-editing="1"] { grid-template-columns: minmax(0, 1fr); }
   [data-notes] .fc-side-in { position: static; max-height: 150px; }
   [data-notes] .fc-face { min-height: 200px; padding: var(--sp-14) var(--sp-10); font-size: var(--fs-xl); }
