@@ -430,6 +430,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "course_chunk_sources is service-only: chunk ids of documents the caller proved are the reader's own",
     ("services/rag_service.py", "_chunk_embeddings", "runs_as_service"):
         "embedding is not the student's column: vectors of those chunks, ranked in code, never text",
+    ("services/passage_sources.py", "_producers", "runs_as_service"):
+        "document ids of passages already served; only the reader's own leave the module (#635)",
     ("services/rag_service.py", "chunks_for_ids", "runs_as_service"):
         "the #629 visibility rule for the ONE named reader, applied in code (shared, uploaded or contributed)",
     ("services/social_cache_service.py", "get_cached_summary", "runs_as_service"): "room_summaries cache",

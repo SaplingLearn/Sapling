@@ -14,6 +14,7 @@ from agents.loop_tutor import (
 )
 from services.tutor import _get_catalog_chunk, _get_course_info
 from services.graph_context import build_graph_context_block
+from services.passage_sources import passage_sources
 from services.prompt_safety import wrap_untrusted
 from services.rag_service import chunks_for_ids, format_rag_context, retrieve_chunks_detailed
 
@@ -128,9 +129,13 @@ def _note_retrieval_failure(state: dict, concept_node: str | None) -> None:
 def _materials_grounded(out: dict) -> dict:
     """W4.3: `materials_grounded: true` when this turn's prompt included
     retrieved course passages (RAG or check-item source chunks). Present only
-    when true — the UI's calm 'Grounded in your materials' chrome; never a
-    cite list and never claimed without a block."""
-    return {"materials_grounded": True} if out.get("materials_grounded") else {}
+    when true — the UI's calm 'Grounded in your materials' chrome; never
+    claimed without a block. With it, `sources` (#635): where each passage
+    came from (services/passage_sources.py). What the prompt carried, not what
+    the reply used; no screen shows it yet."""
+    if not out.get("materials_grounded"):
+        return {}
+    return {"materials_grounded": True, **({"sources": out["sources"]} if out.get("sources") else {})}
 
 
 def _take_retrieval_mark(state: dict, concept_node: str) -> bool:
@@ -199,6 +204,8 @@ def _prepare_loop_run(
         item=item,
         out=out,
     )
+    if out is not None and "passages" in out:
+        out["sources"] = passage_sources(out["passages"], user_id)  # #635
     if focus_block:
         blocks = [focus_block, *blocks]
     if extra_blocks:

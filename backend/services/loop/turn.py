@@ -343,7 +343,7 @@ class _LoopTurn:
         self.reveal_overflow = None  # A93: posed items beyond the scan window
         self.reveal_fallback: tuple | None = None  # a failed learning_reveals write
         self.retrieval_failed = False  # A128: this turn's course-material retrieval failed
-        self.materials_grounded = False  # W4.3: course passages were in this turn's prompt
+        self.materials_grounded, self.sources = False, []  # W4.3, #635: the prompt's course passages
         # Spec §13 A121, both settled in _plan before the model runs: the turn
         # poses the concept's next check (so it ends without its own question),
         # and the turn opens with the verdict on the reply to the tutor's question
@@ -653,7 +653,7 @@ class _LoopTurn:
         self.poses_check, self.answer_check, self.focus = False, False, None
         self.pq_follows, self.se_prompt = False, None
         self.retrieval_failed = False
-        self.materials_grounded = False
+        self.materials_grounded, self.sources = False, []
         if decision.pause_novice and self.band == "novice" and self.phase in _ASKING_PHASES:
             self.paused = True  # novice-band concepts pause at the hard level (§3.5)
             return
@@ -806,12 +806,10 @@ class _LoopTurn:
         )
         self.retrieval_failed = assembly.get("retrieval") == "failed"
         self.materials_grounded = assembly.get("materials_grounded") is True
+        self.sources = assembly.get("sources") or []
         # the activity trail: what this turn read before the model ran
         for row in context_rows(
-            assembly,
-            self.user_id,
-            plan=self.focus[0] if self.focus else None,
-            mistake=self.confront_line is not None,
+            assembly, plan=self.focus[0] if self.focus else None, mistake=self.confront_line is not None,
         ):
             self.activity.add(row)
         self.activity.add(attached_row(attached.items))
@@ -1196,7 +1194,7 @@ class _LoopTurn:
             # #866 K08: the approved plan, when this turn moved its cursor (a
             # graded check's feedback, an activation past a concept with no check)
             **_moved_plan_view(self.user_id, _plan_position(self.state), saved),
-            **_materials_grounded({"materials_grounded": self.materials_grounded}),
+            **_materials_grounded({"materials_grounded": self.materials_grounded, "sources": self.sources}),
             **teach_prompts,
             # spec §13 A138: the answer route's turn (present only there)
             **({"prequestion_answered": True} if self.kind == "prequestion" else {}),
