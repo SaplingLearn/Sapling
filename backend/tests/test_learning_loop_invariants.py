@@ -41,6 +41,7 @@ PURE_MODULES = (
     "tex_plain.py",  # A173: LaTeX read as the plain math it renders as (text in, text + spans out)
     "leak_views.py",  # A173: how the leak detector's views read a text and a key (texts in, readings out)
     "leak_answer.py",  # A34/A173: the leak detector's final-answer rule and its notations (text in, spans out)
+    "leak_spellings.py",  # #920: the final answer in other plain spellings (text in, spans out)
     "leak_option.py",  # A38: the leak detector's option rule (text in, spans out)
     "leak_served.py",  # A101/A173: the leak detector's served-mode text preparation (texts in, tokens out)
     "tex_tables.py",  # A173: the tables tex_plain reads (data only)
