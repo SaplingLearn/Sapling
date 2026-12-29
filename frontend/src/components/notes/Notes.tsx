@@ -50,7 +50,6 @@ import { NotesToast, useNotesToast } from "./NotesToast";
 import { LinkPopover } from "./LinkPopover";
 import { SelectionBubble } from "./SelectionBubble";
 import { NotesToolbar, useNarrowBar, type ToolbarMenu } from "./NotesToolbar";
-import { CLOV_WIDTH } from "./toolbarModel";
 import { useClovOpen } from "./useClovOpen";
 import { BlockTools } from "./BlockTools";
 import { TableTools } from "./TableTools";
@@ -66,9 +65,6 @@ import { useNotesSelection } from "./useNotesSelection";
 
 /** The skeleton's beat, matched to the Library's. */
 const BOOT_MS = 980;
-
-/** How far the regenerate confirmation sits from the page (or panel) edge. */
-const CONFIRM_INSET = 28;
 
 /**
  * Put an empty inline equation at the caret and return it.
@@ -476,14 +472,6 @@ export function Notes({ documentId, create = false }: NotesProps) {
       >
         <NotesCover clovOpen={clovOpen} loading={notes.loading} booted={booted} />
 
-        {regenerate.armed && (
-          <div role="alert" data-testid="notes-regenerate-confirm" className="absolute top-18 z-13 w-75 py-3 px-3.5 bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] text-base text-ink-600 [transition:right_var(--dur-slow)_var(--ease)]" style={{ right: clovOpen ? CLOV_WIDTH + CONFIRM_INSET : CONFIRM_INSET }}>
-            Regenerating writes a new draft in place of these notes. They are
-            kept, and you can go back to them from this menu.
-            Click Regenerate again to confirm.
-          </div>
-        )}
-
         <div className="flex-1 min-h-0 flex">
           <section
             ref={sectionRef}
@@ -533,6 +521,18 @@ export function Notes({ documentId, create = false }: NotesProps) {
             />
 
             {notes.conflict && <NotesConflict busy={notes.replacing} onChoose={chooseVersion} />}
+
+            {/* Just under the bar, however tall it is. */}
+            <div className="relative h-0">
+              {regenerate.armed && (
+                <div role="alert" data-testid="notes-regenerate-confirm" className="absolute top-3 right-7 z-13 w-75 py-3 px-3.5 bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] text-base text-ink-600">
+                  Regenerating writes a new draft in place of these notes. They are
+                  kept, and you can go back to them from this menu.
+                  Click Regenerate again to confirm.
+                </div>
+              )}
+              <ClovButton open={clovOpen} onToggle={toggleClov} />
+            </div>
 
             <div
               ref={scrollRef}
@@ -672,8 +672,6 @@ export function Notes({ documentId, create = false }: NotesProps) {
               />
             )}
           </section>
-
-          <ClovButton open={clovOpen} onToggle={toggleClov} />
 
           <ClovPanel
             about="notes"

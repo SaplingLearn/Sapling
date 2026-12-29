@@ -15,6 +15,10 @@
  *            (band-scaled: they follow the viewport, components do not)
  */
 
+/* half: a Library page with one side of the screen, another tab beside it
+   (components/workspace/Pane). The window's breakpoints cannot see that. */
+@custom-variant half (&:where([data-half] *));
+
 @theme {
   --color-*: initial;
   --text-*: initial;

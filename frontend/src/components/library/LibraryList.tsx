@@ -95,8 +95,8 @@ export function ListHeader({ columns, showCourse, allChecked, onToggleAll }: Lis
       </Cell>
       <span role="columnheader">Name</span>
       {showCourse && <span role="columnheader">Course</span>}
-      <span role="columnheader">Type</span>
-      <span role="columnheader" className="text-right">Pages</span>
+      <span role="columnheader" className="half:hidden">Type</span>
+      <span role="columnheader" className="text-right half:hidden">Pages</span>
       <span role="columnheader" className="text-right">Added</span>
       <span role="columnheader" aria-label="Actions" />
     </div>
@@ -160,8 +160,8 @@ export function FolderRow(props: FolderRowProps) {
         </div>
       </div>
       {showCourse && <span role="gridcell" />}
-      <span role="gridcell" className="text-base text-ink-600">Folder</span>
-      <span role="gridcell" className="text-base text-ink-400 text-right">—</span>
+      <span role="gridcell" className="text-base text-ink-600 half:hidden">Folder</span>
+      <span role="gridcell" className="text-base text-ink-400 text-right half:hidden">—</span>
       <span role="gridcell" className="flex justify-end text-text-muted">
         <ChevronRight size={12} />
       </span>
@@ -265,8 +265,8 @@ export function DocRow(props: DocRowProps) {
         </span>
       )}
 
-      <span role="gridcell" className="text-base text-ink-600">{view.typeLabel}</span>
-      <span role="gridcell" className={cn("text-base text-right tabular-nums", view.pages ? "text-ink-600" : "text-ink-400")}>{view.pages || "—"}</span>
+      <span role="gridcell" className="text-base text-ink-600 half:hidden">{view.typeLabel}</span>
+      <span role="gridcell" className={cn("text-base text-right tabular-nums half:hidden", view.pages ? "text-ink-600" : "text-ink-400")}>{view.pages || "—"}</span>
       <span role="gridcell" className="text-base text-text-muted text-right">{view.added}</span>
 
       {isTrash ? (

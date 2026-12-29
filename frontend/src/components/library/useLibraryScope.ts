@@ -14,6 +14,7 @@ import type { DocFolder, Document as Doc } from "@/lib/types";
 
 import { filterDocuments, foldersAtLoc, parseLoc } from "./libraryModel";
 import { listColumns } from "./rowModel";
+import { usePane } from "../workspace/WorkspaceContext";
 import type { LibraryUi } from "./useLibraryUi";
 
 export interface LibraryScope {
@@ -84,12 +85,13 @@ export function useLibraryScope(
   const scopeCourseId = kind === "c" ? courseScopeId : folderCourseId;
   const scopeCourse = scopeCourseId ? courseById.get(scopeCourseId) : undefined;
 
-  const showCourse = kind === "all" || isTrash;
+  const { half } = usePane();
+  const showCourse = (kind === "all" || isTrash) && !half;
   const allChecked = rows.length > 0 && rows.every(d => ui.checked[d.id]);
 
   return {
     kind, locId, isTrash, q, source, scoped, typeCounts, rows, folderItems, checkedIds,
-    showCourse, columns: listColumns({ isTrash, showCourse }),
+    showCourse, columns: listColumns({ isTrash, showCourse, half }),
     openFolder, scopeCourseId, scopeCourse,
     searchScoped: q.length > 0 && kind !== "all",
     allChecked,

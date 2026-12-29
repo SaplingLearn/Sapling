@@ -16,7 +16,7 @@ export function OriginalClov({ view }: { view: DocumentView }) {
   });
   return (
     <>
-      <ClovButton open={open} onToggle={toggle} top="top-3" />
+      <ClovButton open={open} onToggle={toggle} />
       <ClovPanel about="original" open={open} onToggle={toggle} docTitle={view.file_name} chat={chat} />
     </>
   );

@@ -10,6 +10,7 @@
 import React from "react";
 
 import { BLOCK_ICONS, BLOCK_MENU, GRAPH_KINDS } from "@/lib/notes/blocks";
+import { usePane } from "../workspace/WorkspaceContext";
 import {
   CLOV_WIDTH, METRICS, NARROW_W, currentStyle, isSeparator, leadingTools,
   mainTools, styleLabel, TEXT_STYLES, type Formats, type Tool,
@@ -79,9 +80,11 @@ function renderTools(tools: ToolOrSeparator[], metrics: typeof METRICS.wide) {
 }
 
 /** Whether the bar should wear its smaller sizes: what the window leaves the
- *  column beside Clov's panel is under `NARROW_W`. Starts as Clov does, so the
+ *  column beside Clov's panel is under `NARROW_W`, or another tab has the other half
+ *  of the page. Starts as Clov does, so the
  *  server and the first client paint agree, then corrects on the effect. */
 export function useNarrowBar(clovOpen: boolean): boolean {
+  const { half } = usePane();
   const [narrow, setNarrow] = React.useState(clovOpen);
   React.useEffect(() => {
     const room = NARROW_W + (clovOpen ? CLOV_WIDTH : 0);
@@ -91,7 +94,7 @@ export function useNarrowBar(clovOpen: boolean): boolean {
     q.addEventListener("change", read);
     return () => q.removeEventListener("change", read);
   }, [clovOpen]);
-  return narrow;
+  return narrow || half;
 }
 
 export function NotesToolbar(props: NotesToolbarProps) {

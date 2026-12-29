@@ -157,7 +157,9 @@ export function NotesHeader(props: NotesHeaderProps) {
   const inTab = usePane().workspace !== null;
 
   return (
-    <header className={cn("[animation:sapFadeIn_var(--dur)_var(--ease)_var(--notes-arrive)_both] relative z-20 shrink-0 min-h-15 flex items-center gap-2 py-2 bg-bg-panel border-b border-b-border", narrow ? "px-2" : "px-3")}>
+    // Measured, for the tools to take a row of their own when one is too short.
+    <div className="@container relative z-20 shrink-0">
+    <header className={cn("[animation:sapFadeIn_var(--dur)_var(--ease)_var(--notes-arrive)_both] min-h-15 flex items-center gap-x-2 gap-y-1 py-2 @max-[760px]:flex-wrap bg-bg-panel border-b border-b-border", narrow ? "px-2" : "px-3")}>
       {/* The two ends share what is left, so the tools sit over the middle of
           the page until there is no room to. */}
       <div className="flex-[1_1_0] flex items-center">
@@ -180,7 +182,7 @@ export function NotesHeader(props: NotesHeaderProps) {
       {onOriginal && <OriginalButton onClick={onOriginal} wordless={narrow && !bare} />}
       </div>
 
-      {tools}
+      {tools && <div className="min-w-0 @max-[760px]:order-last @max-[760px]:basis-full">{tools}</div>}
 
       <div className="flex-[1_1_0] flex items-center justify-end gap-1.5">
         {!bare && <>
@@ -281,5 +283,6 @@ export function NotesHeader(props: NotesHeaderProps) {
         </>}
       </div>
     </header>
+    </div>
   );
 }

@@ -14,6 +14,8 @@ import { CrisisSupportCard } from "../safety/CrisisSupportCard";
 import { canAct, SUGGESTIONS, type ClovAbout, type ClovChat, type ClovMessage } from "@/lib/notes/useClovChat";
 import { cn } from "@/lib/cn";
 
+import { usePane } from "../workspace/WorkspaceContext";
+
 
 export interface ClovPanelProps {
   open: boolean;
@@ -144,25 +146,25 @@ function Message({
 }
 
 /**
- * Focus `ref` when the panel turns to `when`: the button pressed is gone by
- * then. Not when nothing was focused, which is the page loading with the panel
- * as it was left. A layout effect, so what was pressed still has the focus.
+ * Focus `ref` when the panel turns to `when`, if the focus was in what that put
+ * out of reach. Not when it was elsewhere: the page loading with the panel as it
+ * was left, or closing it to make room for a second tab. A layout effect, so
+ * what was pressed still has the focus.
  */
 function useHandOff(ref: React.RefObject<HTMLElement | null>, open: boolean, when: boolean) {
   const was = React.useRef(open);
   React.useLayoutEffect(() => {
-    const pressed = document.activeElement !== document.body;
+    const pressed = !!document.activeElement?.closest("[inert]");
     if (was.current !== open && open === when && pressed) ref.current?.focus();
     was.current = open;
   }, [ref, open, when]);
 }
 
-/** The button that opens the panel, shown only while it is closed. */
-export function ClovButton({ open, onToggle, top = "top-18" }: {
+/** The button that opens the panel, shown only while it is closed. It goes in the
+ *  top right corner of what is under the page's bar. */
+export function ClovButton({ open, onToggle }: {
   open: boolean;
   onToggle: () => void;
-  /** Its place just under the page's bar. */
-  top?: string;
 }) {
   const ref = React.useRef<HTMLButtonElement>(null);
   useHandOff(ref, open, false);
@@ -178,7 +180,7 @@ export function ClovButton({ open, onToggle, top = "top-18" }: {
       style={{ transition: `opacity var(--dur) ease ${open ? "0ms" : "var(--dur)"}, `
           + `transform var(--dur) var(--ease) ${open ? "0ms" : "var(--dur)"}, `
           + "background var(--dur-fast)" }}
-      className={cn("sapHoverTintStrong", top, "absolute right-5 z-6 w-10 h-10 grid place-items-center border-0 rounded-md bg-leaf-50 text-brand-forest cursor-pointer", open ? "opacity-0" : "opacity-100", open ? "pointer-events-none" : "pointer-events-auto", open ? "[transform:scale(0.6)]" : "[transform:scale(1)]")}
+      className={cn("sapHoverTintStrong", "absolute top-3 right-5 z-6 w-10 h-10 grid place-items-center border-0 rounded-md bg-leaf-50 text-brand-forest cursor-pointer", open ? "opacity-0" : "opacity-100", open ? "pointer-events-none" : "pointer-events-auto", open ? "[transform:scale(0.6)]" : "[transform:scale(1)]")}
     >
       <Glyph name="clov" size={22} fill="var(--brand-forest)" />
     </button>
@@ -188,6 +190,7 @@ export function ClovButton({ open, onToggle, top = "top-18" }: {
 export function ClovPanel(props: ClovPanelProps) {
   const { open, onToggle, about, docTitle, chat, onInsert } = props;
   const { messages, busy, input, quote } = chat;
+  const { half } = usePane();
 
   /** Which message was just copied, so its button can say so. */
   const [copied, setCopied] = React.useState<number | null>(null);
@@ -222,9 +225,11 @@ export function ClovPanel(props: ClovPanelProps) {
       data-testid="notes-clov"
       className={cn("[animation:sapFadeIn_var(--dur-slow)_var(--ease)_var(--notes-arrive)_both] shrink-0 overflow-hidden bg-bg-panel [transition:width_var(--dur-slow)_var(--ease),_border-color_var(--dur-slow)]", open ? "w-110" : "w-0", open ? "border-l border-l-border" : "border-l border-l-transparent",
         // On a phone it covers the document: beside it there is no room for one.
-        about === "original" && "max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-20 max-md:max-w-full")}
+        about === "original" && "max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-20 max-md:max-w-full",
+        // Nor is there in half of the page.
+        half && "absolute inset-y-0 right-0 z-20 max-w-full", half && open && "shadow-lg")}
     >
-      <div className={cn("w-110 h-full flex flex-col", about === "original" && "max-md:w-full", open ? "opacity-100" : "opacity-0", open ? "[transition:opacity_var(--dur)_ease_var(--dur-fast)]" : "[transition:opacity_var(--dur)_ease_0ms]")}>
+      <div className={cn("w-110 h-full flex flex-col", about === "original" && "max-md:w-full", half && "max-w-full", open ? "opacity-100" : "opacity-0", open ? "[transition:opacity_var(--dur)_ease_var(--dur-fast)]" : "[transition:opacity_var(--dur)_ease_0ms]")}>
         <div className="h-15 shrink-0 flex items-center justify-between pt-0 pr-5 pb-0 pl-3">
           <div className="flex items-center gap-1.5">
             <button
