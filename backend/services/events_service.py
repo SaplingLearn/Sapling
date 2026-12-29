@@ -50,6 +50,8 @@ promo_card.claimed            audit     premium (bool), tier (/card launch cards
 auth.permission_denied        audit     reason, route
 document.upload               usage     course_id, offering_id, char_count
 document.processed            usage     document_id, category, course_id, char_count
+document.original_attached    usage     document_id, offering_id, file_type, byte_size,
+                                        page_count (a file added to an older document)
 quiz.started                  usage     quiz_id, concept_node_id, num_questions, difficulty,
                                         + prompt dimensions (F6) from the route: blocks,
                                         k_chunks, material_chars, recent_asked,
@@ -344,6 +346,7 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "promo_card.claimed",
     "document.upload",
     "document.processed",
+    "document.original_attached",
     "quiz.started",
     "quiz.completed",
     # #529/B3: the post-submit context write failed. category="error" so it
@@ -382,12 +385,6 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # it used to be indistinguishable from a retrieval that quietly failed.
     # category="usage" for that reason — see the emit site in routes/quiz.py.
     "quiz.rag_uncovered",
-    # `quiz.answer_key_served` and `quiz.answer_key_flag_omitted` stood here
-    # (#546) to count the `include_answer_key` caller populations while that
-    # parameter was being retired. The parameter is deleted, so nothing emits
-    # them and they are out of the taxonomy. Historical rows are untouched:
-    # the by_event_type rollup aggregates the `events` table, not this set, so
-    # the counts that justified the deletion stay readable.
     # Learning-loop spec §13 A132: a quiz answer kept out of mastery evidence
     # because its item carries an excluding item-flaw code
     # (learning/quiz_evidence.py::EVIDENCE_EXCLUDING_FLAGS) — one per such item

@@ -84,19 +84,21 @@ def _reusable_text(school_id: str | None, sha256: str) -> str | None:
     return None
 
 
-def take_original_sync(*, user_id: str, offering_id: str | None, data: bytes,
-                       mime_type: str) -> OriginalIntake:
-    """The upload's original: see the module docstring. Raises only
-    OriginalBlocked."""
+def keep_original_sync(*, offering_id: str | None, data: bytes,
+                       mime_type: str) -> tuple[str | None, str] | None:
+    """Blocklist check, then store: (school id, sha256) once the document's
+    school holds the bytes, None when they were not kept (logged). Raises only
+    OriginalBlocked. Also how a file is added to an older document
+    (attach.py)."""
     if not offering_id or not originals.enabled():
-        return NOTHING
+        return None
     digest = originals.sha256_hex(data)
     try:
         blocked = originals.is_blocked_sync(digest)
     except Exception:  # noqa: BLE001  (never fails the upload: logged, then the no-store answer)
         logger.warning("document originals: blocklist unreadable; not keeping this original",
                        exc_info=True)
-        return NOTHING
+        return None
     if blocked:
         logger.info("document originals: refused a blocklisted upload")
         raise OriginalBlocked(OriginalBlocked.DETAIL)
@@ -104,11 +106,20 @@ def take_original_sync(*, user_id: str, offering_id: str | None, data: bytes,
         school_id = originals.school_scope_for_offering(offering_id)
         sha256 = originals.put_original(
             school_id=school_id, sha256=digest, data=data, mime_type=mime_type)
-        if sha256 is None:
-            return NOTHING
     except Exception:  # noqa: BLE001  (never fails the upload: logged, then the no-store answer)
         logger.warning("document originals: could not keep an upload's original", exc_info=True)
+        return None
+    return None if sha256 is None else (school_id, sha256)
+
+
+def take_original_sync(*, user_id: str, offering_id: str | None, data: bytes,
+                       mime_type: str) -> OriginalIntake:
+    """The upload's original: see the module docstring. Raises only
+    OriginalBlocked."""
+    kept = keep_original_sync(offering_id=offering_id, data=data, mime_type=mime_type)
+    if kept is None:
         return NOTHING
+    school_id, sha256 = kept
     try:
         text = _reusable_text(school_id, sha256)
     except Exception:  # noqa: BLE001  (never fails the upload: logged, then the no-store answer)

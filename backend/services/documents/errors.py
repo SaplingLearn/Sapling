@@ -46,6 +46,16 @@ class OriginalNotFound(DocumentError):
     so the answer never says whether a document exists."""
 
     DETAIL = "Original not found."
+    THUMBNAIL_DETAIL = "Preview not found."
+
+
+class OriginalConflict(DocumentError):
+    """A file cannot be added to this document (409): it already has one, or
+    it is not a document a file belongs to (no course, or made by Claude)."""
+
+
+class WrongFileType(DocumentError):
+    """The file added to a document is not the format its name says (400)."""
 
 
 class OriginalUnavailable(DocumentError):
@@ -54,3 +64,4 @@ class OriginalUnavailable(DocumentError):
     type only."""
 
     DETAIL = "Couldn't open the original right now. Please try again in a moment."
+    THUMBNAIL_DETAIL = "Couldn't load the preview right now. Please try again in a moment."

@@ -14,7 +14,7 @@ import routes.document_originals as route
 from main import app
 from services import blob_store
 from services.blob_store import BlobStoreError, MemoryBlobStore
-from services.documents import library, original_access, originals
+from services.documents import library, original_access, originals, thumbnails
 from tests.originals_fakes import install
 
 client = TestClient(app)
@@ -194,6 +194,65 @@ def test_has_original_is_false_and_reads_nothing_without_an_object_store(db, sto
     calls = len(db.calls)
     assert _list() == {"kept": False}
     assert not any(name == "document_blobs" for name, *_ in db.calls[calls:])
+
+
+FIELDS = ("has_original", "original_state", "has_preview", "original_size")
+WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def _fields():
+    return {d["id"]: tuple(d[k] for k in FIELDS)
+            for d in asyncio.run(library.list_user_documents("u1"))}
+
+
+def test_the_librarys_original_fields(db, store):
+    word = _put(db, data=b"a word file", mime=WORD)
+    _put(db)
+    db.doc("pdf", blob_sha256=SHA)
+    db.doc("word", blob_sha256=word)
+    db.doc("removed", blob_sha256="f" * 64)
+    db.doc("missing")
+    db.doc("no-course", offering_id=None)
+    db.doc("claude", source="mcp")
+    db.doc("kept-no-course", blob_sha256=SHA, offering_id=None)
+    assert _fields() == {
+        "pdf": (True, "stored", True, len(DATA)),
+        "word": (True, "stored", False, len(b"a word file")),
+        "removed": (False, "removed", False, None),
+        "missing": (False, "missing", False, None),
+        "no-course": (False, "unavailable", False, None),
+        "claude": (False, "unavailable", False, None),
+        "kept-no-course": (True, "stored", True, len(DATA)),
+    }
+
+
+def test_a_pdf_past_the_preview_cap_has_no_preview(db, store, monkeypatch):
+    monkeypatch.setattr(thumbnails, "PREVIEW_MAX_BYTES", len(DATA) - 1)
+    _put(db)
+    db.doc("pdf", blob_sha256=SHA)
+    assert _fields() == {"pdf": (True, "stored", False, len(DATA))}
+
+
+def test_the_fields_cost_two_reads_however_long_the_list(db, store):
+    _put(db)
+    for i in range(30):
+        db.doc(f"d{i}", blob_sha256=SHA)
+    db.calls.clear()
+    asyncio.run(library.list_user_documents("u1"))
+    names = [name for name, *_ in db.calls]
+    assert names == ["documents", "documents", "document_blobs"]
+
+
+@pytest.mark.parametrize("fail", [("document_blobs", "select"), None])
+def test_unreadable_or_no_store_is_unavailable(db, store, fail):
+    _put(db)
+    db.doc("kept", blob_sha256=SHA)
+    db.doc("bare")
+    if fail:
+        db.fail.add(fail)
+    else:
+        blob_store.use(None)
+    assert set(_fields().values()) == {(False, "unavailable", False, None)}
 
 
 def test_has_original_failure_still_lists(db, store):

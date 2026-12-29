@@ -11,7 +11,7 @@ document an upload in flight linked after the first run) finishes the job:
 1. Blocklist the hash (``document_blob_blocks``, ``created_by`` = the admin,
    ``reason`` as given; a hash already blocked keeps its first record). From
    here no upload in any school stores or extracts these bytes (451).
-2. Delete the object and its ``document_blobs`` row in EVERY school scope
+2. Delete the object, its preview and its ``document_blobs`` row in EVERY school scope
    that holds the hash (originals.delete_original_sync: object first, so a
    row never outlives its object).
 3. Every document linking the hash, any user, live or already in the Trash:

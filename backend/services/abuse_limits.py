@@ -86,6 +86,12 @@ DOCUMENT_RESTORE = abuse_limit(
     "doc-restore", limit=30, window_sec=10 * _MINUTE,
     detail="You've restored a lot of documents in a short time.",
 )
+#: POST /doc/{id}/original: adding a saved file to an older document. No model
+#: call, but each one hashes, encrypts and stores up to 100 MB.
+DOCUMENT_ATTACH = abuse_limit(
+    "doc-attach", limit=30, window_sec=10 * _MINUTE,
+    detail="You've added a lot of files in a short time.",
+)
 #: Syllabus extraction (routes/calendar.py /extract): OCR plus a model call.
 SYLLABUS_EXTRACT = abuse_limit(
     "syllabus-extract", limit=10, window_sec=10 * _MINUTE,

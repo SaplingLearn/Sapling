@@ -19,8 +19,11 @@ backend/services/documents/ — the documents domain (#118).
   / ``document_blob_blocks``.
 - ``intake``: an upload's original before extraction (blocklist, store,
   reuse of the same bytes' extracted text in the same school).
-- ``original_access``: a student's own original (the download body and the
-  Library's ``has_original``).
+- ``original_access``: a student's own original (the download and thumbnail
+  bodies and the Library's ``has_original`` / ``original_state``).
+- ``thumbnails``: an original's page one as WebP, rendered once and kept
+  sealed beside it.
+- ``attach``: adding a file to a live document that has none.
 - ``blob_gc``: the daily GC of originals no document links any more.
 - ``takedown``: admin takedown of an original by hash (blocklist, objects,
   derived content).
