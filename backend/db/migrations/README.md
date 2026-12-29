@@ -90,11 +90,64 @@ project.
 On Windows, set `PYTHONUTF8=1` — the runner reads files with the platform
 default encoding otherwise and dies on a non-cp1252 migration.
 
+## The migration does not gate the deploy
+
+A push to `main` starts three things at once, and nothing orders them:
+Railway deploys the backend, Cloudflare Workers Builds deploys the frontend,
+and, when the push touches this folder, `.github/workflows/migrate-staging.yml`
+applies the pending migrations to staging. So on staging:
+
+- new code can serve requests before its migration has landed, and
+- it keeps serving if the migration job fails. A red "Migrate (staging)" run
+  means staging is running code whose schema has not moved: fix it first.
+
+(That is what happened on 2026-09-20, #651: retrieval called a SQL function
+signature staging did not have, every call 404ed, and the tutor answered with
+no course material.)
+
+Production is ordered the other way round, on purpose: `make promote` applies
+the migrations first and merges the code after. There the **old** code runs
+against the **new** schema until the deploy finishes.
+
+One rule covers both directions: **old and new code must both work on both
+schemas for one deploy.**
+
+1. **Expand.** The migration only adds: a nullable or defaulted column, a
+   table, an index, a new function. For a changed SQL function signature, add
+   the new one beside the old one; never drop the old one in the same change.
+2. **Tolerate.** Code in the same PR must survive the schema before it: treat
+   the missing column, table or function as "feature not there yet", not as a
+   500 and not as a silent empty result. If it cannot, merge the migration in
+   its own PR, wait for a green "Migrate (staging)" run, then merge the code.
+3. **Contract.** Drop, rename, or tighten (`NOT NULL`, a dropped overload) in a
+   later PR, once the code that used the old shape is no longer deployed
+   anywhere, production included.
+
+A migration header that says "apply before the code is deployed" is not
+enforced by anything. Use the two-PR form in step 2.
+
+### Owner step: real sequencing
+
+Making the deploy wait for the migration needs dashboard changes that this repo
+does not hold and that have not been checked against the live projects:
+
+- **Backend.** Either Railway's "wait for CI" option on the staging service, if
+  it holds the deploy for this workflow and stops it on a red run, or automatic
+  deploys off and a deploy triggered from this workflow after Apply. Check
+  first what a push that does not touch this folder does, because this workflow
+  does not run at all then.
+- **Frontend.** The same question for Workers Builds. It matters less: the
+  Worker reads the database only through the backend.
+
+Until that is done and tested, the rule above is the only protection.
+
 ## Guards
 
 `tests/test_migration_naming.py` fails if a new `NNNN_` file appears or a
 prefix is unsortable. `tests/test_migrations.py` pins apply order, including
 the three legacy duplicate-prefix pairs whose order is load-bearing.
+`tests/test_migrate_staging_workflow.py` runs the staging workflow's own
+preflight script and fails if a missing secret ever passes again.
 
 ## Consolidated migrations
 
