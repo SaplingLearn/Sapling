@@ -4,10 +4,13 @@
  * an upload stands, as the dialog says it on itself (`data-upload`): the
  * Library tour's last step shows only once a file is in (components/tour/tours.ts).
  */
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+
+vi.mock("@/lib/pdf/openPdf", () => ({ openPdf: vi.fn() }));
 
 import type { EnrolledCourse } from "@/lib/api";
+import { openPdf } from "@/lib/pdf/openPdf";
 
 import { TOURS } from "../tour/tours";
 import { UploadWhereModal, type UploadWhereModalProps } from "./UploadWhereModal";
@@ -35,6 +38,7 @@ function modal(props: Partial<UploadWhereModalProps>) {
   );
 }
 
+beforeEach(() => { vi.mocked(openPdf).mockReset().mockRejectedValue(new Error("not a PDF")); });
 afterEach(cleanup);
 
 describe("UploadWhereModal, once the upload has started", () => {
@@ -85,6 +89,51 @@ describe("UploadWhereModal, once the upload has started", () => {
     expect(bars).toHaveLength(1);
     expect(bars[0].getAttribute("data-status")).toBe("error");
     expect(screen.getByTestId("library-upload-sprout").getAttribute("data-active")).toBe("0");
+  });
+});
+
+describe("the file's own pages", () => {
+  const close = vi.fn();
+  beforeEach(() => {
+    close.mockClear();
+    vi.mocked(openPdf).mockResolvedValue({
+      pageCount: 35, pageSize: async () => ({ width: 800, height: 450 }), render: async () => {}, find: async () => null, close,
+    });
+  });
+  const started = { busy: true, rows: rows({ status: "uploading", step: "extract" }) };
+
+  it("shows them beside the tree while the file is read, in a wider dialog", async () => {
+    modal(started);
+    await act(async () => {});
+    expect(screen.getByTestId("library-upload-sprout-pages")).toHaveTextContent("35 pages");
+    expect(screen.getByTestId("library-upload-sprout")).toBeTruthy();
+    expect(screen.getByTestId("library-upload-where")).toHaveClass("w-260");
+  });
+
+  it("keeps the picker as it is, though the file is already open", async () => {
+    modal({ started: false, rows: rows({}) });
+    await act(async () => {});
+    expect(openPdf).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("library-upload-sprout-pages")).toBeNull();
+    expect(screen.getByTestId("library-upload-where")).toHaveClass("w-160");
+  });
+
+  it("does not hold up Done while the graphic is still playing", async () => {
+    modal({ finished: true, rows: rows({ status: "done", concepts: ["Graphs", "Trees"], finishedSeq: 0 }) });
+    await act(async () => {});
+    expect(screen.getByTestId("library-upload-done")).toBeEnabled();
+  });
+
+  it("keeps the usual width for a PDF that will not open, and lets go of one when it closes", async () => {
+    const { unmount } = modal(started);
+    await act(async () => {});
+    unmount();
+    expect(close).toHaveBeenCalledTimes(1);
+    vi.mocked(openPdf).mockRejectedValue(new Error("password"));
+    modal(started);
+    await act(async () => {});
+    expect(screen.queryByTestId("library-upload-sprout-pages")).toBeNull();
+    expect(screen.getByTestId("library-upload-where")).toHaveClass("w-160");
   });
 });
 

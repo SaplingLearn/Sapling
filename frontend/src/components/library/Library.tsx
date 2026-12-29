@@ -16,18 +16,19 @@
  * `useLibraryUpload`.
  */
 import React from "react";
+import { useRouter } from "next/navigation";
 
 import { FullHeightScreen } from "../FullHeightScreen";
 import { useToast } from "../ToastProvider";
 import { useUser } from "@/context/UserContext";
 
-import { DocMenu, menuPositionFor } from "./DocMenu";
+import { DocMenu } from "./DocMenu";
 import { BulkBar, BulkBarReveal, UndoToast } from "./LibraryBits";
 import { LibraryBody } from "./LibraryBody";
 import { LibraryHeader } from "./LibraryHeader";
 import { LibraryScopeBar } from "./LibraryScopeBar";
 import { LibrarySkeleton } from "./LibrarySkeleton";
-import { courseLabel, dedupeCourses, titleOf } from "./libraryModel";
+import { courseLabel, dedupeCourses, documentHref, titleOf } from "./libraryModel";
 import { scopeLabels, scopeOptions } from "./scopeText";
 import { UploadWhereModal } from "./UploadWhereModal";
 import { useLibraryActions } from "./useLibraryActions";
@@ -58,19 +59,13 @@ export function Library() {
     ui, data.documents, data.trash, data.folders, courses, courseById,
   );
 
-  // Opening a document (double-click, or Enter on a focused row) shows its
-  // details: the row's "⋯" dialog, anchored to that row's own button. A row in
-  // the Trash has no dialog — Restore is its only action — so it opens nothing.
-  const { setSelected, openDocMenu } = ui;
+  // Opening a document (double-click, or Enter on a focused row) goes to its
+  // page. A row in the Trash opens nothing: Restore is its only action.
+  const { setSelected } = ui;
+  const router = useRouter();
   const openDoc = React.useCallback((docId: string) => {
-    const section = sectionRef.current;
-    const button = section
-      ?.querySelector(`[data-testid="library-doc-${docId}"]`)
-      ?.querySelector<HTMLElement>('[aria-haspopup="dialog"]');
-    if (!section || !button) return;
-    setSelected(docId);
-    openDocMenu({ docId, position: menuPositionFor(button, section), sub: null });
-  }, [setSelected, openDocMenu]);
+    if (!scope.isTrash) router.push(documentHref(docId));
+  }, [scope.isTrash, router]);
 
   // Checking rows takes over from the single current row: it clears, so it
   // does not come back when the checks are cleared.

@@ -8,7 +8,7 @@
  *
  * Every literal here — label, hex, order — is the design handoff's own.
  */
-import type { Document as Doc, DocFolder } from "@/lib/types";
+import type { Document as Doc, DocFolder, OriginalState } from "@/lib/types";
 import type { EnrolledCourse } from "@/lib/api";
 
 /** A document's type chip: the design's label and its dot colour. */
@@ -222,4 +222,14 @@ export function foldersAtLoc(folders: DocFolder[], loc: Loc, q: string): DocFold
   if (kind !== "c" || q) return [];
   const courseId = id === "none" ? null : id;
   return folders.filter(f => (f.course_id || null) === courseId);
+}
+
+/** A document's own page. `again` opens it asking to read the file again. */
+export function documentHref(id: string, opts?: { again?: boolean }): string {
+  return `/library/${encodeURIComponent(id)}${opts?.again ? "?again=1" : ""}`;
+}
+
+/** Where the uploaded file is, for a row from before the server said. */
+export function originalStateOf(doc: Doc): OriginalState {
+  return doc.original_state ?? (doc.has_original ? "stored" : "unavailable");
 }

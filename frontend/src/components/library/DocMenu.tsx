@@ -1,7 +1,9 @@
 "use client";
 /**
- * The dialog a row's "⋯" opens: Rename, Move, Add to Folder, Type, Scan to
+ * The dialog a row's "⋯" opens: Open, Rename, Move, Add to Folder, Type, Scan to
  * Knowledge Graph, Move to Trash.
+ *
+ * **Open** goes to the document's own page, **Read again** goes there and asks.
  *
  * Three things are not in the prototype's menu and are here deliberately:
  *
@@ -22,11 +24,12 @@
  *    panel, and it already holds the panel's other controls.
  */
 import React from "react";
+import Link from "next/link";
 
 import type { DocFolder, Document as Doc } from "@/lib/types";
 import { documentOriginalUrl, type EnrolledCourse } from "@/lib/api";
 import { LibraryDocNext } from "./LibraryDocNext";
-import { TYPE_ORDER, TYPES, courseLabelWithName } from "./libraryModel";
+import { TYPE_ORDER, TYPES, courseLabelWithName, documentHref, originalStateOf } from "./libraryModel";
 import { FolderIcon, Glyph, MENU_IN, MENU_OUT, MenuDivider, MenuScrim } from "./primitives";
 import { cn } from "@/lib/cn";
 
@@ -198,6 +201,15 @@ export function DocMenu(props: DocMenuProps) {
               between them are not menu items), so every menuitem has the
               parent ARIA requires. `display: contents` keeps the layout. */}
           <div role="menu" aria-label="Document actions" className="contents">
+          <Link
+            role="menuitem"
+            data-testid="library-doc-open"
+            href={documentHref(doc.id)}
+            className={cn(ACTION_ITEM, "no-underline")}
+            onClick={onClose}
+          >
+            Open
+          </Link>
           {originalShown && (
             <a
               role="menuitem"
@@ -210,6 +222,17 @@ export function DocMenu(props: DocMenuProps) {
             >
               View original<span className="sr-only"> (opens in a new tab)</span>
             </a>
+          )}
+          {originalStateOf(doc) === "stored" && (
+            <Link
+              role="menuitem"
+              data-testid="library-doc-again"
+              href={documentHref(doc.id, { again: true })}
+              className={cn(ACTION_ITEM, "no-underline")}
+              onClick={onClose}
+            >
+              Read again
+            </Link>
           )}
           <button role="menuitem" className={ACTION_ITEM} onClick={onRename}>
             Rename
