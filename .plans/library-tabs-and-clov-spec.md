@@ -371,6 +371,19 @@ Built as commits on PR 1's branch, behind the same flag.
 - The version a save names is the row's `updated_at`, so there is no migration. Saves without it behave as before.
 - On a phone the oldest tab closes by itself at the limit of 20, because there is no row to close one in.
 
+### PR 3 as built, so far
+
+The first half, side by side, is built as commits on PR 1's branch. The same document twice is not started.
+
+- A tab dragged out of the row is held over the page. Both sides show what they will hold, and it lands on the side the pointer is on. Escape, or back into the row, cancels it.
+- The tab in front can be dragged too. The tab used before it takes the other side. A tab that is alone gets a Library beside it, to pick the second document in.
+- Dropped on a pair, a tab takes the place of the one on that side, which stays in the row.
+- The two are neighbours in the row and drawn as one. The row's order says which is on the left: dragging one past the other changes sides, and dragging it away separates them. The tab menu has Show on Left Side, Show on Right Side and Separate Tabs.
+- **Changed from section 3:** each side keeps its own bar, instead of one bar that follows the side in use. The buttons then always act on the page under them. The side in use has the green top edge.
+- Clicking or typing in a side brings it to the front. This is not a step for Back.
+- In a half, the Library lists names and dates only, the notes tools take a row of their own under 760px, and Clov opens over its side and starts closed.
+- The browser remembers pairs and their widths. A Library in a pair is not remembered, like any Library tab.
+
 ## 8. Checks
 
 - **Unit:** the workspace model, note store (views, undo, save order, version conflict), page ranking, link checking and suggestion conflicts.
