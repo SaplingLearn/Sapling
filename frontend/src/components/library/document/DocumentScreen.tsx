@@ -113,7 +113,7 @@ function OpenDocument({ doc, course, userId, again, handle }: {
       </p>
       <div className="md:min-h-0 md:flex-1">
         <DocumentBody
-          tall={pages.kind === "ready" || pages.kind === "loading"}
+          tall={!running && (pages.kind === "ready" || pages.kind === "loading")}
           pages={running
             ? <RunPanel doc={doc} course={course} pdf={pdf} run={run} onCancel={cancel} onFinish={finish} />
             : (

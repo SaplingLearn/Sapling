@@ -49,10 +49,11 @@ function FirstPage({ docId, phase, onPhase, className }: {
 export function FormatTile({ doc, view }: { doc: Doc; view: RowView }) {
   const [phase, setPhase] = React.useState<Phase>("waiting");
   const page = doc.has_preview === true && phase === "shown";
+  const holdsPage = doc.has_preview === true && phase !== "failed";
   return (
     <span
       title={`${view.typeLabel} · ${view.fmt}`}
-      className={cn("relative w-7.5 h-9.5 rounded-[5px] text-sidenav-fg grid box-border font-sans text-[8px] font-semibold leading-none tracking-[0] text-center shrink-0 overflow-hidden", page ? "items-end border border-border-strong" : "place-items-center")}
+      className={cn("w-7.5 h-9.5 rounded-[5px] text-sidenav-fg grid box-border font-sans text-[8px] font-semibold leading-none tracking-[0] text-center shrink-0 overflow-hidden", holdsPage && "relative", page ? "items-end border border-border-strong" : "place-items-center")}
       style={{ background: view.fmtColor }}
     >
       {doc.has_preview === true && (
@@ -73,9 +74,10 @@ export function FormatTile({ doc, view }: { doc: Doc; view: RowView }) {
 export function CardPage({ doc, children }: { doc: Doc; children: React.ReactNode }) {
   const [page, setPage] = React.useState<{ phase: Phase; shape?: number }>({ phase: "waiting" });
   const slide = page.phase === "shown" && page.shape !== undefined && page.shape > 1 ? page.shape : null;
+  const holdsPage = doc.has_preview === true && page.phase !== "failed";
   return (
     <div
-      className={cn("relative bg-accent-fg [border-radius:4px_4px_0_0] [box-shadow:0_1px_3px_rgba(25,37,11,0.12)] pt-4 px-4 pb-0 box-border flex flex-col gap-1.5", slide ? "overflow-hidden rounded-b-xs" : "h-55")}
+      className={cn("bg-accent-fg [border-radius:4px_4px_0_0] [box-shadow:0_1px_3px_rgba(25,37,11,0.12)] pt-4 px-4 pb-0 box-border flex flex-col gap-1.5", holdsPage && "relative", slide ? "overflow-hidden rounded-b-xs" : "h-55")}
       style={slide ? { aspectRatio: slide } : undefined}
     >
       {children}
