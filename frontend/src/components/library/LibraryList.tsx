@@ -201,7 +201,7 @@ export function DocRow(props: DocRowProps) {
       </Cell>
 
       <div role="gridcell" className="flex items-center gap-3.5 min-w-0">
-        <FormatTile doc={doc} view={view} />
+        <FormatTile doc={doc} view={view} className="w-7.5 h-9.5 rounded-[5px] text-sidenav-fg grid box-border font-sans text-[8px] font-semibold leading-none tracking-[0] text-center shrink-0 overflow-hidden" />
         <div className="min-w-0">
           {editing && (
             <RenameInput value={draft} onChange={onDraft} onCommit={onCommit} onCancel={onCancel} />

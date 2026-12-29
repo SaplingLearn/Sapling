@@ -184,6 +184,8 @@ it("a link to read again asks once and leaves the address clean", async () => {
   await openDocument({ again: true });
   expect(await screen.findByTestId("library-document-confirm")).toHaveTextContent("Nothing is removed from your tree.");
   expect(replace).toHaveBeenCalledWith("/library/d1", { scroll: false });
+  // The dialog hears Escape once the focus is in it.
+  await waitFor(() => expect(screen.getByTestId("library-document-confirm-go")).toHaveFocus());
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByTestId("library-document-confirm")).toBeNull();
   await waitFor(() => expect(screen.getByTestId("library-document-read-again")).toHaveFocus());

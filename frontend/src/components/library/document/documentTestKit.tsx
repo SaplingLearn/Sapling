@@ -9,7 +9,7 @@ import type { Document as Doc } from "@/lib/types";
 import { DocumentScreen } from "./DocumentScreen";
 
 export const COURSE = {
-  enrollment_id: "e1", course_id: "c1", course_code: "MATH210", course_name: "Linear Algebra", color: "#C06020",
+  enrollment_id: "e1", course_id: "c1", course_code: "MATH210", course_name: "Linear Algebra", color: "teal",
 } as EnrolledCourse;
 
 export const DOC: Doc = {
