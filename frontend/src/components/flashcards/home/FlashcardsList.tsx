@@ -149,6 +149,8 @@ export function FlashcardsList(props: FlashcardsListProps) {
     onDelete: (set: FlashcardSet) => { void actions.remove(set); },
   });
 
+  const status = startStatus(props.progress, props.running, props.notice);
+
   return (
     <>
       <FlashcardsNext
@@ -164,10 +166,10 @@ export function FlashcardsList(props: FlashcardsListProps) {
 
       {concepts.length === 0 && <NoConcepts hasCourse={!!props.courseId} />}
 
-      {/* Which concept is being made, or why nothing started. Its line is
-          always there, so it moves nothing. */}
-      <p className="m-0 min-h-5 text-sm text-text-dim" role="status" data-testid="flashcards-home-status">
-        {startStatus(props.progress, props.running, props.notice)}
+      {/* Which concept is being made, or why nothing started. Always there to
+          be announced; it takes a line only while it says something. */}
+      <p className={status ? "m-0 text-sm text-text-dim" : "sr-only"} role="status" data-testid="flashcards-home-status">
+        {status}
       </p>
 
       {(hasMap || props.others.length > 0) && (

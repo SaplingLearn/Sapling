@@ -209,7 +209,7 @@ describe("Flashcards list: the cards due", () => {
     expect(await backOnList()).toBeTruthy();
   });
 
-  it("plays the due cards in the server's review order, never shuffled (#866 K53)", async () => {
+  it("plays the due cards in the server's review order, never shuffled (#866 K53)", { timeout: 20_000 }, async () => {
     // GET /api/flashcards lists the due cards first, most at risk first (FSRS
     // order): here r1 before v1. Stopping partway must leave the least urgent.
     mocks.cards.mockResolvedValue({ flashcards: [CARDS[2], CARDS[0], CARDS[1], CARDS[3], CARDS[4]] });
@@ -217,7 +217,8 @@ describe("Flashcards list: the cards due", () => {
     expect(dueChips()).toEqual(["Recursion", "Variables"]);
     await user.click(screen.getByRole("button", { name: "Review cards" }));
     expect(await screen.findByText("Card 1 of 2")).toBeTruthy();
-    await waitFor(() => expect(screen.getByTestId("flashcards-card").textContent).toContain("Q-r1"));
+    // The card's text renderer is loaded on demand: a cold import can take a while.
+    await waitFor(() => expect(screen.getByTestId("flashcards-card").textContent).toContain("Q-r1"), { timeout: 15_000 });
   });
 
   it("more than three due concepts show three and how many more", async () => {
