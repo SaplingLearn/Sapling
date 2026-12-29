@@ -66,18 +66,20 @@ function OpenDocument({ doc, course, userId, again, handle }: {
   );
 
   const [picked, setPicked] = React.useState<{ name: string; target: PageTarget } | null>(null);
-  const [asking, setAsking] = React.useState(again);
+  // `again` leaves the address, and so the props, at once: what it said stays.
+  const [linked] = React.useState(again);
+  const [asking, setAsking] = React.useState(linked);
   const [added, setAdded] = React.useState(false);
   const notice = React.useRef<HTMLDivElement>(null);
   const readAgain = React.useRef<HTMLButtonElement>(null);
   useFocusAfterRun(run.phase, notice);
 
   const pick = (name: string, match: TextMatch) => setPicked({ name, target: { ...match } });
-  const close = () => {
-    setAsking(false);
-    // Opened by a link there is no control to go back to.
-    if (document.activeElement === document.body) readAgain.current?.focus();
-  };
+  // Opened by a link, the dialog has no control to give the focus back to.
+  const closed = linked && !asking && run.phase === "idle";
+  React.useEffect(() => {
+    if (closed && document.activeElement === document.body) readAgain.current?.focus();
+  }, [closed]);
   const confirm = () => {
     setAsking(false);
     setAdded(false);
@@ -133,7 +135,7 @@ function OpenDocument({ doc, course, userId, again, handle }: {
           }
         />
       </div>
-      <ReadAgainDialog open={asking && stored} title={titleOf(doc)} onClose={close} onConfirm={confirm} />
+      <ReadAgainDialog open={asking && stored} title={titleOf(doc)} onClose={() => setAsking(false)} onConfirm={confirm} />
     </FullHeightScreen>
   );
 }
