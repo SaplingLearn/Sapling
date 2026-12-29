@@ -2,7 +2,7 @@
 /**
  * Whether Ask Clov is open, remembered in this browser. Beside notes it starts
  * open; beside an original it starts as its button, and is remembered apart.
- * With two tabs side by side it covers its side, so there it always starts
+ * With two windows side by side it covers its own, so there it always starts
  * closed and nothing is remembered.
  */
 import React from "react";
