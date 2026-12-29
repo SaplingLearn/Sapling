@@ -26,9 +26,8 @@
   transform-origin: left center;
 }
 /* Drawn, but under the page being read. */
-.waiting { z-index: 0; visibility: hidden; }
-.resting { z-index: 1; }
-.leaving, .arriving { z-index: 2; backface-visibility: hidden; }
+.waiting { visibility: hidden; }
+.leaving, .arriving { z-index: var(--z-raised); backface-visibility: hidden; }
 .leaving { animation: reading-turn var(--dur-slow) var(--ease-in-out) both; }
 .arriving { animation: reading-turn var(--dur-slow) var(--ease-in-out) reverse both; }
 
@@ -47,7 +46,7 @@
 /* A soft band of light going down the page as it is read. */
 .band {
   position: absolute;
-  z-index: 3;
+  z-index: var(--z-raised);
   inset: 0;
   border-radius: var(--r-sm);
   overflow: hidden;

@@ -42,7 +42,7 @@ function Demo({ concepts, planted, readingMs, pages, url }: DemoProps) {
     <div className="flex w-240 max-w-[calc(100vw-3rem)] flex-col">
       <ReadingScene
         pdf={pdf}
-        course={{ id: "c1", label: "CS 131", color: "#4E7A8C" }}
+        course={{ id: "c1", label: "CS 131", color: "var(--c-teal)" }}
         planted={planted}
         found={found}
         active={!found}
@@ -56,6 +56,8 @@ const meta = {
   title: "Upload/ReadingScene",
   component: Demo,
   args: { concepts: NOTES_CONCEPTS, planted: [], readingMs: 6000, pages: true },
+  // Drawn on a canvas: scripts/design-system/build.mjs has no markup to copy.
+  tags: ["canvas-only"],
   parameters: {
     docs: {
       description: {

@@ -80,12 +80,13 @@ for (const f of tokens.type.fonts) {
 }
 
 // ---------------------------------------------------------------- bundle.css
-// The app's compiled stylesheet, as Storybook built it: tokens, base, the
+// The app's compiled stylesheet, as Storybook built it (the one that declares
+// the tokens, not a story's own CSS-module chunk): tokens, base, the
 // component classes and every utility class in src/. next/font's @font-face
 // rules point at hashed build files, so they go; tokens.css declares the
 // faces from fonts/ instead, and these variables point the font roles at them.
 const cssFiles = fs.readdirSync(path.join(sbDir, "assets")).filter((f) => f.endsWith(".css"));
-const appCss = cssFiles.map((f) => fs.readFileSync(path.join(sbDir, "assets", f), "utf8")).find((c) => c.includes("--bg-panel"));
+const appCss = cssFiles.map((f) => fs.readFileSync(path.join(sbDir, "assets", f), "utf8")).find((c) => /--bg-panel\s*:/.test(c));
 if (!appCss) throw new Error("No compiled app stylesheet in storybook-static/assets");
 let bundleCss = appCss.replace(/@font-face\s*\{[^}]*\}/g, "");
 bundleCss += `\n:root{--font-aleo:"Aleo";--font-suse:"SUSE"}\n`;
@@ -95,7 +96,9 @@ write("components/bundle.css", bundleCss);
 
 // ---------------------------------------------------------------- stories
 const index = JSON.parse(fs.readFileSync(path.join(sbDir, "index.json"), "utf8"));
-const stories = Object.values(index.entries).filter((e) => e.type === "story");
+// A canvas has no markup to copy, so its component would come out as an empty
+// box; its stories say so with this tag.
+const stories = Object.values(index.entries).filter((e) => e.type === "story" && !e.tags?.includes("canvas-only"));
 const byComponent = new Map();
 for (const s of stories) {
   const [group, name] = s.title.split("/");

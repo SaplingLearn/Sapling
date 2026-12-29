@@ -31,6 +31,8 @@ function Page({ page, width, words }: { page: number; width: number; words?: str
 const meta = {
   title: "PDF/PdfPage",
   component: Page,
+  // Drawn on a canvas: scripts/design-system/build.mjs has no markup to copy.
+  tags: ["canvas-only"],
   parameters: {
     docs: {
       description: {
