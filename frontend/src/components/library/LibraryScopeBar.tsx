@@ -267,7 +267,7 @@ export function LibraryScopeBar(props: LibraryScopeBarProps) {
   } = props;
 
   return (
-    <div className="relative z-10 flex items-center gap-3 pb-3.5 border-b border-b-border min-h-9.5">
+    <div className="relative z-10 flex items-center gap-3 half:flex-wrap pb-3.5 border-b border-b-border min-h-9.5">
       {folderRenaming ? (
         <input
           autoFocus
