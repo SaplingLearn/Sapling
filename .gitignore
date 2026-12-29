@@ -43,6 +43,8 @@ htmlcov/
 *.sqlite3
 # pg_dump backups (make backup-db / make promote, Trov #114): real data, never commit
 /backups/
+# Uploaded originals of a local run (ORIGINALS_LOCAL_DIR, encrypted)
+/.originals/
 *.dump
 *.sql.gz
 

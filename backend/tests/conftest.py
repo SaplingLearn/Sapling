@@ -1018,7 +1018,8 @@ def _hermetic_blob_store(monkeypatch):
     from services import blob_store
 
     for name in ("ORIGINALS_R2_ACCOUNT_ID", "ORIGINALS_R2_ACCESS_KEY_ID",
-                 "ORIGINALS_R2_SECRET_ACCESS_KEY", "ORIGINALS_R2_BUCKET"):
+                 "ORIGINALS_R2_SECRET_ACCESS_KEY", "ORIGINALS_R2_BUCKET",
+                 "ORIGINALS_LOCAL_DIR"):
         monkeypatch.delenv(name, raising=False)
     blob_store.reset_for_tests()
     yield
