@@ -99,7 +99,8 @@ export const WRITE_RULES: readonly WriteRule[] = [
   // ── Documents. ──
   rule(`${W} ${DOCUMENTS}folders(?:/.+)?`, [DOCUMENTS], "a folder"),
   rule(`POST ${DOCUMENTS}upload(?:/sync)?`, DOCUMENT_READS, "an upload (concepts, a syllabus's dates)"),
-  rule(`${W} ${DOCUMENTS}(?:doc|course)/.+`, DOCUMENT_READS, "a document edited, deleted, restored or scanned"),
+  rule(`POST ${DOCUMENTS}doc/${ID}/original`, [DOCUMENTS], "a file added to a document that had none"),
+  rule(`${W} ${DOCUMENTS}(?:doc|course)/.+`, DOCUMENT_READS, "a document edited, deleted, restored, scanned or read again"),
   rule(`POST ${GRAPH}${ID}/concept-description`, [GRAPH], "a concept's description"),
 
   // ── Practice. ──
