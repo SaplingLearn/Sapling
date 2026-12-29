@@ -220,21 +220,13 @@ def test_algebra_still_decides_equivalence_the_same_way():
 def test_shared_modules_never_import_the_old_quiz_package():
     """The dependency points one way only: Phase 4 deletes services/quiz/, and
     anything in shared/ that reached back into it would break on that day."""
-    import ast
-    import pathlib
+    from tests.support.ast_scan import BACKEND, imported
 
-    def imported_modules(tree):
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                yield from (alias.name for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-                yield node.module
-
-    shared = pathlib.Path(__file__).resolve().parents[1] / "services" / "quiz_v2" / "shared"
+    shared = BACKEND / "services" / "quiz_v2" / "shared"
     offenders = sorted(
         f"{path.name} -> {module}"
         for path in shared.glob("*.py")
-        for module in imported_modules(ast.parse(path.read_text(encoding="utf-8")))
+        for module in imported(path)
         if module == "services.quiz" or module.startswith("services.quiz.")
         or (module.startswith("services.quiz_") and not module.startswith("services.quiz_v2"))
     )

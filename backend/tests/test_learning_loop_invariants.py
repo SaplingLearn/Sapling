@@ -34,6 +34,7 @@ from tests.support.loop_invariants import (
     _modules_imported_by,
     _private_writer_offenders,
 )
+from tests.support.ast_scan import import_refs
 
 LEARNING = BACKEND / "learning"
 MIGRATIONS = BACKEND / "db" / "migrations"
@@ -1216,24 +1217,7 @@ def _typesafe_imports(source: str) -> list[int]:
     """Lines importing typesafe in any spelling: `import`/`from` statements (any
     `typesafe*` module, incl. typesafe_sdk) and importlib.import_module / __import__
     with a constant `typesafe*` name."""
-    import ast
-
-    lines = []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            lines += [node.lineno for a in node.names if a.name.startswith("typesafe")]
-        elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith("typesafe"):
-            lines.append(node.lineno)
-        elif isinstance(node, ast.Call):
-            fn = node.func
-            name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
-            arg = node.args[0] if node.args else None
-            if (
-                name in {"import_module", "__import__"}
-                and isinstance(arg, ast.Constant)
-                and str(arg.value).startswith("typesafe")
-            ):
-                lines.append(node.lineno)
+    lines = [r.line for r in import_refs(source) if any(n.startswith("typesafe") for n in r.names)]
     return sorted(set(lines))
 
 

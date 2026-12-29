@@ -13,6 +13,8 @@ credit they did, and every screen still looks fine.
 """
 from __future__ import annotations
 
+import ast
+
 import pytest
 
 from learning import bkt
@@ -34,6 +36,7 @@ from services.quiz_v2.evidence import (
 )
 from services.quiz_v2.grading.result import PartMark, graded
 from tests.quiz_v2_fixtures import ITEMS
+from tests.support.ast_scan import BACKEND, imported, within
 
 ALL_TYPES = sorted(catalog.TYPE_KEYS)
 
@@ -470,18 +473,9 @@ def test_the_mapping_writes_nothing_itself():
     """Invariant 1: `apply_graph_update` is the single writer, and this module
     hands it a list. A database import here would be the first step toward a
     second writer."""
-    import ast
-    import pathlib
-
-    source = (pathlib.Path(__file__).resolve().parents[1]
-              / "services" / "quiz_v2" / "evidence.py").read_text(encoding="utf-8")
-    modules = {
-        node.module
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.ImportFrom) and node.module
-    }
-    assert not any(m.startswith(("db.", "services.graph_service")) for m in modules)
+    assert within(imported("services/quiz_v2/evidence.py"), ("db", "services.graph_service")) == []
     # Named in the docstring (it says who the writer is), never called.
+    source = (BACKEND / "services" / "quiz_v2" / "evidence.py").read_text(encoding="utf-8")
     called = {
         node.func.id
         for node in ast.walk(ast.parse(source))

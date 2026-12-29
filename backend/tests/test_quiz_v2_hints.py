@@ -17,6 +17,7 @@ from services.quiz_v2 import catalog, hints
 from services.quiz_v2.evidence import ItemFacts, map_answer
 from services.quiz_v2.grading.result import graded
 from tests.quiz_v2_fixtures import ITEMS
+from tests.support.ast_scan import BACKEND, imported, within
 
 ANSWER = "Prophase I"
 GOOD_HINTS = [
@@ -234,17 +235,8 @@ def test_the_quiz_never_floors_a_grade_at_a_no_credit_rung():
 def test_the_hints_run_no_model_and_write_nothing():
     """Spec §19.4 Q4: a quiz-scoped leak-checked hint endpoint over the
     loop's ladder — not a hint agent, and not a second help ledger."""
-    import ast
-    import pathlib
-
-    source = (pathlib.Path(__file__).resolve().parents[1] / "services" / "quiz_v2"
-              / "hints.py").read_text(encoding="utf-8")
-    modules = {
-        node.module for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.ImportFrom) and node.module
-    }
-    assert not any(m.startswith(("agents", "db.")) for m in modules)
-    assert "Agent(" not in source
+    assert within(imported("services/quiz_v2/hints.py"), ("agents", "db")) == []
+    assert "Agent(" not in (BACKEND / "services" / "quiz_v2" / "hints.py").read_text(encoding="utf-8")
 
 
 def test_the_rung_cap_is_the_loops_own_assisted_band():

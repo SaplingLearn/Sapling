@@ -273,21 +273,7 @@ def test_a_failed_ledger_read_leaves_the_rest_of_the_report_standing(served, mon
 def test_help_abuse_is_pure_and_outside_the_pkg06_layer():
     """The admin route must not import a PKG-06 module (the inertness scan):
     the report reads params only, like learning/earnest_revise.py."""
-    import ast
-    import pathlib
+    from tests.support.ast_scan import imported, within
 
-    src = pathlib.Path(__file__).resolve().parents[1] / "learning" / "help_abuse.py"
-    tree = ast.parse(src.read_text())
-    learning_imports = sorted(
-        f"{n.module}:{a.name}"
-        for n in ast.walk(tree)
-        if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("learning")
-        for a in n.names
-    ) + sorted(
-        a.name
-        for n in ast.walk(tree)
-        if isinstance(n, ast.Import)
-        for a in n.names
-        if a.name.startswith("learning")
-    )
-    assert learning_imports == ["learning:params"]
+    names = within(imported("learning/help_abuse.py"), ["learning"])
+    assert names == ["learning", "learning.params"]

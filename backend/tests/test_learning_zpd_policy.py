@@ -11,6 +11,7 @@ import pytest
 
 from learning import params
 from tests.work_meter import assert_linear, cpu_seconds
+from tests.support.ast_scan import import_refs
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
@@ -3759,45 +3760,13 @@ def _pkg06_imports(source: str, package: str = "", skip=lambda node: False) -> l
     resolved against `package` (the importing file's dotted package), and
     `importlib.import_module(...)` / `import_module(...)` / `__import__(...)`
     with a string literal, at any depth. Nodes `skip` accepts are left out."""
-    import ast
-
-    def resolve(level: int, module: str | None, base: str) -> str | None:
-        parts = base.split(".") if base else []
-        if level - 1 > len(parts):
-            return None
-        return ".".join(parts[: len(parts) - (level - 1)] + ([module] if module else []))
-
-    found = []
-    for node in ast.walk(ast.parse(source)):
-        if skip(node):
-            continue
-        if isinstance(node, ast.Import):
-            names = [a.name for a in node.names]
-        elif isinstance(node, ast.ImportFrom):
-            module = resolve(node.level, node.module, package) if node.level else node.module
-            if not module:
-                continue
-            names = [module] + [f"{module}.{a.name}" for a in node.names]
-        elif isinstance(node, ast.Call) and (
-            getattr(node.func, "id", None) in ("import_module", "__import__")
-            or getattr(node.func, "attr", None) == "import_module"
-        ):
-
-            def literal(arg: ast.expr | None) -> str:
-                ok = isinstance(arg, ast.Constant) and isinstance(arg.value, str)
-                return arg.value if ok else ""
-
-            name = literal(node.args[0] if node.args else None)
-            if name.startswith("."):  # import_module(".x", package="learning")
-                pkg = [k.value for k in node.keywords if k.arg == "package"]
-                base = literal(node.args[1] if len(node.args) > 1 else (pkg or [None])[0])
-                level = len(name) - len(name.lstrip("."))
-                name = resolve(level, name.lstrip(".") or None, base) or ""
-            names = [name]
-        else:
-            continue
-        found += [n for n in names if n.split(".")[:2] in (["learning", m] for m in _PKG06_MODULES)]
-    return found
+    return [
+        name
+        for ref in import_refs(source, package)
+        if not skip(ref.node)
+        for name in ref.names
+        if name.split(".")[:2] in (["learning", m] for m in _PKG06_MODULES)
+    ]
 
 
 def _inertness_offenders(root) -> list[str]:

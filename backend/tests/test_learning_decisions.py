@@ -20,6 +20,7 @@ from pydantic_ai.usage import RequestUsage
 
 from agents.deps import SaplingDeps
 from tests.support.learning_decisions import QUESTION, REFERENCE, WRONG, _scripted
+from tests.support.ast_scan import import_refs, within
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 RUBRIC = {"r1": "names the base case", "r2": "explains unbounded growth"}
@@ -872,15 +873,6 @@ def test_grade_answer_numeric_mismatch_is_stamped_deterministic(seam, monkeypatc
 SEAM_MODULE = "services.learning_decisions"
 
 
-def _absolute(module: str | None, level: int, rel: str) -> str:
-    """The absolute module an ImportFrom names, resolving a relative one against `rel`."""
-    if not level:
-        return module or ""
-    package = rel.removesuffix(".py").split("/")[:-1]
-    base = package[: len(package) - (level - 1)] if level - 1 <= len(package) else []
-    return ".".join([*base, *([module] if module else [])])
-
-
 def _seam_refs(source: str, rel: str = "") -> list[tuple[int, str]]:
     """(line, what) for each import of services.learning_decisions in `source` (the file at
     backend-relative `rel`): any spelling — a multi-name or parenthesized
@@ -889,21 +881,14 @@ def _seam_refs(source: str, rel: str = "") -> list[tuple[int, str]]:
     (the PKG-05 `_grading_refs` shape)."""
     import ast
 
-    refs: list[tuple[int, str]] = []
+    package = ".".join(rel.split("/")[:-1])
+    refs = [
+        (ref.line, f"imports {name}")
+        for ref in import_refs(source, package, dynamic=False)
+        for name in within(ref.names, [SEAM_MODULE])[:1]
+    ]
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            refs += [
-                (node.lineno, f"import {a.name}")
-                for a in node.names
-                if a.name == SEAM_MODULE or a.name.startswith(SEAM_MODULE + ".")
-            ]
-        elif isinstance(node, ast.ImportFrom):
-            module = _absolute(node.module, node.level, rel)
-            names = {a.name for a in node.names}
-            targets = {module} | {f"{module}.{n}" for n in names}
-            if any(t == SEAM_MODULE or t.startswith(SEAM_MODULE + ".") for t in targets):
-                refs.append((node.lineno, f"from {'.' * node.level}{node.module or ''} import"))
-        elif isinstance(node, ast.Constant) and node.value == SEAM_MODULE:
+        if isinstance(node, ast.Constant) and node.value == SEAM_MODULE:
             refs.append((node.lineno, f"names {node.value!r}"))
     return refs
 

@@ -45,6 +45,7 @@ from tests.support.check_tool import (
     _numeric_item,
     _result,
 )
+from tests.support.ast_scan import import_refs, within
 
 NODE = "node-recursion"
 
@@ -1397,19 +1398,14 @@ def _grading_refs(source: str) -> list[tuple[int, str]]:
     import ast
 
     refs: list[tuple[int, str]] = []
+    for line, names, _ in import_refs(source, dynamic=False):
+        named = set(within(names, GRADING_MODULES)) | {
+            n for n in names if n.rpartition(".")[2] in GRADING_HELPER_CALLS
+        }
+        if named:
+            refs.append((line, f"imports {sorted(named)}"))
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            refs += [
-                (node.lineno, f"import {a.name}")
-                for a in node.names
-                if a.name in GRADING_MODULES or a.name.startswith(GRADING_MODULES[1] + ".")
-            ]
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            names = {a.name for a in node.names}
-            targets = {node.module} | {f"{node.module}.{n}" for n in names}
-            if targets & set(GRADING_MODULES) or names & GRADING_HELPER_CALLS:
-                refs.append((node.lineno, f"from {node.module} import {sorted(names)}"))
-        elif isinstance(node, ast.Constant) and node.value in GRADING_MODULES:
+        if isinstance(node, ast.Constant) and node.value in GRADING_MODULES:
             refs.append((node.lineno, f"names {node.value!r}"))
         elif isinstance(node, ast.Call):
             func = node.func

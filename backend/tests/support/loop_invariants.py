@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import pathlib
 import re
+from tests.support.ast_scan import import_refs, package_of
 
 
 BACKEND = pathlib.Path(__file__).resolve().parents[2]
@@ -59,22 +60,8 @@ def _imports_of(path: pathlib.Path) -> list[str]:
 def _modules_imported_by(path: pathlib.Path, root: pathlib.Path) -> list[str]:
     """Absolute dotted names `path` imports. `from X import name` yields both
     X and X.name, because `name` may be a submodule."""
-    modules: list[str] = []
-    for node in ast.walk(ast.parse(path.read_text())):
-        if isinstance(node, ast.Import):
-            modules += [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom):
-            if node.level:
-                base = path.parent
-                for _ in range(node.level - 1):
-                    base = base.parent
-                package = ".".join(base.relative_to(root).parts)
-                module = ".".join(part for part in (package, node.module) if part)
-            else:
-                module = node.module or ""
-            modules.append(module)
-            modules += [f"{module}.{alias.name}" for alias in node.names]
-    return modules
+    refs = import_refs(path.read_text(), package_of(path, root))
+    return [name for ref in refs for name in ref.names]
 
 
 def _learning_files(module: str, root: pathlib.Path) -> list[pathlib.Path]:
