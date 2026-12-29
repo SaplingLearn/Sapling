@@ -175,7 +175,7 @@ test("tabs keep their place, their caret and Clov's writing, and come back after
   await expect(page).toHaveURL(/\/library$/);
 });
 
-test("a tab dragged onto the page sits beside the other, and both can be worked in", async ({ page }) => {
+test("a tab dragged onto the page is a window with tabs of its own, and both can be worked in", async ({ page }) => {
   test.setTimeout(120_000);
   const id = "rich-doc-bio-studyguide";
   await queryRaw("DELETE FROM document_notes WHERE document_id = $1", [id]);
@@ -193,23 +193,27 @@ test("a tab dragged onto the page sits beside the other, and both can be worked 
     await expect(page.getByTestId("workspace-drop")).toHaveAttribute("data-side", side);
   };
 
-  // ── Alone, it gets a Library beside it to pick the other in ───────────
+  const row = (testid: string) => page.getByTestId(testid).getByRole("tab")
+    .evaluateAll(all => all.map(tab => (tab as HTMLElement).dataset.id));
+  const [LEFT, RIGHT] = ["workspace-tabs", "workspace-tabs-right"];
+
+  // ── Alone, it leaves a Library in the other window ────────────────────
   await hold(`notes:${id}`, "right");
   await page.mouse.up();
   const library = pane("library:1");
   await expect(library.getByTestId(`library-doc-${id}`)).toBeVisible({ timeout: 30_000 });
   await expect(notes).toBeVisible();
   const [left, right] = [(await library.boundingBox())!, (await notes.boundingBox())!];
-  expect(Math.round(left.x + left.width)).toBe(Math.round(right.x));
-  await expectAccessible(page, "workspace, the Library beside notes");
+  expect(Math.round(left.x + left.width) + 8).toBe(Math.round(right.x));
+  await expectAccessible(page, "workspace, a window with the Library and one with notes");
 
-  // ── Typing goes to the side that was clicked, and is saved ────────────
+  // ── Typing goes to the window that was clicked, and is saved ──────────
   await notes.getByTestId("notes-editor").click();
   await expect(page).toHaveURL(new RegExp(`/library/${id}/notes$`));
   await page.keyboard.type("side by side");
   await expect.poll(async () => (await notesRows(id)).length).toBe(1);
 
-  // ── Resized, no further than each side can stand ──────────────────────
+  // ── Resized, no further than each window can stand ────────────────────
   const divider = page.getByTestId("workspace-divider");
   const at = (await divider.boundingBox())!;
   await page.mouse.move(at.x + at.width / 2, 400);
@@ -219,20 +223,30 @@ test("a tab dragged onto the page sits beside the other, and both can be worked 
   await expect.poll(async () => Math.round((await library.boundingBox())!.width)).toBe(420);
   await divider.dblclick();
 
-  // ── Changed over, and as it was after a reload ────────────────────────
+  // ── Each window has its own plus and tabs ─────────────────────────────
+  await page.getByTestId("workspace-add-right").click();
+  await expect.poll(() => row(RIGHT)).toEqual([`notes:${id}`, "library:2"]);
   await library.getByTestId(/^library-doc-/).filter({ hasNot: page.getByTestId("library-notes-mark") }).first().click();
-  const tabs = page.getByTestId("workspace-tabs").getByRole("tab");
-  const order = () => tabs.evaluateAll(all => all.map(tab => (tab as HTMLElement).dataset.id));
-  await expect.poll(order).toEqual([expect.not.stringMatching(/^library:/), `notes:${id}`]);
+  await expect.poll(() => row(LEFT)).toEqual([expect.not.stringMatching(/^library:/)]);
+  const [picked] = await row(LEFT);
+  await expectAccessible(page, "workspace, two windows with tabs");
+
+  // ── A tab goes to the other window, and all is there after a reload ───
+  await page.getByTestId(`workspace-tab-notes:${id}`).click();
   await hold(`notes:${id}`, "left");
   await page.mouse.up();
-  await expect.poll(async () => (await order())[0]).toBe(`notes:${id}`);
-  const both = await order();
+  await expect.poll(() => row(LEFT)).toEqual([picked, `notes:${id}`]);
+  await expect.poll(() => row(RIGHT)).toEqual(["library:2"]);
   await page.waitForTimeout(600); // what is open is remembered a moment later
   await page.reload();
   await expect(notes.getByTestId("notes-editor")).toContainText("side by side", { timeout: 30_000 });
-  await expect(pane(both[1]!)).toBeVisible();
-  await expectAccessible(page, "workspace, two documents side by side");
+  expect([await row(LEFT), await row(RIGHT)]).toEqual([[picked, `notes:${id}`], ["library:2"]]);
+
+  // ── The last tab of a window takes the window with it ─────────────────
+  await page.getByTestId("workspace-tab-library:2").click();
+  await page.keyboard.press("Alt+KeyW");
+  await expect(page.getByTestId(RIGHT)).toHaveCount(0);
+  await expect(notes).toBeVisible();
 });
 
 test("the same notes in two windows never write over each other", async ({ page, context }) => {

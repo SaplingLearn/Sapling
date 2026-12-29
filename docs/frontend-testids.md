@@ -1334,16 +1334,17 @@ page, so a page's own testids can match more than once: scope them to the pane.
 
 | testid | element |
 | --- | --- |
-| `workspace-tabs` | the tab row (absent below 768px) |
+| `workspace-tabs` / `workspace-tabs-right` | the tab row (absent below 768px); with two windows, the left one's and the right one's |
 | `workspace-tab-{tab}` | one tab (`role="tab"`, `aria-selected`) |
 | `workspace-tab-writing` / `workspace-tab-failed` | inside a tab: Clov is writing; a save failed or was refused |
 | `workspace-close-{tab}` | its close button, for the pointer only (Delete and the menu close it too) |
-| `workspace-add` | the row's plus: a new Library tab |
-| `workspace-drop` | over the page while a tab is held there; `data-side` is where it would land |
-| `workspace-divider` | between two tabs side by side (`role="separator"`) |
-| `workspace-menu-side-left` / `-side-right` / `-separate` | a tab's menu, from 1000px: beside the tab in front, or on its own again |
+| `workspace-add` / `workspace-add-right` | the row's plus: a new Library tab in that window |
+| `workspace-drop` | where a tab held out of its row would land: `data-in` is `side` (a new window), `page` or `row` (the other window), `data-side` which one |
+| `workspace-divider` | between two windows (`role="separator"`) |
+| `workspace-menu-window-left` / `-window-right` | a tab's menu, from 1000px with one window: a window of its own on that side |
+| `workspace-menu-other-window` / `-merge` | the same with two: to the other window, or all tabs in one |
 | `workspace-menu-close` / `-close-others` / `-reopen` / `-left` / `-right` | a tab's menu |
-| `workspace-pane-{tab}` | the tab's page; `inert` while it is not shown. `data-half` when another is beside it |
+| `workspace-pane-{tab}` | the tab's page; `inert` while it is not shown. `data-half` when its window is one of two |
 | `workspace-keep-open` / `workspace-close-anyway` | the question asked before closing notes that could not be saved |
 | `notes-conflict` / `notes-conflict-mine` / `notes-conflict-newer` | the notes were changed in another window; the two ways to end it |
 

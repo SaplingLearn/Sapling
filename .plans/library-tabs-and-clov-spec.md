@@ -373,16 +373,19 @@ Built as commits on PR 1's branch, behind the same flag.
 
 ### PR 3 as built, so far
 
-The first half, side by side, is built as commits on PR 1's branch. The same document twice is not started.
+The first half is built as commits on PR 1's branch. The same document twice is not started.
 
-- A tab dragged out of the row is held over the page. Both sides show what they will hold, and it lands on the side the pointer is on. Escape, or back into the row, cancels it.
-- The tab in front can be dragged too. The tab used before it takes the other side. A tab that is alone gets a Library beside it, to pick the second document in.
-- Dropped on a pair, a tab takes the place of the one on that side, which stays in the row.
-- The two are neighbours in the row and drawn as one. The row's order says which is on the left: dragging one past the other changes sides, and dragging it away separates them. The tab menu has Show on Left Side, Show on Right Side and Separate Tabs.
-- **Changed from section 3:** each side keeps its own bar, instead of one bar that follows the side in use. The buttons then always act on the page under them. The side in use has the green top edge.
-- Clicking or typing in a side brings it to the front. This is not a step for Back.
-- In a half, the Library lists names and dates only, the notes tools take a row of their own under 760px, and Clov opens over its side and starts closed.
-- The browser remembers pairs and their widths. A Library in a pair is not remembered, like any Library tab.
+- **Changed from section 3 (owner, 2026-12-29):** the two sides are real windows. Each has its own row of tabs, its own plus and its own tab on the page, with a gap between them. There are at most two.
+- A tab dragged onto a side of the page becomes a window there. Both windows are shown as they will be before it is let go. Escape, or back into the row, cancels it. A tab that is alone leaves a Library in the other window, to pick a document in.
+- With two windows, a tab goes to the other one when it is dropped in its row, at the place shown, or on its page, where it goes last. The page is not loaded again, so writing and unsaved edits carry on.
+- A window goes when its last tab is closed or moved out.
+- The plus, and a document picked in a Library, open in their own window. The keys act on the window in use, which has a green line over its tab.
+- The tab menu does all of this without a drag: New Window on the Left, New Window on the Right, Move to Other Window and Merge Windows.
+- **Changed from section 3:** each window keeps its own bar, instead of one bar that follows the side in use.
+- Clicking or typing in a window brings it to the front. This is not a step for Back.
+- In half of the page, the Library lists names and dates only, the notes tools take a row of their own under 760px, and Clov opens over its window and starts closed.
+- Two windows need 1000px. Below that all the tabs are in one row, and the windows are back when there is room.
+- The browser remembers the windows and their widths. A Library is remembered only on the page of one of two windows.
 
 ## 8. Checks
 
