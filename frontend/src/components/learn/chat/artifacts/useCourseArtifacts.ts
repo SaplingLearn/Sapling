@@ -118,7 +118,8 @@ function tableTitleOf(c: Record<string, unknown>): string | null {
 /** A stored lesson artifact as the pane draws it; null for a body it cannot read. */
 export function lessonOf(row: TutorArtifactRow): Artifact | null {
   const c = row.content ?? {};
-  const head = { id: `made:${row.id}`, title: row.title || row.topic, storedId: row.id, topic: row.topic, sessionId: row.session_id ?? null };
+  const head = { id: `made:${row.id}`, title: row.title || row.topic, storedId: row.id, topic: row.topic, sessionId: row.session_id ?? null,
+    general: text(c.source) === "general" };
   switch (row.kind) {
     case "example": return { kind: "example", ...head, problem: text(c.problem), steps: list(c.steps), result: text(c.result) || null };
     case "trace": return { kind: "trace", ...head, code: text(c.code), steps: list(c.steps), tags: tags(c.tags) };

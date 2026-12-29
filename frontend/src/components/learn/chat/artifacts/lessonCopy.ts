@@ -12,4 +12,6 @@ export const LESSON_COPY = {
   /** The note on a cheat sheet's traps: from the student's own wrong answers, or the usual ones. */
   trapsMine: "From your own answers",
   trapsCommon: "Common traps",
+  /** Under the title of a lesson written without the course's material. */
+  general: "Written from general knowledge, not your course material.",
 };
