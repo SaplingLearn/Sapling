@@ -85,6 +85,7 @@ resolve_e2e_slot() { # repo_root
   offset=$((100 * E2E_SLOT + ${E2E_SUPABASE_PORT_SHIFT:-0}))
   FRONTEND_PORT=$((3100 + E2E_SLOT))
   BACKEND_PORT=$((5100 + E2E_SLOT))
+  OBJECT_STORE_PORT=$((5200 + E2E_SLOT))
   SUPABASE_API_PORT=$((api_base + offset))
   SUPABASE_DB_PORT=$((db_base + offset))
   SUPABASE_WORKDIR="$repo/.e2e/supabase-slot-$E2E_SLOT"
@@ -98,7 +99,7 @@ resolve_e2e_slot() { # repo_root
   # (python-dotenv never overrides an existing variable) and the test-profile
   # frontend build/start (package.json reads E2E_BACKEND_URL and
   # NEXT_PUBLIC_SUPABASE_URL) without anyone editing a file.
-  export E2E_SLOT FRONTEND_PORT BACKEND_PORT SUPABASE_API_PORT SUPABASE_DB_PORT
+  export E2E_SLOT FRONTEND_PORT BACKEND_PORT OBJECT_STORE_PORT SUPABASE_API_PORT SUPABASE_DB_PORT
   export SUPABASE_WORKDIR SUPABASE_PROJECT_ID DB_CONTAINER LOCAL_DB_URL E2E_SUPABASE_EXCLUDE
   export SUPABASE_URL="http://127.0.0.1:$SUPABASE_API_PORT"
   export NEXT_PUBLIC_SUPABASE_URL="$SUPABASE_URL"
@@ -193,7 +194,7 @@ e2e_slot_ports_busy() { # slot
   (
     E2E_SLOT="$1"
     resolve_e2e_slot "" >/dev/null 2>&1 || exit 1
-    for p in "$FRONTEND_PORT" "$BACKEND_PORT" "$SUPABASE_API_PORT" "$SUPABASE_DB_PORT"; do
+    for p in "$FRONTEND_PORT" "$BACKEND_PORT" "$OBJECT_STORE_PORT" "$SUPABASE_API_PORT" "$SUPABASE_DB_PORT"; do
       if command -v ss >/dev/null 2>&1; then
         [ -n "$(ss -Hltn "sport = :$p" 2>/dev/null)" ] && exit 0
       else
