@@ -9,7 +9,8 @@
  *   concepts ...... getGraph(userId, semester) + getTopicChecklist (the Study
  *                   hub's roadmap, built by the hub's own functions)
  *   exams ......... getAllAssignments
- *   saved sets .... lib/flashcardSetsApi
+ *   saved sets .... lib/flashcardSetsApi (this course's; every other
+ *                   course's in useOtherCourses.ts)
  *
  * The outline is only READ here. Generating or refreshing it stays the Study
  * hub's job (it calls a model and is rate-limited).
@@ -26,7 +27,7 @@ import {
 } from "@/lib/flashcardSetsApi";
 import { peekCached, setCached, useRead } from "@/lib/readCache";
 import { reads } from "@/lib/screenReads";
-import type { ChecklistTopic } from "@/lib/topicChecklistApi";
+import type { AssessmentConcepts, ChecklistTopic } from "@/lib/topicChecklistApi";
 import { useToast } from "../../ToastProvider";
 import { categoriesFromChecklist, conceptsForCourse, type Concept } from "../../study/studyModel";
 import { examsForCourse, type Card, type ExamRef } from "./flashcardsModel";
@@ -85,6 +86,8 @@ export interface CourseConcepts {
   concepts: Concept[];
   /** The course's topic checklist (which concepts each exam covers). */
   outline: ChecklistTopic[];
+  /** Which concepts (by id) each exam covers. */
+  links: AssessmentConcepts;
   /** Both reads have answered for this course (or there is no course). */
   ready: boolean;
 }
@@ -126,8 +129,10 @@ export function useCourseConcepts(
       : []),
     [graph, outlineSettled, topics, courseId, today],
   );
-  return { concepts, outline: topics, ready: !hasCourse || (!!graph && outlineSettled) };
+  return { concepts, outline: topics, links: outlineRead.data?.assessment_concepts ?? NO_LINKS, ready: !hasCourse || (!!graph && outlineSettled) };
 }
+
+const NO_LINKS: AssessmentConcepts = {};
 
 // ── exams ────────────────────────────────────────────────────────────────────
 
@@ -159,7 +164,8 @@ export function useFlashcardSets(userId: string, courseId: string): SetsState {
 
   /** Applies a write to the list for the course it was made on, so a write
    *  that answers after the page has moved to another course changes only
-   *  that course's (cached) list. */
+   *  that course's (cached) list. (The list of every course, the page's "Other
+   *  courses", is re-read after a write: lib/readCacheRules.ts.) */
   const patch = React.useCallback((change: (sets: FlashcardSet[]) => FlashcardSet[]) => {
     if (key) setCached<{ sets: FlashcardSet[] }>(key, prev => ({ sets: change(prev?.sets ?? []) }));
   }, [key]);
