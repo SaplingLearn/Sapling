@@ -33,7 +33,7 @@ name: Security
 #                comment `# <ID> (YYYY-MM-DD): <why it does not apply / what we wait for>`.
 #      frontend: npm audit has no per-advisory ignore; pin a patched transitive
 #                with `overrides` in package.json, or document the exception here.
-#    No ignores are active.
+#    One ignore is active (CVE-2026-137940, at the pip-audit step).
 
 on:
   pull_request:
@@ -113,11 +113,16 @@ jobs:
       # --disable-pip: the lock is fully pinned and hashed, so pip-audit reads
       # it as is instead of resolving it again in a throwaway venv.
       # --timeout 60: the 15 s default timed out against PyPI on #914's run.
+      # CVE-2026-137940 (2026-12-22): pillow 13.0.0 is the newest release and no
+      #   fixed one exists. The crash needs ImageMath's divide or modulo; nothing
+      #   in backend/ (pinned by tests/test_no_imagemath.py) or in the packages
+      #   the lock installs imports it. Remove it when pillow ships the fix.
       - name: "Vulnerability scan: backend/requirements.lock"
         if: ${{ !cancelled() && steps.pip_audit.outcome == 'success' }}
         run: |
           "$RUNNER_TEMP/pip-audit/bin/pip-audit" --progress-spinner off --desc --timeout 60 \
-            -r backend/requirements.lock --require-hashes --disable-pip
+            -r backend/requirements.lock --require-hashes --disable-pip \
+            --ignore-vuln CVE-2026-137940
       - name: "Vulnerability scan: the scanner's own lock"
         if: ${{ !cancelled() && steps.pip_audit.outcome == 'success' }}
         run: |

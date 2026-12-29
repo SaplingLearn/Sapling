@@ -20,7 +20,6 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/learn",
   useRouter: () => router,
 }));
-// isAuthenticated: the shell's FeedbackFlow, rendered alongside in the pacing tests
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1", userReady: true, isAuthenticated: true }) }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn(), warn: vi.fn(), show: vi.fn() }));
 vi.mock("../ToastProvider", () => ({ useToast: () => toast })); // useToast throws outside a provider
@@ -79,11 +78,8 @@ import {
   currentLearningSession,
   ENDED_SESSION_KEY,
   feedbackHeld,
-  FIRST_SEEN_KEY,
-  LAST_PROMPT_KEY,
   PROMPTED_SESSIONS_KEY,
 } from "@/lib/feedbackPacing";
-import { FeedbackFlow, PULSE_DELAY_MS } from "../FeedbackFlow";
 import { LoopLearn } from "./LoopLearn";
 import crisisFixture from "@/test-utils/crisisSupport.json";
 import { chatOpens, chatStartOf } from "@/test-utils/chatStart";
@@ -2311,14 +2307,11 @@ describe("explicit goal fresh-practice preflight", () => {
   });
 });
 
-// A live walkthrough had the shell's "What's clicking?" pulse open on top of the
-// check-in, right after the first diagnostic answer. LoopLearn's half of the
-// pacing contract (lib/feedbackPacing.ts; the shell's half is
-// components/feedbackFlows.test.tsx): an open session holds every feedback
+// LoopLearn's half of the feedback pacing contract (lib/feedbackPacing.ts; the
+// shell's half is components/feedbackFlows.test.tsx): an open session holds every feedback
 // prompt until its wrap-up, which releases them and — paced — asks "How was
 // that session?" itself (U9), so nothing is left to ask after the student leaves.
 describe("LoopLearn — no feedback survey mid-learning", () => {
-  const PULSE = "What's clicking?";
   const endedSession = () => JSON.parse(sessionStorage.getItem(ENDED_SESSION_KEY) ?? "null");
   // A findBy can resolve on the commit, before its passive effects run.
   const effectsFlushed = () => act(async () => {});
@@ -2382,34 +2375,6 @@ describe("LoopLearn — no feedback survey mid-learning", () => {
     expect(feedbackHeld()).toBe(true);
     expect(currentLearningSession()).toBe("s9");
     expect(endedSession()).toBeNull();
-  });
-
-  it.each([
-    ["asks its own question, and the pulse stays closed", false],
-    ["does not ask (the session prompt's cooldown), and the pulse opens", true],
-  ])("with the shell's pulse: it never opens over an open check; the wrap-up %s", async (_, cooling) => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
-    flags.feedback_pulse = "on"; // the pulse is behind its flag (default off)
-    api.closeLoopSession.mockResolvedValue({ close: closeRecord, model_written: false, close_phase: "check" });
-    // A settled student: past the pulse's new-student grace (#849).
-    localStorage.setItem(FIRST_SEEN_KEY, String(Date.now() - 30 * 24 * 60 * 60 * 1000));
-    if (cooling) localStorage.setItem(LAST_PROMPT_KEY.session, String(Date.now() - 3 * 24 * 60 * 60 * 1000));
-    render(<FeedbackFlow />);
-    await withCheckItem();
-    act(() => { vi.advanceTimersByTime(PULSE_DELAY_MS); });
-    act(() => { vi.advanceTimersByTime(10 * 60_000); });
-    expect(screen.queryByText(PULSE)).toBeNull();
-
-    fireEvent.click(screen.getByTestId("loop-close-button"));
-    await screen.findByTestId("loop-close-summary");
-    await effectsFlushed();
-    if (cooling) {
-      expect(await screen.findByText(PULSE)).toBeTruthy();
-      expect(screen.queryByTestId("loop-close-rating")).toBeNull();
-    } else {
-      expect(screen.getByTestId("loop-close-rating")).toBeTruthy(); // one ask at a time
-      expect(screen.queryByText(PULSE)).toBeNull();
-    }
   });
 });
 
@@ -2488,27 +2453,18 @@ describe("LoopLearn — crisis support (docs/safety/crisis-support.md)", () => {
 
   // lib/feedbackPacing.ts: a crisis card holds the shell's prompts. The start
   // card is the case LoopLearn's own hold misses: no session is open.
-  it("a start answered with the card holds the shell's prompts: the pulse never opens over it", async () => {
+  it("a start answered with the card holds the shell's prompts", async () => {
     __resetFeedbackPacingForTests();
     localStorage.clear();
     sessionStorage.clear();
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
-    try {
-      search.params = new URLSearchParams({ topic: "i want to kill myself" });
-      api.listLoopSessionsFor.mockResolvedValue(listed([]));
-      api.startLoopSession.mockResolvedValueOnce({ session_id: null, initial_message: "…", reply: "…", crisis_support: crisisFixture });
-      render(<FeedbackFlow />);
-      render(<LoopLearn />);
-      await screen.findByTestId("loop-start-crisis");
-      await act(async () => {});
-      expect(feedbackHeld()).toBe(true);
-      act(() => { vi.advanceTimersByTime(45_000); });
-      act(() => { vi.advanceTimersByTime(10 * 60_000); });
-      expect(screen.queryByText("What's clicking?")).toBeNull();
-      expect(screen.getByTestId("loop-start-crisis")).toBeTruthy();
-    } finally {
-      vi.useRealTimers();
-    }
+    search.params = new URLSearchParams({ topic: "i want to kill myself" });
+    api.listLoopSessionsFor.mockResolvedValue(listed([]));
+    api.startLoopSession.mockResolvedValueOnce({ session_id: null, initial_message: "…", reply: "…", crisis_support: crisisFixture });
+    render(<LoopLearn />);
+    await screen.findByTestId("loop-start-crisis");
+    await act(async () => {});
+    expect(feedbackHeld()).toBe(true);
+    expect(screen.getByTestId("loop-start-crisis")).toBeTruthy();
   });
 
   it("a probe answer answered with the card is not graded: the item stays posed", async () => {

@@ -98,8 +98,8 @@ from agents._bounded import clamp_unit, exceeds_unit
 from agents._providers import ANTHROPIC_MAX_TOKENS, model_for, settings_for_slot, slot_provider
 from agents.deps import SaplingDeps
 from agents.usage import record_agent_usage
-from services.ai_trace_privacy import content_free_tracer_provider
-from services.log_privacy import safe_exception_text
+from services.observability.ai_trace_privacy import content_free_tracer_provider
+from services.observability.log_privacy import safe_exception_text
 from learning import answer_guard
 from learning.answer_guard import Refusal
 from learning.leak import detect_leak  # the one sanctioned PKG-06 import here (A38)

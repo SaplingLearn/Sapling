@@ -1,4 +1,4 @@
-"""services/email_service.py + services/email_templates.py.
+"""services/mail/service.py + services/mail/templates.py.
 
 The send path is the "never twice, never to a suppressed address, never with
 the address in the database" contract: claim the dedupe key first, honour the
@@ -13,7 +13,8 @@ import httpx
 import pytest
 
 import config
-from services import email_service, email_templates
+from services.mail import service as email_service
+from services.mail import templates as email_templates
 
 TO = "Student@BU.edu"
 
@@ -160,7 +161,7 @@ def test_claim_row_carries_a_claim_timestamp(tables):
 
 def test_status_write_failure_is_retried_then_logged_never_raised(tables, resend, caplog):
     tables["email_sends"].update.side_effect = RuntimeError("postgrest down")
-    with caplog.at_level("ERROR", logger="services.email_service"):
+    with caplog.at_level("ERROR", logger="services.mail.service"):
         assert _send() == "sent"  # the caller still learns the truth
     assert tables["email_sends"].update.call_count == 2  # one retry
     assert any("status write failed" in r.message for r in caplog.records if r.levelname == "ERROR")
@@ -563,16 +564,6 @@ def test_the_ops_scope_migration_leaves_email_suppressions_untouched():
         if alters.search(re.sub(r"--[^\n]*", "", p.read_text(encoding="utf-8")))
     )
     assert touching == ["20261022063145_email.sql"]
-
-
-def test_the_ops_scope_table_is_service_only():
-    (mig,) = _MIGRATIONS.glob("*_email_alert_suppressions.sql")
-    sql = re.sub(r"--[^\n]*", "", mig.read_text(encoding="utf-8"))
-    assert re.search(r"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+public\.email_alert_suppressions", sql)
-    assert re.search(r"recipient_hash\s+TEXT\s+PRIMARY\s+KEY", sql, re.I)
-    assert "ENABLE ROW LEVEL SECURITY" in sql
-    assert re.search(r"REVOKE\s+ALL\s+ON\s+public\.email_alert_suppressions\s+FROM\s+anon,\s*authenticated", sql)
-    assert re.search(r"GRANT\s+SELECT,\s*INSERT,\s*UPDATE,\s*DELETE\s+ON\s+public\.email_alert_suppressions\s+TO\s+service_role", sql)
 
 
 def test_the_ops_alert_template_carries_the_link_it_is_given():

@@ -1,5 +1,6 @@
-"""The `E2E_*` string constants of `agents/function_handlers_e2e.py`, read from
-its SOURCE without importing it (PKG-13 fix round).
+"""The loop tutor's `E2E_*` string constants (`agents/e2e_handlers/loop_tutor.py`,
+re-exported by `agents/function_handlers_e2e.py`), read from that file's SOURCE
+without importing it (PKG-13 fix round).
 
 Importing the handler module pulls in pydantic-ai and google-genai (~2.5 s).
 The rich seed runs in a fresh process before EVERY Playwright test
@@ -21,7 +22,7 @@ import ast
 from functools import lru_cache
 from pathlib import Path
 
-_SOURCE = Path(__file__).resolve().parents[1] / "agents" / "function_handlers_e2e.py"
+_SOURCE = Path(__file__).resolve().parents[1] / "agents" / "e2e_handlers" / "loop_tutor.py"
 
 
 def _eval(node: ast.expr, env: dict[str, str], name: str) -> str:
@@ -81,5 +82,5 @@ def read_constants(*names: str) -> tuple[str, ...]:
     env = _module_constants()
     missing = [n for n in names if n not in env]
     if missing:
-        raise KeyError(f"not string constants of function_handlers_e2e.py: {missing}")
+        raise KeyError(f"not string constants of e2e_handlers/loop_tutor.py: {missing}")
     return tuple(env[n] for n in names)

@@ -6,10 +6,8 @@ picks which of their tracked concepts belong.
 
 The sorting is a typed decision (ADR 0027): one yes/no per concept, asked
 through :mod:`services.decisions`, which degrades to "no" for every concept
-and never raises. The first-party ``decision`` agent answers by default; Jev
-(TypeSafe, a third party) answers only for a student the ``decision_router``
-flag has opted in, so that flag and its kill switch govern every place a
-student's words can reach Jev. A concept
+and never raises. The first-party ``decision`` agent answers; a student's
+words never reach Jev (TypeSafe, a third party) from here. A concept
 the description NAMES outright is included whatever the model says (or fails
 to say), so the feature still does the obvious thing with no model at all.
 
@@ -104,18 +102,6 @@ def _state(description: str, candidates: list[dict]) -> dict:
     }
 
 
-async def _decision_backend(user_id: str) -> str:
-    """Jev only when the ``decision_router`` flag puts this student on it;
-    otherwise (flag off, or unreadable) the first-party ``decision`` agent."""
-    try:
-        primary, _shadow = await decisions.router_backends_off_loop(user_id)
-    except Exception as exc:
-        logger.warning("flashcard set suggest: decision_router unreadable (%s); not using Jev",
-                       type(exc).__name__)
-        return decisions.FLASH_LITE
-    return decisions.JEV if primary == decisions.JEV else decisions.FLASH_LITE
-
-
 async def _decide_chunk(
     description: str, candidates: list[dict], offset: int, user_id: str,
     request_id: str | None, backend: str,
@@ -173,7 +159,7 @@ async def _ask(text: str, candidates: list[dict], user_id: str) -> list[decision
     """One decision per ``CHUNK`` of candidates, run concurrently; question
     keys (``c<index>``) count across chunks."""
     request_id = current_request_id()
-    backend = await _decision_backend(user_id)
+    backend = decisions.FLASH_LITE
     return await asyncio.gather(*(
         _decide_chunk(text, candidates[start:start + CHUNK], start, user_id, request_id, backend)
         for start in range(0, len(candidates), CHUNK)

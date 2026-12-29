@@ -32,8 +32,7 @@ admin**; they add one there (after a Google sign-in if needed).
 ## Kill switch
 
 If passkeys lock admins out (a broken deploy, a browser regression), set
-`SAPLING_FLAG_ADMIN_PASSKEYS=off` on the API service (and the worker, which
-shares every flag kill switch, `.railway/railway.ts`) and redeploy. It beats
+`SAPLING_FLAG_ADMIN_PASSKEYS=off` on the API service and redeploy. It beats
 the stored flag value, and admins fall back to the Google step-up. Turning the
 flag off in Admin → Flags does the same without a deploy, if an admin can
 still get in.

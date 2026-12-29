@@ -9,13 +9,14 @@
  *   - Seed Biology: the review reads the account's CURRENT holdings (Sam's two
  *     baseline enrollments) and nothing has been written yet — the DB still
  *     holds exactly the baseline enrollments. Typing the email arms the final
- *     button; the run toasts, and the DB then holds exactly the four Biology
+ *     button; the run shows its stages, then the result by area in the dialog
+ *     ("Added N items"), and the DB then holds exactly the four Biology
  *     courses (by catalog code — the seeder creates a missing code, so the
  *     assertion holds whether or not the local catalog carries them) and the
  *     seeded documents are queued for PRIVATE indexing (pending/personal_notes).
  *   - Wipe: the review states the seeded holdings in words ("4 courses, …");
- *     confirming leaves zero enrollments/documents but keeps the account row
- *     and its profile.
+ *     confirming shows "Removed N items" and leaves zero enrollments/documents
+ *     but keeps the account row and its profile.
  *
  * The copy section shows its not-configured note: no ACCOUNT_SYNC_* vars exist
  * on the E2E stack. Seeding is static content — no LLM call, so the
@@ -93,7 +94,9 @@ test("admin seeds a student with a major, then wipes it, behind a review step (#
     await expect(page.getByTestId("admin-account-copy-pull")).toHaveCount(0);
 
     // ── Seed Biology ───────────────────────────────────────────────────────
-    await page.getByTestId("admin-account-major").selectOption({ label: "Biology" });
+    // The source picker is the house CustomSelect: open it, choose Biology.
+    await page.getByTestId("admin-account-major").click();
+    await page.getByTestId("admin-account-major-option-biology").click();
     const majorCourses = page.getByTestId("admin-account-major-courses");
     for (const code of BIOLOGY_CODES) await expect(majorCourses).toContainText(code);
     await expect(page.getByTestId("admin-account-seed")).toHaveText("Seed Biology…");
@@ -129,9 +132,13 @@ test("admin seeds a student with a major, then wipes it, behind a review step (#
     await expect(confirm).toBeEnabled();
     await confirm.click();
 
-    await expect(
-      page.getByRole("status").filter({ hasText: /Seeded Sam Second with Biology: created \d+ rows/ }),
-    ).toBeVisible({ timeout: 30_000 });
+    // The result stays in the dialog, in the review's count word, until Done.
+    await expect(page.getByTestId("admin-account-result")).toContainText("Biology is on Sam Second's account", {
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId("admin-account-result-added-total")).toHaveText(/^Added [\d,]+ items?$/);
+    await page.screenshot({ path: path.join(SCREENS_DIR, "02b-seed-result.png"), fullPage: true });
+    await page.getByTestId("admin-account-result-done").click();
     await expect(dialog).toHaveCount(0);
 
     // DB: exactly the four Biology courses, nothing stacked on the baseline.
@@ -172,9 +179,10 @@ test("admin seeds a student with a major, then wipes it, behind a review step (#
     await page.getByTestId("admin-account-confirm-input").fill(STUDENT_EMAIL);
     await expect(confirm).toBeEnabled();
     await confirm.click();
-    await expect(
-      page.getByRole("status").filter({ hasText: /Wiped Sam Second's data: removed \d+ rows/ }),
-    ).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("admin-account-result-removed-total")).toHaveText(/^Removed [\d,]+ items?$/, {
+      timeout: 30_000,
+    });
+    await page.getByTestId("admin-account-result-done").click();
     await expect(dialog).toHaveCount(0);
 
     // DB: study data gone, the account and its profile kept.

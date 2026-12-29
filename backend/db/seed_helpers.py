@@ -75,10 +75,10 @@ def upsert(table_name: str, row: dict, on_conflict: str) -> None:
 def _insert_unless_duplicate(table_name: str, row: dict) -> bool:
     """INSERT `row`; False when a concurrent writer got there first.
 
-    The exists-check before it is check-then-insert, so it can lose a race:
-    with a live worker (E2E_WORKER=1, `jobs_queue` on) a course_context.refresh
-    job upserts the same `offering_concept_stats` rows while the integration
-    lane reseeds them. The row being there is all a seed wants, so a UNIQUE
+    The exists-check before it is check-then-insert, so it can lose a race: a
+    course-context refresh still running from an earlier request upserts the
+    same `offering_concept_stats` rows while the integration lane reseeds
+    them. The row being there is all a seed wants, so a UNIQUE
     collision counts as present instead of failing the seed."""
     try:
         table(table_name).insert(row)

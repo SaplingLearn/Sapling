@@ -16,7 +16,7 @@
    ``state`` and our ``iss`` (RFC 9207).
 
 Every refusal on 2 and 3 is one 404: the request is unknown, expired,
-decided, someone else's, or the flag is off for the student.
+decided or someone else's.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from services import feature_flags, profiles
+from services import profiles
 from services.mcp import clock, redirects, store
 from services.mcp.errors import AuthorizeFatal, NotFound
 from services.mcp.tokens import hash_secret, new_secret
@@ -42,7 +42,6 @@ from services.mcp.urls import (
 
 logger = logging.getLogger(__name__)
 
-FLAG = "mcp_connect"
 _CHALLENGE_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 MAX_STATE = 512
@@ -106,13 +105,7 @@ def _request_problem(params: dict) -> tuple[str, str] | None:
 
 
 def start(params: dict, session_user: str | None) -> Redirect:
-    """Validate an authorization request and send the browser to consent.
-    The flag first: off for this student (or, signed out, for everyone), the
-    endpoint does not exist."""
-    on = (feature_flags.flag_on(FLAG, session_user) if session_user
-          else feature_flags.flag_on_for_anyone(FLAG))
-    if not on:
-        raise NotFound()
+    """Validate an authorization request and send the browser to consent."""
     client, redirect_uri = _validated_client(params)
     state = params.get("state")
     problem = _request_problem(params)
@@ -141,7 +134,7 @@ def start(params: dict, session_user: str | None) -> Redirect:
 
 def _pending_for(request_id: str, user_id: str) -> dict:
     """The caller's open request (binding an unbound one to them), else 404."""
-    if not _REQUEST_ID_RE.match(request_id or "") or not feature_flags.flag_on(FLAG, user_id):
+    if not _REQUEST_ID_RE.match(request_id or ""):
         raise NotFound()
     key = hash_secret(request_id)
     row = store.get_request(key)

@@ -5,7 +5,7 @@
  * else GET /api/auth/local-seed 404s and the routing is exactly what it was.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { onboardingRedirect, postSignInRoute, SETUP_ROUTE } from './localSeed';
+import { escapeSetupHold, onboardingRedirect, postSignInRoute, SETUP_ROUTE } from './localSeed';
 
 function stubStatus(status: number, body: unknown = {}) {
   const fetchMock = vi.fn(async () => ({
@@ -80,5 +80,21 @@ describe('#715 onboardingRedirect', () => {
   it.each([404, 401, 500])('stays on onboarding when the status answers %s', async (code) => {
     stubStatus(code, { detail: 'x' });
     expect(await onboardingRedirect()).toBeNull();
+  });
+
+  it('stays on onboarding after "Continue without sample data", even while a retry runs', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+    const fetchMock = stubStatus(200, { state: 'seeding' });
+    escapeSetupHold();
+    expect(await onboardingRedirect()).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    // The next sign-in starts without it.
+    await postSignInRoute(false);
+    expect(await onboardingRedirect()).toBe(SETUP_ROUTE);
   });
 });

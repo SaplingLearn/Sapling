@@ -149,6 +149,28 @@ mechanism instead, before that pattern repeats a third time.
    still exercising the exact fail-closed path a genuinely empty table would
    hit, rather than special casing the tables as immutable fixtures.
 
+## Lifecycle
+
+Added 2026-12-20 (Trov ticket 189), after `realtime_rls` stayed registered
+a month past its retirement and a migration-seeded `quiz_v2` row outlived
+the flag that never landed. Every `FlagDef` (declared in
+`backend/services/feature_flag_registry.py`, re-exported by
+`services/feature_flags.py`) carries:
+
+- `kind`: `control` for a permanent switch (a kill switch, an operating
+  switch, a nav hide), or `release` for a rollout flag.
+- `owner`: the team handle who answers for it (`andres`, `jack`, `luke`,
+  `jose`).
+- `remove_by`: required on a `release` flag, forbidden on a `control` one.
+  Release flags that had no date when the rule landed got 2027-02-15.
+
+By `remove_by` a release flag is gone: its off path is deleted
+(graduated) or the feature is, and a migration deletes its stored rows.
+`backend/tests/test_feature_flag_lifecycle.py` fails once a release flag is
+past its date, so the choice is made in review: graduate, delete, or move
+the date in a one-line change. `backend/tests/test_feature_flag_seeds_registered.py`
+fails when a migration leaves a stored row for an unregistered key.
+
 ## Consequences
 
 - **Up to 30 s of staleness on other replicas.** An admin's change is live

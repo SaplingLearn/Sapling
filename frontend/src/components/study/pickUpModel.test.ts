@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { QuizV2Resumable } from "@/lib/quizV2/types";
 import type { GuideCard } from "@/lib/studyGuide/types";
-import { cardsItem, chatItem, chatStartItem, guideItem, guideNewItem, guideOpenItem, lastQuizItem, pickUpItems, quizResumeItem, quizStartItem, scoreBar } from "./pickUpModel";
+import { cardsItem, chatItem, chatStartItem, guideItem, guideNewItem, guideOpenItem, pickUpItems, quizResumeItem, quizStartItem, scoreBar } from "./pickUpModel";
 
 const TODAY = new Date(2026, 10, 8, 12);
 const RETURN = "/study?course=c1&exam=e2";
@@ -31,13 +31,6 @@ describe("Pick up where you left off", () => {
     expect(quizResumeItem(found({ session: null }), "c1", RETURN)).toBeNull();
     expect(quizResumeItem(found({ progress: { answered: 0, total: 0 } }), "c1", RETURN)).toBeNull();
     expect(quizResumeItem(null, "c1", RETURN)).toBeNull();
-  });
-
-  it("else the last quiz's summary, when it has one", () => {
-    expect(lastQuizItem({ at: 1, when: "Nov 2", name: "Loops", score: 50, delta: null, href: "/quiz/session/q9" }))
-      .toMatchObject({ kind: "quiz", title: "Loops", sub: "Scored 50% · Nov 2", href: "/quiz/session/q9", progress: { done: 5, total: 10 } });
-    expect(lastQuizItem({ at: 1, when: "", name: "Loops", score: 50, delta: null })).toBeNull();
-    expect(lastQuizItem(null)).toBeNull();
   });
 
   it("a guide part read, at the next section", () => {

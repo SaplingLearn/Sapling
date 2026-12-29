@@ -22,6 +22,20 @@
 # signals the hold and waits for its teardown — and when a hold died without
 # one (SIGKILL, OOM), it tears down the stack the hold left behind.
 #
+# A run (not --background, not a shard of e2e-shards.sh, profile e2e) has a
+# live view: a page on http://127.0.0.1:3190..3199 (printed as "▶ Live
+# view: …", opened in the browser when stdout is a terminal) that shows the
+# phase, the current test, a frame of the browser, failures with where they
+# happened and their screenshot, and backend errors tagged with the test
+# running at the time (scripts/e2e-live/, started via scripts/lib/e2e-live.sh).
+# It reads what the cycle writes to .e2e/live/ — e2e-up's and the oracles'
+# output (also shown here as ever), the reporter's events
+# (frontend/e2e/support/live-reporter.ts), the frame — and .e2e/backend.log;
+# the Playwright command keeps the terminal untouched. It keeps serving the
+# result after the run, then exits on its own. E2E_LIVE=0 turns it off,
+# E2E_LIVE_OPEN=0/1 never/always opens the browser, E2E_LIVE_FRAMES=0 drops
+# the frames. It can never fail or hold up the cycle.
+#
 # Slots and their ports: scripts/lib/e2e-slot.sh. The dev app's :3000/:5000
 # are never used. LOCAL ONLY — no CI job runs the browser lane; a cycle before
 # merge is the gate.
@@ -34,6 +48,8 @@ source "$REPO_ROOT/scripts/lib/e2e-slot.sh"
 # scripts/lib/locks.sh via e2e-slot.sh, since `flock` does not exist there
 # (#532 blocker 6).
 source "$REPO_ROOT/scripts/lib/local-common.sh"
+# The live view's launcher (see the header).
+source "$REPO_ROOT/scripts/lib/e2e-live.sh"
 # Where this cycle keeps its PIDs, logs, manifest and lock. Always .e2e/ —
 # except for a shard of `make e2e SHARDS=N`: scripts/e2e-shards.sh holds this
 # checkout's .e2e/cycle.lock itself and gives each of its cycles a directory of
@@ -56,7 +72,7 @@ while [ $# -gt 0 ]; do
     --stop) MODE=stop; shift ;;
     --hold) MODE=hold; shift ;;   # internal: what --background runs detached
     --) shift; break ;;
-    -h|--help) sed -n '2,27p' "$SELF"; exit 0 ;;
+    -h|--help) sed -n '2,41p' "$SELF"; exit 0 ;;
     *) break ;;
   esac
 done
@@ -203,7 +219,7 @@ if [ "$MODE" = "background" ]; then
   slot="$(e2e_manifest_slot "$REPO_ROOT")"
   # A held stack is reused only in the profile asked for: `make sec-up` on an
   # ordinary `make e2e-up` hold would otherwise report a stack without the
-  # hardened flags, the worker or the personas (and the reverse).
+  # hardened flags or the personas (and the reverse).
   held_profile="$(e2e_manifest_profile "$REPO_ROOT")"
   if [ "$held_profile" != "${E2E_PROFILE:-e2e}" ]; then
     echo "✗ this checkout holds an E2E stack in the '$held_profile' profile, not '${E2E_PROFILE:-e2e}'."
@@ -226,9 +242,23 @@ fi
 # read the same one.
 export_e2e_seed_python
 
+DEFAULT_COMMAND=0
 if [ "$MODE" = "run" ] && [ $# -eq 0 ]; then
-  # The default: the whole browser suite, then the deterministic judges.
-  set -- bash -c 'cd frontend && npx playwright test; pw=$?; cd ../backend && "${E2E_SEED_PYTHON:-venv/bin/python}" -m e2e_oracles; or=$?; [ $pw -ne 0 ] && exit $pw; exit $or'
+  # The default: the whole browser suite, then the deterministic judges. With
+  # a live view the oracles' output also goes to its copy of the run.
+  DEFAULT_COMMAND=1
+  set -- bash -c '
+note() { [ -n "${E2E_LIVE_DIR:-}" ] && printf "%s\n" "$1" >>"$E2E_LIVE_DIR/run.log"; return 0; }
+note "▶ Running the Playwright suite…"
+cd frontend && npx playwright test; pw=$?
+note "▶ Running the oracles…"
+cd ../backend || exit 1
+if [ -n "${E2E_LIVE_DIR:-}" ]; then
+  "${E2E_SEED_PYTHON:-venv/bin/python}" -m e2e_oracles 2>&1 | tee -a "$E2E_LIVE_DIR/run.log"; or=${PIPESTATUS[0]}
+else
+  "${E2E_SEED_PYTHON:-venv/bin/python}" -m e2e_oracles; or=$?
+fi
+[ $pw -ne 0 ] && exit $pw; exit $or'
 fi
 
 # The deterministic lane by default: function-mode agents replaying the E2E_*
@@ -252,6 +282,18 @@ if ! e2e_lock_take 8 "$CHECKOUT_LOCK"; then
   exit 3
 fi
 [ "$MODE" = "hold" ] && echo "$$" >"$E2E_DIR/cycle.pid"
+# The live view (see the header): a run's, never a hold's or a shard's (the
+# sharded run starts one for all its shards). Started now, with the checkout
+# ours, so the page shows the wait for a slot too. Its files start empty.
+LIVE=""
+if [ "$MODE" = "run" ] && [ -z "${E2E_SHARD:-}" ] && [ "${E2E_PROFILE:-e2e}" = "e2e" ] && e2e_live_on; then
+  LIVE="$E2E_DIR/live"
+  rm -rf "$LIVE"
+  mkdir -p "$LIVE"
+  export E2E_LIVE_DIR="$LIVE"
+  e2e_live_start single "$E2E_DIR" "$$" "$REPO_ROOT" 8>&- 9>&-
+  e2e_live_note "$LIVE" "▶ Claiming an E2E slot…"
+fi
 # The hold's profile, beside its pid: a --background caller compares it at
 # once instead of after the hold's whole boot.
 [ "$MODE" = "hold" ] && echo "${E2E_PROFILE:-e2e}" >"$E2E_DIR/cycle.profile"
@@ -295,6 +337,7 @@ unclaim() {
 
 CHILD=""
 teardown() {
+  local rc=$?
   # Once teardown starts it finishes: a second TERM (another --stop, a
   # second Ctrl-C) must not cut it short before e2e-down has run.
   trap '' INT TERM
@@ -304,11 +347,21 @@ teardown() {
   fi
   rm -f "$E2E_DIR/ready"
   if [ -f "$E2E_DIR/booted" ]; then
-    "$REPO_ROOT/scripts/e2e-down.sh" || true
+    if [ -n "$LIVE" ]; then
+      e2e_live_note "$LIVE" "▶ Tearing down slot ${CLAIMED:-?}…"
+      "$REPO_ROOT/scripts/e2e-down.sh" 8>&- 9>&- > >(exec tee -ia "$LIVE/run.log" 8>&- 9>&-) 2>&1 || true
+      e2e_live_drain $!
+    else
+      "$REPO_ROOT/scripts/e2e-down.sh" || true
+    fi
   elif [ -n "${CLAIMED:-}" ]; then
     echo "  (nothing booted by this cycle — no teardown)"
   fi
   [ "$MODE" = "hold" ] && [ "$(cat "$E2E_DIR/cycle.pid" 2>/dev/null)" = "$$" ] && rm -f "$E2E_DIR/cycle.pid"
+  # The live view's end of the run: its exit code (the cycle's, unchanged).
+  # Before the checkout lock goes back: the next cycle recreates $LIVE, and a
+  # late write would end ITS view with this run's code.
+  [ -n "$LIVE" ] && echo "$rc" >"$LIVE/exit"
   # Both locks go back LAST, after e2e-down: the kernel would have dropped an
   # flock when this process exits, but the mkdir fallback has nothing to do
   # that for it (scripts/lib/locks.sh). A cycle killed outright skips this —
@@ -359,6 +412,7 @@ while [ -z "$CLAIMED" ]; do
   fi
   if [ "$announced" = "0" ]; then
     echo "… every E2E slot is busy (${WANT_SLOT:-1..$E2E_SLOTS_MAX}); waiting for one to free up"
+    e2e_live_note "$LIVE" "… every E2E slot is busy; waiting for one to free up"
     announced=1
   fi
   sleep 5
@@ -370,6 +424,7 @@ resolve_e2e_slot "$REPO_ROOT" || exit 3
 # Oracles and pytest read SUPABASE_DB_URL; the cycle's command gets this slot's.
 export SUPABASE_DB_URL="$E2E_DB_URL"
 echo "▶ E2E cycle in slot $E2E_SLOT ($E2E_FRONTEND_URL)"
+e2e_live_note "$LIVE" "▶ E2E cycle in slot $E2E_SLOT ($E2E_FRONTEND_URL)"
 
 # Tear down only what this cycle booted. e2e-up writes .e2e/booted just
 # before it starts Supabase, so a boot refused at preflight (a port held by
@@ -400,6 +455,24 @@ fi
 # its whole tree), and teardown follows when it ends either way. Like a
 # hold's steps it never inherits the lock fds, so a child that outlives the
 # cycle (an orphaned oracle, say) cannot keep the slot or the checkout taken.
-"$REPO_ROOT/scripts/e2e-up.sh" 8>&- 9>&- || exit 3
+#
+# With a live view, e2e-up's output also goes to its copy of the run, through
+# a process substitution rather than a pipe: the cycle never waits on the tee
+# (a server the boot started could hold its end open), the exit code is
+# e2e-up's own, and `tee -i` lets e2e-up's own Ctrl-C handling be logged.
+# The command itself is never piped: Playwright's terminal output stays as is.
+if [ -n "$LIVE" ]; then
+  "$REPO_ROOT/scripts/e2e-up.sh" 8>&- 9>&- > >(exec tee -ia "$LIVE/run.log" 8>&- 9>&-) 2>&1
+  up=$?
+  e2e_live_drain $!
+  [ "$up" -eq 0 ] || exit 3
+  if [ "$DEFAULT_COMMAND" != "1" ]; then
+    command_line="$*"
+    [ "${#command_line}" -gt 160 ] && command_line="${command_line:0:157}…"
+    e2e_live_note "$LIVE" "▶ Running: $command_line"
+  fi
+else
+  "$REPO_ROOT/scripts/e2e-up.sh" 8>&- 9>&- || exit 3
+fi
 "$@" 8>&- 9>&-
 exit $?

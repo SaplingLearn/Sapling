@@ -32,7 +32,7 @@ from agents.usage import record_agent_usage, served_model_name
 from db.connection import table
 from models import GenerateQuizBody
 from services import events_service
-from services.log_privacy import safe_exception_text
+from services.observability.log_privacy import safe_exception_text
 from services.prompt_safety import neutralize_delimiters
 from services.auth_guard import guard_off_loop, require_self
 from services.llm_budget import LLMBudgetExceeded
@@ -734,7 +734,7 @@ async def _top_up(
             # is a handled degradation, not a bug (same rule the
             # quiz_context seam skip follows).
             # safe_exception_text: a validation failure's text quotes
-            # the model output (services/log_privacy.py).
+            # the model output (services/observability/log_privacy.py).
             logger.warning(
                 "quiz: top-up run failed (%s: %s); serving what we have",
                 type(e).__name__, safe_exception_text(e),

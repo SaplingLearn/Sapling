@@ -8,7 +8,6 @@
  */
 import type { Page } from "@playwright/test";
 
-import { queryRaw } from "./db";
 import { expect } from "./fixtures";
 import { FRONTEND_URL } from "./stack";
 
@@ -44,22 +43,6 @@ export const QUIZ_V2_TYPES = [
 export type QuizV2TypeKey = (typeof QUIZ_V2_TYPES)[number];
 
 /**
- * Keep the generation limit (20 sessions a day per student) in Postgres.
- *
- * By default the limiter is a per-process counter nothing in a test can
- * reset, and a suite that builds a session per type (26) outruns it. The
- * `stateless_rate_limit` flag moves the same limit into `rate_limit_hits`,
- * which the per-test reset truncates, so every test starts with a full
- * allowance. The limit itself is unchanged and still applies within a test.
- */
-export async function resetGenerationLimit(): Promise<void> {
-  await queryRaw(
-    `INSERT INTO feature_flags (key, default_variant) VALUES ('stateless_rate_limit', 'on')
-     ON CONFLICT (key) DO UPDATE SET default_variant = 'on'`,
-  );
-}
-
-/**
  * Open the Quizzes page on the seeded student's course, with one concept as
  * the quiz's subject (the link every "Quiz me on this" button sends). The
  * green block (`quiz-v2-start-card`) is there once the plan has been read.
@@ -68,7 +51,6 @@ export async function openQuizV2(
   page: Page,
   subject: { course: string; concept: string } = { course: COURSE_ID, concept: CONCEPT_ID },
 ): Promise<void> {
-  await resetGenerationLimit();
   await page.goto(`${FRONTEND_URL}/quiz?course=${subject.course}&concept=${subject.concept}&from=hub`);
   await expect(page.getByTestId("quiz-v2-start-card")).toBeVisible({ timeout: 30_000 });
 }

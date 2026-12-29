@@ -448,7 +448,6 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
   }, [run, scale, lens, take]);
 
   const hero = renderHeroBlock({
-    centered: false,
     isMobile: false,
     greetingText: DEMO_GREETING,
     greetingDone: greeted,

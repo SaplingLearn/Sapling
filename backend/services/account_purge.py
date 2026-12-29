@@ -43,6 +43,14 @@ services/account_purge_sweeper.py claims the account and runs
    sign-in by the same person starts a fresh account on it
    (services/auth/signin.py).
 
+Uploaded originals (#1087) are not deleted here: `document_blobs` and their
+R2 objects are per school and hash, shared by every document with the same
+bytes, never one student's rows. Step 1 deletes the student's documents, which
+releases their links, and the originals GC
+(`services/documents/blob_gc.py`, run after the purge in the same daily pass)
+removes each object no document links any more. A takedown record
+(`document_blob_blocks.created_by`) names an admin, never the student.
+
 `KEPT_AFTER_PURGE` names what even the purge keeps, with the reason;
 tests/test_account_purge.py requires every table the admin wipe keeps
 (`account_wipe.KEPT_PER_USER`) to be purged, anonymised or listed there.

@@ -182,14 +182,14 @@ function NotetakerScreen() {
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [conceptPickerOpen, setConceptPickerOpen] = React.useState(false);
   const active = notes.find((n) => n.id === activeId) ?? null;
-  // Notes Claude saved (flag `mcp_connect`): the From Claude filter and review.
+  // Notes Claude saved: the From Claude filter and review.
   const review = useClaudeNoteReview({
     userId,
     notes,
     setReviewState: (ids, state) =>
       setNotes((prev) => prev.map((n) => (ids.includes(n.id) ? { ...n, reviewState: state } : n))),
   });
-  const onlyClaude = review.on && review.filter === "claude";
+  const onlyClaude = review.filter === "claude";
 
   const courseFor = React.useCallback(
     (id: string): Course =>
@@ -543,11 +543,11 @@ function NotetakerScreen() {
             onCourseFilterChange={setCourseFilter}
             onSelect={setActiveId}
             onCreate={() => setPickerOpen(true)}
-            header={review.on ? <NotesSourceToggle value={review.filter} onChange={review.setFilter} /> : undefined}
+            header={<NotesSourceToggle value={review.filter} onChange={review.setFilter} />}
             banner={review.pendingCount > 0
               ? <ClaudeNotesBanner count={review.pendingCount} busy={review.keeping} onKeepAll={() => void review.keepAll().then((ok) => ok && focusActiveNoteRow())} />
               : undefined}
-            rowChip={(n) => (review.on && awaitingReview(n) ? <FromClaudeChip testid={`mcp-note-chip-${n.id}`} /> : null)}
+            rowChip={(n) => (awaitingReview(n) ? <FromClaudeChip testid={`mcp-note-chip-${n.id}`} /> : null)}
           />
         </div>
 
@@ -562,7 +562,7 @@ function NotetakerScreen() {
               onRetrySave={retrySave}
               fullscreen={fullscreen}
               onToggleFullscreen={() => setFullscreen((f) => !f)}
-              banner={review.on && fromClaude(active) && active.reviewState ? (
+              banner={fromClaude(active) && active.reviewState ? (
                 <ClaudeNoteStatus note={active} when={relTime(active.updatedAt)} busy={review.keeping || busy === "delete"}
                   onKeep={() => review.keep(active.id)} onRemove={deleteActive} />
               ) : undefined}

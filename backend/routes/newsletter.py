@@ -3,7 +3,8 @@ import logging
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel, EmailStr, field_validator
 from db.connection import table
-from services import abuse_limits, email_service
+from services import abuse_limits
+from services.mail import service as email_service
 from services.request_limits import enforce_abuse_limit, public_route_limit
 
 logger = logging.getLogger("newsletter")

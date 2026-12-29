@@ -21,36 +21,14 @@ import pytest
 from fastapi import HTTPException
 
 from learning import params
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import client
+from tests import loop_support as _routes
+from tests.loop_support import client
 from tests.split_patches import patch_tutor
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_loop
+from tests.support.ask_sessions import ASK, QH, _opener, _tables
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
-
-QH = "quiz-qh-1"
-QUESTIONS = [
-    {"id": 1, "question": "Q1?", "options": [{"label": "A", "text": "a"}], "question_hash": QH},
-    {"id": 2, "question": "Q2?", "options": [{"label": "A", "text": "b"}], "question_hash": "quiz-qh-2"},
-]
-ASK = {"origin": "quiz_ask", "quiz_attempt_id": "att-1", "quiz_question_index": 0}
-
-
-def _tables(*, owner="u1", node_course="c-node", questions=QUESTIONS, nodes=True):
-    def factory(name):
-        m = MagicMock()
-        if name == "quiz_attempts":
-            m.select.return_value = [
-                {"user_id": owner, "concept_node_id": "node-1", "questions_json": questions}
-            ]
-        elif name == "graph_nodes":
-            m.select.return_value = [{"id": "node-1", "course_id": node_course}] if nodes else []
-        else:
-            m.select.return_value = []
-        return m
-
-    return factory
 
 
 # ── the body ─────────────────────────────────────────────────────────────────
@@ -158,32 +136,8 @@ def test_the_help_ledger_names_the_quiz_source():
 # ── the loop path: teach on the quiz's concept, no probe, help recorded first ──
 
 
-def _opener(path: str, *, agent=None, stream=None, record=None):
-    topic_p, offering_p, graph_p = _routes._opener_patches()
-    patches = [
-        topic_p,
-        offering_p,
-        graph_p,
-        patch("services.quiz_ask.table", side_effect=_tables()),
-        patch("services.quiz_ask.record_help", **({"side_effect": record} if record else {})),
-    ]
-    if agent is not None:
-        patches += [
-            patch_loop("loop_tutor_agent", agent),
-            patch_loop("record_agent_usage", side_effect=lambda r, **k: r),
-        ]
-    if stream is not None:
-        patches.append(patch_loop("stream_structured_turn", stream))
-    from contextlib import ExitStack
-
-    with ExitStack() as stack:
-        mocks = [stack.enter_context(p) for p in patches]
-        r = client.post(path, json={"user_id": "u1", "topic": "Recursion", **ASK})
-        return r, mocks[4]
-
-
 def test_the_loop_quiz_ask_session_starts_in_teach_on_the_quiz_concept(gate_on, seams):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
     from services.loop.opener import quiz_ask_state
 
     order: list = []
@@ -221,7 +175,7 @@ def test_the_quiz_ask_opener_is_the_one_model_opener(gate_on, seams):
     greeting cue and the topic inside the student envelope (review round 3, C1)."""
     import re
 
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     agent, seen = _routes._json_agent("Key idea: the base case. Which input stops it?")
     r, _ = _opener("/api/learn/loop/start-session", agent=agent)
@@ -243,7 +197,7 @@ def test_a_quiz_ask_template_opener_leaves_no_open_question(gate_on, seams):
     the quiz-ask session's own template: a quiz-ask session has no check-in, so
     it never gets the probe opener's "quick check-in" promise."""
     from learning.turn_shape import LOOP_PROBE_OPENER, LOOP_QUIZ_ASK_OPENER
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
     from services.loop.opener import quiz_ask_state
 
     seams.ai_budget.check.return_value = _routes.HARD
@@ -259,7 +213,7 @@ def test_a_quiz_ask_template_opener_leaves_no_open_question(gate_on, seams):
 
 
 def test_the_loop_quiz_ask_stream_records_help_before_the_first_token(gate_on, seams):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     order: list = []
     fake = _routes._fake_stream("Key idea: the base case. Ready?")
@@ -293,7 +247,7 @@ def test_a_failed_help_write_is_a_503_and_no_model_runs(gate_on, seams):
 
 
 def test_a_plain_loop_session_still_probes_first(gate_on, seams):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     agent, _ = _routes._json_agent("Welcome.")
     topic_p, offering_p, graph_p = _routes._opener_patches()
@@ -317,7 +271,7 @@ def test_the_materialised_quiz_ask_row_carries_its_teach_doc_so_chat_is_open():
     document with no phase (probe). The pending loop_state is inserted with the
     row, and a teach document passes the teaching check."""
     from services.tutor.pending import _consume_pending
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
     from services.loop.state import _require_teaching
     from services.loop.opener import quiz_ask_state
 

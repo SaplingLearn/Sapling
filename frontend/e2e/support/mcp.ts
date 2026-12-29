@@ -1,13 +1,12 @@
 /**
  * Network-layer stand-ins for connecting Claude (Trov #168, #169), shaped
  * after backend/routes/mcp.py (the backend ships in the same change; these
- * journeys have not been moved onto it yet): the `mcp_connect`
- * flag, the /api/mcp/* routes of the shared contract, and the provenance
+ * journeys have not been moved onto it yet): the /api/mcp/* routes of the
+ * shared contract, and the provenance
  * fields on the notes list. Every route is fulfilled in the browser
  * (page.route); nothing reaches the backend for them.
  *
- * Once the backend serves these, the journeys can drop `mockMcp` and set the
- * flag with `setFlagDefault("mcp_connect", "on")` (support/db.ts) instead.
+ * Once the backend serves these, the journeys can drop `mockMcp`.
  */
 import type { APIResponse, Page, Route } from "@playwright/test";
 
@@ -29,15 +28,6 @@ export type McpMock = {
   /** Consent request ids the stand-in answers as expired (410). */
   expired: Set<string>;
 };
-
-/** `/api/flags` as the stack answers it, plus `mcp_connect: "on"`. */
-export async function forceMcpFlag(page: Page, variant: "on" | "off" = "on"): Promise<void> {
-  await page.route("**/api/flags", async (route) => {
-    const res = await route.fetch();
-    const body = (await res.json()) as { flags?: Record<string, string> };
-    await route.fulfill({ response: res, json: { ...body, flags: { ...(body.flags ?? {}), mcp_connect: variant } } });
-  });
-}
 
 function connectionBody(m: McpMock) {
   return {

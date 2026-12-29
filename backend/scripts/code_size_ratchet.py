@@ -13,6 +13,11 @@ it are baselined and may only shrink. This ratchet stops things getting worse:
   route_file_lines  every ``routes/**/*.py`` file over ROUTE_FILE_MAX_LINES is
                     listed with its current line count. A file that is not
                     listed may not cross the limit; a listed one may not grow.
+  source_file_lines every other backend ``*.py`` file over SOURCE_FILE_MAX_LINES
+                    (Trov ticket 190), same rule. Out of scope: ``tests/``,
+                    ``routes/`` (held to the tighter limit above) and anything
+                    that is not the app's own source (virtualenvs, caches,
+                    dot-directories). Lines are raw, as ``wc -l`` counts them.
 
 Complexity entries are keyed ``<file>::<qualname>`` — ``Class.method`` for a
 method, ``outer.<locals>.inner`` for a nested function — so two functions that
@@ -26,7 +31,7 @@ The measurement runs ruff ``--isolated``: ruff.toml's excludes, per-file-ignores
 function from it. ``c901_config_bypasses`` additionally keeps ruff.toml free of
 anything that would hide a function from plain ``ruff check .``.
 
-Both lists can only shrink. ``tests/test_code_size_ratchet.py`` enforces them
+All three lists can only shrink. ``tests/test_code_size_ratchet.py`` enforces them
 in the normal pytest lane — growth and new offenders fail; an entry that is now
 higher than it needs to be only warns (so two PRs that each shrink a file cannot
 leave main red between them) and asks for ``--shrink``. ``ruff check .``
@@ -65,6 +70,12 @@ import tomllib
 BACKEND = pathlib.Path(__file__).resolve().parent.parent
 BASELINE_FILE = "code_size_baseline.json"
 ROUTE_FILE_MAX_LINES = 600
+SOURCE_FILE_MAX_LINES = 800
+# Top-level directories the source-file limit does not cover: test code, and
+# the routes, which ``route_file_lines`` already holds to a tighter limit.
+SOURCE_FILE_EXEMPT_DIRS = ("tests/", "routes/")
+# Directory names that are never the app's own source, at any depth.
+_NOT_SOURCE_DIRS = frozenset({"venv", "node_modules", "__pycache__", "site-packages"})
 # Directories exempt from the complexity ceiling: excluded from the measuring
 # ruff run, and ruff.toml carries a matching ``"<dir>**" = ["C901"]``
 # per-file-ignores entry for each so ``ruff check .`` agrees.
@@ -257,6 +268,32 @@ def measure_route_file_lines(
     return result
 
 
+def _is_source(rel: pathlib.PurePath) -> bool:
+    if rel.as_posix().startswith(SOURCE_FILE_EXEMPT_DIRS):
+        return False
+    return not any(part in _NOT_SOURCE_DIRS or part.startswith(".") for part in rel.parts[:-1])
+
+
+def measure_source_file_lines(
+    root: pathlib.Path = BACKEND, limit: int = SOURCE_FILE_MAX_LINES
+) -> dict[str, int]:
+    """Every backend ``*.py`` source file longer than ``limit`` lines.
+
+    Covers the whole tree except ``SOURCE_FILE_EXEMPT_DIRS`` (top level only,
+    like the complexity exemption: a nested ``services/tests/`` still counts)
+    and directories that hold no source of ours.
+    """
+    result: dict[str, int] = {}
+    for path in sorted(root.rglob("*.py")):
+        rel = path.relative_to(root)
+        if not _is_source(rel):
+            continue
+        lines = len(path.read_text(encoding="utf-8").splitlines())
+        if lines > limit:
+            result[rel.as_posix()] = lines
+    return result
+
+
 def compare(baseline: dict[str, int], current: dict[str, int], limit: int) -> list[str]:
     """Violations: a new entry over ``limit``, or a baselined one that grew."""
     problems = []
@@ -310,6 +347,10 @@ def main(argv: list[str] | None = None) -> int:
     checks = {
         "complexity": (measure_complexity(root, limit), limit),
         "route_file_lines": (measure_route_file_lines(root), ROUTE_FILE_MAX_LINES),
+        "source_file_lines": (
+            measure_source_file_lines(root, SOURCE_FILE_MAX_LINES),
+            SOURCE_FILE_MAX_LINES,
+        ),
     }
 
     if args.shrink:

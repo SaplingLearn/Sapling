@@ -31,13 +31,23 @@ def _doc(**over):
             "shareability_confidence": 0.9, "share_block_reason": None, **over}
 
 
-def _run(mod, monkeypatch, *, doc, text, classified, argv, items=0):
+def _run(mod, monkeypatch, *, doc, text, classified, argv, items=0, exit_code=0,
+         pending=None, fail=frozenset()):
+    """One run over one document. ``items`` check items cite it, each its own
+    course question (course c1, hash h<n>); ``pending`` is the read-only void
+    preview's answer per hash ({user: rows}); a hash in ``fail`` fails to
+    retire. Returns (document updates, re-indexes, retired hashes); the
+    decisions, voids and audit rows land in ``_run.log``."""
     updates: list[tuple[str, dict]] = []
     handle = MagicMock()
     handle.update.side_effect = lambda data, filters, **k: updates.append((filters["id"], dict(data)))
-    handle.select.return_value = [{"id": f"i{n}"} for n in range(items)]
+    handle.select.return_value = [
+        {"id": f"i{n}", "course_id": "c1", "question_hash": f"h{n}"} for n in range(items)
+    ]
     indexed: list[tuple[str, bool]] = []
-    retired: list[list[str]] = []
+    retired: list[str] = []
+    log: dict[str, list] = {"decided": [], "audit": [], "previewed": []}
+    _run.log = log
 
     monkeypatch.setattr(mod, "model_mode", lambda: "real")
     monkeypatch.setattr(mod, "abort_unless_key_verified", lambda *a, **k: None)
@@ -51,9 +61,33 @@ def _run(mod, monkeypatch, *, doc, text, classified, argv, items=0):
     monkeypatch.setattr(indexing, "index_document",
                         lambda doc_id, force=False, **k: indexed.append((doc_id, force))
                         or indexing.IndexOutcome("indexed", 3))
+    import learning.evidence_transaction as evidence
+    import learning.item_reports as item_reports
+    import services.admin_audit as admin_audit
+
+    pending = pending or {}
+
+    def retire_course_item(course_id, question_hash):
+        if question_hash in fail:
+            raise RuntimeError("void failed")
+        retired.append(question_hash)
+        users = pending.get(question_hash, {})
+        return items_service.RetireOutcome(items=1, students=len(users), voided=sum(users.values()))
+
+    def void_pending(course_id, question_hash):
+        log["previewed"].append(question_hash)
+        return dict(pending.get(question_hash, {}))
+
+    monkeypatch.setattr(items_service, "retire_course_item", retire_course_item)
     monkeypatch.setattr(items_service, "retire_items_for_documents",
-                        lambda ids: retired.append(list(ids)) or len(ids))
-    assert mod.main(argv) == 0
+                        lambda ids: pytest.fail("the A23 path deletes without voiding"))
+    monkeypatch.setattr(items_service, "retire_items_by_id", lambda ids: len(list(ids)))
+    monkeypatch.setattr(evidence, "void_pending", void_pending)
+    monkeypatch.setattr(item_reports, "decide",
+                        lambda c, h, status, *, reviewed_by: log["decided"].append((c, h, status, reviewed_by)))
+    monkeypatch.setattr(admin_audit, "log_admin_action",
+                        lambda **row: log["audit"].append(row))
+    assert mod.main(argv) == exit_code
     return updates, indexed, retired
 
 
@@ -103,16 +137,61 @@ def test_a_dry_run_writes_nothing(mod, monkeypatch):
         classified=("personal_notes", 0.9), argv=["--retire-items"], items=2,
     )
     assert updates == [] and indexed == [] and retired == []
+    assert _run.log["decided"] == [] and _run.log["audit"] == []
+
+
+def test_a_dry_run_reports_what_a_retire_would_void(mod, monkeypatch, capsys):
+    """Trov #182 item 4: the preview names the evidence a retire would void,
+    read-only (`void_pending`), with or without --retire-items."""
+    _run(mod, monkeypatch, doc=_doc(), text=_NOTES, classified=("personal_notes", 0.9),
+         argv=[], items=2, pending={"h0": {"u1": 3, "u2": 1}, "h1": {"u1": 2}})
+    out = capsys.readouterr().out
+    assert "a retire (--retire-items) would void: 6 evidence row(s) of 2 student(s), " \
+           "on 2 course question(s)" in out
+    assert sorted(_run.log["previewed"]) == ["h0", "h1"]
+    assert _run.log["decided"] == []
 
 
 def test_items_are_retired_only_when_asked(mod, monkeypatch):
     _, _, retired = _run(mod, monkeypatch, doc=_doc(), text=_NOTES,
                          classified=("personal_notes", 0.9), argv=["--apply"], items=2)
-    assert retired == []
-    _, _, retired = _run(mod, monkeypatch, doc=_doc(), text=_NOTES,
-                         classified=("personal_notes", 0.9),
-                         argv=["--apply", "--retire-items"], items=2)
-    assert retired == [["doc-1"]]
+    assert retired == [] and _run.log["decided"] == []
+
+
+def test_retiring_needs_a_reviewer(mod, monkeypatch):
+    updates, indexed, retired = _run(
+        mod, monkeypatch, doc=_doc(), text=_NOTES, classified=("personal_notes", 0.9),
+        argv=["--apply", "--retire-items"], items=2, exit_code=2,
+    )
+    assert updates == [] and indexed == [] and retired == []
+
+
+def test_a_retire_records_the_decision_then_voids_through_the_staff_path(mod, monkeypatch, capsys):
+    """Trov #182 item 4: each course question is decided 'retired' first, then
+    `retire_course_item` voids its evidence (apply_graph_update's
+    void_evidence) and deletes its rows. The A23 delete-only path is never
+    taken, so no evidence outlives its item."""
+    _, _, retired = _run(
+        mod, monkeypatch, doc=_doc(), text=_NOTES, classified=("personal_notes", 0.9),
+        argv=["--apply", "--retire-items", "--reviewed-by", "user_admin"], items=2,
+        pending={"h0": {"u1": 3}, "h1": {}},
+    )
+    assert retired == ["h0", "h1"]
+    assert _run.log["decided"] == [("c1", "h0", "retired", "user_admin"),
+                                   ("c1", "h1", "retired", "user_admin")]
+    assert [(a["actor_id"], a["action"], a["payload"]["finished"]) for a in _run.log["audit"]] == [
+        ("user_admin", "check_item.retire", True), ("user_admin", "check_item.retire", True)]
+    assert "check items retired: questions=2, items=2, students=1, voided=3" in capsys.readouterr().out
+
+
+def test_a_failed_void_leaves_the_question_pending_and_exits_1(mod, monkeypatch):
+    _, _, retired = _run(
+        mod, monkeypatch, doc=_doc(), text=_NOTES, classified=("personal_notes", 0.9),
+        argv=["--apply", "--retire-items", "--reviewed-by", "user_admin"], items=2,
+        fail={"h0"}, exit_code=1,
+    )
+    assert retired == ["h1"]
+    assert [a["payload"]["finished"] for a in _run.log["audit"]] == [False, True]
 
 
 def test_unreadable_text_is_left_alone(mod, monkeypatch):

@@ -57,6 +57,22 @@ MAX_SOURCE_IDS = 30
 MAX_ASSESSMENT_IDS = 20
 MAX_CONCEPT_IDS = 20
 
+# The output budget the PROMPT asks for, so a whole outline fits
+# CHECKLIST_MAX_OUTPUT_TOKENS. The clips above stay looser on purpose (they
+# only trim what came back). Prod, 2026-12-12/13: on 27k-35k-token courses
+# every refresh stopped at exactly 8192 output tokens (each topic citing
+# dozens of `document:<uuid>` ids, every unit citing all of its children's),
+# the JSON was cut off, validation failed and the route answered 503; the 50k
+# total-token limit left no room for the output retry. A maximal outline
+# under these numbers is pinned to fit by tests/test_topic_checklist_output_budget.py.
+PROMPT_MAX_TOPICS = 24
+PROMPT_MAX_NAME_CHARS = 60
+PROMPT_MAX_DESCRIPTION_CHARS = 120
+PROMPT_MAX_SOURCE_IDS = 2
+PROMPT_MAX_CONCEPT_IDS = 4
+PROMPT_MAX_PREREQUISITES = 2
+PROMPT_MAX_ASSESSMENT_IDS = 2
+
 
 def _clip(value, limit: int):
     """Keep the first `limit` entries of a raw list input, in model order.
@@ -211,7 +227,7 @@ SYSTEM_PROMPT = (
     "the course's major areas: a unit is a grouping of related topics (for example "
     "'Program Structure'), never a single tracked concept. Then place every other topic "
     "under exactly one unit by setting its parent to that unit's name. A unit has no parent "
-    "and cites the source_ids of the topics under it. Never return more than 4 topics "
+    "and cites the strongest source_ids of the topics under it. Never return more than 4 topics "
     "without a parent, unless the whole outline has fewer than 4 topics, in which case "
     "return them without units. Parent and prerequisite names must refer to other returned "
     "topics; parents form an acyclic hierarchy. Use standalone academic concept names, not dates, "
@@ -225,7 +241,13 @@ SYSTEM_PROMPT = (
     "connects that assessment to the topic; a generic 'Midterm' does not establish coverage. "
     "Include prerequisite topics only when supported by evidence. Importance is curricular "
     "significance from 0 to 1, not mastery. Do not infer student progress or invent dates. "
-    "Return up to 60 distinct topics; prefer a concise outline over splitting trivial details. "
+    "The whole answer must fit a fixed output budget, so keep it compact: return at most "
+    f"{PROMPT_MAX_TOPICS} distinct topics, units included; keep each name under "
+    f"{PROMPT_MAX_NAME_CHARS} characters; write each description as one "
+    f"sentence of at most {PROMPT_MAX_DESCRIPTION_CHARS} characters; give each topic at most "
+    f"{PROMPT_MAX_SOURCE_IDS} source_ids, {PROMPT_MAX_CONCEPT_IDS} concept_ids, "
+    f"{PROMPT_MAX_PREREQUISITES} prerequisites and {PROMPT_MAX_ASSESSMENT_IDS} assessment_ids, "
+    "choosing the strongest. Prefer a concise outline over splitting trivial details. "
     "Return an empty list if the evidence contains no academic topic information."
 )
 PROMPT_VERSION = hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest()[:12]

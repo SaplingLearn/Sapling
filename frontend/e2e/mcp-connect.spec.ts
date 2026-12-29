@@ -6,27 +6,16 @@
  * The backend's /api/mcp/* routes and the notes provenance fields come from
  * a parallel PR, so this lane fulfils them in the browser
  * (support/mcp.ts): the journeys check the frontend against the shared
- * contract, not the backend. The flag is forced on the same way.
+ * contract, not the backend.
  */
 import { expect, test } from "./support/fixtures";
-import { CLAUDE_CALLBACK, forceMcpFlag, markNotesFromClaude, mockMcp, SERVER_URL } from "./support/mcp";
+import { CLAUDE_CALLBACK, markNotesFromClaude, mockMcp, SERVER_URL } from "./support/mcp";
 
 const COURSE_CS = "rich-course-cs101";
 
 test.describe("Settings > Connected accounts: Claude", () => {
-  test("hidden while the flag is off", async ({ page }) => {
-    await forceMcpFlag(page, "off");
-    await mockMcp(page);
-    await page.goto("/settings/connections");
-    await expect(page.getByRole("heading", { name: "Gradescope" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Google Calendar" })).toBeVisible();
-    await expect(page.getByTestId("mcp-card")).toHaveCount(0);
-    await expect(page.getByTestId("mcp-loading")).toHaveCount(0);
-  });
-
   test("connect, use the switches and courses, then disconnect", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await forceMcpFlag(page);
     const m = await mockMcp(page);
     await page.goto("/settings/connections");
 
@@ -122,7 +111,6 @@ test.describe("/connect/claude", () => {
 
 test.describe("Notes: what Claude saved", () => {
   test("the banner, the chip, the From Claude filter, and Keep", async ({ page }) => {
-    await forceMcpFlag(page);
     const { kept } = await markNotesFromClaude(page, 1);
     await page.goto("/notetaker");
     await expect(page.getByTestId("mcp-notes-banner")).toContainText("Claude added 1 note.");
@@ -143,7 +131,6 @@ test.describe("Notes: what Claude saved", () => {
   });
 
   test("Keep all clears the banner", async ({ page }) => {
-    await forceMcpFlag(page);
     const { kept } = await markNotesFromClaude(page, 2);
     await page.goto("/notetaker");
     await expect(page.getByTestId("mcp-notes-banner")).toContainText("Claude added 2 notes.");

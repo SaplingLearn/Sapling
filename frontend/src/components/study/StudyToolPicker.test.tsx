@@ -237,6 +237,33 @@ describe("StudyToolPicker", () => {
     expect(screen.getByTestId("study-tool-home-quiz")).toHaveTextContent("All quizzes");
   });
 
+  it("when the last review is answered, the focus Review now held moves to the card's own page", () => {
+    const open = vi.fn();
+    const { rerender } = render(<StudyToolPicker tools={TOOLS} ctx={CTX} status={STATUS} pages={PAGES} review={{ due: 1, open }} />);
+    screen.getByTestId("study-tool-review").focus(); // the review modal hands it back on close
+    rerender(<StudyToolPicker tools={TOOLS} ctx={CTX} status={STATUS} pages={PAGES} review={{ due: 0, open }} />);
+    expect(screen.queryByTestId("study-tool-review")).toBeNull();
+    expect(screen.getByTestId("study-tool-home-cards")).toHaveFocus();
+  });
+
+  it("Review now going while the focus is elsewhere leaves the focus where it is", () => {
+    const open = vi.fn();
+    const { rerender } = render(<StudyToolPicker tools={TOOLS} ctx={CTX} status={STATUS} pages={PAGES} review={{ due: 1, open }} />);
+    const quiz = screen.getByTestId("study-tool-quiz");
+    quiz.focus();
+    rerender(<StudyToolPicker tools={TOOLS} ctx={CTX} status={STATUS} pages={PAGES} review={{ due: 0, open }} />);
+    expect(quiz).toHaveFocus();
+  });
+
+  it("with no page to hand it to, the focus goes to the Flashcards card", () => {
+    const open = vi.fn();
+    const pages = { ...PAGES, cards: undefined };
+    const { rerender } = render(<StudyToolPicker tools={TOOLS} ctx={CTX} status={{ ...STATUS, cards: undefined }} pages={pages} review={{ due: 1, open }} />);
+    screen.getByTestId("study-tool-review").focus();
+    rerender(<StudyToolPicker tools={TOOLS} ctx={CTX} status={{ ...STATUS, cards: undefined }} pages={pages} review={{ due: 0, open }} />);
+    expect(screen.getByTestId("study-tool-cards")).toHaveFocus();
+  });
+
   it("with nothing due the Flashcards card is as it was", () => {
     render(<StudyToolPicker tools={TOOLS} ctx={CTX} status={STATUS} pages={PAGES} review={{ due: 0, open: vi.fn() }} />);
     expect(screen.getByTestId("study-tool-status-cards")).toHaveTextContent("5 to review · 24 cards");

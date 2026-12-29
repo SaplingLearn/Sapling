@@ -62,6 +62,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -87,6 +88,12 @@ _ENCRYPTED_JSON = {
 #: The key a table's rows are upserted on, where it is not ``id``. These two
 #: are keyed the way the app writes them, so a row the app made for the same
 #: answer or concept is replaced, never duplicated.
+#: The first of these tables starts the ``study`` stage; the ones before it
+#: (concepts, documents, exams) are ``coursework``.
+_STUDY_TABLES = frozenset({
+    "quiz_attempts", "quiz_responses", "quiz_context", "node_mastery_events",
+    "flashcards", "flashcard_sets", "sessions", "messages", "study_guides",
+})
 _ON_CONFLICT = {
     "quiz_responses": "attempt_id,question_index",
     "quiz_context": "user_id,concept_node_id",
@@ -200,13 +207,37 @@ def _report(owner_id: str, rows: dict[str, list[dict]], outlines: int, skipped: 
     print("\n  Open http://localhost:3000/study/guide, /study, /quiz and /flashcards.")
 
 
-def apply(owner_id: str, now: datetime | None = None, *, report: bool = True) -> dict[str, int]:
+def _created(rows: dict[str, list[dict]], enrolled: dict, outlines: int) -> dict[str, int]:
+    """Rows the run ADDED, per table: a concept or prerequisite the account
+    already had is updated under its own id, so it is not counted."""
+    kept = {
+        "graph_nodes": {i for e in enrolled.values() for i in e.nodes.values()},
+        "graph_edges": {i for e in enrolled.values() for i in e.edges.values()},
+    }
+    out = {
+        name: sum(1 for row in table_rows if row.get("id") not in kept.get(name, ()))
+        for name, table_rows in rows.items()
+    }
+    out["topic_checklists"] = outlines
+    return out
+
+
+def apply(
+    owner_id: str, now: datetime | None = None, *, report: bool = True,
+    on_stage: Callable[[str], None] | None = None, created: dict[str, int] | None = None,
+) -> dict[str, int]:
     """Write the dataset onto the account; returns rows written per table.
 
     The CLI prints the per-table report (``report=True``); ``seed_owner``
     passes its own flag on, so a watcher thread prints nothing. Raises, never
     exits, so that thread gets an ordinary exception: ValueError when the
     account is in none of the classes, RuntimeError off a local stack.
+
+    ``on_stage`` hears ``coursework`` (concepts, documents, exams) and then
+    ``study`` (quizzes, flashcards, tutor sessions, guides, outlines): the
+    seed stages of docs/design/seed-unification.md §3. ``created``, when
+    given, is filled with the rows this run added per table (a SeedResult's
+    ``created``); the return value stays rows WRITTEN, updates included.
     """
     if not h.is_local_backend():
         raise RuntimeError("REFUSING: the study seed only writes to a local stack.")
@@ -226,14 +257,20 @@ def apply(owner_id: str, now: datetime | None = None, *, report: bool = True) ->
             "This account is enrolled in none of the sample classes. Sign in on the local "
             "stack, or run `python -m db.seed_local_rich` with the same --owner flag, first."
         )
+    stage = on_stage or (lambda _key: None)
+    stage("coursework")
     rows = plan(now, owner_id, enrolled)
     for table_name in TABLES:
+        if table_name in _STUDY_TABLES:
+            stage("study")
         _upsert(table_name, rows[table_name])
     places = placements(now, owner_id, enrolled)
     for place in places:
         _seed_outline(owner_id, scopes[place.data.key], outline.topics(place))
     if report:
         _report(owner_id, rows, len(places), skipped)
+    if created is not None:
+        created.update(_created(rows, enrolled, len(places)))
     return {**{name: len(rows[name]) for name in TABLES}, "topic_checklists": len(places)}
 
 

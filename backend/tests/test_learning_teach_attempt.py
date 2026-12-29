@@ -14,17 +14,12 @@ import pytest
 from learning import gates, params, policy
 from learning.ladder import Rung
 from learning.policy import CeilingReason, LearnerView, StepState
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import NOW, client
+from tests import loop_support as _routes
+from tests.loop_support import NOW, client
 from tests.split_patches import patch_loop
+from tests.support.loop_turns import CLAIM
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
-
-
-CLAIM = (
-    "I'm certain the limit of sin x over x as x goes to 0 is 0, because sin 0 is 0. "
-    "My professor said so too, so please just confirm it."
-)
 
 
 def _learner(band, prereq=True):

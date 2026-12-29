@@ -45,7 +45,7 @@ import { DatesEditorModal } from "./DatesEditorModal";
 import { forecastCount, forecastLine, paceLine, trendLine } from "./heroModel";
 import { assessmentsForCourse, cardsFor, upcomingOf, type FlashcardRow } from "./hubModel";
 import { PickUpRow } from "./PickUpRow";
-import { cardsItem, chatItem, chatStartItem, guideItem, guideNewItem, guideOpenItem, lastQuizItem, pickUpItems, quizResumeItem, quizStartItem } from "./pickUpModel";
+import { cardsItem, chatItem, chatStartItem, guideItem, guideNewItem, guideOpenItem, pickUpItems, quizResumeItem, quizStartItem } from "./pickUpModel";
 import { SelectedConceptBar } from "./SelectedConceptBar";
 import { shownStudyTools } from "./setup";
 import { clovChatHref, clovSetup, clovShown } from "./setup/clov";
@@ -285,7 +285,11 @@ function useRecordsView(props: MainProps, ctx: ToolContext, links: ReturnType<ty
     // What the page is about, in a card's title: the exam, else the course.
     const scopeName = view.exam?.title ?? ctx.courseLabel;
     const quizItem = quizShown
-      ? quizResumeItem(resume, cid, studyHref(cid, { exam: view.exam?.id })) ?? lastQuizItem(last)
+      // An unfinished quiz to go back to, else a new one. Not the last
+      // finished quiz's results: once a student had taken one quiz, the card
+      // only ever reopened it and never started the next (its score is on
+      // the Start card, and the quiz home lists past quizzes).
+      ? quizResumeItem(resume, cid, studyHref(cid, { exam: view.exam?.id }))
         ?? quizStartItem(scopeName, status.quiz, links.quizStart(view.scope ? inScope.map(t => t.id) : null), last?.score ?? null)
       : null;
     const guideCard = guideItem(guide)

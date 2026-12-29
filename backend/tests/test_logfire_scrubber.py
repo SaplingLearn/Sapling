@@ -1,4 +1,4 @@
-"""No student content may reach Logfire (services/logfire_scrubber.py).
+"""No student content may reach Logfire (services/observability/logfire_scrubber.py).
 
 Three layers are covered here:
 
@@ -26,7 +26,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from services.logfire_scrubber import (
+from services.observability.logfire_scrubber import (
     ALL_PATTERNS,
     PYDANTIC_AI_INSTRUMENTATION,
     QueryStringStripProcessor,
@@ -256,7 +256,7 @@ def test_callback_alone_redacts_tool_and_result_attributes(exporter, version):
 
 
 def test_content_free_provider_keeps_tool_results_dynamic_keys_and_binaries_out(exporter, monkeypatch):
-    """The content-free tracer provider (services/ai_trace_privacy.py) on top
+    """The content-free tracer provider (services/observability/ai_trace_privacy.py) on top
     of the content settings, as main.py wires them: a structured output with
     a dynamic key, a tool's arguments and result, the system instructions and
     a binary attachment never reach the exporter; the usage still does."""
@@ -267,7 +267,7 @@ def test_content_free_provider_keeps_tool_results_dynamic_keys_and_binaries_out(
     from pydantic_ai.models.function import FunctionModel
     from pydantic_ai.usage import RequestUsage
 
-    from services.ai_trace_privacy import content_free_tracer_provider
+    from services.observability.ai_trace_privacy import content_free_tracer_provider
 
     class Output(BaseModel):
         value: dict[str, str]
@@ -373,7 +373,7 @@ def test_settings_disable_agent_content_capture():
 def test_main_instruments_pydantic_ai_without_content():
     """The content settings come whole from PYDANTIC_AI_INSTRUMENTATION, never
     overridden, and the spans go through the content-free tracer provider
-    (services/ai_trace_privacy.py: pinned pydantic-ai still exports raw
+    (services/observability/ai_trace_privacy.py: pinned pydantic-ai still exports raw
     model_request_parameters, a key Logfire's scrubber exempts)."""
     calls = _main_calls("instrument_pydantic_ai")
     assert len(calls) == 1

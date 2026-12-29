@@ -211,7 +211,7 @@ def _no_connect_in_progress() -> HTMLResponse:
 
 
 # #115: Google's redirect carries no session; the user comes from the signed
-# state cookie -> service role under db_user_scope.
+# state cookie -> service role.
 @router.get("/callback", dependencies=[Depends(service_route)])
 def calendar_callback(
     request: FastAPIRequest,

@@ -14,8 +14,7 @@ A token is valid while ALL of these hold, checked on every request:
   token of it, at once);
 * the account is live (not deleted, still approved) and the connection was
   made AFTER ``users.sessions_valid_after``: "sign out everywhere" revokes
-  every session issued before it, and every MCP grant made before it too;
-* (in the gate) the ``mcp_connect`` flag is on for the student.
+  every session issued before it, and every MCP grant made before it too.
 """
 from __future__ import annotations
 
@@ -23,7 +22,6 @@ import hashlib
 import logging
 import re
 import secrets
-from collections.abc import Callable
 from dataclasses import dataclass
 
 import httpx
@@ -156,13 +154,12 @@ def verify_access(token: str | None) -> Principal | None:
     return principal_for(conn)
 
 
-def rotate_refresh(token: str, client_id: str, gate: Callable[[str], None]) -> tuple[dict, dict]:
+def rotate_refresh(token: str, client_id: str) -> tuple[dict, dict]:
     """(new token body, the connection) for a valid refresh token. The old
     refresh token is revoked by the same call (compare-and-set, so two
     concurrent refreshes cannot both succeed). A refresh token presented
     AFTER it was rotated is a replay: every token of its connection is
-    revoked, and the client must sign in again. `gate(user_id)` raises when
-    the student may not use the MCP at all (the flag), before anything moves."""
+    revoked, and the client must sign in again."""
     bad = OAuthError("invalid_grant", "The refresh token is invalid, expired or revoked.")
     if not token or not _TOKEN_RE.match(token) or not token.startswith(REFRESH_PREFIX):
         raise bad
@@ -179,7 +176,6 @@ def rotate_refresh(token: str, client_id: str, gate: Callable[[str], None]) -> t
     conn = store.get_connection(row["connection_id"])
     if not conn or conn.get("client_id") != client_id:
         raise bad
-    gate(conn["user_id"])
     if not connection_is_live(conn):
         store.revoke_connection(conn["id"], now)
         raise bad

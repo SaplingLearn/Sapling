@@ -217,6 +217,9 @@ class TestValidateIcon:
             validate_icon(_webp(512, 512, "VP8X")[:20], "image/webp")
 
 
+ACH_ID = "00000000-0000-4000-8000-0000000000a1"  # AUD-P5-04: ids are UUIDs
+
+
 class TestUploadRoute:
     def test_stores_the_icon_and_patches_the_row(self):
         from unittest.mock import patch
@@ -232,9 +235,36 @@ class TestUploadRoute:
                    return_value="https://cdn/icons/a1.png") as up, \
              patch_admin("table") as t, \
              patch_admin("log_admin_action"):
+            t.return_value.select.return_value = [{"id": ACH_ID}]
             t.return_value.update.return_value = []
-            r = client.post("/api/admin/achievements/a1/icon",
+            r = client.post(f"/api/admin/achievements/{ACH_ID}/icon",
                             json={"file_base64": payload, "content_type": "image/png"})
         assert r.status_code == 200
         assert r.json()["icon_url"] == "https://cdn/icons/a1.png"
         up.assert_called_once()
+
+    @pytest.mark.parametrize("achievement_id,rows", [
+        ("not-an-achievement", [{"id": ACH_ID}]),
+        ("..%2F..%2Fother-bucket%2Fx", [{"id": ACH_ID}]),
+        (ACH_ID, []),
+    ], ids=["free-text", "path-ish", "no-such-row"])
+    def test_an_icon_for_no_achievement_is_a_404_and_stores_nothing(self, achievement_id, rows):
+        """AUD-P5-04: the id names a public Storage object, so it is a UUID
+        that names a real row before any byte is written."""
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from main import app
+        from tests.split_patches import patch_admin
+
+        payload = base64.b64encode(_png(512, 512)).decode()
+        with patch("routes.admin.require_admin"), \
+             patch("routes.admin.get_session_user_id", return_value="admin1"), \
+             patch_admin("upload_achievement_icon") as up, \
+             patch_admin("table") as t, \
+             patch_admin("log_admin_action"):
+            t.return_value.select.return_value = rows
+            r = TestClient(app).post(f"/api/admin/achievements/{achievement_id}/icon",
+                                     json={"file_base64": payload, "content_type": "image/png"})
+        assert r.status_code == 404
+        up.assert_not_called()
+        t.return_value.update.assert_not_called()

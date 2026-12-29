@@ -68,6 +68,7 @@ from pydantic import BaseModel, Field
 
 from agents.tools.check import CheckAnswer, grade_answer  # PKG-05 — the ONLY grading path
 from db.connection import pg_quote_value, table
+from db.scope import runs_as_service
 from learning import fsrs, loop_state_store
 from learning.bkt import band, decayed_p
 from learning.checks import is_servable, posttest_reserves, select_item
@@ -324,6 +325,7 @@ def peek_review_session(
     return _session_view(rows[0].get("loop_state"))
 
 
+@runs_as_service  # spec §13 A148: learner_state is service-only, and Flashcards' rating and the quiz's results block reach this module as the student
 def _scheduled_concept_count(user_id: str, course_id: str | None) -> int:
     rows = table("learner_state").select(
         "node_id", filters={"user_id": f"eq.{user_id}", "fsrs_due_at": "not.is.null"}
@@ -408,16 +410,9 @@ def _due_flashcards(user_id: str, course_id: str | None, now: datetime) -> list[
     """Cards due now: `due_at` null (never scheduled — it enters the pool at
     S0, elapsed 0) or `due_at <= now`, filtered in SQL. A row with an invalid
     stability is skipped and logged."""
-    rows = (
-        table("flashcards").select(
-            _CARD_COLUMNS,
-            filters={
-                "user_id": f"eq.{user_id}",
-                "or": f"(due_at.is.null,due_at.lte.{now.isoformat()})",
-            },
-        )
-        or []
-    )
+    due_or_new = f"(due_at.is.null,due_at.lte.{now.isoformat()})"
+    filters = {"user_id": f"eq.{user_id}", "or": due_or_new}
+    rows = table("flashcards").select(_CARD_COLUMNS, filters=filters) or []
     due = []
     for row in rows:
         due_at = parse_ts(row.get("due_at"))
@@ -468,6 +463,7 @@ def load_card(user_id: str, card_id: str) -> dict | None:
     return rows[0] if rows else None
 
 
+@runs_as_service  # spec §13 A148: learner_state is service-only, and Flashcards' rating and the quiz's results block reach this module as the student
 def item_for_check(user_id: str, check_item, node_id: str, now: datetime) -> ReviewItem:
     """The ReviewItem of a check item answered on `/review/answer`: its SR stage
     and R come from the student's `learner_state` row for `node_id` (resolved
@@ -559,6 +555,7 @@ def _pause_check(pause_novice: bool | Callable[[], bool]) -> Callable[[], bool]:
     return read
 
 
+@runs_as_service  # spec §13 A148: learner_state is service-only, and Flashcards' rating and the quiz's results block reach this module as the student
 def _due_concepts(
     user_id: str,
     course_id: str | None,
@@ -668,6 +665,7 @@ class _Selector:
         self.user_id, self.served_today, self.opened = user_id, served_today, opened
         self.history: dict[str, set[str]] = {}
 
+    @runs_as_service  # spec §13 A148: check_items is a service-only course asset, and the quiz's results block reaches this queue as the student
     def item(self, c: _Concept, now: datetime) -> ReviewItem | None:
         node = c.node
         key = _normalize_concept(node.get("concept_name") or "")
@@ -1290,6 +1288,7 @@ def serve(
     return payload
 
 
+@runs_as_service  # spec §13 A148: learner_state is service-only, and Flashcards' rating and the quiz's results block reach this module as the student
 def _next_due_for_concept(user_id: str, node_id: str) -> str | None:
     rows = table("learner_state").select(
         "node_id,fsrs_due_at", filters={"user_id": f"eq.{user_id}", "node_id": f"eq.{node_id}"}

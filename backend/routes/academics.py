@@ -7,7 +7,7 @@ from services.academics import check_term_cover, current_term, list_terms, onboa
 router = APIRouter()
 
 
-# #115: public (no session) catalog read -> service role under db_user_scope.
+# #115: public (no session) catalog read -> service role.
 @router.get("/semesters", dependencies=[Depends(service_route)])
 def get_semesters():
     """All terms (semesters), most recent first — for the frontend SemesterChips (#138).

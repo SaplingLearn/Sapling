@@ -1,13 +1,11 @@
 // @vitest-environment jsdom
 /**
- * The shell's two passive feedback prompts and their pacing
- * (lib/feedbackPacing.ts): the "What's clicking?" pulse (FeedbackFlow, due
- * PULSE_DELAY_MS after load) and "How was that session?" (SessionFeedbackGlobal,
- * on leaving /learn after a wrap-up). A live walkthrough had the pulse land mid
- * check-in, right after the first diagnostic answer, and the session prompt
- * follow when the student went on to /study. #762: both are full-screen modals
- * that once stacked on each other, and the last-session context once outlived
- * its session.
+ * The shell's passive feedback prompt and its pacing (lib/feedbackPacing.ts):
+ * "How was that session?" (SessionFeedbackGlobal, on leaving /learn after a
+ * wrap-up). The site-wide "What's clicking?" pulse that once shared the shell
+ * with it was deleted with its `feedback_pulse` flag (Trov 199); the pacing's
+ * pure rules for both kinds are still pinned here. #762: the last-session
+ * context once outlived its session.
  *
  * `Learning` stands in for a tutor screen's half of the contract: it holds
  * prompts while its session is open and, when the session ends, releases them
@@ -30,14 +28,6 @@ vi.mock("@/context/UserContext", () => ({
   useUser: () => ({ userId: "u1", isAuthenticated: true }),
 }));
 vi.mock("@/lib/api", () => ({ submitFeedback: vi.fn(async () => ({})) }));
-// `feedback_pulse` gates the pulse; these tests run with it on unless one turns it off.
-const flags = vi.hoisted(() => ({ feedback_pulse: "on" } as Record<string, string>));
-vi.mock("@/context/FlagsContext", () => ({
-  useFlag: (k: string) => flags[k] ?? "off",
-  useFlagMap: () => ({ flags, ready: true }),
-}));
-
-import { FeedbackFlow, PULSE_DELAY_MS } from "./FeedbackFlow";
 import { SessionFeedbackGlobal } from "./SessionFeedbackGlobal";
 import { ToastProvider } from "./ToastProvider";
 import { __resetScrollLocksForTests } from "@/lib/useScrollLock";
@@ -48,16 +38,13 @@ import {
   mayPrompt,
   noteLearningSession,
   PULSE_COOLDOWN_MS,
-  PULSE_GRACE_MS,
   recordPrompt,
   rememberEndedSession,
   SESSION_PROMPT_COOLDOWN_MS,
   useFeedbackHold,
 } from "@/lib/feedbackPacing";
 
-const PULSE = "What's clicking?";
 const SESSION = "How was that session?";
-const PULSE_DELAY = PULSE_DELAY_MS;
 const ENDED_KEY = "sapling_last_session_context";
 
 type Phase = "probe" | "check" | "close";
@@ -87,7 +74,6 @@ function Shell({ learning, activity }: ShellProps) {
     <ToastProvider>
       {learning && <Learning {...learning} />}
       {activity && <Activity />}
-      <FeedbackFlow />
       <SessionFeedbackGlobal />
     </ToastProvider>
   );
@@ -100,7 +86,6 @@ function navigate(view: ReturnType<typeof render>, pathname: string, props: Shel
 }
 
 const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
-const promptedSessions = (): string[] => JSON.parse(localStorage.getItem("sapling_feedback_sessions") ?? "[]");
 
 /** /learn: session s1's check-in starts, runs `ms`, then wraps up. */
 function sessionThatWrapsUpAfter(ms: number) {
@@ -115,11 +100,10 @@ beforeEach(() => {
   nav.pathname = "/learn";
   nav.search = "";
   localStorage.clear();
-  // A settled student: past the new-student grace, so the pulse may ask.
+  // A settled student: past the new-student grace.
   localStorage.setItem(FIRST_SEEN_KEY, String(Date.now() - 30 * 24 * 60 * 60 * 1000));
   sessionStorage.clear();
   __resetFeedbackPacingForTests();
-  flags.feedback_pulse = "on";
 });
 
 afterEach(() => {
@@ -130,45 +114,6 @@ afterEach(() => {
 });
 
 describe("never mid-learning", () => {
-  it.each<Phase>(["probe", "check"])("no pulse during the %s, however long it runs — deferred, not spent", (phase) => {
-    render(<Shell learning={{ session: "s1", phase }} />);
-    advance(PULSE_DELAY);
-    advance(20 * 60_000);
-    expect(screen.queryByText(PULSE)).toBeNull();
-    expect(localStorage.getItem("sapling_last_feedback")).toBeNull();
-  });
-
-  it("a pulse that came due during the check-in opens after the wrap-up", () => {
-    const view = render(<Shell learning={{ session: "s1", phase: "probe" }} />);
-    advance(PULSE_DELAY); // the first diagnostic answer, in the walkthrough
-    expect(screen.queryByText(PULSE)).toBeNull();
-    view.rerender(<Shell learning={{ session: "s1", phase: "check" }} />);
-    advance(5 * 60_000);
-    expect(screen.queryByText(PULSE)).toBeNull();
-
-    view.rerender(<Shell learning={{ session: "s1", phase: "close" }} />);
-    expect(screen.getByText(PULSE)).toBeInTheDocument();
-    expect(promptedSessions()).toEqual(["s1"]);
-  });
-
-  it("a deferred pulse opens at the next break when the student leaves mid-session", () => {
-    const view = render(<Shell learning={{ session: "s1", phase: "check" }} />);
-    advance(PULSE_DELAY);
-    navigate(view, "/dashboard");
-    expect(screen.getByText(PULSE)).toBeInTheDocument();
-    expect(screen.queryByText(SESSION)).toBeNull(); // nothing wrapped up: nothing to ask about
-    expect(promptedSessions()).toEqual(["s1"]);
-  });
-
-  it("no pulse over a review item or retention check on another page; it opens once that ends", () => {
-    const view = render(<Shell />, {});
-    navigate(view, "/study", { activity: true });
-    advance(PULSE_DELAY);
-    expect(screen.queryByText(PULSE)).toBeNull();
-    navigate(view, "/study", { activity: false });
-    expect(screen.getByText(PULSE)).toBeInTheDocument();
-  });
-
   it("the end-of-session prompt waits out an activity already in progress where the student lands", () => {
     const view = sessionThatWrapsUpAfter(10_000);
     navigate(view, "/study", { activity: true });
@@ -179,29 +124,6 @@ describe("never mid-learning", () => {
 });
 
 describe("at most one feedback prompt per learning session", () => {
-  it("a pulse shown in the session skips that session's end-of-session prompt", () => {
-    const view = sessionThatWrapsUpAfter(PULSE_DELAY); // the pulse waited for the wrap-up
-    expect(screen.getByText(PULSE)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
-
-    navigate(view, "/study");
-    expect(screen.queryByText(SESSION)).toBeNull();
-    expect(sessionStorage.getItem(ENDED_KEY)).toBeNull(); // consumed: it can't come back later
-    expect(localStorage.getItem("sapling_last_session_feedback")).toBeNull();
-  });
-
-  it("the end-of-session prompt skips a pulse that comes due later in that session", () => {
-    const view = sessionThatWrapsUpAfter(10_000);
-    navigate(view, "/study");
-    expect(screen.getByText(SESSION)).toBeInTheDocument();
-    expect(screen.getByText("Recursion")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
-
-    advance(PULSE_DELAY);
-    expect(screen.queryByText(PULSE)).toBeNull();
-    expect(promptedSessions()).toEqual(["s1"]);
-  });
-
   it("a session that had a prompt allows no other, past the same-day gap; another session may", () => {
     const t0 = Date.now();
     recordPrompt("session", "s1", t0);
@@ -213,22 +135,6 @@ describe("at most one feedback prompt per learning session", () => {
 });
 
 describe("a dismissal counts as shown", () => {
-  it("the pulse is recorded the moment it opens, so Not now spends it", () => {
-    const view = render(<Shell />);
-    navigate(view, "/dashboard");
-    advance(PULSE_DELAY);
-    expect(screen.getByText(PULSE)).toBeInTheDocument();
-    expect(localStorage.getItem("sapling_last_feedback")).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
-
-    // A reload restarts the 45s timer; the dismissal still holds the cooldown.
-    cleanup();
-    __resetFeedbackPacingForTests();
-    render(<Shell />);
-    advance(PULSE_DELAY * 2);
-    expect(screen.queryByText(PULSE)).toBeNull();
-  });
-
   it("Skip on the session prompt spends it: a second session's wrap-up the same day asks nothing", () => {
     const view = sessionThatWrapsUpAfter(10_000);
     navigate(view, "/study");
@@ -267,42 +173,6 @@ describe("cross-session cooldowns", () => {
   });
 });
 
-describe("only one feedback prompt on screen at a time (#762)", () => {
-  // ?testFeedback= forces a prompt past the pacing, so only the slot decides.
-  it("leaving /learn while the pulse is open does not stack the session prompt on it", () => {
-    nav.search = "testFeedback=session";
-    const view = render(<Shell />);
-    advance(PULSE_DELAY);
-    expect(screen.getByText(PULSE)).toBeInTheDocument();
-
-    navigate(view, "/dashboard");
-    expect(screen.queryByText(SESSION)).toBeNull();
-    // Skipped, not spent: nothing was recorded for a prompt that never showed.
-    expect(localStorage.getItem("sapling_last_session_feedback")).toBeNull();
-  });
-
-  it("the pulse does not open on top of an open session prompt", () => {
-    nav.search = "testFeedback=session";
-    const view = render(<Shell />);
-    navigate(view, "/dashboard", {}, "testFeedback=global");
-    expect(screen.getByText(SESSION)).toBeInTheDocument();
-
-    advance(PULSE_DELAY);
-    expect(screen.queryByText(PULSE)).toBeNull();
-  });
-
-  it("closing a prompt gives the slot back", () => {
-    nav.search = "testFeedback=session";
-    const view = render(<Shell />);
-    advance(PULSE_DELAY);
-    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
-    expect(screen.queryByText(PULSE)).toBeNull();
-
-    navigate(view, "/dashboard");
-    expect(screen.getByText(SESSION)).toBeInTheDocument();
-  });
-});
-
 describe("the end-of-session prompt's trigger", () => {
   it("leaving /learn without a wrap-up asks nothing", () => {
     const view = render(<Shell learning={{ session: "s1", phase: "check" }} />);
@@ -327,57 +197,11 @@ describe("the end-of-session prompt's trigger", () => {
   });
 });
 
-describe("the feedback_pulse flag", () => {
-  it("off: the pulse never opens, and spends nothing (no first-seen clock, no prompt recorded)", () => {
-    flags.feedback_pulse = "off";
-    localStorage.removeItem(FIRST_SEEN_KEY);
-    render(<Shell />);
-    advance(PULSE_DELAY * 3);
-    expect(screen.queryByText(PULSE)).toBeNull();
-    expect(localStorage.getItem(FIRST_SEEN_KEY)).toBeNull();
-    expect(localStorage.getItem("sapling_last_feedback")).toBeNull();
-  });
-
-  it("off: ?testFeedback=global still shows it (the E2E and Figma hook)", () => {
-    flags.feedback_pulse = "off";
-    nav.search = "testFeedback=global";
-    render(<Shell />);
-    advance(1_000);
-    expect(screen.getByText(PULSE)).toBeTruthy();
-  });
-
-  it("off: the end-of-session prompt is not behind it", () => {
-    flags.feedback_pulse = "off";
+describe("with no site-wide pulse", () => {
+  it("the end-of-session prompt still asks, and nothing else does", () => {
     const view = sessionThatWrapsUpAfter(10_000);
     navigate(view, "/study");
     expect(screen.getByText(SESSION)).toBeInTheDocument();
-    expect(screen.queryByText(PULSE)).toBeNull();
-  });
-});
-
-describe("how often the pulse asks", () => {
-  it("never asks a new student in their first days", () => {
-    localStorage.removeItem(FIRST_SEEN_KEY);
-    render(<Shell />);
-    advance(PULSE_DELAY);
-    expect(screen.queryByText(PULSE)).toBeNull();
-    // ...and starts the clock for when it may.
-    expect(Number(localStorage.getItem(FIRST_SEEN_KEY))).toBeGreaterThan(0);
-    expect(PULSE_GRACE_MS).toBeGreaterThan(0);
-  });
-
-  it("waits out the cooldown after it last asked", () => {
-    localStorage.setItem("sapling_last_feedback", String(Date.now() - PULSE_COOLDOWN_MS + 60_000));
-    render(<Shell />);
-    advance(PULSE_DELAY);
-    expect(screen.queryByText(PULSE)).toBeNull();
-  });
-
-  it("never opens over a quiz, and doesn't spend its chance there", () => {
-    nav.pathname = "/quiz";
-    render(<Shell />);
-    advance(PULSE_DELAY);
-    expect(screen.queryByText(PULSE)).toBeNull();
-    expect(localStorage.getItem("sapling_last_feedback")).toBeNull();
+    expect(screen.queryByText("What's clicking?")).toBeNull();
   });
 });

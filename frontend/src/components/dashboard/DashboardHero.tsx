@@ -75,10 +75,8 @@ function Typewriter({
 }
 
 export function renderHeroBlock({
-  centered, isMobile, greetingText, greetingDone, onGreetingDone, quote,
+  isMobile, greetingText, greetingDone, onGreetingDone, quote,
 }: {
-  /** Legacy (top-nav) desktop centres the hero. */
-  centered: boolean;
   isMobile: boolean;
   greetingText: string;
   greetingDone: boolean;
@@ -87,7 +85,7 @@ export function renderHeroBlock({
 }) {
   return (
     <div
-      className={cn(centered ? "text-center" : "text-left", isMobile ? "py-3.5 px-1" : "pt-1.5 px-0 pb-4.5")}
+      className={cn("text-left", isMobile ? "py-3.5 px-1" : "pt-1.5 px-0 pb-4.5")}
     >
       <h1
         className={cn("h-serif", "m-0 font-semibold text-text tracking-[-0.02em] leading-[1.15]", isMobile ? "text-5xl" : "text-6xl")}
@@ -97,7 +95,7 @@ export function renderHeroBlock({
       {quote && (
         <p
           aria-hidden={!greetingDone}
-          className={cn("body-serif", "max-w-160 text-base italic text-text-dim leading-[1.55] transition-[opacity,translate] duration-(--dur-slower) ease-(--ease) delay-150", centered ? "mt-2 mx-auto mb-0" : "mt-2 mx-0 mb-0", greetingDone ? "opacity-100" : "opacity-0", greetingDone ? "translate-y-0" : "-translate-y-1.5")}
+          className={cn("body-serif", "max-w-160 text-base italic text-text-dim leading-[1.55] transition-[opacity,translate] duration-(--dur-slower) ease-(--ease) delay-150", "mt-2 mx-0 mb-0", greetingDone ? "opacity-100" : "opacity-0", greetingDone ? "translate-y-0" : "-translate-y-1.5")}
         >
           &quot;{quote}&quot;
         </p>

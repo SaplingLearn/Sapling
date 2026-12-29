@@ -393,7 +393,7 @@ def screened_description(text: str | None) -> str | None:
     and edit routes screen what is typed now (surface `course_description`);
     this covers text stored before that screen, which must not reach a model
     as course material either."""
-    from services.crisis_detection import detect
+    from services.crisis.detection import detect
 
     text = (text or "").strip()
     if not text or detect(text) is not None:
@@ -409,7 +409,7 @@ def screened_label(text: str | None, fallback: str = NEUTRAL_COURSE_LABEL) -> st
     """A typed course's code or name as a prompt may carry it: ``fallback``
     when it matches a crisis phrase (a name stored before the routes screened
     it), else the text."""
-    from services.crisis_detection import detect
+    from services.crisis.detection import detect
 
     text = (text or "").strip()
     return fallback if text and detect(text) is not None else text

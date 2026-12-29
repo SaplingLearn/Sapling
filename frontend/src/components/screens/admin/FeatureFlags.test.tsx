@@ -141,14 +141,14 @@ describe("FeatureFlagsTab", () => {
   });
 
   it("a SAPLING_FLAG_ env override: the row reads what the server forces and says so", async () => {
-    const PULSE = { ...FLAG, key: "feedback_pulse", description: "The feedback pulse.", default_variant: "off", env_override: "on" };
-    api.adminListFlags.mockResolvedValue({ flags: [PULSE] });
+    const GUIDED = { ...FLAG, key: "guided_onboarding", description: "The guided onboarding.", default_variant: "off", env_override: "on" };
+    api.adminListFlags.mockResolvedValue({ flags: [GUIDED] });
     render(<FeatureFlagsTab />);
-    expect((await screen.findByTestId("flag-state-feedback_pulse")).textContent).toBe("On");
-    expect(screen.getByTestId("flag-forced-feedback_pulse").textContent).toBe("Set on the server");
-    fireEvent.click(screen.getByTestId("flag-row-feedback_pulse"));
-    expect((await screen.findByTestId("flag-forced-note-feedback_pulse")).textContent).toBe(
-      "On for every student: the server's SAPLING_FLAG_FEEDBACK_PULSE environment variable forces it, "
+    expect((await screen.findByTestId("flag-state-guided_onboarding")).textContent).toBe("On");
+    expect(screen.getByTestId("flag-forced-guided_onboarding").textContent).toBe("Set on the server");
+    fireEvent.click(screen.getByTestId("flag-row-guided_onboarding"));
+    expect((await screen.findByTestId("flag-forced-note-guided_onboarding")).textContent).toBe(
+      "On for every student: the server's SAPLING_FLAG_GUIDED_ONBOARDING environment variable forces it, "
       + "whatever is set here; a change here applies once that is lifted.",
     );
   });

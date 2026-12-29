@@ -15,21 +15,19 @@ from __future__ import annotations
 
 import copy
 import json
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 
 from services.just_ask import CHAT_CHECK_KEY, UNGRADED_DETAIL, grades_in_chat, just_ask_state
 from services.session_modes import session_kind, session_plan_id
-from tests import test_learn_loop_routes as _routes
+from tests import loop_support as _routes
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_loop, patch_tutor
-from tests.test_learn_loop_routes import ITEM, NOW, WRONG, _feedback_agent, client
+from tests.loop_support import ITEM, NOW, WRONG, _feedback_agent, client
+from tests.support.tutor_turns import LOOP, _materializer, _start
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
-
-LOOP = "/api/learn/loop"
-
 
 # ── 1. Session kinds ────────────────────────────────────────────────────────
 
@@ -124,22 +122,6 @@ def _opener(**extra):
     return topic_p, offering_p, graph_p
 
 
-def _start(path="/start-session", *, agent=None, materialize=None, **extra):
-    from services.tutor_sessions import PENDING_SESSIONS
-
-    topic_p, offering_p, graph_p = _routes._opener_patches()
-    if agent is None:
-        agent = MagicMock()
-        agent.run = AsyncMock(side_effect=AssertionError("a chat's start runs no model"))
-    with topic_p, offering_p, graph_p, \
-            patch_loop("loop_tutor_agent", agent), \
-            patch_loop("record_agent_usage", side_effect=lambda r, **k: r), \
-            patch_loop("_consume_pending_off_loop", AsyncMock(side_effect=materialize or (lambda *a: False))):
-        r = client.post(LOOP + path, json={"user_id": "u1", "topic": "Ask anything", "course_id": "c1",
-                                           "origin": "just_ask", **extra})
-    return r, PENDING_SESSIONS
-
-
 def test_a_chat_started_empty_saves_no_greeting_and_nothing_yet(gate_on, seams):
     r, pending = _start()
     assert r.status_code == 200, r.text
@@ -148,20 +130,6 @@ def test_a_chat_started_empty_saves_no_greeting_and_nothing_yet(gate_on, seams):
     assert payload["assistant_reply"] is None  # materialisation writes no greeting row
     assert payload["loop_state"] == just_ask_state()
     seams.save_msg.assert_not_called()  # nothing saved until the student writes
-
-
-def _materializer(seams, seen):
-    """What the first turn's materialisation does, here: the pending chat's row
-    (its loop document) and — since it has no greeting — no message."""
-    from services.tutor_sessions import PENDING_SESSIONS
-
-    def materialize(session_id, user_id):
-        payload = PENDING_SESSIONS.pop(session_id)
-        seen.update(session_id=session_id, payload=payload)
-        seams.store["doc"] = copy.deepcopy(payload["loop_state"])
-        return True
-
-    return materialize
 
 
 def test_a_json_start_on_a_first_message_is_refused(gate_on, seams):
@@ -213,26 +181,6 @@ def test_a_pending_chat_resumes_with_no_greeting():
         tutor_sessions.discard_if_pending("s-chat", user_id="u1", reason="deleted", always=True)
     assert r.status_code == 200, r.text
     assert r.json()["messages"] == []
-
-
-def test_materialising_a_chat_in_memory_writes_its_row_and_no_greeting(monkeypatch):
-    from services import tutor_sessions
-    from services.tutor import pending
-
-    tutor_sessions.stash_pending("s-mem", {"user_id": "u1", "mode": "socratic", "topic": "T",
-                                           "offering_id": "off-1", "assistant_reply": None,
-                                           "graph_update": {}, "loop": True, "loop_state": just_ask_state()})
-    sessions, save = MagicMock(), MagicMock()
-    monkeypatch.setattr(pending, "table", lambda name: sessions)
-    monkeypatch.setattr(pending, "save_message_sync", save)
-    monkeypatch.setattr(pending.events_service, "log_event", MagicMock())
-    try:
-        assert pending._consume_pending("s-mem", "u1") is True
-    finally:
-        tutor_sessions.PENDING_SESSIONS.pop("s-mem", None)
-    row = sessions.upsert.call_args.args[0]
-    assert row["id"] == "s-mem" and row["loop_state"] == just_ask_state()
-    save.assert_not_called()
 
 
 def test_a_stashed_chat_carries_no_greeting_to_the_store():

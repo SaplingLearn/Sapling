@@ -23,14 +23,7 @@ from services.loop.probe import (
     _exam_concepts,
     practice_exam_greeting,
 )
-from test_learning_probe_planner import (  # the real CAS route harness
-    LOOP,
-    NEXT,
-    PLAN_Q,
-    _node_items,
-    client,
-    probe as probe,
-)
+from tests.support.probe_planner import LOOP, NEXT, PLAN_Q, _node_items, client, probe as probe
 from tests.split_patches import patch_loop
 
 
@@ -259,7 +252,7 @@ def plan_hook(monkeypatch):
 
 
 def test_a_plan_sessions_close_calls_after_session_once(monkeypatch, plan_hook):
-    from test_learning_close_brief import UID, _wire_close
+    from tests.support.close_brief import UID, _wire_close
 
     _wire_close(monkeypatch, loop_state={"phase": "teach", "plan_id": "p1", "plan_index": 1})
     close = {"session_id": "s1", "user_id": UID}
@@ -274,7 +267,7 @@ def test_a_plan_sessions_close_calls_after_session_once(monkeypatch, plan_hook):
 
 
 def test_a_close_without_a_plan_never_reaches_the_plan_layer(monkeypatch, plan_hook):
-    from test_learning_close_brief import UID, _wire_close
+    from tests.support.close_brief import UID, _wire_close
 
     _wire_close(monkeypatch, loop_state={"phase": "teach"})
     assert client.post("/api/learn/loop/close", json={"session_id": "s1", "user_id": UID}).status_code == 200
@@ -282,7 +275,7 @@ def test_a_close_without_a_plan_never_reaches_the_plan_layer(monkeypatch, plan_h
 
 
 def test_a_failing_plan_hook_never_fails_the_close(monkeypatch, caplog):
-    from test_learning_close_brief import UID, _wire_close
+    from tests.support.close_brief import UID, _wire_close
 
     def boom(_sid):
         raise RuntimeError("plans unavailable")

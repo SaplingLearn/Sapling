@@ -24,19 +24,20 @@ import logging
 import os
 from typing import Callable, Tuple
 
-from pypdf import PdfReader
 
 from services import cache
 from services.image_safety import ImageTooLarge
 from services.pdf_safety import check_pdf_streams
+from services.pdf_text import extract_pdf_text
 from services.pdf_sandbox import PdfUnreadable, SandboxedPdf
 from services.extraction_backends import tesseract_backend
 from services.extraction_backends.docling_backend import (
+    DoclingProbeTimeout,
     DoclingUnavailableError,
     converter_retry_in,
     docling_available,
     extract_pdf_with_docling,
-    probe_converter,
+    probe_docling_in_child,
     reset_converter_cache,
 )
 from services.extraction_backends.got_ocr_backend import (
@@ -140,7 +141,7 @@ OCR_DEGRADED = "degraded"
 #: Not probed on purpose: OCR_ENGINE=tesseract, under pytest, or the probe's
 #: own kill switch.
 OCR_SKIPPED = "skipped"
-#: No probe has run in this process yet.
+#: No verdict: no probe has run in this process yet, or it timed out.
 OCR_UNKNOWN = "unknown"
 
 #: The last probe's verdict, or None before one has run. Set once at boot and
@@ -151,10 +152,11 @@ _OCR_PROBE: dict | None = None
 def _boot_probe_enabled() -> bool:
     """`OCR_BOOT_PROBE=false` skips the probe's expensive half.
 
-    The probe loads Docling's PDF pipeline, which on a cold worker can mean a
-    model download; boot waits for it (and gets a warm converter out of it).
-    An operator who would rather not have boot block on that turns it off and
-    reads `unknown` on health instead."""
+    The probe loads Docling's PDF pipeline in a child process, which on a cold
+    worker can mean a model download; boot waits for it, up to
+    `docling_backend.PROBE_TIMEOUT_S`. The server itself loads the pipeline
+    only when a document needs OCR. An operator who would rather not have boot
+    block on that turns it off and reads `unknown` on health instead."""
     return os.getenv("OCR_BOOT_PROBE", "true").strip().lower() != "false"
 
 
@@ -162,8 +164,8 @@ def ocr_engine_status() -> dict:
     """What the last probe found, for the health routes.
 
     ``state`` is one of the OCR_* constants above; ``unknown`` means no probe
-    has run in this process (not that anything is wrong). A copy, so a caller
-    cannot edit the snapshot."""
+    has run in this process, or it timed out (not that anything is wrong). A
+    copy, so a caller cannot edit the snapshot."""
     if _OCR_PROBE is None:
         return {
             "engine": _engine(),
@@ -200,7 +202,12 @@ def probe_ocr_engine() -> dict:
         logger.info("OCR engine probe skipped (%s)", detail)
     else:
         try:
-            probe_converter()
+            probe_docling_in_child()
+        except DoclingProbeTimeout as e:
+            # Not `degraded`: nothing was found broken. An upload still tries
+            # Docling, and falls back on its own if that fails.
+            state, detail = OCR_UNKNOWN, f"probe timed out: {e}"
+            logger.warning("OCR engine probe: %s (%s)", state, detail)
         except Exception as e:  # noqa: BLE001 — a probe must not fail a boot
             state = OCR_DEGRADED
             detail = f"{type(e).__name__}: {e}"
@@ -337,12 +344,15 @@ def _image_to_pdf_bytes(image_bytes: bytes) -> bytes:
 
 
 def extract_text_from_pdf_native(pdf_bytes: bytes, max_pages: int = 50) -> Tuple[str, int]:
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    page_count = min(len(reader.pages), max_pages)
-    chunks = []
-    for i in range(page_count):
-        chunks.append(reader.pages[i].extract_text() or "")
-    return _clean_text("\n\n".join(chunks)), page_count
+    """The PDF's own text layer. AUD-P5-09: the stream pre-flight runs FIRST
+    (it used to run only before OCR, after pypdf had walked everything), then
+    ``services/pdf_text`` bounds pypdf's walk: a size cap on the decoded page
+    content, and a child process with a deadline for anything past a small
+    form-free document. Every caller (the extract route, the inline upload,
+    the job worker) comes through here. ImageTooLarge past a bound."""
+    check_pdf_streams(pdf_bytes)
+    text, page_count = extract_pdf_text(pdf_bytes, max_pages=max_pages)
+    return _clean_text(text), page_count
 
 
 def extract_text_from_pdf_ocr(
@@ -636,6 +646,8 @@ def _extract_text_from_file_uncached(file_bytes: bytes, filename: str, content_t
             text, _ = extract_text_from_pdf_native(file_bytes)
             if len(text) >= 50:
                 return text
+        except ImageTooLarge:
+            raise  # AUD-P5-09: past a bound; scanning the same pages costs as much
         except Exception:
             pass
         text, _ = extract_text_from_pdf_ocr(file_bytes)

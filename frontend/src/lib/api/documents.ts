@@ -1,5 +1,7 @@
 import { invalidateForWrite } from '@/lib/readCacheRules';
+import { apiErrorOf } from '@/lib/apiError';
 import { API_URL, fetchJSON } from './client';
+import type { OriginalState } from '@/lib/types';
 import type { ConceptsCapped } from '@/lib/upload/stages';
 
 // The library: upload (JSON and the SSE pipeline), list, delete, recategorise
@@ -52,35 +54,49 @@ export interface UploadResultData {
   concepts?: { concepts?: Array<{ name?: string; description?: string }> };
   /** Set when the per-upload cap left new concepts out (`cappedNoteOf`). */
   concepts_capped?: ConceptsCapped | null;
+  /** A re-read only: this run's concepts against the ones saved before it. */
+  rerun?: RerunChanges;
   [key: string]: unknown;
+}
+
+/** What a second reading found: concept names, each in one list. */
+export interface RerunChanges {
+  added: string[];
+  kept: string[];
+  not_found: string[];
 }
 
 export type UploadOutcome =
   | { kind: 'processed'; documentId: string; result: UploadResultData }
-  | { kind: 'failed'; message: string; requestId?: string; afterResult: boolean };
+  | {
+      kind: 'failed';
+      message: string;
+      requestId?: string;
+      afterResult: boolean;
+      /** A coded refusal, as `aiLimitOf` reads it. */
+      code?: string;
+      resetAt?: string;
+    };
 
 /**
- * Streams POST /api/documents/upload. Resolves to an UploadOutcome whenever
- * the server reached a terminal event; rejects only on transport failure
- * (HTTP error before the stream opened, network drop, abort) or a stream
- * that closed with no terminal event.
+ * Follows one document run's stream to its end. Resolves to an UploadOutcome
+ * whenever the server reached a terminal event; rejects only on transport
+ * failure (HTTP error before the stream opened, network drop, abort) or a
+ * stream that closed with no terminal event.
  */
-export async function uploadDocumentStream(
-  formData: FormData,
+async function followDocumentRun(
+  path: string,
+  init: RequestInit,
   onEvent: (event: UploadEvent) => void,
-  signal?: AbortSignal,
-  requestId?: string,
 ): Promise<UploadOutcome> {
   const { streamSSE } = await import('@/lib/sse');
   let result: UploadResultData | null = null;
-  let failure: { message: string; requestId?: string } | null = null;
+  let failure: { message: string; requestId?: string; code?: string; resetAt?: string } | null = null;
   let done = false;
   let documentId: string | undefined;
-  const headers: Record<string, string> = {};
-  if (requestId) headers['X-Request-ID'] = requestId;
   for await (const e of streamSSE<UploadEvent>(
-    `${API_URL}/api/documents/upload`,
-    { method: 'POST', body: formData, signal, credentials: 'include', headers },
+    `${API_URL}${path}`,
+    { method: 'POST', credentials: 'include', ...init },
   )) {
     onEvent(e.data);
     const data = (e.data.data ?? {}) as Record<string, unknown>;
@@ -90,6 +106,8 @@ export async function uploadDocumentStream(
       failure = {
         message: e.data.message,
         requestId: typeof data.request_id === 'string' ? data.request_id : undefined,
+        ...(typeof data.code === 'string' ? { code: data.code } : {}),
+        ...(typeof data.reset_at === 'string' ? { resetAt: data.reset_at } : {}),
       };
     } else if (e.event === 'status' && e.data.step === 'done') {
       done = true;
@@ -100,9 +118,9 @@ export async function uploadDocumentStream(
   }
   if (failure) {
     return {
+      ...failure,
       kind: 'failed',
       message: failure.message || 'Document processing failed. Please try again.',
-      requestId: failure.requestId,
       afterResult: result !== null,
     };
   }
@@ -116,6 +134,70 @@ export async function uploadDocumentStream(
   }
   throw new Error('Upload stream ended before the server finished.');
 }
+
+/** Streams POST /api/documents/upload (`followDocumentRun`). */
+export function uploadDocumentStream(
+  formData: FormData,
+  onEvent: (event: UploadEvent) => void,
+  signal?: AbortSignal,
+  requestId?: string,
+): Promise<UploadOutcome> {
+  const headers: Record<string, string> = {};
+  if (requestId) headers['X-Request-ID'] = requestId;
+  return followDocumentRun('/api/documents/upload', { body: formData, signal, headers }, onEvent);
+}
+
+const docPath = (documentId: string) => `/api/documents/doc/${encodeURIComponent(documentId)}`;
+
+/**
+ * Reads a document's saved file again: the upload's own events, then a result
+ * that also says what changed (`rerun`). Before the stream: 404, 409 (no saved
+ * file, or a run in progress) and 429 (too many this hour) reject.
+ */
+export const rerunDocumentStream = (
+  documentId: string,
+  onEvent: (event: UploadEvent) => void,
+  signal?: AbortSignal,
+): Promise<UploadOutcome> => followDocumentRun(`${docPath(documentId)}/rerun`, { signal }, onEvent);
+
+export interface AttachedOriginal {
+  document_id: string;
+  has_original: boolean;
+  original_state: OriginalState;
+  has_preview: boolean;
+  original_size: number | null;
+  page_count: number | null;
+}
+
+/** Adds the uploaded file to a document that has none. It starts no reading. */
+export async function attachDocumentOriginal(documentId: string, file: File): Promise<AttachedOriginal> {
+  const path = `${docPath(documentId)}/original`;
+  const body = new FormData();
+  body.append('file', file);
+  const res = await fetch(`${API_URL}${path}`, { method: 'POST', body, credentials: 'include' });
+  if (!res.ok) throw apiErrorOf(res, await res.text().catch(() => ''));
+  invalidateForWrite('POST', path);
+  return res.json();
+}
+
+/** The uploaded file's bytes, for drawing its pages here. */
+export async function fetchDocumentOriginal(documentId: string, signal?: AbortSignal): Promise<Blob> {
+  const res = await fetch(documentOriginalUrl(documentId), { signal, credentials: 'include' });
+  if (!res.ok) throw apiErrorOf(res, await res.text().catch(() => ''));
+  return res.blob();
+}
+
+/** Page one as an image, for the owner of a document with `has_preview`. */
+export const documentThumbnailUrl = (documentId: string) => `${API_URL}${docPath(documentId)}/thumbnail`;
+
+/**
+ * The uploaded file itself (#1087): the bytes with their mime type and a
+ * Content-Disposition filename, for the document's owner only (404 for anyone
+ * else, or when Sapling kept no original). Same-origin like every other call,
+ * so a plain link carries the session cookie.
+ */
+export const documentOriginalUrl = (documentId: string) =>
+  `${API_URL}${docPath(documentId)}/original`;
 
 export const updateDocumentCategory = (documentId: string, userId: string, category: string) =>
   fetchJSON<{ id: string; category: string }>(`/api/documents/doc/${documentId}`, {

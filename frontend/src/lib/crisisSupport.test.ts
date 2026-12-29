@@ -3,7 +3,7 @@
  * crisisSupportOf / crisisSupportIn (docs/safety/crisis-support.md): the
  * client-side guard on the crisis card's payload. The fixture is the payload
  * the backend builds today (backend/tests/test_crisis_support_routes.py pins
- * its shape against services/crisis_support.client_payload).
+ * its shape against services/crisis/support.client_payload).
  */
 import { beforeEach, describe, expect, it } from "vitest";
 

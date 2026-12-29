@@ -193,10 +193,6 @@ def run_counts(args: argparse.Namespace) -> tuple[list[Finding], int]:
 #: Anything else in the registry is sampled; tests/test_e2e_oracles_manifest.py
 #: fails when the two disagree, and on an exclusion that is not listed there.
 CIPHERTEXT_EXCLUDED: dict[tuple[str, str], str] = {
-    ("document_uploads", "file_data"): (
-        "#116 raw file bytes (encrypt_bytes): binary, so the text "
-        "decrypt-and-compare judge cannot read it, and NULL once an upload finishes"
-    ),
     ("encryption_key_check", "canary"): (
         "the key canary, not data: every boot opens it "
         "(services/encryption_canary.py), and it is seeded and kept as legacy v1 "

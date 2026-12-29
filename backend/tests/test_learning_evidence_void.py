@@ -30,19 +30,8 @@ from learning.evidence_transaction import EvidenceItemRetired, EvidenceVoidRefus
 from learning.params import BKT_L0
 from learning.bkt import tier_for_stored
 from learning.learner_state import state_row, unmeasured_state
-from test_learning_evidence_replay import COURSE, NODES, SCORES, USER, history, run
-
-PRIOR = {
-    "p_known": BKT_L0, "n_strong_unassisted": 0, "streak_unassisted": 0,
-    "max_streak_unassisted": 0, "opps": 0, "fsrs_d": None, "fsrs_s": None,
-    "fsrs_last_review_at": None, "fsrs_due_at": None, "last_evidence_at": None,
-}
-
-
-def _void(user=USER, course=COURSE, qh="q3"):
-    from services.graph_service import apply_graph_update
-
-    return apply_graph_update(user, {"void_evidence": {"question_hash": qh}}, course)
+from tests.support.evidence_replay import COURSE, NODES, SCORES, USER, history, run
+from tests.support.evidence_replay import PRIOR, _void
 
 
 def _start(node: str, score: float) -> dict:
@@ -313,7 +302,7 @@ def test_a_stale_void_snapshot_is_read_again(monkeypatch):
         return real(name, params)
 
     from learning import evidence_transaction as tx
-    from test_learning_evidence_replay import _journal, _replay
+    from tests.support.evidence_replay import _journal, _replay
 
     monkeypatch.setattr(tx, "rpc", rpc)
     _void(qh="q4")

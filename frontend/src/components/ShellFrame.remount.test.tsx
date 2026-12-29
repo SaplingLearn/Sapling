@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Crossing the mobile breakpoint swaps the shell's nav (TopNav ↔ SideNav) but
+ * Crossing the mobile breakpoint swaps the shell's nav (PhoneNav ↔ SideNav) but
  * must keep the page mounted: a remount drops a screen's in-memory state — a
  * quiz's results, a streaming tutor turn, unsaved input. The two layouts used
  * to place <main> at different element paths, so a window resize or a tablet
@@ -12,10 +12,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 let mobile = true;
 vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: () => mobile }));
-vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => ["sidebar", () => {}] }));
-vi.mock("./TopNav", () => ({ TopNav: () => <nav data-testid="top-nav" /> }));
+vi.mock("./PhoneNav", () => ({ PhoneNav: () => <nav data-testid="phone-nav" /> }));
 vi.mock("./SideNav", () => ({ SideNav: () => <nav data-testid="side-nav" /> }));
-vi.mock("./FeedbackFlow", () => ({ FeedbackFlow: () => null }));
 vi.mock("./SessionFeedbackGlobal", () => ({ SessionFeedbackGlobal: () => null }));
 vi.mock("./AchievementUnlockWatcher", () => ({ AchievementUnlockWatcher: () => null }));
 vi.mock("./NavFeatureGate", () => ({
@@ -46,7 +44,7 @@ describe("ShellFrame", () => {
         <Page />
       </ShellFrame>,
     );
-    expect(screen.getByTestId("top-nav")).toBeTruthy();
+    expect(screen.getByTestId("phone-nav")).toBeTruthy();
     expect(screen.getByTestId("page").textContent).toBe("mount-1");
 
     act(() => {
@@ -68,7 +66,7 @@ describe("ShellFrame", () => {
         <Page />
       </ShellFrame>,
     );
-    expect(screen.getByTestId("top-nav")).toBeTruthy();
+    expect(screen.getByTestId("phone-nav")).toBeTruthy();
     expect(mounts).toBe(1);
   });
 

@@ -1,21 +1,20 @@
-"""Check items draft from course material only, under the CURRENT rule, and
-behind a flag a key needs two independent course-material sources (Trov #174).
+"""Check items draft from course material only, under the CURRENT rule (Trov
+#174).
 
 1. Draft time: a shared chunk is content-addressed, so it can carry the text
    of several documents. One shared before the authorship rule may be a
    classmate's notes; every live source of every chunk is re-checked
    (`_course_material_now`) and a chunk with one that is not course material
    now is skipped. Consent is not asked: it says nothing about who wrote it.
-2. `check_item_corroborated_keys` (default off): a VERIFIED row keeps its
-   verification only when its cited passages come from two course-material
-   documents by different uploaders; otherwise it is stored held
-   (`key_uncorroborated`). Off, rows are written exactly as before.
+
+The second half of #174 (a key held until two independent course-material
+sources corroborate it, behind `check_item_corroborated_keys`) was deleted
+with its flag, never turned on (Trov 199).
 """
 from __future__ import annotations
 
 import pytest
 
-from learning.checks import KEY_HOLD_FLAGS, KEY_UNCORROBORATED, held_flags
 from services import check_item_service as svc
 from services.encryption import encrypt_if_present
 
@@ -127,69 +126,3 @@ def test_a_source_the_mcp_connector_wrote_is_not_course_material_now():
     assert svc._document_is_course_material_now(_doc("d", "u", source="app"))
     assert not svc._document_is_course_material_now(_doc("d", "u", source="mcp"))
     assert not svc._document_is_course_material_now(_doc("d", "u", source="other"))
-
-
-# ── 2. the corroboration rule (flag) ────────────────────────────────────────
-
-
-def _row(cited, *, verified=True):
-    return {"id": "i1", "canonical_verified": verified, "source_chunk_ids": list(cited),
-            "lint_flags": ["negative_stem"]}
-
-
-def test_the_flag_is_declared_off_and_server_only():
-    from services.feature_flags import REGISTRY
-
-    fd = REGISTRY[svc.CORROBORATION_FLAG]
-    assert fd.variants[0] == "off" and fd.client_visible is False
-    assert KEY_UNCORROBORATED in KEY_HOLD_FLAGS
-
-
-def test_two_uploaders_course_material_corroborate_a_key(tables):
-    tables({
-        "course_chunk_sources": [{"chunk_id": "c1", "doc_id": "d1"}, {"chunk_id": "c2", "doc_id": "d2"}],
-        "documents": [_doc("d1", "u1"), _doc("d2", "u2")],
-    })
-    row = _row(["c1", "c2"])
-    svc._hold_uncorroborated([row])
-    assert row["canonical_verified"] is True and KEY_UNCORROBORATED not in row["lint_flags"]
-
-
-@pytest.mark.parametrize("sources,docs", [
-    # one uploader, two documents: not independent
-    ([("c1", "d1"), ("c2", "d2")], [_doc("d1", "u1"), _doc("d2", "u1")]),
-    # the second source is a student's notes
-    ([("c1", "d1"), ("c2", "d2")], [_doc("d1", "u1"), _doc("d2", "u2", shareability="personal_notes")]),
-    # one source only
-    ([("c1", "d1")], [_doc("d1", "u1")]),
-])
-def test_an_uncorroborated_key_is_held(tables, sources, docs):
-    tables({"course_chunk_sources": [{"chunk_id": c, "doc_id": d} for c, d in sources],
-            "documents": docs})
-    row = _row([c for c, _ in sources])
-    svc._hold_uncorroborated([row])
-    assert row["canonical_verified"] is False
-    assert row["lint_flags"] == ["negative_stem", KEY_UNCORROBORATED]
-    assert held_flags(row["lint_flags"], row["canonical_verified"])
-
-
-def test_a_failed_read_holds_and_a_held_row_is_left_alone(tables):
-    tables({}, fail={"course_chunk_sources"})
-    verified, already = _row(["c1"]), _row(["c1"], verified=False)
-    svc._hold_uncorroborated([verified, already])
-    assert verified["canonical_verified"] is False and KEY_UNCORROBORATED in verified["lint_flags"]
-    assert already["lint_flags"] == ["negative_stem"]
-
-
-def test_off_the_rule_is_never_read(monkeypatch):
-    """Byte-identical while off: `_store_screened` asks the flag and skips."""
-    monkeypatch.setattr("services.feature_flags.flag_on", lambda key, user: False)
-    assert svc._corroboration_on() is False
-    called = []
-    monkeypatch.setattr(svc, "_hold_uncorroborated", lambda rows: called.append(rows))
-    monkeypatch.setattr(svc, "review_statuses", lambda *a, **k: {})
-    monkeypatch.setattr(svc, "audit_holds", lambda *a, **k: {})
-    monkeypatch.setattr(svc, "_stored_ids", lambda ids: set())
-    monkeypatch.setattr(svc, "_insert_new", lambda rows: set())
-    svc._store_screened("course-1", "dp", None, [])
-    assert called == []

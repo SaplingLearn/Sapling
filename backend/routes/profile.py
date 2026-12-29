@@ -385,8 +385,7 @@ def update_settings(
             "offering_id", filters={"user_id": f"eq.{user_id}"}
         )
         for offering_id in {r["offering_id"] for r in enrollment_rows or []}:
-            background_tasks.add_task(
-                refresh_course_context, offering_id, user_id=user_id)
+            background_tasks.add_task(refresh_course_context, offering_id)
         # #629: the aggregates above are recomputed from scratch, so dropping
         # out of them is enough. RAG rows are not — an upload that already
         # landed in the shared course pool stays there until something flips

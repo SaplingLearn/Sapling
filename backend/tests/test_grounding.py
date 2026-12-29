@@ -19,6 +19,7 @@ from services.encryption import encrypt, encrypt_json
 from services.grounding import documents, gathering, learner, offerings, passages
 from services.grounding.spec import DocumentRead, GroundingSpec, LearnerRead, PassageRead
 from services.tool_signals import Expect
+from tests.db_fakes import match_filters
 
 ME, CLASSMATE = "user_me", "user_classmate"
 COURSE, OFFERING, OLD_OFFERING = "course-cs", "off-cs-f26", "off-cs-s26"
@@ -30,27 +31,6 @@ def run(coro):
 
 
 # ── A tiny PostgREST stand-in ─────────────────────────────────────────────────
-
-
-def _values(condition: str) -> list[str]:
-    return [v.strip('"') for v in condition[4:-1].split(",")]
-
-
-def _matches(row: dict, filters: dict) -> bool:
-    for column, condition in filters.items():
-        value = row.get(column)
-        if condition == "is.null":
-            if value is not None:
-                return False
-        elif condition.startswith("eq."):
-            if str(value) != condition[3:]:
-                return False
-        elif condition.startswith("in.("):
-            if str(value) not in _values(condition):
-                return False
-        else:
-            raise AssertionError(f"filter {column}={condition} not modelled")
-    return True
 
 
 class _DB:
@@ -66,7 +46,7 @@ class _DB:
         self.reads.append((name, dict(filters or {})))
         if name in self.fail:
             raise RuntimeError(f"{name} is down")
-        rows = [r for r in self.rows.get(name, []) if _matches(r, filters or {})]
+        rows = [r for r in self.rows.get(name, []) if match_filters(r, filters or {})]
         for part in reversed([p for p in (order or "").split(",") if p]):
             column, _, direction = part.partition(".")
             rows.sort(key=lambda r: str(r.get(column)), reverse=direction == "desc")

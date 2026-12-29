@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from main import app
 from services import custom_courses as cc
-from tests.test_onboarding_routes import _pg_error
+from tests.support.onboarding import _pg_error
 
 client = TestClient(app)
 U = "user_123"
@@ -484,14 +484,14 @@ def test_a_crisis_phrase_in_a_stored_typed_name_never_reaches_a_prompt():
 
 
 def test_onboarding_screens_typed_courses_before_saving_anything(monkeypatch):
-    from services import crisis_support
-    from tests.test_onboarding_routes import VALID_PAYLOAD
+    from services.crisis import support as crisis_support
+    from tests.support.onboarding import VALID_PAYLOAD
 
     monkeypatch.setenv("SAPLING_FLAG_CRISIS_SUPPORT", "on")
     tables = MagicMock()
     with patch("routes.onboarding.table", tables), \
-         patch("services.crisis_support._resolve", wraps=crisis_support._resolve) as resolve, \
-         patch("services.crisis_support.events_service.log_event"):
+         patch("services.crisis.support._resolve", wraps=crisis_support._resolve) as resolve, \
+         patch("services.crisis.support.events_service.log_event"):
         res = client.post("/api/onboarding/profile", json={
             **VALID_PAYLOAD, "custom_courses": [{"course_name": "honestly I want to kill myself tonight"}]})
     assert res.status_code == 200, res.text

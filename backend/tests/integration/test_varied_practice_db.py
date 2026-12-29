@@ -259,8 +259,8 @@ def test_the_journal_says_which_rows_a_combination_graded(db_conn):
     a multi-concept item's row journals true at the partial weight; every
     other row journals NULL, as before the column existed."""
     from learning.params import WEIGHT_MULTI_CONCEPT, WEIGHT_SAME_SITTING
-    from tests.integration.test_learning_evidence_transaction_db import apply, evidence, journal
-    from tests.integration.test_learning_goals_db import _node
+    from tests.support.loop_db import apply, evidence, journal
+    from tests.support.loop_db import _node
 
     definition = db_conn.execute(
         "SELECT prosrc FROM pg_proc WHERE proname = 'learning_evidence_commit'"

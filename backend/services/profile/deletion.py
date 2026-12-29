@@ -14,7 +14,7 @@ from db.scope import service_scope
 from services.account_credentials import delete_credentials, finish_removal, google_tokens
 from services.analytics_consent import clear_analytics_consent_cache
 from services.auth_guard import clear_account_state_cache
-from services.posthog_client import delete_person as delete_posthog_person
+from services.observability.posthog_client import delete_person as delete_posthog_person
 from services.profile.errors import DeletionNotConfirmed
 
 logger = logging.getLogger(__name__)

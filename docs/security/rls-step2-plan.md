@@ -168,7 +168,7 @@ Evidence: `grep -rn "table(\|rpc(\|page_all(" backend/{routes,services,agents}` 
 
 Default rule (section 4): a `table()` call outside any HTTP request is service, so these need no code change.
 
-- **Lifespan workers:** `services/index_sweeper.py:89` (`rpc("claim_documents_for_indexing")`, EXECUTE granted to service_role only), `services/local_seed_watcher.py`, `services/encryption_canary.py`, `services/events_service.py` (its own `threading.Thread` writes `events`/`llm_usage`), the PostHog worker (`services/posthog_client.py` + `services/analytics_consent.py` reading `user_settings`), DBOS (off everywhere per ADR 0011; its system schema is its own).
+- **Lifespan workers:** `services/index_sweeper.py:89` (`rpc("claim_documents_for_indexing")`, EXECUTE granted to service_role only), `services/local_seed_watcher.py`, `services/encryption_canary.py`, `services/events_service.py` (its own `threading.Thread` writes `events`/`llm_usage`), the PostHog worker (`services/observability/posthog_client.py` + `services/analytics_consent.py` reading `user_settings`), DBOS (off everywhere per ADR 0011; its system schema is its own).
 - **Scripts and seeds:** `db/seed_local_rich.py`, `seed_local_owner.py`, `seed_showcase.py`, `seed_local_catalog.py`, `seed_helpers.py`, `db/backfill_encryption.py`, `db/e2e_staging_http.py` (its fixture writes), and `scripts/backfill_*`, `dedupe_course_chunks.py`, `ingest_catalog.py`, `move_unapproved_users_to_waitlist.py`, `seed_quiz_fixture.py`.
 
 Inside a request, these must opt out explicitly:
@@ -182,7 +182,7 @@ Inside a request, these must opt out explicitly:
 - **Server-decided writes:**
   - `services/achievement_service.py` (27 sites; `user_achievements`/`user_cosmetics` upserts, reads of other users' rows when counting)
   - `services/xp_service.py`, `services/streak_service.py` (writes to `users`)
-  - `services/email_service.py` (`email_sends`/`email_suppressions`)
+  - `services/mail/service.py` (`email_sends`/`email_suppressions`)
   - `services/admin_audit.py`
   - `services/academics.py`'s on-demand `course_offerings` insert
 - **Cross-user computation** (wrap the function in `service_scope()`):

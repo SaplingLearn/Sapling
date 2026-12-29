@@ -24,7 +24,6 @@ export type CheckItemLintFlag =
   | 'key_unsolved'
   | 'key_audit_wrong'
   | 'key_audit_ambiguous'
-  | 'key_uncorroborated'
   | 'unsourced'
   | 'reports_threshold'
   | 'staff_retired';

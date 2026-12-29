@@ -21,19 +21,13 @@ import re
 import httpx
 
 from db.connection import is_unique_violation
-from services import feature_flags
 from services.mcp import clock, events, store, tokens
-from services.mcp.consent import FLAG, canonical_resource
-from services.mcp.errors import NotFound, OAuthError
+from services.mcp.consent import canonical_resource
+from services.mcp.errors import OAuthError
 from services.mcp.urls import SCOPES, resource_url
 
 _VERIFIER_RE = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
 CONNECTION_PREFIX = "mcpc_"
-
-
-def _gate(user_id: str) -> None:
-    if not feature_flags.flag_on(FLAG, user_id):
-        raise NotFound()
 
 
 def pkce_matches(verifier: str, challenge: str) -> bool:
@@ -128,7 +122,6 @@ def _authorization_code(form: dict) -> dict:
     _check_resource(form)
     code = form.get("code") or ""
     row = _code_row(code, client_id, form)
-    _gate(row["user_id"])
     if not tokens.account_allows(row["user_id"], clock.iso(clock.now())):
         raise OAuthError("invalid_grant", "The account cannot connect.")
     if not store.redeem_code(tokens.hash_secret(code), clock.iso(clock.now())):
@@ -142,7 +135,7 @@ def _authorization_code(form: dict) -> dict:
 def _refresh(form: dict) -> dict:
     client_id = _check_client(form)
     _check_resource(form)
-    body, _conn = tokens.rotate_refresh(form.get("refresh_token") or "", client_id, _gate)
+    body, _conn = tokens.rotate_refresh(form.get("refresh_token") or "", client_id)
     return body
 
 

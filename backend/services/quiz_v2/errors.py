@@ -126,12 +126,20 @@ def generation_failed(message: str = "We couldn't build your quiz.") -> QuizV2Er
     return QuizV2Error(502, QuizV2ErrorCode.GENERATION_FAILED, message)
 
 
-def not_enough_items(served: int) -> QuizV2Error:
+def not_enough_items(served: int, dropped: dict[str, int] | None = None) -> QuizV2Error:
+    """`dropped` is `checking.Outcome.counts` (plaintext reason enums and
+    counts, invariant 14), carried so `generation_failed` can say WHY. Without
+    it a failed build told PostHog only its code: on 2026-12-13 every grounded
+    item was dropped as `shape_invalid`, and only the short builds that did
+    become ready showed it."""
+    detail: dict = {"served": served}
+    if dropped:
+        detail["dropped"] = {str(k): int(v) for k, v in dropped.items()}
     return QuizV2Error(
         502,
         QuizV2ErrorCode.NOT_ENOUGH_ITEMS,
         "We couldn't make enough good questions for this mix. Try a different mix.",
-        machine_detail={"served": served},
+        machine_detail=detail,
     )
 
 

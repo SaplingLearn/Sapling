@@ -39,7 +39,7 @@ every other per-item key is this package's (HANDOFF-07 Deviations). The
 session is checked to be the requesting student's before any read or write.
 
 Every module logs as ``routes.learn_loop``, the name the route always logged
-under (services/ops_logging.py and the tests key on it).
+under (services/observability/ops_logging.py and the tests key on it).
 
 Modules, lowest first (each imports only the ones above it):
 
@@ -68,6 +68,8 @@ Modules, lowest first (each imports only the ones above it):
 - ``context``: A planned turn's context (spec §3.4): the course, catalog,
   retrieval and graph blocks, the A128 materials notice, the W4.3
   materials_grounded signal, and `_prepare_loop_run`.
+- ``turn_grounding``: the one event that says whether a turn had course
+  material, and why not (#636).
 - ``continuation``: The #646 rescue: the tool-less continuation that finishes
   a run that ended without a structured turn, and the run's request count.
 - ``served``: Served text (A38, A84): the leak rung, the ladder's fallback

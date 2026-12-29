@@ -5,10 +5,9 @@ Split into ``services/tutor/`` in #118. Each handler below is a thin wrapper
 over the same-named function in that package, which holds the handler's body
 verbatim; the wrapper keeps the FastAPI signature and the docstring OpenAPI
 publishes. Every helper and constant that used to live in this file moved
-under its old name (``services/tutor/__init__.py`` has the map) and is
-re-exported here, so ``from routes.learn import _foo`` keeps working. A test
-patch must target the module that LOOKS UP the name now (``patch_tutor`` in
-``tests/split_patches.py``).
+under its old name (``services/tutor/__init__.py`` has the map); import it
+from there. A test patch must target the module that LOOKS UP the name now
+(``patch_tutor`` in ``tests/split_patches.py``).
 """
 from __future__ import annotations
 
@@ -16,7 +15,7 @@ from fastapi import APIRouter, Query, Request
 
 import services.tutor as tutor_service
 from db.scope import service_route
-from services import crisis_support
+from services.crisis import support as crisis_support
 from models import StartSessionBody, ChatBody, RenameSessionBody
 from routes._docs import same_doc
 from services.quiz_ask import quoted_question_texts
@@ -31,7 +30,7 @@ def _loop_delegate(name: str):
     so the tutor domain never imports the loop's.
 
     #115 (spec §13 A148): a delegated request runs as the loop router does,
-    as the service role under `db_user_scope` — the loop's tables are
+    as the service role — the loop's tables are
     service-only. Marked on the request's shared state (not a ContextVar), so
     a streamed loop response keeps it after this handler returns. Marked when
     the body hands off, never before: the checks ahead of the hand-off run as

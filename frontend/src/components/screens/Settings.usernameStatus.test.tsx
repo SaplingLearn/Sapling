@@ -23,7 +23,6 @@ vi.mock("@/context/UserContext", () => ({
   }),
 }));
 
-vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => ["sidebar", vi.fn()] }));
 vi.mock("@/lib/useScrollLock", () => ({ useScrollLock: () => {} }));
 
 const toast = vi.hoisted(() => ({

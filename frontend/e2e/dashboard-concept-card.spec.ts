@@ -86,37 +86,29 @@ test("desktop: hover peeks a node's card, a click opens it in place, search find
   await expect(page.getByTestId("stage-concept-card").getByRole("heading", { name: picked })).toBeVisible();
 });
 
-/** Mirrors LAYOUT_STORAGE_KEY in frontend/src/lib/useLayoutPref.ts. */
-const LAYOUT_KEY = "sapling_layout";
+test("phone: the graph card opens a concept's card too, and ?node= opens one", async ({ page }) => {
+  const width = 390;
+  await page.setViewportSize({ width, height: 844 });
+  await page.goto("/dashboard");
+  const nodes = page.locator("[data-testid='dashboard-graph'] [data-testid='graph-node']");
+  await expect(nodes.first()).toBeVisible({ timeout: 30_000 });
+  // No stage here: the graph card is the graph.
+  await expect(page.getByTestId("dashboard-stage")).toHaveCount(0);
 
-for (const { name, width, height, layout } of [
-  { name: "top-nav layout", width: 1440, height: 900, layout: "topnav" },
-  { name: "phone", width: 390, height: 844, layout: "sidebar" },
-]) {
-  test(`${name}: the graph card opens a concept's card too, and ?node= opens one`, async ({ page }) => {
-    await page.setViewportSize({ width, height });
-    await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [LAYOUT_KEY, layout] as const);
-    await page.goto("/dashboard");
-    const nodes = page.locator("[data-testid='dashboard-graph'] [data-testid='graph-node']");
-    await expect(nodes.first()).toBeVisible({ timeout: 30_000 });
-    // No stage here: the graph card is the graph.
-    await expect(page.getByTestId("dashboard-stage")).toHaveCount(0);
+  // A tap (a phone has no hover) opens the node's card, and the page stays.
+  const id = await nodes.first().getAttribute("data-node-id");
+  await nodes.first().locator("[data-testid='graph-node-circle']").dispatchEvent("click");
+  const card = page.getByTestId("stage-concept-card");
+  await expect(card).toHaveAttribute("data-card-state", "open");
+  await expect(card.getByTestId("tree-node-action-teach")).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  const box = (await card.boundingBox())!;
+  expect(box.x, "the card stays on screen").toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width, "the card stays on screen").toBeLessThanOrEqual(width);
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
 
-    // A tap (a phone has no hover) opens the node's card, and the page stays.
-    const id = await nodes.first().getAttribute("data-node-id");
-    await nodes.first().locator("[data-testid='graph-node-circle']").dispatchEvent("click");
-    const card = page.getByTestId("stage-concept-card");
-    await expect(card).toHaveAttribute("data-card-state", "open");
-    await expect(card.getByTestId("tree-node-action-teach")).toBeVisible();
-    await expect(page).toHaveURL(/\/dashboard$/);
-    const box = (await card.boundingBox())!;
-    expect(box.x, "the card stays on screen").toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width, "the card stays on screen").toBeLessThanOrEqual(width);
-    await page.keyboard.press("Escape");
-    await expect(card).toHaveCount(0);
-
-    // Where a quiz from the card comes back to.
-    await page.goto(`/dashboard?node=${id}`);
-    await expect(page.getByTestId("stage-concept-card")).toHaveAttribute("data-card-state", "open", { timeout: 30_000 });
-  });
-}
+  // Where a quiz from the card comes back to.
+  await page.goto(`/dashboard?node=${id}`);
+  await expect(page.getByTestId("stage-concept-card")).toHaveAttribute("data-card-state", "open", { timeout: 30_000 });
+});

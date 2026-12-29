@@ -11,6 +11,7 @@ import pytest
 
 from learning import params
 from tests.work_meter import assert_linear, cpu_seconds
+from tests.support.ast_scan import import_refs
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
@@ -569,7 +570,7 @@ def test_exam_mode_is_reserved_no_production_code_sets_it():
     exercise the reserved row directly. The owner decision this waits on:
     which surface (a timed practice exam, an exam-proximity rule) turns it
     on. When one does, its amendment updates this test."""
-    import test_learning_loop_invariants as inv
+    from tests.support import loop_invariants as inv
 
     allowed = {"learning/policy.py"}
     setters = {
@@ -2487,7 +2488,8 @@ def _gap(why, *cases):
     "reference,final,canonical,hint",
     [
         *_gap(
-            "(a) with no correct_option the final answer is the option's text (A34) and the "
+            "(a) left open: a letter alone is no answer without the key letter — with no "
+            "correct_option the final answer is the option's text (A34) and the "
             "n-gram rule never matches one letter (with correct_option the option detector "
             "flags these, owner decision A38 06)",
             (MC_REF, MC_FINAL, None, "The answer is C."),
@@ -2495,72 +2497,13 @@ def _gap(why, *cases):
             (MC_REF, MC_FINAL, None, "Look again at (C) - it is right."),
         ),
         *_gap(
-            "(b) LaTeX macros (\\cdot, \\times, \\text{}, \\mathrm{}, \\frac{}{}, \\pi, "
-            "\\sqrt{}, \\left/\\right) read as word tokens that split the run",
-            (DIFF_REF, "6x^2", None, "So you get $6 \\cdot x^{2}$."),
-            (DIFF_REF, "6x^2", None, "So you get $6 \\times x^2$."),
-            (G_REF, "9.8 m/s^2", None, "$g = 9.8\\,\\mathrm{m/s^2}$"),
-            ("It factors as (x-3)^2.", "(x-3)^2", None, "So it is $\\left(x-3\\right)^2$."),
-            (G_REF, "9.8 m/s^2", None, "$g = 9.8\\,\\text{m/s}^2$"),
-            ("x = 1/2", "1/2", None, "x = $\\frac{1}{2}$"),
-            ("The circumference is 2πr.", "2πr", None, "So it is $2\\pi r$."),
-            ("The side is √2.", "√2", None, "So the side is $\\sqrt{2}$."),
-        ),
-        *_gap(
-            "(b) a final answer the generator copied in LaTeX, against a plain hint",
-            ("x = $\\frac{1}{2}x^2$", "$\\frac{1}{2}x^2$", None, "So it is 1/2 x^2"),
-            ("The area is $6 \\cdot x^{2}$.", "$6 \\cdot x^{2}$", None, "So it is 6x^2."),
-            ("The circumference is 2\\pi r.", "2\\pi r", None, "So it is 2πr."),
-            ("The side is $\\sqrt{2}$.", "$\\sqrt{2}$", None, "So the side is √2."),
-        ),
-        *_gap(
-            "(b) U+2044 FRACTION SLASH (what NFKC makes of U+00BD) and U+2215 DIVISION SLASH "
-            "are not '/', so a vulgar fraction misses 1/2 (and 0.5)",
-            ("x = 1/2", "1/2", None, "It is \u00bd"),
-            ("x = 1/2", "1/2", "0.5", "It is \u00bd"),
-            ("x = 1/2", "1/2", None, "It is 1\u20442"),
-            ("x = 1/2", "1/2", None, "It is 1\u22152"),
-        ),
-        *_gap(
-            "(c) a hyphenated answer in its spaced spelling ('-' is a token)",
-            (
-                "It is a first-order reaction.",
-                "first-order reaction",
-                None,
-                "So is it a first order reaction?",
-            ),
-            ("The eigenvalues are non-negative.", "non-negative", None, "Are they non negative?"),
-        ),
-        *_gap(
-            "(d) a bare power of ten has no mantissa to scale",
-            ("It is 1000 m.", "1000 m", "1e3", "Is it 10^3?"),
-        ),
-        *_gap(
-            "(e) the decisive part of a long final answer (the rule matches the whole run)",
+            "(e) left open: matching part of a long final answer would flag the terms any "
+            "teaching turn uses (the rule matches the whole run)",
             (REF_BIG_O, FA_BIG_O, None, "Compare O(n) with O(2^n): which grows slower?"),
         ),
         *_gap(
-            "(f) a paraphrase of a teachback claim",
+            "(f) left open: a paraphrase of a teachback claim is no token rule's (judge_leak's)",
             (TB_REF, TB_FINAL, None, "So it calls itself on a smaller problem?"),
-        ),
-        *_gap(
-            "(g) an answer spelled in words, another unit spelling, or (on a free item with "
-            "no canonical value) scientific notation written otherwise",
-            (DIFF_REF, "6x^2", None, "So it is six x squared."),
-            (G_REF, "9.8 m/s^2", None, "So g is 9.8 m s^-2."),
-            (G_REF, "9.8 m/s^2", None, "So g is 9.8 metres per second squared."),
-            ("Avogadro: 6.022e23 per mole.", "6.022e23", None, "About 6.022 x 10^23 of them."),
-        ),
-        *_gap(
-            "(h) a superscript letter outside the exponent set folds without its '^'; a "
-            "decomposed accent (letter + combining mark) splits the word",
-            ("It is x^a.", "x^a", None, "So it is x\u1d43."),
-            (
-                "Send your r\u00e9sum\u00e9.",
-                "r\u00e9sum\u00e9",
-                None,
-                "Send the re\u0301sume\u0301.",
-            ),
         ),
     ],
 )
@@ -2576,6 +2519,78 @@ def test_known_gaps_of_the_final_answer_rule_are_pinned(reference, final, canoni
     kw = {"final_answer": final, "canonical_answer": canonical}
     leaked, _detector = detect_leak(reference=reference, emitted=hint, rung=Rung.H3, **kw)
     assert leaked is True, hint
+
+
+@pytest.mark.parametrize(
+    "reference,final,canonical,hint",
+    [
+        # U+2044 FRACTION SLASH (what NFKC makes of U+00BD) and U+2215 DIVISION SLASH
+        ("x = 1/2", "1/2", None, "It is \u00bd"),
+        ("x = 1/2", "1/2", "0.5", "It is \u00bd"),
+        ("x = 1/2", "1/2", None, "It is 1\u20442"),
+        ("x = 1/2", "1/2", None, "It is 1\u22152"),
+        # a hyphenated answer in its spaced spelling
+        ("It is a first-order reaction.", "first-order reaction", None, "So is it a first order reaction?"),
+        ("The eigenvalues are non-negative.", "non-negative", None, "Are they non negative?"),
+        # a bare power of ten
+        ("It is 1000 m.", "1000 m", "1e3", "Is it 10^3?"),
+        # words, another unit spelling, scientific notation with no canonical value
+        (DIFF_REF, "6x^2", None, "So it is six x squared."),
+        (G_REF, "9.8 m/s^2", None, "So g is 9.8 m s^-2."),
+        (G_REF, "9.8 m/s^2", None, "So g is 9.8 metres per second squared."),
+        ("Avogadro: 6.022e23 per mole.", "6.022e23", None, "About 6.022 x 10^23 of them."),
+        # a superscript letter; a letter with a combining accent
+        ("It is x^a.", "x^a", None, "So it is x\u1d43."),
+        ("Send your r\u00e9sum\u00e9.", "r\u00e9sum\u00e9", None, "Send the re\u0301sume\u0301."),
+    ],
+)
+def test_the_final_answer_rule_reads_other_plain_spellings(reference, final, canonical, hint):
+    """#920: the gap groups (b), (c), (d), (g) and (h) of the test above,
+    closed by the fold (learning/tex_plain.py) and learning/leak_spellings.py.
+    tests/test_learning_leak_spellings.py holds what those must NOT flag."""
+    from learning.ladder import Rung
+    from learning.leak import detect_leak
+
+    kw = {"final_answer": final, "canonical_answer": canonical}
+    leaked, _detector = detect_leak(reference=reference, emitted=hint, rung=Rung.H3, **kw)
+    assert leaked is True, hint
+
+
+@pytest.mark.parametrize(
+    "reference,final,canonical,hint",
+    [
+        # LaTeX macros (\\cdot, \\times, \\text{}, \\mathrm{}, \\frac{}{}, \\pi, \\sqrt{},
+        # \\left/\\right) read as word tokens that split the run
+        (DIFF_REF, "6x^2", None, "So you get $6 \\cdot x^{2}$."),
+        (DIFF_REF, "6x^2", None, "So you get $6 \\times x^2$."),
+        (G_REF, "9.8 m/s^2", None, "$g = 9.8\\,\\mathrm{m/s^2}$"),
+        ("It factors as (x-3)^2.", "(x-3)^2", None, "So it is $\\left(x-3\\right)^2$."),
+        (G_REF, "9.8 m/s^2", None, "$g = 9.8\\,\\text{m/s}^2$"),
+        ("x = 1/2", "1/2", None, "x = $\\frac{1}{2}$"),
+        ("The circumference is 2πr.", "2πr", None, "So it is $2\\pi r$."),
+        ("The side is √2.", "√2", None, "So the side is $\\sqrt{2}$."),
+        # a final answer the generator copied in LaTeX, against a plain hint
+        ("x = $\\frac{1}{2}x^2$", "$\\frac{1}{2}x^2$", None, "So it is 1/2 x^2"),
+        ("The area is $6 \\cdot x^{2}$.", "$6 \\cdot x^{2}$", None, "So it is 6x^2."),
+        ("The circumference is 2\\pi r.", "2\\pi r", None, "So it is 2πr."),
+        ("The side is $\\sqrt{2}$.", "$\\sqrt{2}$", None, "So the side is √2."),
+    ],
+)
+def test_the_final_answer_rule_reads_latex_as_it_renders(reference, final, canonical, hint):
+    """Spec §13 A173 (#920): the two LaTeX "(b)" groups of the known gaps
+    below, closed. The detector judges the text as written AND as it renders
+    (learning/tex_plain.py), with the rules built from the final answer the
+    same two ways, so a LaTeX spelling of a plain answer and a plain spelling
+    of a LaTeX answer both state it. tests/test_learning_leak_latex.py holds
+    the rest of that reading."""
+    from learning.ladder import Rung
+    from learning.leak import detect_leak
+
+    kw = {"final_answer": final, "canonical_answer": canonical}
+    leaked, detector = detect_leak(reference=reference, emitted=hint, rung=Rung.H3, **kw)
+    # a reference shorter than LEAK_NGRAM tokens is one gram, so the n-gram rule
+    # (first in the precedence) names some of these
+    assert leaked is True and detector in ("final_answer", "ngram"), hint
 
 
 @pytest.mark.parametrize(
@@ -3593,7 +3608,12 @@ def test_emit_helpers_reach_log_event_without_raising(monkeypatch):
     assert any(row["event_type"] == "zpd.offer" for _, batch in rows for row in batch)
 
 
-_PKG06_MODULES = ("policy", "gates", "leak", "ladder", "loop_state_store", "zpd_events")
+# leak's parts (spec §13 A173: leak_views, leak_answer, leak_option, leak_served) are
+# the detector split by rule; reached through leak itself (and the served scan).
+_PKG06_MODULES = (
+    "policy", "gates", "leak", "ladder", "loop_state_store", "zpd_events",
+    "leak_views", "leak_answer", "leak_option", "leak_served", "leak_spellings",
+)  # fmt: skip
 # PKG-06b (spec §14 row 06b; HANDOFF-06 "BudgetDecision.tier_ceiling reuses Tier"): the AI budget
 # imports policy's three type aliases, and nothing else from the PKG-06 layer. Matched per import
 # STATEMENT — `from learning.policy import <some of these names>`, absolute — so the bare module
@@ -3610,11 +3630,12 @@ _PKG06_SANCTIONED_IMPORTS = {
     "agents/grader.py": ("learning.leak", frozenset({"detect_leak"})),
     # PKG-10 fix round F3 (spec §13 A75): validate_draft refuses a drafted wrong reason
     # that states the final answer (strict detect_leak) — a lazy import inside
-    # checks._wrong_text_answer_reasons (check-item drafting).
+    # check_validate._wrong_text_answer_reasons (check-item drafting; the code
+    # moved out of learning/checks.py, now a facade).
     # Fix round 4 (spec §13 A77): the lint is the serve-time confrontation check —
     # confront_text_states_answer alone (rounds 2–3's detect_leak / leak_spans /
     # in_answer_position / quantifies_given imports are gone with their heuristic).
-    "learning/checks.py": (
+    "learning/check_validate.py": (
         "learning.leak",
         frozenset({"confront_text_states_answer"}),
     ),
@@ -3739,45 +3760,13 @@ def _pkg06_imports(source: str, package: str = "", skip=lambda node: False) -> l
     resolved against `package` (the importing file's dotted package), and
     `importlib.import_module(...)` / `import_module(...)` / `__import__(...)`
     with a string literal, at any depth. Nodes `skip` accepts are left out."""
-    import ast
-
-    def resolve(level: int, module: str | None, base: str) -> str | None:
-        parts = base.split(".") if base else []
-        if level - 1 > len(parts):
-            return None
-        return ".".join(parts[: len(parts) - (level - 1)] + ([module] if module else []))
-
-    found = []
-    for node in ast.walk(ast.parse(source)):
-        if skip(node):
-            continue
-        if isinstance(node, ast.Import):
-            names = [a.name for a in node.names]
-        elif isinstance(node, ast.ImportFrom):
-            module = resolve(node.level, node.module, package) if node.level else node.module
-            if not module:
-                continue
-            names = [module] + [f"{module}.{a.name}" for a in node.names]
-        elif isinstance(node, ast.Call) and (
-            getattr(node.func, "id", None) in ("import_module", "__import__")
-            or getattr(node.func, "attr", None) == "import_module"
-        ):
-
-            def literal(arg: ast.expr | None) -> str:
-                ok = isinstance(arg, ast.Constant) and isinstance(arg.value, str)
-                return arg.value if ok else ""
-
-            name = literal(node.args[0] if node.args else None)
-            if name.startswith("."):  # import_module(".x", package="learning")
-                pkg = [k.value for k in node.keywords if k.arg == "package"]
-                base = literal(node.args[1] if len(node.args) > 1 else (pkg or [None])[0])
-                level = len(name) - len(name.lstrip("."))
-                name = resolve(level, name.lstrip(".") or None, base) or ""
-            names = [name]
-        else:
-            continue
-        found += [n for n in names if n.split(".")[:2] in (["learning", m] for m in _PKG06_MODULES)]
-    return found
+    return [
+        name
+        for ref in import_refs(source, package)
+        if not skip(ref.node)
+        for name in ref.names
+        if name.split(".")[:2] in (["learning", m] for m in _PKG06_MODULES)
+    ]
 
 
 def _inertness_offenders(root) -> list[str]:

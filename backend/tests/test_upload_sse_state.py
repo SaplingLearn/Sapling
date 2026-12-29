@@ -15,15 +15,14 @@ that one do not collide.
 """
 import asyncio
 import io
-import json
 import threading
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
 from main import app
 from tests.split_patches import patch_documents
+from tests.support.uploads import _agent_patches, _parse_sse
 
 client = TestClient(app)
 
@@ -31,45 +30,6 @@ _TEXT = (
     "document. This sample body gives the upload fixture enough extracted "
     "text to look like a document that was actually read successfully."
 )
-
-
-def _parse_sse(raw: bytes) -> list[tuple[str, dict]]:
-    events: list[tuple[str, dict]] = []
-    cur: dict = {}
-    for line in raw.decode("utf-8").splitlines():
-        if not line.strip():
-            if cur:
-                events.append((cur["event"], json.loads(cur["data"])))
-                cur = {}
-            continue
-        if line.startswith(":") or ":" not in line:
-            continue
-        field, _, value = line.partition(":")
-        cur[field.strip()] = value.lstrip()
-    if cur:
-        events.append((cur["event"], json.loads(cur["data"])))
-    return events
-
-
-def _agent_patches():
-    from agents.classifier import DocumentClassification
-    from agents.concept_extraction import Concept, ConceptList
-    from agents.summary import Summary
-
-    cls = DocumentClassification(
-        category="lecture_notes", is_syllabus=False, confidence=0.9, rationale="t",
-    )
-    summary = Summary(headline="h", abstract="Fresh abstract.", key_points=["a", "b", "c"])
-    concepts = ConceptList(concepts=[Concept(name="Backprop", description="d", importance=0.9)])
-    return (
-        patch("agents.classifier.classifier_agent.run",
-              AsyncMock(return_value=SimpleNamespace(output=cls))),
-        patch("agents.summary.summary_agent.run",
-              AsyncMock(return_value=SimpleNamespace(output=summary))),
-        patch("agents.concept_extraction.concept_extraction_agent.run",
-              AsyncMock(return_value=SimpleNamespace(output=concepts))),
-        patch("agents.document.apply_concepts_to_graph", AsyncMock(return_value=0)),
-    )
 
 
 def _stream_upload(headers: dict | None = None) -> list[tuple[str, dict]]:
@@ -161,7 +121,7 @@ class TestReplayLookup:
         lookup; the unique (user_id, request_id) index rejects the loser's
         insert. That document WAS saved — by the other attempt — so the loser
         reports it as saved instead of telling the student it was lost."""
-        from tests.test_upload_request_key import _key_conflict
+        from tests.support.uploads import _key_conflict
 
         winner = {"id": "doc-winner", "summary": None, "concept_notes": []}
         lookups = iter([None, winner])
@@ -344,6 +304,4 @@ class TestCourseContextOffering:
                 data={"course_id": "c-1", "user_id": "u1"},
             )
         assert r.status_code == 200
-        # #116: the uploader rides along, so the jobs_queue flag resolves
-        # for the student who triggered the refresh.
-        refresh.assert_called_once_with("off-7", user_id="u1")
+        refresh.assert_called_once_with("off-7")

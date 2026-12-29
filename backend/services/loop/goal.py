@@ -8,7 +8,7 @@ from learning.goals import encode_goal, goal_version
 from models import LoopGoalBody
 from services.tutor import _consume_pending
 from services.tutor_sessions import get_pending
-from services import crisis_support
+from services.crisis import support as crisis_support
 
 from services.loop.state import (
     _gate,

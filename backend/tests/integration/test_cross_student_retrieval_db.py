@@ -699,38 +699,6 @@ def test_i_a_tutor_messages_and_summaries_never_reach_b(
         assert canary not in capture.text("social_summary")
 
 
-@pytest.mark.skip(
-    reason="Archived (P4-03, owner decision 2026-12-03): study rooms are flagged off "
-           "on staging and prod and will be removed. Kept for reference, not run.",
-)
-def test_i2_concepts_from_a_private_upload_reach_room_members(
-        a_client, b_client, db_conn, capture, monkeypatch):
-    """A's COMPLETED WORK is never shared as RAG text (#630). Its extracted
-    concept names still land in A's knowledge graph, and a study room serves
-    every member's whole graph to every other member (response + the room
-    summary prompt) regardless of the document's privacy or A's Class Intel
-    setting. This asserts the stricter reading — that a private document's
-    content never reaches a classmate in any form — and FAILS today (security
-    review finding P4-03; whether rooms should show these is an owner call)."""
-    canary = _canary("i2")
-    concept = f"Answer key {canary}"
-    _set_sharing(a_client, A, False)
-    doc = _upload(a_client, A, _doc_text(canary), monkeypatch,
-                  shareability="completed_work", category="assignment",
-                  concepts=(concept,))
-    _assert_indexed(db_conn, doc, "private")
-    assert canary not in _retrieve(B)
-
-    capture.clear()
-    r = b_client.get(f"/api/social/rooms/{ROOM_GENERAL}/overview")
-    assert r.status_code == 200, r.text
-    assert canary not in r.text, (
-        "a concept name extracted from A's private completed_work upload is "
-        "served to room member B by the room overview"
-    )
-    assert canary not in capture.text("social_summary")
-
-
 # ── j: re-index / backfill ──────────────────────────────────────────────────
 
 

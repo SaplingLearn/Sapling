@@ -1,7 +1,7 @@
 """The per-subject budgets on routes that cost money or reach other people.
 
 Each is a sliding window in ``services/request_limits.py`` (the same limiter,
-and the same ``stateless_rate_limit`` flag, as quiz generation, study guides,
+and the same Postgres store, as quiz generation, study guides,
 flashcards, OCR, Gradescope and the topic checklist), charged by
 ``enforce_abuse_limit`` / ``aenforce_abuse_limit`` AFTER the caller is
 authenticated and answered past the budget with a 429, ``Retry-After`` and a
@@ -85,6 +85,18 @@ DOCUMENT_UPLOAD = abuse_limit(
 DOCUMENT_RESTORE = abuse_limit(
     "doc-restore", limit=30, window_sec=10 * _MINUTE,
     detail="You've restored a lot of documents in a short time.",
+)
+#: POST /doc/{id}/original: adding a saved file to an older document. No model
+#: call, but each one hashes, encrypts and stores up to 100 MB.
+DOCUMENT_ATTACH = abuse_limit(
+    "doc-attach", limit=30, window_sec=10 * _MINUTE,
+    detail="You've added a lot of files in a short time.",
+)
+#: /doc/{id}/rerun: reading a kept original again is an upload's OCR and model
+#: calls. A student does it when a result looks thin, not in bulk.
+DOCUMENT_RERUN = abuse_limit(
+    "doc-rerun", limit=10, window_sec=_HOUR,
+    detail="You've read documents again a lot this hour.",
 )
 #: Syllabus extraction (routes/calendar.py /extract): OCR plus a model call.
 SYLLABUS_EXTRACT = abuse_limit(

@@ -63,7 +63,7 @@ JEV_OK = {
 
 
 #: The backends the tests' decide() calls run with (decide takes them from its
-#: caller — in production the tutor router's decision_router flag).
+#: caller).
 _CFG = {"backend": "off", "shadow": "off"}
 
 
@@ -152,9 +152,8 @@ def _usage_rows(sink):
 
 
 class TestConfiguration:
-    """decide() runs the backends its caller names (the tutor router's come
-    from the decision_router flag — tests/test_decision_router_flag.py).
-    There is no env var that picks a backend."""
+    """decide() runs the backends its caller names. There is no env var that
+    picks a backend."""
 
     def test_default_is_off(self):
         import inspect
@@ -305,18 +304,14 @@ class TestFlashLiteBackend:
     def test_one_out_of_range_confidence_does_not_sink_the_output(self):
         """#672 review: ge/le on the schema made a single 1.02 fail validation
         for the WHOLE output. Now each key is clamped on its own."""
-        from tests.test_tutor_router import DISRUPTIVE
-        from services import tutor_router
-
-        answers = [dict(a) for a in DISRUPTIVE]
+        answers = [dict(a) for a in GOOD_AGENT_ANSWERS]
         answers[2]["confidence"] = 1.02
         with decision_agent.override(model=_agent_model(answers)):
-            result = asyncio.run(_decide_raw(
-                {"m": "x"}, tutor_router.QUESTIONS, feature="test"))
+            result = asyncio.run(_decide_raw({"m": "x"}, QUESTIONS, feature="test"))
         assert result.backend == "flash_lite", result.fallback_reason
         assert not any(a.defaulted for a in result.answers.values())
-        assert result.answers["complexity"].confidence == 1.0
-        assert len([a for a in result.answers.values() if a.confidence < 1.0]) == 4
+        assert result.answers["mood"].confidence == 1.0
+        assert len([a for a in result.answers.values() if a.confidence < 1.0]) == 2
 
     def test_usage_row_carries_the_callers_request_id(self, sink):
         """#672 review: outside a request (the router's detached task — no

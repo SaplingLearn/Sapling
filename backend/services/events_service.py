@@ -18,12 +18,11 @@ Design guarantees:
   fingerprint (``content_fp``); the raw string is never enqueued or persisted.
 * **Kill switch.** ``EVENTS_LOGGING_ENABLED=false`` turns both helpers into
   no-ops.
-* **PostHog mirror (ADR 0028).** ``log_event`` is also the ONE place events
-  reach PostHog (``services/posthog_client.mirror_event``): same event name,
-  same payload, ``distinct_id`` = the user id, behind the same kill switch,
-  and only for users who have not opted out (``analytics_consent``).
-  Routes never call PostHog themselves, so there is exactly one taxonomy —
-  this one. The mirror is a non-blocking enqueue onto the PostHog seam's own
+* **PostHog mirror (ADR 0028).** ``log_event`` is also the ONE place events reach PostHog
+  (``services/observability/posthog_client.mirror_event``): same event name, same payload,
+  ``distinct_id`` = the user id, behind the same kill switch, and only for users who have
+  not opted out (``analytics_consent``). Routes never call PostHog themselves,
+  so there is exactly one taxonomy — this one. The mirror is a non-blocking enqueue onto the PostHog seam's own
   queue (consent is decided on its worker, never here) and is inert when
   PostHog is off (tests, E2E, no token). ``log_llm_usage`` likewise mirrors
   each usage row as a content-free ``$ai_generation``.
@@ -51,6 +50,8 @@ promo_card.claimed            audit     premium (bool), tier (/card launch cards
 auth.permission_denied        audit     reason, route
 document.upload               usage     course_id, offering_id, char_count
 document.processed            usage     document_id, category, course_id, char_count
+document.original_attached    usage     document_id, offering_id, file_type, byte_size, page_count
+document.rerun                usage     added, kept, not_found, text_changed
 quiz.started                  usage     quiz_id, concept_node_id, num_questions, difficulty,
                                         + prompt dimensions (F6) from the route: blocks,
                                         k_chunks, material_chars, recent_asked,
@@ -83,7 +84,7 @@ quiz_v2.ungraded              quiz      session_id, item_id, type, reason (§5.4
 quiz_v2.reported              quiz      session_id, item_id, type, reason (never the note)
 quiz_v2.completed             quiz      session_id, answered, correct, elapsed_ms
 quiz_v2.abandoned             quiz      session_id, answered, total
-quiz_v2.generation_failed     quiz      session_id, code, step
+quiz_v2.generation_failed     quiz      session_id, code, step, dropped (per-reason counts, as ready)
 quiz.items_gated              system    questions, grounded, and a count per gate code
                                         (verified / practice / dropped, aligned / misaligned /
                                         alignment_unverified, key_agreed / key_disputed /
@@ -112,7 +113,12 @@ study_guide.saved             usage     guide_id (a guide became saved to the Li
                                         saving a saved guide again emits nothing)
 session.started               usage     session_id, mode, offering_id (+ content=topic -> fingerprint)
 session.ended                 usage     session_id, time_spent_minutes, concepts_covered
-rag.retrieval_failed          error     course_id, error_type
+rag.retrieval_failed          error     course_id (the chunk partition), error_type, feature
+learn.turn_grounding          system    course_id, outcome (grounded | ungrounded | failed), reason
+                                        (retrieval_failed | retrieval_off | course_unresolved |
+                                        no_chunks_for_course | no_match_for_concept |
+                                        coverage_unknown), k_chunks, course_chunks,
+                                        course_description — one per tutor turn that searched (#636)
 rag.chunks_dropped            error     doc_id, dropped, total
 rag.index_failed              error     doc_id, status (failed | partial), error_type
                                         (an error CLASS or code, never a message),
@@ -251,7 +257,7 @@ review.session_started        usage     session_id, offering_id (a daily review 
 review.served                 usage     kind (flashcard / check), n, budget_min, retention_target
 review.graded                 usage     kind, correct, rating
 flag.changed                  audit     key, field, before, after
-safety.crisis_support_shown   system    surface (services/crisis_support.SURFACES), category
+safety.crisis_support_shown   system    surface (services/crisis/support.SURFACES), category
                                         (acute_danger / suicidal_ideation / self_harm), tier
                                         (explicit / mention) — a student message matched the
                                         crisis screen and got the resources card instead of a
@@ -327,8 +333,9 @@ from typing import Any, Optional
 
 from db.connection import table
 from db.scope import runs_as_service
-from services import llm_pricing, posthog_client
+from services import llm_pricing
 from services.fingerprint import fingerprint_text
+from services.observability import posthog_client
 from services.request_context import current_acting_user, current_request_id
 
 logger = logging.getLogger("sapling.events")
@@ -342,10 +349,8 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "auth.login",
     "auth.permission_denied",
     "promo_card.claimed",
-    "document.upload",
-    "document.processed",
-    "quiz.started",
-    "quiz.completed",
+    "document.upload", "document.processed", "document.original_attached", "document.rerun",
+    "quiz.started", "quiz.completed",
     # #529/B3: the post-submit context write failed. category="error" so it
     # surfaces in admin analytics — this failure was invisible for months
     # precisely because nothing emitted when the background task died.
@@ -382,12 +387,6 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # it used to be indistinguishable from a retrieval that quietly failed.
     # category="usage" for that reason — see the emit site in routes/quiz.py.
     "quiz.rag_uncovered",
-    # `quiz.answer_key_served` and `quiz.answer_key_flag_omitted` stood here
-    # (#546) to count the `include_answer_key` caller populations while that
-    # parameter was being retired. The parameter is deleted, so nothing emits
-    # them and they are out of the taxonomy. Historical rows are untouched:
-    # the by_event_type rollup aggregates the `events` table, not this set, so
-    # the counts that justified the deletion stay readable.
     # Learning-loop spec §13 A132: a quiz answer kept out of mastery evidence
     # because its item carries an excluding item-flaw code
     # (learning/quiz_evidence.py::EVIDENCE_EXCLUDING_FLAGS) — one per such item
@@ -439,6 +438,7 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "session.started",
     "session.ended",
     "rag.retrieval_failed",
+    "learn.turn_grounding",
     "rag.chunks_dropped",
     "rag.relevance_scored",
     # #482: a document that did not finish indexing, and one that later did.
@@ -600,31 +600,26 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # the dataset the routing-accuracy and Jev-agreement reviews are run over.
     # docs/safety/crisis-support.md: a student message matched the crisis
     # screen and got the resources card instead of a model turn
-    # (services/crisis_support.py). category="system", like decision.made:
+    # (services/crisis/support.py). category="system", like decision.made:
     # the server emits it about a turn, so it is not counted as activity.
     # Payload surface / category / tier: enums only; never the message,
     # never even a content fingerprint. NOT mirrored to PostHog
     # (posthog_client._NOT_MIRRORED says why).
     "safety.crisis_support_shown",
-    # #115 (RLS step 2, db/scope.py): the user-scoped PostgREST client under
-    # the `db_user_scope` flag. category="system", ids/counts/table + route
-    # template only, never row content. They are the staging rollout's
-    # signals (docs/security/rls-step2-plan.md §6.2):
-    # - db.unscoped_query: shadow/enforce, a request with no session subject
-    #   reached the DB from a path not marked service (an unmarked public
-    #   route; enforce refuses it with a 500);
-    # - db.rls_shadow_divergence: shadow, a sampled read re-run as the
-    #   student returned a different row count / id set (or failed) than the
-    #   service-role read the student was actually served;
-    # - db.rls_denied: enforce, PostgREST refused a user-scoped call (403:
-    #   an RLS WITH CHECK or a missing grant); the request answers 404.
-    # Payload: table, route, mode, plus (since the shadow report, db/scope_report.py)
-    # kind (fewer_rows | more_rows | different_ids | error | write_other_user |
-    # no_subject | denied), method, op, status/code (PostgREST's code, never its
-    # message), service_count/scoped_count. Read back by
+    # #115 (RLS step 2, db/scope.py): the user-scoped PostgREST client's two
+    # refusals. category="system", ids/counts/table + route template only,
+    # never row content:
+    # - db.unscoped_query: a request with no session subject reached the DB
+    #   from a path not marked service (an unmarked public route; refused
+    #   with a 500);
+    # - db.rls_denied: PostgREST refused a user-scoped call (403: an RLS
+    #   WITH CHECK or a missing grant); the request answers 404.
+    # Payload: table, route, mode, kind (no_subject | denied), method, op,
+    # status/code (PostgREST's code, never its message). Read back by
     # GET /api/admin/analytics/db-scope (docs/security/db-user-scope-rollout.md).
+    # `db.rls_shadow_divergence` (the retired shadow mode's signal) left the
+    # taxonomy with the db_user_scope flag (Trov #199).
     "db.unscoped_query",
-    "db.rls_shadow_divergence",
     "db.rls_denied",
     # Finding M13 (docs/security/encryption-aad-plan.md, services/encryption.py):
     # a 🔒 value refused at read. category="system", NO user id (the decrypt

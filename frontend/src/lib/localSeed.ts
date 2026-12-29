@@ -12,7 +12,24 @@ import { getLocalSeedStatus } from '@/lib/api';
 
 export const SETUP_ROUTE = '/setting-up';
 
+const ESCAPE_KEY = 'sapling.setupEscaped';
+
+/**
+ * The hold screen's "Continue without sample data": /onboarding stays put for
+ * the rest of this tab's sign-in even while a run (a Retry now) is going,
+ * which would otherwise send it straight back to the hold screen.
+ */
+export function escapeSetupHold(): void {
+  try { sessionStorage.setItem(ESCAPE_KEY, '1'); } catch { /* storage off: no escape kept */ }
+}
+
+const escaped = (): boolean => {
+  try { return sessionStorage.getItem(ESCAPE_KEY) === '1'; } catch { return false; }
+};
+
 export async function postSignInRoute(onboardingCompleted: boolean): Promise<string> {
+  // A new sign-in starts without the last one's escape.
+  try { sessionStorage.removeItem(ESCAPE_KEY); } catch { /* storage off */ }
   if (onboardingCompleted) return '/dashboard';
   try {
     const { state } = await getLocalSeedStatus();
@@ -31,6 +48,7 @@ export async function postSignInRoute(onboardingCompleted: boolean): Promise<str
  * the hold screen's "Continue anyway" points.
  */
 export async function onboardingRedirect(): Promise<string | null> {
+  if (escaped()) return null;
   try {
     const { state } = await getLocalSeedStatus();
     if (state === 'pending' || state === 'seeding' || state === 'ready') return SETUP_ROUTE;

@@ -26,7 +26,6 @@ vi.mock("@/context/FlagsContext", () => ({
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
-vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => ["sidebar", vi.fn()] }));
 vi.mock("@/lib/useScrollLock", () => ({ useScrollLock: () => {} }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn(), warn: vi.fn(), show: vi.fn(), dismiss: vi.fn() }));
 vi.mock("../ToastProvider", () => ({ useToast: () => toast }));

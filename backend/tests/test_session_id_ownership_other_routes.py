@@ -15,7 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from main import app
-from services.tutor_sessions import PENDING_SESSIONS
+from tests.tutor_pending_fake import PENDING_SESSIONS
 from tests.split_patches import patch_flashcards
 
 client = TestClient(app)

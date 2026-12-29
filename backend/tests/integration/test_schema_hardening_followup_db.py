@@ -1,10 +1,8 @@
 """The schema-hardening follow-up migrations, against real Postgres.
 
 Two files: the drop of the dead columns and `canopy_active_users()`, and the
-enrollment school rule with the leftover CHECKs and NOT NULLs. Their hermetic
-twins (tests/test_schema_hardening_drop_dead_schema.py,
-tests/test_schema_hardening_enrollment_school.py) pin the guards in the files'
-text; this proves what they do to a database.
+enrollment school rule with the leftover CHECKs and NOT NULLs. This proves
+what they do to a database.
 
 The database under test has both applied already, so a test first puts the
 schema back to its earlier shape, all inside one rolled-back transaction:

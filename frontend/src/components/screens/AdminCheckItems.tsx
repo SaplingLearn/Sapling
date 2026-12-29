@@ -81,7 +81,6 @@ export const LINT_FLAG_LABELS: Record<CheckItemLintFlag, string> = {
   key_unsolved: "An independent solve found the passages don't settle it",
   key_audit_wrong: "An audit found the key wrong",
   key_audit_ambiguous: "An audit found the question ambiguous",
-  key_uncorroborated: "The key rests on one upload: no second course-material source agrees",
   // spec §13 A123: why staff hold it (the database sets these from the decision)
   reports_threshold: "Quarantined by student reports",
   staff_retired: "Retired — waiting to be removed",

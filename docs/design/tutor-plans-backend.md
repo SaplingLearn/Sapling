@@ -67,7 +67,7 @@ must match it field for field. UI criteria: `docs/design/tutor-plans-ui.md`.
   (`services/account_purge.py`); `tests/test_account_wipe.py`,
   `tests/test_account_purge.py`, the bundle tests must pass.
 - Rate limits only through `services/request_limits.py`.
-- Crisis screen on the free-text note: `services/crisis_support.screen`, as
+- Crisis screen on the free-text note: `services/crisis/support.screen`, as
   `services/loop/goal.py::set_goal` does for goal text.
 - Knowledge-graph reads as the loop does them; never write `graph_nodes`.
 - No feature flag (PR #866 ships the learning system unflagged).

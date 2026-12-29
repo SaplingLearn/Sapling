@@ -7,40 +7,24 @@ failures and the update the handler cannot produce.
 """
 from __future__ import annotations
 
-import asyncio
-import sys
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 
 import anyio
 import pytest
 
-import agents._providers as providers
-from agents._providers import clear_function_handlers, model_for
-from agents.study_guide import (
-    GuideOutline,
-    study_guide_block_agent,
-    study_guide_outline_agent,
-    study_guide_section_agent,
-)
 from models.study_guide import (
-    QUIZ_HISTORY_SOURCE,
     ChartBlock,
     ChartPoint,
     ChartSeries,
-    CheckBlock,
-    CheckOption,
     GuideContent,
-    MaterialOption,
-    Paragraph,
-    ProseItem,
+    QUIZ_HISTORY_SOURCE,
     Section,
     Source,
 )
-from services import academics, events_service, request_limits
-from services.encryption import bind, decrypt_json, encrypt_json
+from services import request_limits
+from services.encryption import encrypt_json
 from services.llm_budget import LLMBudgetExceeded
-from services.study_guides import cards, generation, limits, materials, plan, scopes, signals, store, writer
+from services.study_guides import cards, generation, limits, materials, store, writer
 from services.study_guides.errors import (
     GuideBusy,
     GuideGenerationFailed,
@@ -48,190 +32,33 @@ from services.study_guides.errors import (
     GuideNotFound,
     GuideRateLimited,
 )
-from services.study_guides.legacy import content_from_topics
-from services.study_guides.materials import SourceText
 from services.study_guides.signals import QuizMistake
-from tests.db_fakes import TWINS
 from services.grounding import documents as grounding_documents
-from tests.test_study_guides_materials import _Documents
-from tests.test_study_guides_store import ME, OFFERING, FakeGuides
+from tests.support.study_guide_materials import _Documents
+from tests.support.study_guides import ME, OFFERING
+from tests.support.study_guides import (
+    COURSE,
+    GUIDE,
+    MADE_AT,
+    Script,
+    World,
+    _check,
+    _follow,
+    _opened,
+    _outline,
+    _planned,
+    _prose,
+    _written_guide,
+    function_mode as function_mode,
+    run,
+    world as world,
+)
 
 #: The real loader, before the `world` fixture stands in for it.
 LOAD_SOURCES = materials.aload_sources
 
-COURSE = "course-cs"
-GUIDE = "g1"
-MADE_AT = "2026-11-01T00:00:00+00:00"
-CONCEPTS = ["Recursion", "Control Flow", "Variables and Types"]
-
-def _opened(row: dict, column: str):
-    """A stored study_guides column opened in its own cell (M13 binding)."""
-    return decrypt_json(row[column], bind=bind("study_guides", column, row))
-
-
-
-def run(coro):
-    return asyncio.run(coro)
-
 
 # ── The world a run reads ─────────────────────────────────────────────────────
-
-
-def _yielding_twins(fake):
-    """The table's async verbs, each with a real await in it as a network
-    call has, so a cancelled request is cancelled inside them too."""
-    for twin, sync in TWINS:
-        async def call(*args, _sync=sync, **kwargs):
-            await asyncio.sleep(0)
-            return getattr(fake, _sync)(*args, **kwargs)
-        setattr(fake, twin, call)
-    return fake
-
-
-class World:
-    """The student's documents, tree and quiz history, and what the run did
-    to the outside: events logged and details built."""
-
-    def __init__(self):
-        self.db = FakeGuides()
-        self.documents = {
-            "doc-1": ("recursion.pdf", "A recursive function calls itself.", CONCEPTS),
-        }
-        self.lectures: list[dict] = []
-        self.scores = {"Recursion": 0.2, "Control Flow": 0.5, "Variables and Types": 0.98}
-        self.mistakes: list[QuizMistake] = []
-        self.logged: list[dict] = []
-
-    async def aload_sources(self, user_id, offering_id, material_ids):
-        assert offering_id == OFFERING
-        found = [doc_id for doc_id in self.documents if doc_id in material_ids]
-        return [
-            SourceText(
-                label=f"S{number}",
-                source=Source(id=f"document:{doc_id}", name=self.documents[doc_id][0], kind="PDF"),
-                concepts=list(self.documents[doc_id][2]),
-                text=self.documents[doc_id][1],
-            )
-            for number, doc_id in enumerate(found, start=1)
-        ]
-
-    async def alist_lecture_docs(self, user_id):
-        return list(self.lectures)
-
-    async def alist_materials(self, user_id, offering_id):
-        return [
-            MaterialOption(id=doc_id, file_name=name, category="lecture_notes", created_at=MADE_AT)
-            for doc_id, (name, _, _) in self.documents.items()
-        ]
-
-    async def askills(self, user_id, course_id):
-        assert course_id == COURSE
-        return dict(self.scores)
-
-    async def amistakes(self, user_id, course_id, concepts):
-        return list(self.mistakes)
-
-    def guide(self, **over) -> dict:
-        """A new guide, as `create` leaves it: nothing written yet."""
-        fields = dict(
-            status="generating", generated_at=None, material_ids=["doc-1"],
-            content=encrypt_json(
-                GuideContent(title="Midterm 1", scope_label="Midterm 1").model_dump(mode="json")),
-        )
-        return self.db.add(over.pop("guide_id", GUIDE), **{**fields, **over})
-
-    def stored(self, guide_id: str = GUIDE) -> dict:
-        return self.db.stored(guide_id)
-
-    def content(self, guide_id: str = GUIDE) -> GuideContent:
-        row = self.stored(guide_id)
-        stored = _opened(row, "content")
-        if row["format"] == 1:
-            return content_from_topics(stored)
-        return GuideContent.model_validate(stored)
-
-
-@pytest.fixture
-def world(monkeypatch):
-    world = World()
-    handle = _yielding_twins(world.db)
-    monkeypatch.setattr(store, "table", lambda name: {"study_guides": handle}[name])
-    monkeypatch.setattr(materials, "aload_sources", world.aload_sources)
-    monkeypatch.setattr(materials, "alist_lecture_docs", world.alist_lecture_docs)
-    monkeypatch.setattr(materials, "alist_materials", world.alist_materials)
-    monkeypatch.setattr(signals, "askills", world.askills)
-    monkeypatch.setattr(signals, "amistakes", world.amistakes)
-    # The plan an Update or a Regenerate makes again reads the materials'
-    # concepts: none here unless a test names them (`world.plan_concepts`),
-    # so these runs outline as a guide with no plan does.
-    world.plan_concepts = False
-
-    async def aload_concepts(user_id, offering_id, material_ids):
-        assert offering_id == OFFERING
-        if not world.plan_concepts:
-            return []
-        return [name for doc_id in world.documents if doc_id in material_ids
-                for name in world.documents[doc_id][2]]
-
-    monkeypatch.setattr(plan, "aload_concepts", aload_concepts)
-    monkeypatch.setattr(plan, "askills", world.askills)
-    # The real lookup (cached per process), reading one offering row.
-    offerings = SimpleNamespace(select=lambda *args, **kwargs: [{"course_id": COURSE}])
-    monkeypatch.setattr(academics, "table", lambda name: {"course_offerings": offerings}[name])
-
-    async def guide_scope(user_id, offering_id, kind, assignment_id):
-        return scopes.Scope(kind=kind, id=assignment_id, title="Midterm 1", due_date=world.due_date)
-
-    world.due_date = None
-    monkeypatch.setattr(scopes, "ascope_of", guide_scope)
-
-    async def abuild_detail(guide):
-        # The real one is the serving side's; the run only forwards its dump.
-        return SimpleNamespace(model_dump=lambda mode: {
-            "id": guide.id, "status": guide.status, "generated_at": guide.generated_at,
-        })
-
-    monkeypatch.setattr(generation, "abuild_detail", abuild_detail)
-    monkeypatch.setattr(
-        events_service, "log_event", lambda name, **kwargs: world.logged.append({"name": name, **kwargs}),
-    )
-
-    async def per_process_limiter():
-        return False
-
-    monkeypatch.setattr(request_limits, "_astateless", per_process_limiter)
-    monkeypatch.setattr(request_limits, "_rate_state", {})
-    return world
-
-
-@pytest.fixture
-def function_mode(monkeypatch):
-    """The three agents on the function-mode seam, served by the E2E handler."""
-    clear_function_handlers()
-    monkeypatch.setattr(providers, "_ENV_HANDLERS_LOADED", False)
-    sys.modules.pop("agents.function_handlers_e2e", None)
-    monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
-    monkeypatch.setenv("SAPLING_FUNCTION_HANDLERS", "agents.function_handlers_e2e")
-    model = model_for("study_guide")
-    with (
-        study_guide_outline_agent.override(model=model),
-        study_guide_section_agent.override(model=model),
-        study_guide_block_agent.override(model=model),
-    ):
-        yield
-    clear_function_handlers()
-    sys.modules.pop("agents.function_handlers_e2e", None)
-
-
-async def _follow(world: World, mode: str = "resume", guide_id: str = GUIDE):
-    """Prepare and run to the end. Returns the events, and beside each one
-    what the row held when it arrived."""
-    prepared = await generation.aprepare_generation(ME, guide_id, mode)
-    events, rows = [], []
-    async for event in generation.stream_generation(prepared):
-        events.append(event)
-        rows.append({**world.stored(guide_id), "content": world.content(guide_id)})
-    return events, rows
 
 
 def _shape(events) -> list[tuple]:
@@ -477,80 +304,6 @@ def test_a_guide_from_before_the_redesign_is_regenerated_from_the_classs_materia
 
 
 # ── Scripted writers ──────────────────────────────────────────────────────────
-
-
-def _prose(section_id: str, text: str = "Written.") -> ProseItem:
-    return ProseItem(id=f"{section_id}-i1", paragraphs=[Paragraph(text=text)], summary="Short.")
-
-
-def _check(section_id: str, concept: str | None = "Recursion") -> CheckBlock:
-    return CheckBlock(
-        id=f"{section_id}-i2", question="What does factorial(3) return?",
-        options=[CheckOption(id="a", text="3"), CheckOption(id="b", text="6"),
-                 CheckOption(id="c", text="9")],
-        correct_id="b", explain_correct="3 times 2 times 1.", explain_incorrect="Trace the calls.",
-        concept=concept,
-    )
-
-
-def _written_guide() -> GuideContent:
-    """A finished guide of two sections, each a passage and a check."""
-    sections = [
-        Section(id=section_id, title=title, concept=concept, tier="learning", weight=50,
-                one_line=f"{title} in one line.", status="written",
-                items=[_prose(section_id, f"About {title}."), _check(section_id, concept)])
-        for section_id, title, concept in (("s1", "Recursion", "Recursion"),
-                                           ("s2", "Control flow", "Control Flow"))
-    ]
-    return GuideContent(
-        title="My midterm guide", deck="Two sections.", takeaways=["One.", "Two.", "Three."],
-        sections=sections, scope_label="Midterm 1",
-        sources=[Source(id="document:doc-1", name="recursion.pdf", kind="PDF")],
-    )
-
-
-def _outline(*sections: dict, title: str = "Planned") -> GuideOutline:
-    return GuideOutline(title=title, deck="A deck.", takeaways=["One.", "Two.", "Three."],
-                        sections=list(sections))
-
-
-def _planned(title: str, concept: str | None = None, keep_id: str | None = None) -> dict:
-    return {"title": title, "concept": concept, "one_line": f"{title} in one line.",
-            "keep_id": keep_id}
-
-
-class Script:
-    """Stands in for `writer`: one outline, and per section title either
-    items to return or an exception to raise. Records what it was asked."""
-
-    def __init__(self, monkeypatch, outline=None, sections=None):
-        self.outline = outline
-        self.sections = sections or {}
-        self.outline_calls: list[dict] = []
-        self.written: list[str] = []
-        #: The source ids each section's writer was offered.
-        self.offered: list[list[str]] = []
-        #: The passages each section's writer was offered.
-        self.passages: list[list] = []
-        monkeypatch.setattr(writer, "awrite_outline", self.awrite_outline)
-        monkeypatch.setattr(writer, "awrite_section", self.awrite_section)
-
-    async def awrite_outline(self, brief, **kwargs):
-        self.outline_calls.append({"brief": brief, **kwargs})
-        if isinstance(self.outline, BaseException):
-            raise self.outline
-        return self.outline
-
-    async def awrite_section(self, brief, content, section, *, deps, beat, passages=()):
-        self.written.append(section.title)
-        self.offered.append([source.source.id for source in brief.sources])
-        self.passages.append(list(passages))
-        result = self.sections.get(section.title, "prose")
-        if isinstance(result, BaseException):
-            raise result
-        if result == "prose":
-            return [_prose(section.id)]
-        return result(section) if callable(result) else result
 
 
 def _budget_refusal() -> LLMBudgetExceeded:

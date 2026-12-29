@@ -16,7 +16,7 @@ dev venv runs older deps and cannot reproduce it. Present in every released
 otel version through 0.65b0, so there is nothing to upgrade to.
 """
 
-from services import otel_fastapi_compat as compat
+from services.observability import otel_fastapi_compat as compat
 
 
 def test_guard_is_installed_at_import_time():

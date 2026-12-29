@@ -399,7 +399,8 @@ class TestJoinByInviteCode:
         assert not _join_failures(log_event)
 
     def test_the_failure_event_is_registered_and_kept_out_of_posthog(self):
-        from services import events_service, posthog_client
+        from services import events_service
+        from services.observability import posthog_client
 
         assert "room.join_failed" in events_service.EVENT_TAXONOMY
         assert "room.join_failed" in posthog_client._NOT_MIRRORED

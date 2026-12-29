@@ -70,7 +70,8 @@ def test_counts_courses_and_xp(db):
     assert out["total_xp"] == 420
     assert out["counts"] == {
         "enrollments": 3, "assignments": 4, "graph_nodes": 3, "notes": 3, "documents": 3,
-        "flashcards": 3, "quiz_attempts": 3, "sessions": 3, "study_guides": 3,
+        "flashcards": 3, "flashcard_sets": 3, "quiz_attempts": 3, "quiz_v2_sessions": 3,
+        "sessions": 3, "study_guides": 3,
         "xp_events": 3, "user_achievements": 3,
     }
     assert out["courses"] == [

@@ -1,7 +1,7 @@
 """Admin email: provider status, audiences, and broadcasts.
 
 Mounted at /api/admin/email. Every route is admin-only; mutations are audited.
-Sending goes through services/email_service.py (the only Resend caller), which
+Sending goes through services/mail/service.py (the only Resend caller), which
 dedupes every send in `email_sends` and honours `email_suppressions`.
 
 Audiences are resolved in Python because `users.email` is AES-GCM encrypted
@@ -36,7 +36,10 @@ from pydantic import BaseModel, Field
 import config
 from db.connection import page_all, pg_quote_value, table
 from models import EmailBroadcastBody, EmailBroadcastPreviewBody, EmailBroadcastTestBody
-from services import email_service, email_templates, email_variables, open_access
+from services import open_access
+from services.mail import service as email_service
+from services.mail import templates as email_templates
+from services.mail import variables as email_variables
 from services.admin_audit import log_admin_action
 from services.auth_guard import get_session_user_id, require_admin, require_admin_recent
 from services.encryption import Binding, bind, decrypt, decrypt_if_present

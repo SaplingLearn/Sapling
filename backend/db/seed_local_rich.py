@@ -25,13 +25,14 @@ from __future__ import annotations
 import os
 import sys
 import argparse
-import logging
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from learning.bkt import tier_for            # noqa: E402  (PKG-14b)
 from db import seed_helpers as h               # noqa: E402
-from db import seed_local_study                # noqa: E402
+from db.seed_local_demo import (               # noqa: E402, F401  (re-export: moved, code-size ratchet)
+    DEMO_BLURB, LOCAL_DEMO_SOURCE, _seed_owner_chunks, _seed_owner_study, demo_contents, demo_courses,
+)
 from db.connection import table                # noqa: E402
 from typing import TYPE_CHECKING             # noqa: E402
 
@@ -39,9 +40,6 @@ if TYPE_CHECKING:  # the guide models load pydantic-ai: imported where a guide i
     from models.study_guide import GuideContent, Source
 from services.encryption_canary import abort_unless_key_verified  # noqa: E402
 from services.encryption import bind, encrypt_if_present, encrypt_json  # noqa: E402
-
-logger = logging.getLogger(__name__)
-_MAX_REASON_CHARS = 300
 
 
 def _guard_local() -> None:
@@ -1536,7 +1534,14 @@ _SUMMARY_ORDER = [
 ]
 
 
-def _seed_dataset(writer=h) -> None:
+#: Where the seed stages (services/account_seed/stages.py) start in the step
+#: list below: the catalog, accounts and enrollments are `courses`, every
+#: other step `coursework`. (The rich copy's few flashcards, quizzes and
+#: guides ride along with it; the study layer is the `study` stage.)
+_STAGE_AT = {"seed_school": "courses", "seed_graph": "coursework"}
+
+
+def _seed_dataset(writer=h, stage=None) -> None:
     for step in (
         seed_school, seed_courses, seed_offerings, seed_users, seed_enrollments,
         seed_graph, seed_gradebook, seed_rooms, seed_notes_documents,
@@ -1544,62 +1549,30 @@ def _seed_dataset(writer=h) -> None:
         seed_flashcards, seed_study_guides, seed_room_summaries, seed_quiz,
         seed_offering_concept_stats, seed_feedback, seed_sessions,
     ):
+        if stage is not None and step.__name__ in _STAGE_AT:
+            stage(_STAGE_AT[step.__name__])
         step(writer)
 
 
-def _seed_owner_chunks(writer) -> None:
-    # Synthetic nonzero embeddings exercise local retrieval without billable
-    # model calls. They are fixtures, not semantic embeddings of these texts.
-    embedding = [1.0] + [0.0] * 767
-    # course_chunks keys on the course CODE (what index_document writes and
-    # retrieve_chunks filters on), not the courses-table id.
-    codes = {cid: code for cid, code, *_ in _COURSES}
-    course_code_by_offering = {oid: codes[cid] for oid, cid, *_ in _OFFERINGS}
-    for doc_id, _, off_id, _, category, _, _, _, extracted in _DOCUMENTS:
-        writer.insert_if_absent("course_chunks", f"{doc_id}-chunk-0", {
-            "course_id": course_code_by_offering[off_id],
-            "doc_id": doc_id,
-            "uploader_id": USER_ACTIVE,
-            "chunk_index": 0,
-            "chunk_text": encrypt_if_present(
-                extracted, bind=bind("course_chunks", "chunk_text", f"{doc_id}-chunk-0")),
-            "embedding": embedding,
-            "category": category,
-            "visibility": "private",
-            "semester": "current",
-        })
-
-
-def _seed_owner_study(owner_id: str, *, report: bool) -> None:
-    """Add the study dataset to an account's first seed. Never raises.
-
-    A new account must not sit on /setting-up for data it can do without, so
-    a failure is one warning line and the account goes on with the rich copy
-    alone. No traceback: the E2E logscan oracle reads one as a crash.
-    """
-    try:
-        written = seed_local_study.apply(owner_id, report=report)
-    except Exception as exc:
-        reason = " ".join(f"{type(exc).__name__}: {exc}".split())[:_MAX_REASON_CHARS]
-        logger.warning(
-            "[local-seed] the study dataset was not written onto %s (%s); the account keeps "
-            "the rich sample data. To retry: python -m db.seed_local_study --owner-user-id %s",
-            owner_id, reason, owner_id,
-        )
-        return
-    logger.info(
-        "[local-seed] study dataset written onto %s (%d rows)", owner_id, sum(written.values()),
-    )
-
-
-def seed_owner(owner: dict, *, report: bool = True) -> int:
-    """Copy the rich dataset onto an existing account; returns the rich rows created.
+def run_owner_seed(
+    owner: dict, *, report: bool = False, on_stage=None, study: bool | None = None,
+    wiped: dict[str, int] | None = None,
+) -> dict:
+    """Copy the rich dataset onto an existing account (and, on its first seed,
+    the study dataset); returns a SeedResult (docs/design/seed-unification.md
+    §2): ``{"source": "local_demo", "wiped": {...}, "created": {table: n}}``,
+    the rich copy's and the study layer's rows merged per table.
 
     `owner` is a users row with at least `id` (and `onboarding_completed`).
-    The CLI prints the per-table summary (`report=True`); the backend's
-    local-seed watcher passes report=False and logs the count instead.
+    ``on_stage`` hears the seed stages (services/account_seed/stages.py), in
+    order: prepare, courses, coursework, study (only when the study layer
+    runs), finish. No `wipe`: the caller that wiped first (the local reseed,
+    services/local_seed_watcher.py) reported it, and passes the counts in
+    ``wiped``. ``study`` forces the study layer on or off; by default it runs
+    exactly when the account is not onboarded yet (the "once" rule below).
+
     Raises — never exits — when the backend is not local, so a watcher thread
-    gets an ordinary exception. Not re-entrant: h.counts is process-global.
+    gets an ordinary exception. ``report=True`` prints the CLI summary.
 
     An account that is not onboarded yet is on its first seed: it also gets
     the study dataset, and then onboarding is completed, as the last write.
@@ -1608,23 +1581,46 @@ def seed_owner(owner: dict, *, report: bool = True) -> int:
     developer has been let into: a later run here finds the account onboarded
     and adds missing rich rows only. A first seed that stopped before the last
     write is the one case that repeats it, on an account nobody has used yet.
+    The local reseed asks for it explicitly (``study=True``) after a wipe.
     """
+    from services.account_seed.stages import StageReporter
+
+    stage = StageReporter(on_stage)
     if not h.is_local_backend():
         raise RuntimeError("REFUSING: the owner seed only writes to a local stack.")
     from db.seed_local_owner import OwnerSeedWriter
 
-    h.reset_counts()
+    stage("prepare")
     writer = OwnerSeedWriter(owner["id"])
-    _seed_dataset(writer)
-    _seed_owner_chunks(writer)
+    _seed_dataset(writer, stage)
+    _seed_owner_chunks(writer, _COURSES, _OFFERINGS, _DOCUMENTS, USER_ACTIVE)
+    created = dict(writer.created)
+    onboarded = bool(owner.get("onboarding_completed"))
+    if (not onboarded) if study is None else study:
+        study_rows = _seed_owner_study(owner["id"], report=report, stage=stage, strict=study is True)
+        for name, count in study_rows.items():
+            created[name] = created.get(name, 0) + count
+    stage("finish")
     # OAuth creates the profile; retain its name, email, and settings. Completing
     # onboarding only after seeding succeeds lets a fresh sign-in see the dashboard
     # (and is what tells the watcher a seed finished rather than stopped midway).
-    if not owner.get("onboarding_completed"):
-        _seed_owner_study(owner["id"], report=report)
+    if not onboarded:
         table("users").update({"onboarding_completed": True}, filters={"id": f"eq.{owner['id']}"})
     if report:
-        return h.print_summary(_SUMMARY_ORDER, f"Seed summary (owner {owner['id']}):")
+        h.print_summary(_SUMMARY_ORDER, f"Seed summary (owner {owner['id']}):")
+    return {
+        "source": LOCAL_DEMO_SOURCE,
+        "wiped": dict(wiped or {}),
+        "created": {name: n for name, n in created.items() if n},
+    }
+
+
+def seed_owner(owner: dict, *, report: bool = True, on_stage=None) -> int:
+    """The CLI's owner seed (`--owner-email` / `--owner-user-id`); returns the
+    rich copy's rows created. `run_owner_seed` is the same seed returning the
+    whole SeedResult; see it for the rules."""
+    h.reset_counts()
+    run_owner_seed(owner, report=report, on_stage=on_stage)
     return sum(h.counts[name]["created"] for name in _SUMMARY_ORDER if name in h.counts)
 
 

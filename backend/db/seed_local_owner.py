@@ -80,6 +80,9 @@ class OwnerSeedWriter:
     def __init__(self, owner_id: str):
         self.owner_id = owner_id
         self.ids = {_ACTIVE: owner_id}
+        #: Rows this writer inserted, per table: its own run's count, unlike
+        #: the process-global ``h.counts`` the CLI summary prints.
+        self.created: dict[str, int] = {}
         self._name: str | None = None
         # Upper-case: the join route upper-cases what the user types.
         self.invite_prefix = hashlib.sha256(owner_id.encode()).hexdigest()[:16].upper()
@@ -133,6 +136,7 @@ class OwnerSeedWriter:
         table(table_name).insert(row)
         if source_id:
             self.ids[source_id] = row["id"]
+        self.created[table_name] = self.created.get(table_name, 0) + 1
         h.record(table_name, created=True)
 
     def upsert(self, table_name: str, row: dict, on_conflict: str) -> None:

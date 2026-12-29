@@ -15,7 +15,7 @@ import config
 from main import app
 from tests.split_patches import ADMIN_MODULES, patch_admin, setattr_in
 from routes import admin_email
-from services import email_service
+from services.mail import service as email_service
 from services.encryption import encrypt
 from tests.split_patches import set_auth_table
 

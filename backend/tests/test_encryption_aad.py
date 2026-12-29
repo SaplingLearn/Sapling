@@ -27,6 +27,7 @@ from services.encryption import (
     encrypt_bytes,
     encrypt_if_present,
     encrypt_json,
+    object_binding,
 )
 
 ALICE = bind("user_profiles", "name", {"user_id": "user_alice"})
@@ -88,7 +89,7 @@ def test_json_round_trip():
 
 
 def test_bytes_round_trip():
-    b = bind("document_uploads", "file_data", "up1")
+    b = object_binding("originals/school-1/abc")
     blob = os.urandom(300)
     ct = encrypt_bytes(blob, bind=b)
     assert ct.startswith("enc2:")
@@ -178,9 +179,9 @@ def test_grades_and_json_swaps_fail_closed_in_every_helper():
     with pytest.raises(BindingMismatch):
         decrypt_json(ct, bind=jb)
     assert decrypt_json_column(ct, bind=jb) is None
-    fa = bind("document_uploads", "file_data", "up1")
+    fa = object_binding("originals/school-1/abc")
     with pytest.raises(BindingMismatch):
-        decrypt_bytes(encrypt_bytes(b"pdf", bind=fa), bind=bind("document_uploads", "file_data", "up2"))
+        decrypt_bytes(encrypt_bytes(b"pdf", bind=fa), bind=object_binding("originals/school-2/abc"))
 
 
 def test_v2_read_without_a_binding_fails():

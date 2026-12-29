@@ -31,6 +31,7 @@ from tests import grader_fakes
 from tests.work_meter import assert_linear, cpu_seconds
 from learning.checks import CheckItem, Option, RubricItem, WrongReason
 from learning.params import GRADER_RUBRIC_LABEL_CHARS
+from tests.support.ast_scan import imported, within
 
 IDS = ("r1", "r2")
 
@@ -721,28 +722,15 @@ def test_refusal_reasons_are_one_closed_vocabulary():
     )
 
 
-def _imports(path: Path) -> set[str]:
-    import ast
-
-    tree = ast.parse(path.read_text())
-    return {
-        name
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.Import, ast.ImportFrom))
-        for name in (
-            [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
-        )
-    }
-
-
 def test_the_guard_is_pure_code():
     """Spec §13 A33 (the invariant-2 rule for learning/): no LLM, no I/O — the
     guard imports only the standard library's text and typing modules and its
     generated look-alike table, which imports nothing at all."""
     from learning import _confusables
 
-    imported = _imports(Path(guard.__file__))
-    assert {name.split(".")[0] for name in imported - {"learning._confusables"}} <= {
+    names = imported(Path(guard.__file__))
+    table = set(within(names, ["learning._confusables"]))
+    assert {name.split(".")[0] for name in names - table} <= {
         "__future__",
         "binascii",  # a base64 run that decodes to text is hidden text (A33)
         "re",
@@ -751,7 +739,7 @@ def test_the_guard_is_pure_code():
         "dataclasses",
         "typing",
     }
-    assert _imports(Path(_confusables.__file__)) == set()
+    assert imported(Path(_confusables.__file__)) == set()
 
 
 # ── the detection copy: Unicode's confusables, letter-spacing, mixed scripts ─
@@ -1119,7 +1107,7 @@ def test_grader_spans_carry_no_labels_and_no_student_text(monkeypatch, events):
     from pydantic_ai import Agent
 
     import agents.grader as g
-    from services.logfire_scrubber import EXTRA_PATTERNS, scrub_value
+    from services.observability.logfire_scrubber import EXTRA_PATTERNS, scrub_value
 
     monkeypatch.setattr(Agent, "_instrument_default", Agent._instrument_default)
     exporter = TestExporter()

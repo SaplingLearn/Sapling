@@ -10,8 +10,8 @@ two can never disagree.
 from __future__ import annotations
 
 
-from services import crisis_support_copy as copy
-from services.crisis_support_copy import MODEL_SAFETY_PROMPT
+from services.crisis import support_copy as copy
+from services.crisis.support_copy import MODEL_SAFETY_PROMPT
 
 
 def test_the_backstop_names_every_resource_from_the_card_copy():

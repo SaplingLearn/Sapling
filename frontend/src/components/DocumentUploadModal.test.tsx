@@ -38,6 +38,7 @@ vi.mock("@/lib/api", () => {
 
 import { DocumentUploadModal } from "./DocumentUploadModal";
 import { resetOwnSchoolNameCache } from "@/lib/useOwnSchoolName";
+import { writeUploadRights } from "@/lib/upload/uploadRights";
 import crisisFixture from "@/test-utils/crisisSupport.json";
 import { ToastProvider } from "./ToastProvider";
 import {
@@ -99,6 +100,9 @@ async function addFile(user: ReturnType<typeof userEvent.setup>) {
 let clipboardWrite: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  // The rights notice asks once per account before the first upload
+  // (documentOriginals.test.tsx pins it); these tests are past it.
+  writeUploadRights("u1");
   mockedUpload.mockReset();
   mockedGraph.mockReset();
   mockedGraph.mockResolvedValue({ nodes: [], edges: [], stats: {} });

@@ -1,5 +1,5 @@
 import { fetchJSON } from './client';
-import type { Role } from '@/lib/types';
+import type { Role, SeedResult, SeedSource, SeedStageKey } from '@/lib/types';
 
 // Session identity and the pre-approval (pending-token) endpoints
 // — backend/routes/auth.py — plus the beta-list signup (routes/newsletter.py),
@@ -38,13 +38,42 @@ export interface MeResponse {
 export const getMe = () => fetchJSON<MeResponse>('/api/auth/me');
 
 /** #715: the signed-in account's local sample-data seed (backend
- * routes/auth.py::local_seed_status). 404 everywhere but a local backend. */
+ * routes/auth.py::local_seed_status). 404 everywhere but a local backend.
+ * docs/design/seed-unification.md §4: it also reports a reseed run. */
 export type LocalSeedState = 'pending' | 'seeding' | 'ready' | 'failed';
 export interface LocalSeedStatus {
   state: LocalSeedState;
+  /** A short sentence for a failed run. */
   error?: string;
+  /** The raw failure (exception text), for the "Show details" box. */
+  error_detail?: string;
+  /** The stage a `seeding` run is on. */
+  stage?: SeedStageKey;
+  /** The source being (or last) written. */
+  source?: string;
+  /** ISO time the current run started. */
+  started_at?: string;
+  /** Once a run finished in this backend process. */
+  result?: SeedResult;
+  /** Which attempt this is (the watcher retries a failed first seed). */
+  attempt?: number;
+  /** Seconds to the watcher's next retry; null when none is scheduled. */
+  retry_in_s?: number | null;
 }
 export const getLocalSeedStatus = () => fetchJSON<LocalSeedStatus>('/api/auth/local-seed');
+
+/** Start a (re)seed of the caller's own account: 202 `{state: "seeding"}`,
+ *  409 while a run is going, 404 off-local. A failed first seed is retried
+ *  with `local_demo`. */
+export const startLocalSeed = (source: string) =>
+  fetchJSON<{ state: 'seeding'; source: string }>('/api/auth/local-seed', {
+    method: 'POST',
+    body: JSON.stringify({ source }),
+  });
+
+/** The sources a local stack can seed from; 404 off-local. */
+export const getLocalSeedSources = () =>
+  fetchJSON<{ sources: SeedSource[] }>('/api/auth/local-seed/sources');
 
 /** An unapproved sign-in's waitlist standing, read with the short-lived
  * pending token the backend hands back instead of a session (see

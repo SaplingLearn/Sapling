@@ -141,14 +141,19 @@ test.describe("quiz v2: motion", () => {
     await page.getByTestId("quiz-v2-next").click();
     await expect(page.getByTestId("quiz-v2-progress").getByRole("progressbar")).toHaveAttribute("aria-label", /^Question 2 of/);
     await expect(page.getByTestId("quiz-v2-feedback")).toBeHidden();
-    const seen = await page.evaluate(
+    const started = () => page.evaluate(
       () => (window as unknown as { __quizAnimations: string[] }).__quizAnimations,
     );
+    const slidIn = (line: string) => line.startsWith(`${BODY}|`) && /qsSlide(?!Out)/.test(line);
+    // The label changes when the next question mounts; its animation starts a
+    // frame later, so wait for that before reading the order.
+    await expect.poll(async () => (await started()).some(slidIn)).toBe(true);
+    const seen = await started();
     const exit = seen.find((line) => line.startsWith(`${BODY}|`) && line.includes("qsSlideOut"));
     expect(exit, `no exit among: ${seen.join(" ; ")}`).toBeDefined();
     expect(exit).toContain(`|${seconds(QUIZ_DURATION_MS["slide-out"])}|${curve(QUIZ_EASE.accel)}`);
     // ...and the next one then slides in, after it and not instead of it.
-    const entered = seen.findIndex((line) => line.startsWith(`${BODY}|`) && /qsSlide(?!Out)/.test(line));
+    const entered = seen.findIndex(slidIn);
     expect(entered).toBeGreaterThan(seen.indexOf(exit!));
   });
 

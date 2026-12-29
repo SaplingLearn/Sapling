@@ -102,7 +102,7 @@ def test_after_monkeypatch_undo_a_jev_call_is_refused(monkeypatch, sockets):
 
 def test_after_monkeypatch_undo_an_email_send_is_refused(monkeypatch, sockets):
     import config
-    from services import email_service
+    from services.mail import service as email_service
 
     monkeypatch.undo()
     assert config.RESEND_API_KEY == ""

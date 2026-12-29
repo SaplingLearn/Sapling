@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from config import AUTH_SCOPES, STORAGE_BUCKET
 from db.connection import table
-from services import email_service
+from services.mail import service as email_service
 from services.auth.accounts import _mark_welcomed, _welcome_due
 from services.auth.oauth_state import covers_calendar, granted_scopes
 from services.auth.waitlist import (

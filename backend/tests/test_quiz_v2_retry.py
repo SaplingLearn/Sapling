@@ -17,6 +17,7 @@ from services.quiz_v2.retry import (
     plan_retry,
     value_of,
 )
+from tests.support.ast_scan import imported, within
 
 
 def miss(item_id: str, **kw) -> Missed:
@@ -195,13 +196,4 @@ def test_the_picker_is_pure():
     """It decides WHAT to retry; supplying the isomorph is someone else's
     job, and a database read here would make the retry intro slow and
     untestable."""
-    import ast
-    import pathlib
-
-    source = (pathlib.Path(__file__).resolve().parents[1] / "services" / "quiz_v2"
-              / "retry.py").read_text(encoding="utf-8")
-    modules = {
-        node.module for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.ImportFrom) and node.module
-    }
-    assert not any(m.startswith(("db.", "agents")) for m in modules)
+    assert within(imported("services/quiz_v2/retry.py"), ("db", "agents")) == []

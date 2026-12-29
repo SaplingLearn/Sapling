@@ -106,8 +106,8 @@ def session_cookie_name(secure: bool) -> str:
 # new label, and changing one invalidates every value signed under it):
 #
 #   b"sapling-pending-v1"                services/auth/pending.py (the /pending token)
-#   b"sapling-email-v1"                  services/email_service.py (recipient_hash)
-#   b"sapling-email-unsubscribe-v1"      services/email_service.py (unsubscribe links)
+#   b"sapling-email-v1"                  services/mail/service.py (recipient_hash)
+#   b"sapling-email-unsubscribe-v1"      services/mail/service.py (unsubscribe links)
 #   b"sapling-oauth-state-v1"            services/auth/oauth_state.py (sign-in state cookie)
 #   b"sapling-calendar-oauth-state-v1"   services/auth/oauth_state.py (calendar connect cookie)
 #   b"sapling-admin-passkey-proof-v1"    services/admin_passkeys/proof.py (passkey check cookie)

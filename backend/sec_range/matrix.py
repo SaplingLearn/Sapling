@@ -3,7 +3,7 @@ response means. Pure: no HTTP, no app imports, so the hermetic suite tests it
 whole (`tests/test_sec_range_matrix.py`); `sec_range.__main__` does the I/O.
 
 It complements `tests/cross_user_matrix.py` (the in-process #115 matrix: one
-classmate against the other, body-level checks, `db_user_scope` modes), which
+classmate against the other, body-level checks, run as the student), which
 stays the authority for classmate-vs-classmate access. The range adds what
 that lane cannot see: the personas it lacks, sent over HTTP through the real
 server running the hardened `sec` profile. Built from the live backend's

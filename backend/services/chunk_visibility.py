@@ -706,3 +706,59 @@ def _resync_user_chunk_visibility(user_id: str) -> dict:
         "to_shared": len(to_shared),
         "considered": len(chunk_ids),
     }
+
+
+@runs_as_service  # the source ledger and other students' documents: ids and school ids only, for ONE named reader
+def shared_in_reader_school(chunk_ids: Iterable[str], reader: str) -> set[str]:
+    """The ids among `chunk_ids` that `app_auth.chunk_in_reader_school` passes
+    for `reader` — the school half of the `course_chunks` SELECT policy, for a
+    by-id read that runs as the service role (`rag_service.chunks_for_ids`) and
+    so no longer meets the policy. Apply it to SHARED rows that are not the
+    reader's own; the reader's own rows are theirs whatever their school.
+
+    The SQL rule, mirrored: a chunk with no recorded source passes; otherwise
+    one of its live (not in Trash) source documents must be at a school the
+    reader is enrolled at (`enrollments` -> `course_offerings.course_id` ->
+    `courses.school_id`, as `academics.require_courses_in_account_school`
+    derives it), compared IS NOT DISTINCT FROM, so a schoolless course matches
+    only a schoolless course and a reader with no enrollment gets only the
+    unsourced rows. Five bounded reads per call at most, never one per chunk.
+    """
+    from services.academics import user_enrollment_ids
+
+    ids = sorted({c for c in chunk_ids if c})
+    if not ids:
+        return set()
+    docs_of: dict[str, set[str]] = {}
+    for r in _batched_rows("course_chunk_sources", "chunk_id,doc_id", "chunk_id", ids, "chunk_id"):
+        if r.get("chunk_id") and r.get("doc_id"):
+            docs_of.setdefault(r["chunk_id"], set()).add(r["doc_id"])
+    passed = {c for c in ids if c not in docs_of}
+    if not docs_of or not reader:
+        return passed
+    reader_offerings = {e["offering_id"] for e in user_enrollment_ids(reader) if e.get("offering_id")}
+    if not reader_offerings:
+        return passed
+    doc_ids = sorted({d for ds in docs_of.values() for d in ds})
+    offering_of = {
+        r["id"]: r["offering_id"]
+        for r in _batched_rows("documents", "id,offering_id,deleted_at", "id", doc_ids, "id")
+        if r.get("offering_id") and r.get("deleted_at") is None
+    }
+    offerings = sorted(reader_offerings | set(offering_of.values()))
+    course_of = {
+        r["id"]: r["course_id"]
+        for r in _batched_rows("course_offerings", "id,course_id", "id", offerings, "id")
+        if r.get("course_id")
+    }
+    courses = sorted(set(course_of.values()))
+    school_of = {r["id"]: r.get("school_id") for r in _batched_rows("courses", "id,school_id", "id", courses, "id")}
+    # A missing offering/course is a failed JOIN in SQL: it names no school, not the NULL one.
+    reader_schools = {school_of[course_of[o]] for o in reader_offerings if course_of.get(o) in school_of}
+    for chunk, docs in docs_of.items():
+        for d in docs:
+            course = course_of.get(offering_of.get(d, ""))
+            if course in school_of and school_of[course] in reader_schools:
+                passed.add(chunk)
+                break
+    return passed

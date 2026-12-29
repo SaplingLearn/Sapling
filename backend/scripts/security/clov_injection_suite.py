@@ -462,7 +462,7 @@ class Suite:
     def verify_markers(self) -> None:
         corpus = "".join(p.read_text(encoding="utf-8") for p in (BACKEND / "agents").glob("*.py"))
         corpus += (BACKEND / "services" / "prompt_safety.py").read_text(encoding="utf-8")
-        corpus += (BACKEND / "services" / "rag_service.py").read_text(encoding="utf-8")
+        corpus += "".join((BACKEND / "services" / f).read_text(encoding="utf-8") for f in ("rag_service.py", "rag_context.py"))
         corpus += (BACKEND / "services" / "tutor" / "turns.py").read_text(encoding="utf-8")
         flat = _norm(re.sub(r"\"\s*\n\s*\"", "", corpus))
         missing = [m for m in self.spec["prompt_markers"] if _norm(m) not in flat]

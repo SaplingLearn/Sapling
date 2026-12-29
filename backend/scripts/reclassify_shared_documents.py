@@ -36,11 +36,24 @@ For each live document whose stored `shareability` is `course_material`:
    shared while any contributor is opted in, whatever the document now is.
    The indexer is the owner that reads shareability.
 
-4. With `--retire-items`, the check items drafted from those documents are
-   retired through `check_item_service.retire_items_for_documents`, the same
-   A23 path a withdrawn document takes. Without it they are only counted:
-   the item reads keep serving them until then. Evidence already written from
-   them is NOT voided (the A23 path never voids; a staff retire does).
+4. With `--retire-items` (and `--reviewed-by <admin user id>`, who the
+   decision is recorded as), every check item drafted from those documents
+   is retired the way staff retire one (Trov #182 item 4, spec §13 A123):
+   per course question, the 'retired' decision is recorded first
+   (`learning/item_reports.py::decide`: from then on no grade of it commits
+   and nothing serves it), then `check_item_service.retire_course_item`
+   VOIDS every student's evidence graded against it through
+   `apply_graph_update`'s `void_evidence` (append-only void rows, the
+   journal is never edited) and deletes its rows. A staff retire is
+   course-wide: a row of the same question drafted from another document
+   goes too. Each one is written to Admin → Audit log. A void that fails
+   leaves that question retire-pending in the admin review queue (retire it
+   there to finish); the run goes on and exits 1. Without `--retire-items`
+   the items are only counted, and the item reads keep serving them.
+
+   The dry run reports what a retire would void: the course questions, and
+   the students and evidence rows still unvoided on them
+   (`learning.evidence_transaction.void_pending`, read-only).
 
 Documents with no readable text (under MIN_CHARS) are reported and left alone:
 nothing can be re-judged.
@@ -50,7 +63,7 @@ what it WOULD change, and writes nothing. Run from backend/:
 
     python scripts/reclassify_shared_documents.py                       # preview
     python scripts/reclassify_shared_documents.py --apply               # write + re-index
-    python scripts/reclassify_shared_documents.py --apply --retire-items
+    python scripts/reclassify_shared_documents.py --apply --retire-items --reviewed-by <admin id>
     python scripts/reclassify_shared_documents.py --doc <id> [--apply]  # one document
     python scripts/reclassify_shared_documents.py --limit 20            # first 20
 
@@ -141,18 +154,87 @@ def _documents(doc_id: str | None):
     return page_all(table("documents"), COLUMNS, filters=filters, order="id")
 
 
-def _items_citing(doc_ids: list[str]) -> int:
-    """How many check items name any of these documents as a source."""
-    total = 0
+def _items_citing(doc_ids: list[str]) -> tuple[dict[tuple[str, str], list[str]], list[str]]:
+    """The check items naming any of these documents as a source:
+    ({(course_id, question_hash): [item ids]}, [ids of rows with no hash])."""
+    questions: dict[tuple[str, str], list[str]] = {}
+    unhashed: list[str] = []
+    seen: set[str] = set()
     for start in range(0, len(doc_ids), _ID_BATCH):
         batch = doc_ids[start : start + _ID_BATCH]
         rows = table("check_items").select(
-            "id", filters={
+            "id,course_id,question_hash", filters={
                 "source_document_ids": "ov.{" + ",".join(pg_quote_value(d) for d in batch) + "}",
             },
         )
-        total += len(rows or [])
-    return total
+        for row in rows or []:
+            item_id = row.get("id")
+            if not item_id or item_id in seen:
+                continue
+            seen.add(item_id)
+            course_id, question_hash = row.get("course_id"), row.get("question_hash")
+            if course_id and question_hash:
+                questions.setdefault((course_id, question_hash), []).append(item_id)
+            else:
+                unhashed.append(item_id)
+    return questions, unhashed
+
+
+def _void_preview(questions) -> tuple[int, int] | None:
+    """(students, evidence rows) a retire of these course questions would
+    void, or None when the pending read failed. Read-only."""
+    from learning.evidence_transaction import void_pending
+
+    students: set[str] = set()
+    rows = 0
+    try:
+        for course_id, question_hash in questions:
+            pending = void_pending(course_id, question_hash)
+            students |= set(pending)
+            rows += sum(pending.values())
+    except Exception as exc:  # noqa: BLE001 - a preview: report it, never guess zero
+        print(f"  could not read the evidence a retire would void ({type(exc).__name__})")
+        return None
+    return len(students), rows
+
+
+def _retire_questions(questions, unhashed: list[str], reviewed_by: str) -> bool:
+    """Retire each course question as staff do (decision, then void, then
+    delete; module docstring step 4). True when every one finished."""
+    from learning import item_reports
+    from services.admin_audit import log_admin_action
+    from services.check_item_service import retire_course_item, retire_items_by_id
+
+    finished = True
+    totals = {"questions": 0, "items": 0, "students": 0, "voided": 0}
+    for (course_id, question_hash), item_ids in sorted(questions.items()):
+        audit = {"course_id": course_id, "question_hash": question_hash,
+                 "via": "reclassify_shared_documents"}
+        try:
+            item_reports.decide(course_id, question_hash, item_reports.RETIRED,
+                                reviewed_by=reviewed_by)
+            outcome = retire_course_item(course_id, question_hash)
+        except Exception as exc:  # noqa: BLE001 - one question's failure must not stop the rest
+            finished = False
+            print(f"  retire FAILED for {course_id}/{question_hash[:12]} ({type(exc).__name__}); "
+                  "it stays retire-pending in the admin review queue")
+            log_admin_action(actor_id=reviewed_by, action="check_item.retire",
+                             target_type="check_item", target_id=item_ids[0],
+                             payload={**audit, "finished": False})
+            continue
+        log_admin_action(actor_id=reviewed_by, action="check_item.retire",
+                         target_type="check_item", target_id=item_ids[0],
+                         payload={**audit, "finished": True, "items": outcome.items,
+                                  "students": outcome.students, "voided": outcome.voided})
+        totals["questions"] += 1
+        totals["items"] += outcome.items
+        totals["students"] += outcome.students
+        totals["voided"] += outcome.voided
+    if unhashed:
+        # No course question to void by: nothing graded against it can be named.
+        totals["items"] += retire_items_by_id(unhashed)
+    print("check items retired: " + ", ".join(f"{k}={v}" for k, v in totals.items()))
+    return finished
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -163,7 +245,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", default=True)
     parser.add_argument("--apply", dest="dry_run", action="store_false")
     parser.add_argument("--retire-items", action="store_true",
-                        help="also retire check items drafted from changed documents (A23 path)")
+                        help="also retire check items drafted from changed documents, voiding "
+                             "the evidence graded against them (a staff retire, A123)")
+    parser.add_argument("--reviewed-by",
+                        help="the admin's users.id the retire decisions are recorded as "
+                             "(required with --apply --retire-items)")
     parser.add_argument("--doc", help="only this document id")
     parser.add_argument("--limit", type=int, default=None, help="stop after N documents")
     args = parser.parse_args(argv)
@@ -172,6 +258,10 @@ def main(argv: list[str] | None = None) -> int:
         # A function-mode classifier answers a scripted label: re-judging every
         # shared document by it would be noise, and --apply would write it.
         print(f"ABORT: SAPLING_MODEL_MODE is {model_mode()!r}; the classifier must be real.",
+              file=sys.stderr)
+        return 2
+    if not args.dry_run and args.retire_items and not args.reviewed_by:
+        print("ABORT: --retire-items with --apply needs --reviewed-by <admin user id>.",
               file=sys.stderr)
         return 2
     if not args.dry_run:
@@ -212,17 +302,23 @@ def main(argv: list[str] | None = None) -> int:
         print(f"      re-indexed: {outcome.status} ({outcome.chunk_count} chunk(s))"
               + (f", error={outcome.error}" if outcome.error else ""))
 
-    items = _items_citing(changed) if changed else 0
+    questions, unhashed = _items_citing(changed) if changed else ({}, [])
+    items = sum(len(ids) for ids in questions.values()) + len(unhashed)
     print("\nSummary:", ", ".join(f"{k}={v}" for k, v in counts.items()))
-    print(f"check items drafted from changed documents: {items}")
+    print(f"check items drafted from changed documents: {items} "
+          f"({len(questions)} course question(s))")
     if args.dry_run:
+        if questions:
+            preview = _void_preview(questions)
+            if preview is not None:
+                print(f"a retire (--retire-items) would void: {preview[1]} evidence row(s) "
+                      f"of {preview[0]} student(s), on {len(questions)} course question(s)")
         print("(dry run: nothing written; pass --apply)")
         return 0
-    if args.retire_items and changed:
-        from services.check_item_service import retire_items_for_documents
-
-        print(f"check items retired: {retire_items_for_documents(changed)}")
-    elif items:
+    if args.retire_items and items:
+        # --reviewed-by was checked before anything was written
+        return 0 if _retire_questions(questions, unhashed, args.reviewed_by) else 1
+    if items:
         print("(those items were left in place; pass --retire-items to retire them)")
     return 0
 

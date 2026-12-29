@@ -19,10 +19,10 @@ without a validated cut-point" (a candidate for an A/B test, not a research
 finding); "reopen" means the row changed a package that was already built;
 "owner decision" means the product owner decided it, not a reviewer.
 
-**Numbering.** Rows run from A1 to A172. **A56–A59 and A64–A69 were never
+**Numbering.** Rows run from A1 to A173. **A56–A59 and A64–A69 were never
 assigned** (packages built in parallel reserved number ranges; nothing in the
 repository cites those numbers; since A142 the spec's table says so where
-they would be). There are 148 rows, all indexed below. A143–A147 are one
+they would be). There are 149 rows, all indexed below. A143–A147 are one
 package, the quiz in the learning system (five flags, all off by default).
 
 **Status markers.** Most rows are in force. These are not, or not wholly:
@@ -204,7 +204,7 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A153 | model agreement | Proficiency holds between reviews; the check-in closes a strand, not itself; asking is no attempt; an idk is no slip; the review band decays from the last evidence (extends A120, A122) | `backend/learning/learner_state.py::planning_p` |
 | A154 | one opportunity per operation | A quiz's answers are evidence, but only a concept's last observation in one operation takes BKT's learn step: 2 of 5 right no longer reads 35% → 97% (amends §3.1) | `backend/learning/bkt.py::learn_steps` |
 
-### Safety and integrity (21)
+### Safety and integrity (22)
 
 | A | Area | Change | Main code |
 |---|---|---|---|
@@ -229,6 +229,7 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A105 | reveals | The served scan: a word-token window, a whole final pass, fail-closed errors | `backend/learning/served_scan.py::ScanSet` |
 | A125 | outside surfaces | AI surfaces outside the loop never see a posed item and never state its key | `backend/services/integrity_guard.py::open_guard` |
 | A151 | help ledger | Help asked after a locked quiz answer does not floor that answer (amends A99) | `backend/services/quiz/submission.py::_help_floor` |
+| A173 | leak detector | The leak detector and the served scan read LaTeX as the math a student sees rendered: three views (as written, as rendered, math spans as math), ASCII math folded to symbols; the views only add hits to the reading as written, which stays exactly the detector before A173 (amends A34, A101, A105; A38 06(r)'s later work) | `backend/learning/leak_views.py`, `backend/learning/tex_plain.py::detex`, `backend/learning/tex_spans.py` |
 
 ### Cost and model routing (16)
 
@@ -432,6 +433,7 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A159 | Evidence and the learner model | exam readiness | Readiness today and on the exam's day |
 | A160 | Evidence and the learner model | one skill, one ladder | Every screen shows the one skill and the ladder's words; Not started until graded; Mastered is only the badge |
 | A172 | Item quality | economy | A23's owned-course exception: a typed course is drafted from its owner's private course material (amends A23) |
+| A173 | Safety and integrity | leak detector | The leak detector and the served scan read LaTeX as the math a student sees rendered (amends A34, A101, A105; A38 06(r)'s later work) |
 
 ## Where the spec and the code disagree
 
@@ -657,3 +659,29 @@ honest-mastery rows took A157–A160. A166 and A167 are not assigned.
   Code: `services/check_item_service.py::_source_kind`, `source_chunks`,
   `_withdrawn_sources`, `retire_items_for_uploader`, `staff_visible_course`.
   Approved by owner (2026-12-12).
+
+### The leak detector reads LaTeX (2026-12-15)
+
+- **A173**: the answer-leak detector matched plain-text tokens, so a LaTeX
+  spelling split a match (`6x^2` is not in `$6 \cdot x^{2}$`, `1/2` not in
+  `\frac{1}{2}`), and A38's entry 06(r) kept the tutor in plain-text math
+  below H6 for that reason. `learning/tex_plain.py` now reads LaTeX source as
+  the plain math a student sees rendered, and every reader of
+  `learning/leak.py` judges three views and takes the union of their hits:
+  the text as written against the item as written (the detector as it was,
+  rule for rule), the text as rendered against the item as rendered, and
+  its math spans as math, each with its own provenance against `given`.
+  Every hit the detector made before is made the same way (an exact
+  superset); with no TeX and no ASCII spelling the fold rewrites ("pi",
+  ">=", "infinity") in any input nothing changes, and with such a spelling
+  but no TeX the folded view only adds hits; no new exception.
+  Source a student never sees still states the answer to the reading as
+  written (a macro's name, a hidden argument, a re-spelled copy of the
+  prompt): accepted over-matches, because three red-team reviews each found
+  visible answers that a rule dismissing such hits called hidden. The
+  streamed scan (`learning/served_scan.py`) measures its window in the
+  rendering as well as in the source, so LaTeX padding cannot outrun it.
+  Closes the two LaTeX groups of #920's pinned gaps; the row lists the
+  limits that remain. The tutor prompt's plain-text rule is not changed by
+  this row. Requested by Andres Lopez (2026-12-15), issue #920; owner
+  review in the PR.

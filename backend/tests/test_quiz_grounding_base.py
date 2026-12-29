@@ -4,7 +4,7 @@
 
 Pinned here: the prompt block is byte-for-byte the block the quiz built when
 it ran its own retrieval (catalog first, then the retrieved chunks minus any
-that repeat the catalog, in rank order), and every `CourseMaterial` field the
+that repeat the catalog, in rank order; since Trov #182 labelled by kind), and every `CourseMaterial` field the
 E5 provenance and E8 diagnostics read comes out as before.
 """
 from __future__ import annotations
@@ -22,11 +22,8 @@ from services.quiz.grounding import (
     CourseRow,
     _course_material,
 )
-from services.rag_service import (
-    RAG_CONTEXT_ATTRIBUTION,
-    RAG_CONTEXT_SOURCE,
-    Retrieval,
-)
+from services.rag_context import KIND_HEADERS, KIND_SOURCES, RAG_LABELLED_ATTRIBUTION
+from services.rag_service import Retrieval
 
 CATALOG = "Course: CAS CS 330 - Algorithms\nPrerequisites: CAS CS 112."
 ROWS = [
@@ -40,16 +37,20 @@ ROWS = [
     {"chunk_text": "Bellman equations.", "similarity": 0.705},
 ]
 
-#: The block the quiz's own retrieval produced for CATALOG + ROWS, spelled out.
+#: The block the quiz's own retrieval produced for CATALOG + ROWS, spelled out,
+#: with the passages labelled by kind (Trov #182 item 5 / F7). These rows carry
+#: no provenance columns, so the base reads each as not course material and
+#: the label says so: a classmate's upload, not the course's own material.
 EXPECTED_BLOCK = (
     "COURSE CATALOG (official BU course data):\n\n" + CATALOG + "\n\n"
     "RETRIEVED COURSE CONTEXT (semantically relevant to this question):\n"
-    + RAG_CONTEXT_ATTRIBUTION + "\n"
+    + RAG_LABELLED_ATTRIBUTION + "\n"
+    + KIND_HEADERS["class_upload"] + "\n"
     + wrap_untrusted(
         "[1] (relevance 0.91)\nDynamic programming stores subproblem answers.\n\n"
         "[2] (relevance 0.80)\nMemoization is top-down DP.\n\n"
         "[3] (relevance 0.70)\nBellman equations.",
-        source=RAG_CONTEXT_SOURCE,
+        source=KIND_SOURCES["class_upload"],
     )
 )
 

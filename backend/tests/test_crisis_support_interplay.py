@@ -32,12 +32,12 @@ from learning.turn_shape import LOOP_PROBE_OPENER
 from main import app
 from services import integrity_guard
 from services.integrity_guard import REFUSED_DETAIL, REFUSED_REPLY
-from tests import test_learn_loop_routes as _routes
+from tests import loop_support as _routes
 from tests.test_crisis_support_routes import CRISIS
-from tests.test_learn_loop_routes import ITEM, _opener_patches, _plan_state, _sse_events
+from tests.loop_support import ITEM, _opener_patches, _plan_state, _sse_events
 from tests.test_learning_outside_integrity import posed, records  # noqa: F401  (fixtures)
-from tests.test_learning_turn_template import CHAT, _chat
-from tests.test_notes_routes import fake_get_note
+from tests.support.tutor_turns import CHAT, _chat
+from tests.support.notes import fake_get_note
 from tests.split_patches import patch_loop
 import services.loop.practice
 
@@ -143,7 +143,7 @@ def _start(path: str, topic: str) -> tuple[str, dict]:
 def test_a_crisis_start_gets_the_card_never_the_template_opener(
     path, crisis_flag, gate_on, seams
 ):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     pending = dict(PENDING_SESSIONS)
     reply, body = _start(path, CRISIS)

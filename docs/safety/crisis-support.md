@@ -27,7 +27,7 @@ screens the learning loop's routes the same way: see "Surfaces covered".)
 ## What it does
 
 1. **Screen.** On every covered route the student-written text goes through
-   `backend/services/crisis_detection.py::detect`. That is pure,
+   `backend/services/crisis/detection.py::detect`. That is pure,
    deterministic phrase matching: no model call, no I/O, microseconds for a
    chat message.
 
@@ -230,14 +230,14 @@ never an integrity refusal.
 
 | What | File |
 |---|---|
-| Detection + every phrase list | `backend/services/crisis_detection.py` |
-| **All user-facing copy (owner review)** | `backend/services/crisis_support_copy.py` |
+| Detection + every phrase list | `backend/services/crisis/detection.py` |
+| **All user-facing copy (owner review)** | `backend/services/crisis/support_copy.py` |
 | Campus counseling, per school | `CAMPUS_COUNSELING` in that same copy file |
-| Screen, flag, event, response builders, the screen dependency (`screened`) | `backend/services/crisis_support.py` |
+| Screen, flag, event, response builders, the screen dependency (`screened`) | `backend/services/crisis/support.py` |
 | Screen-before-rate-limit wiring on the loop | `backend/routes/learn_loop.py::_screened` |
 | The screens | the first statement of each handler in `routes/learn.py`, `routes/notes.py`, `routes/flashcards.py` (the notes actions: right after the note read, `screen_content_async` + `alongside`; a tutor start on a note's title: `crisis_support.screen_tutor_start_async` (`tutor.note_title_version`) + `alongside`; a flashcard generation on a graph concept: `concept_topic.topic_is_graph_concept` + `alongside`; a tutor chat turn quoting a quiz question: `crisis_support.screen_quoting_async` (`quiz_ask.quoted_question_texts`) + `alongside`) |
 | Flag registration | `backend/services/feature_flags.py::REGISTRY["crisis_support"]` |
-| Event taxonomy / PostHog exclusion | `services/events_service.py::EVENT_TAXONOMY`, `services/posthog_client.py::_NOT_MIRRORED` |
+| Event taxonomy / PostHog exclusion | `services/events_service.py::EVENT_TAXONOMY`, `services/observability/posthog_client.py::_NOT_MIRRORED` |
 | The card | `frontend/src/components/safety/CrisisSupportCard.tsx`, `frontend/src/lib/crisisSupport.ts` |
 | Tests | `backend/tests/test_crisis_detection.py`, `backend/tests/test_crisis_support_routes.py`, the `crisis` cases in the frontend vitest suites |
 
@@ -473,7 +473,7 @@ points at it).
 
 Before turning the flag on:
 
-- [ ] Read `backend/services/crisis_support_copy.py` top to bottom: the title,
+- [ ] Read `backend/services/crisis/support_copy.py` top to bottom: the title,
       intro, resources heading, each resource's name / detail / action
       labels, closing lines and the dismiss button. The card renders nothing
       else.
@@ -487,7 +487,7 @@ Before turning the flag on:
 - [ ] Decide whether `courses.school_id` should be populated so the
       per-school entry is used (until then everyone sees the default).
 - [ ] Read the phrase lists and guards in
-      `backend/services/crisis_detection.py`. In particular, decide on the
+      `backend/services/crisis/detection.py`. In particular, decide on the
       first-person rule for bare mentions and on the hyperbole that still
       matches ("I want to die lol", "this class makes me want to kms").
 - [ ] Decide on the surfaces: the flashcard paste and cloze generators are
@@ -497,7 +497,7 @@ Before turning the flag on:
 - [ ] Decide who reads `safety.crisis_support_shown` and how often; nothing
       alerts anyone today.
 - [ ] Optionally try your own phrasings:
-      `cd backend && venv/bin/python -c "from services.crisis_detection import detect; print(detect('...'))"`.
+      `cd backend && venv/bin/python -c "from services.crisis.detection import detect; print(detect('...'))"`.
 - [ ] Bump `COPY_VERSION` if you changed any string, and set
       `REVIEW_STATUS = "approved"`. A test pins the draft status, so update
       it in `test_the_copy_is_pending_owner_review` in the same change.

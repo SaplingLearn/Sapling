@@ -94,6 +94,7 @@ from loop_tutor import (  # noqa: E402
     _model_ceiling,
     _released,
     _responses,
+    _run_responses,
     prompt_hash_for,
     recorded as recorded_space,
     routing_identity,
@@ -410,14 +411,14 @@ async def record_turn(slot: str, case_input: LoopInput, v2: bool = V2) -> LoopRe
         **tier_run_kwargs(_tier_of(slot), tool_choice=_tool_choice(phase)),
         **variant_run_args(v2),
     }
-    output, rescued = None, False
+    result, output, rescued = None, None, False
     with capture_run_messages() as messages:
         try:
             result = await loop_tutor_agent.run(message, **run_kwargs)
             output = result.output
         except UnexpectedModelBehavior:
             pass
-    responses = _responses(list(messages))
+    responses = _run_responses(result, list(messages))
     if output is None:
         rescued = True
         plan = continuation_plan(assembled=message, run_kwargs=run_kwargs, messages=list(messages))

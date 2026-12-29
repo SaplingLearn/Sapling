@@ -2,7 +2,7 @@ import { fetchJSON } from '@/lib/api/client';
 
 // Connecting Claude to Sapling (Trov #168, #169): every call the frontend makes
 // for it, in one module. The shapes are backend routes/mcp.py over
-// services/mcp; every route 404s while flag `mcp_connect` is off.
+// services/mcp.
 //
 // Statuses the screens tell apart:
 //   GET/PATCH/DELETE /connection  404 = flag off for this student; PATCH also

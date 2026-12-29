@@ -1,6 +1,6 @@
 # ClaudeConnectCard
 
-Settings > Connected accounts before Claude is connected: a header that collapses the card, then what connecting does, Connect, an example of a saved note, and the server URL for Claude Code or another MCP app. Hidden while the mcp_connect flag is off.
+Settings > Connected accounts before Claude is connected: a header that collapses the card, then what connecting does, Connect, an example of a saved note, and the server URL for Claude Code or another MCP app.
 
 ```tsx
 import { ClaudeConnectCard } from "@/components/ui";

@@ -171,20 +171,6 @@ def test_a_course_with_no_offering_reads_no_sessions(gate_on):
     assert r.status_code == 200 and r.json() == {"sessions": [], "complete": True} and db.reads("sessions") == []
 
 
-def test_another_students_sessions_are_refused_before_any_read():
-    def _refuse(user_id, request):
-        raise HTTPException(status_code=403, detail="Forbidden")
-
-    db = _Db([_row("s1")])
-    with (
-        patch_loop("require_self", _refuse),
-        nullcontext(MagicMock()) as gate,
-    ):
-        r = _get(db)
-    assert r.status_code == 403
-    assert db.calls == [] and gate.call_count == 0
-
-
 def test_lists_open_loop_sessions_newest_first_in_one_read(gate_on):
     db = _Db([_row("s2", started="2026-09-21T10:00:00Z"), _row("s1", offering=OFF_ENROLLED)])
     r = _get(db)
@@ -395,7 +381,7 @@ def test_a_resume_whose_course_cannot_be_resolved_is_null(gate_on):
 def test_reopening_a_course_schedules_its_undrafted_uploads(gate_on):
     """Draft on enable (PR #866 C3): listing a course's open loop sessions is
     the student reopening the loop there, so their uploads the loop never
-    drafted are scheduled (check_item_jobs.draft_missing_for_course: throttled,
+    drafted are scheduled (check_item_drafting.draft_missing_for_course: throttled,
     off this thread, never raises)."""
     db = _Db([_row("s1")])
     with patch_loop("draft_missing_for_course", return_value=0) as draft:

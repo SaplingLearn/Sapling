@@ -27,8 +27,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from main import app
-from services import crisis_support, events_service
-from services import crisis_support_copy as crisis_copy
+from services import events_service
+from services.crisis import support as crisis_support
+from services.crisis import support_copy as crisis_copy
 
 client = TestClient(app)
 

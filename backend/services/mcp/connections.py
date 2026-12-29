@@ -8,18 +8,12 @@ the first time it is seen.
 """
 from __future__ import annotations
 
-from services import academics, feature_flags
+from services import academics
 from services.mcp import activity, clock, events, store, tokens
-from services.mcp.consent import FLAG
 from services.mcp.errors import Invalid, NotFound
 from services.mcp.urls import SCOPES, resource_url
 
 MAX_COURSES = 100
-
-
-def require_on(user_id: str) -> None:
-    if not feature_flags.flag_on(FLAG, user_id):
-        raise NotFound()
 
 
 def live_connection(user_id: str) -> dict | None:
@@ -46,7 +40,6 @@ def _shape(conn: dict) -> dict:
 
 
 def view(user_id: str) -> dict:
-    require_on(user_id)
     conn = live_connection(user_id)
     items, counts = activity.read(user_id)
     return {
@@ -74,7 +67,6 @@ def update(user_id: str, scopes: dict[str, bool] | None, course_ids_given: bool,
            course_ids: list[str] | None) -> dict:
     """Apply the switches (a partial map) and/or the course list (None = all
     courses, including future ones); the same shape as GET."""
-    require_on(user_id)
     conn = live_connection(user_id)
     if conn is None:
         raise NotFound("Claude is not connected.")
@@ -97,7 +89,6 @@ def update(user_id: str, scopes: dict[str, bool] | None, course_ids_given: bool,
 
 def disconnect(user_id: str) -> dict:
     """Revoke the connection and every token it holds. What Claude saved stays."""
-    require_on(user_id)
     now = clock.iso(clock.now())
     for conn in store.live_connections(user_id):
         if store.revoke_connection(conn["id"], now):

@@ -46,7 +46,7 @@ Extend `make gallery-shots` (showcase seed + showcase handlers, one flock'd up�
 ## Bugs / oddities surfaced (worth issues)
 - Companion "Sign In" → `/?signin=1` doesn't open the sign-in modal; middleware `/?error=<code>` shows no error (05).
 - Landing explore "Ask the tutor" opens the Notetaker lab, not the Tutor lab (`app/(public)/page.tsx:165`) (05).
-- `AchievementUnlockWatcher` only mounts in the sidebar layout — top-nav/mobile users never get unlock toasts (04).
+- `AchievementUnlockWatcher` only mounts in the desktop shell — phone users never get unlock toasts (04).
 - Settings load failure = skeleton forever; Settings tab rail is a fixed 200px column on phones (04).
 - Dashboard "Personal best" always equals the current streak (01).
 - Showcase can't be filled from the UI (no "feature" action) (03).

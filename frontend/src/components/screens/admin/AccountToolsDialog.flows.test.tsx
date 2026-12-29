@@ -2,16 +2,18 @@
 /**
  * Admin → Users → "Account tools" (`AccountToolsDialog`) — the flows the
  * sibling `AccountToolsDialog.test.tsx` leaves unpinned:
- *   - the dialog title / toast name the account by name, else email, else id;
+ *   - the dialog title names the account by name, else email, else
+ *     "Unreadable record" with the id in mono under it;
  *   - the meta loading line, and the env badge hiding while a review is open;
  *   - each action's review title and the "Writes to" badge (a pull writes to
  *     THIS env, a push to the peer) with its danger copy;
  *   - the confirm label (email vs user id, blank email → id) and its hint;
- *   - running labels per action; a pull's call, toast, and its re-read on error;
+ *   - the run's title per action; a pull's call, result, and its re-read on error;
  *   - the size-less confirm labels; a blocked copy with a missing source;
  *   - focus lands on the confirm input, or Back when the copy is blocked;
  *   - a review response arriving after Back is dropped;
- *   - switching to another account resets the review and re-reads meta;
+ *   - switching to another account resets the review and the chosen source,
+ *     and re-reads meta;
  *   - no majors → "Seed…" disabled; copy buttons' title tooltips.
  */
 import React from "react";
@@ -120,7 +122,7 @@ const deferred = <T,>() => {
 };
 
 describe("AccountToolsDialog flows", () => {
-  it("names the account by name, else email, else id", async () => {
+  it("names the account by name, else email, else 'Unreadable record' with its id", async () => {
     await open();
     expect(screen.getByText("Account tools: Ada Lovelace")).toBeTruthy();
     cleanup();
@@ -129,12 +131,16 @@ describe("AccountToolsDialog flows", () => {
     expect(screen.getByText("Account tools: Ada@bu.edu")).toBeTruthy();
     cleanup();
 
-    await open({ ...ADA, name: "", email: null });
-    expect(screen.getByText("Account tools: u-ada")).toBeTruthy();
+    expect(screen.queryByTestId("admin-account-id")).toBeNull();
+    cleanup();
+
+    await open({ ...ADA, name: "", email: null, undecryptable: true });
+    expect(screen.getByText("Account tools: Unreadable record")).toBeTruthy();
+    expect(screen.getByTestId("admin-account-id").textContent).toBe("u-ada");
     await review("admin-account-wipe");
     confirm("U-ADA");
     fireEvent.click(btn("admin-account-review-confirm"));
-    await waitFor(() => expect(toastSpies.success).toHaveBeenCalledWith("Wiped u-ada's data: removed 1 row."));
+    expect((await screen.findByTestId("admin-account-result-removed-total")).textContent).toBe("Removed 1 item");
   });
 
   it("shows the meta loading line, and hides the env badge while reviewing", async () => {
@@ -210,23 +216,25 @@ describe("AccountToolsDialog flows", () => {
     expect(btn("admin-account-review-confirm").disabled).toBe(false);
   });
 
-  it("labels the running button per action", async () => {
+  it("titles the run per action and moves focus to it", async () => {
     const seed = deferred<unknown>();
     api.adminSeedAccount.mockReturnValue(seed.promise);
     await open();
     await review("admin-account-seed");
     confirm("ada@bu.edu");
     fireEvent.click(btn("admin-account-review-confirm"));
-    await waitFor(() => expect(btn("admin-account-review-confirm").textContent).toBe("Seeding…"));
+    const running = await screen.findByTestId("admin-account-running");
+    expect(running.querySelector("h3")?.textContent).toBe("Seeding Computer Science");
+    await waitFor(() => expect(document.activeElement).toBe(running.querySelector("h3")));
     expect(api.adminSeedAccount).toHaveBeenCalledWith("u-ada", "cs");
     await act(async () => { seed.resolve({ major: "cs", wiped: {}, created: { notes: 1 } }); });
-    expect(toastSpies.success).toHaveBeenCalledWith(
-      "Seeded Ada Lovelace with Computer Science: created 1 row, replaced 0 rows.",
-    );
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("admin-account-result-added-total").textContent).toBe("Added 1 item");
+    expect(screen.getByTestId("admin-account-result-replaced").textContent).toBe("Replaced 0 items");
+    expect(toastSpies.success).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("pulls: calls the copy with pull, says 'Copying…', toasts 'from', and re-reads the pull preview on error", async () => {
+  it("pulls: calls the copy with pull, says 'Copying from', shows the result, and re-reads the pull preview on error", async () => {
     api.adminAccountsMeta.mockResolvedValue(SYNCED);
     const copy = deferred<unknown>();
     api.adminCopyAccount.mockReturnValueOnce(copy.promise);
@@ -234,13 +242,13 @@ describe("AccountToolsDialog flows", () => {
     await review("admin-account-copy-pull");
     confirm("ada@bu.edu");
     fireEvent.click(btn("admin-account-review-confirm"));
-    await waitFor(() => expect(btn("admin-account-review-confirm").textContent).toBe("Copying…"));
+    expect((await screen.findByTestId("admin-account-running")).querySelector("h3")?.textContent).toBe("Copying from production");
     expect(api.adminCopyAccount).toHaveBeenCalledWith("u-ada", "pull");
     await act(async () => {
       copy.resolve({ direction: "pull", peer_env: "production", counts: { notes: 2, sessions: 1 } });
     });
-    expect(toastSpies.success).toHaveBeenCalledWith("Copied Ada Lovelace from production: 3 rows.");
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("admin-account-result").textContent).toContain("Copied Ada Lovelace from production");
+    expect(screen.getByTestId("admin-account-result-copied-total").textContent).toBe("Copied 3 items");
     cleanup();
 
     api.adminCopyAccount.mockRejectedValueOnce(new Error("boom"));
@@ -250,10 +258,11 @@ describe("AccountToolsDialog flows", () => {
     const previews = api.adminCopyPreview.mock.calls.length;
     confirm("ada@bu.edu");
     fireEvent.click(btn("admin-account-review-confirm"));
-    await waitFor(() => expect(toastSpies.error).toHaveBeenCalledWith("That didn't go through. Try again."));
+    expect((await screen.findByTestId("admin-account-run-error-message")).textContent).toBe("That didn't go through. Try again.");
+    expect(screen.getByTestId("admin-account-run-error").textContent).toContain("The copy didn't finish");
     await waitFor(() => expect(api.adminCopyPreview.mock.calls.length).toBe(previews + 1));
     expect(api.adminCopyPreview).toHaveBeenLastCalledWith("u-ada", "pull");
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("labels the confirm without a size when there is nothing countable", async () => {
@@ -341,13 +350,15 @@ describe("AccountToolsDialog flows", () => {
     expect((screen.getByTestId("admin-account-confirm-input") as HTMLInputElement).value).toBe("");
   });
 
-  it("keeps the selected major across a meta re-read when it still exists", async () => {
+  it("does not carry the chosen source over to the next account", async () => {
     const { rerender } = await open();
-    fireEvent.change(screen.getByTestId("admin-account-major"), { target: { value: "biology" } });
+    fireEvent.click(screen.getByTestId("admin-account-major"));
+    fireEvent.click(screen.getByTestId("admin-account-major-option-biology"));
+    expect(btn("admin-account-seed").textContent).toBe("Seed Biology…");
     rerender(<AccountToolsDialog user={BOB} onClose={onClose} />);
     await waitFor(() => expect(api.adminAccountsMeta).toHaveBeenCalledTimes(2));
     await screen.findByTestId("admin-account-env-badge");
-    expect((screen.getByTestId("admin-account-major") as HTMLSelectElement).value).toBe("biology");
+    expect(btn("admin-account-seed").textContent).toBe("Seed Computer Science…");
   });
 
   it("disables seeding when there are no majors", async () => {
@@ -355,7 +366,7 @@ describe("AccountToolsDialog flows", () => {
     await open();
     expect(btn("admin-account-seed").textContent).toBe("Seed…");
     expect(btn("admin-account-seed").disabled).toBe(true);
-    expect((screen.getByTestId("admin-account-major") as HTMLSelectElement).disabled).toBe(true);
+    expect(btn("admin-account-major").disabled).toBe(true);
     expect(screen.queryByTestId("admin-account-major-courses")).toBeNull();
     expect(btn("admin-account-wipe").disabled).toBe(false);
   });

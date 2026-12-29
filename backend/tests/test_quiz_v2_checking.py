@@ -31,6 +31,12 @@ from services.quiz_v2.checking import (
     enough_to_serve,
     keep_best,
 )
+from services.quiz_v2.shared.identity import (
+    CHOICE_KEYS,
+    NOT_THE_QUESTION,
+    payload_hash,
+    question_hash,
+)
 from services.quiz_v2.usefulness import MIN_USEFULNESS, Signals
 
 
@@ -184,6 +190,84 @@ def test_identity_is_the_stem_and_the_options_not_the_key():
 def test_a_different_stem_is_a_different_question():
     other = candidate("mc", payload={**ITEMS["mc"]["payload"], "prompt": "Else?"})
     assert candidate().hash_of() != other.hash_of()
+
+
+def test_two_true_false_statements_are_two_questions():
+    """A true/false item's prompt is "True or false?" and its statement is
+    the question. When identity was the prompt and the options alone, every
+    true/false item on a concept was one item: after one quiz the guard
+    refused each new one, and a second quiz on the same concepts came up
+    short and failed as `not_enough_items`."""
+    base = ITEMS["tf"]["payload"]
+    first = candidate("tf", payload={**base, "prompt": "True or false?",
+                                     "statement": "Crossing over happens in prophase I."})
+    second = candidate("tf", payload={**base, "prompt": "True or false?",
+                                      "statement": "Sister chromatids part in anaphase I."})
+    assert first.hash_of() != second.hash_of()
+    assert check(second, recent_hashes=frozenset({first.hash_of()})).servable
+
+
+@pytest.mark.parametrize("type_key", sorted(
+    k for k in ITEMS if not any(ITEMS[k]["payload"].get(c) for c in CHOICE_KEYS)))
+def test_a_type_without_options_is_told_apart_by_its_content(type_key):
+    """Every type whose question lives outside `options`: change the text
+    the student reads (not the prompt) and it is another question."""
+    payload = ITEMS[type_key]["payload"]
+    changed = _reword(payload)
+    if changed == payload:
+        pytest.skip(f"{type_key}'s fixture has no text besides its prompt")
+    assert candidate(type_key).hash_of() != candidate(type_key, payload=changed).hash_of()
+
+
+def test_an_options_only_item_keeps_the_identity_it_always_had():
+    """Stored hashes stay meaningful: an item that is a stem and options
+    hashes exactly as E5 first defined it, so nothing already asked is
+    forgotten by the change."""
+    payload = ITEMS["mc"]["payload"]
+    assert candidate("mc").hash_of() == question_hash(payload["prompt"], payload["options"])
+
+
+def test_where_a_question_came_from_is_not_what_it_asks():
+    """The same question grounded in another passage, filed with other
+    retrieval scores or explained in other words is still a repeat."""
+    base = ITEMS["tf"]["payload"]
+    moved = {**base, "source": {"kind": "material", "chunk_ids": ["c9"], "relevance": 0.9},
+             "explanation": "Said another way."}
+    assert candidate("tf").hash_of() == candidate("tf", payload=moved).hash_of()
+
+
+def test_a_renamed_gap_is_the_same_fill_question():
+    """The student sees a gap by its place in the sentence, never its id."""
+    base = ITEMS["fill"]["payload"]
+    renamed = {**base, "segments": [
+        {"blank": "gap1", "width": 12} if isinstance(s, dict) else s
+        for s in base["segments"]]}
+    assert candidate("fill").hash_of() == candidate("fill", payload=renamed).hash_of()
+
+
+def test_a_whole_float_is_the_number_it_shows():
+    """40 and 40.0 render the same; 40 and 40.5 do not."""
+    one = question_hash("p", [], content=["40"])
+    assert payload_hash({"prompt": "p", "values": [40.0]}) == payload_hash(
+        {"prompt": "p", "values": [40]}) == one
+    assert payload_hash({"prompt": "p", "values": [40.5]}) != one
+
+
+def _reword(value):
+    """The payload with the first text below the prompt changed."""
+    done = [False]
+    skip = {"prompt", *NOT_THE_QUESTION}
+
+    def walk(v, top=False):
+        if isinstance(v, dict):
+            return {k: (v[k] if top and k in skip else walk(v[k])) for k in v}
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, str) and v.strip() and not done[0]:
+            done[0] = True
+            return v + " (reworded)"
+        return v
+    return walk(value, top=True)
 
 
 # ── 5. usefulness (§16.3) ───────────────────────────────────────────────────

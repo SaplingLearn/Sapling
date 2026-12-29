@@ -1,6 +1,7 @@
 /**
- * The app shell's main-nav destinations — the ONE list both nav skins
- * (SideNav, TopNav) render — and the feature flag that can hide each (#620).
+ * The app shell's main-nav destinations — the ONE list the side rail
+ * (SideNav) renders, and the phone bar's menu (PhoneNav) too — and the feature
+ * flag that can hide each (#620). `SideNav.flags.test.tsx` pins the two.
  *
  * A `flag` is a backend `hide_<feature>` flag (services/feature_flags.py
  * NAV_FEATURES): "on" hides the destination from both navs, and

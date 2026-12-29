@@ -128,17 +128,6 @@ def _award_badge(tbl, user_id, achievement_id="badge-1", reward=50):
 
 
 class TestDeclaredConstraintsKeyTheLedgerPerStudent:
-    def test_no_declared_unique_key_on_xp_events_is_blind_to_the_user(self):
-        """Every key builder omits the user, so any UNIQUE without user_id is
-        a cross-student collision waiting on a shared source id."""
-        keys = declared_unique_keys()
-        assert keys, "replay found no UNIQUE constraint on xp_events"
-        blind = {name: cols for name, cols in keys.items() if "user_id" not in cols}
-        assert not blind, f"user-blind unique keys on xp_events: {blind}"
-
-    def test_a_per_student_idempotency_key_is_still_declared(self):
-        assert ("user_id", "idempotency_key") in declared_unique_keys().values()
-
     def test_the_e2e_award_helper_conflicts_on_a_real_unique_key(self):
         """frontend/e2e/support/db.ts ports award_xp with ON CONFLICT; Postgres
         rejects an ON CONFLICT target that matches no unique constraint."""

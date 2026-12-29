@@ -8,9 +8,8 @@ import { Icon } from "./Icon";
 import { ReportIssueFlow } from "./ReportIssueFlow";
 import { Tooltip } from "./ui/Tooltip";
 
-/** The top-nav layout's Settings + Report cluster (`TopNav`, phones too).
- *  The sidebar layout has neither here: both live in the rail's footer
- *  (`SideNav`). */
+/** The phone bar's Settings + Report cluster (`PhoneNav`). On a computer
+ *  both live in the side rail's footer (`SideNav`) instead. */
 export function ShellActions() {
   const [reportOpen, setReportOpen] = useState(false);
   const pathname = usePathname();

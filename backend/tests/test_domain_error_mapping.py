@@ -103,7 +103,7 @@ def test_gradescope_maps_the_bare_base_to_500():
     assert (err.status_code, err.detail) == (500, "boom")
 
 
-# ── #115: a db_user_scope refusal wrapped in a domain error ──────────────────
+# ── #115: a user-scope refusal wrapped in a domain error ─────────────────────
 
 def _scope_errors():
     from db.scope import ScopeUnavailable, UnscopedQueryError
@@ -114,7 +114,7 @@ def _scope_errors():
 @pytest.mark.parametrize("index", [0, 1], ids=["unavailable", "unscoped"])
 def test_domain_status_reraises_a_wrapped_scope_refusal(index):
     """A service that wraps every failure in its own domain error (flashcards'
-    StorageError) must not turn an enforce refusal into a 500 carrying the
+    StorageError) must not turn a scope refusal into a 500 carrying the
     refusal's text: the refusal itself reaches main.py's handler."""
     original = _scope_errors()[index]
     try:

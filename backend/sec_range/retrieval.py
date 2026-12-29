@@ -9,9 +9,9 @@ code), and decrypts the rows exactly as
 `rag_service.retrieve_chunks_detailed` does:
 
 * scope ``service``: the service role and `filter_user_id` = the reader.
-  That is the call production makes (`db_user_scope` off).
+  That is the call a service-scoped caller (worker, script) makes.
 * scope ``user``: the reader's own minted token and the anon key, the call
-  the range makes under `db_user_scope=enforce`. RLS and
+  every student request makes (db/scope.py). RLS and
   `app_auth.uid()` apply on top of the RPC's own clauses.
 
 It leaves out `rag_service.cap_per_uploader` (at most two chunks per other

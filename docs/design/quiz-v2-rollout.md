@@ -14,11 +14,12 @@ Two things follow from that:
 - The only switch left is `hide_quiz`, the nav flag that hides the whole
   Quiz destination and 404s `/api/quiz/v2` (bar `GET /resume`). It is a
   stop for an emergency, not a rollout tool.
-- PR #985 ships with the learning system switched off
-  (`services/quiz_v2/wire.py::LEARNING_SYSTEM = False`): an answer is graded
-  and stored, and writes no evidence and moves no mastery. PR #1015 turns
+- PR #985 shipped with the learning system switched off
+  (`services/quiz_v2/wire.py::LEARNING_SYSTEM = False`): an answer was graded
+  and stored, and wrote no evidence and moved no mastery. PR #1015 turned
   that on. The checks below that are about mastery, misconceptions and
-  evidence are marked "(#1015)" and can only pass there.
+  evidence are marked "(#1015)" and pass only from there on. Answers given
+  between the two (2026-12-10 until #1015 deployed) wrote no evidence.
 
 ---
 
@@ -44,8 +45,9 @@ development:
 ```
 
 The first one seeds a `quiz_v2` flag row that nothing reads any more. The
-journal migration (`…_mastery_events_quiz_surface.sql`) is not in this PR;
-it comes with #1015.
+journal migrations (`…_mastery_events_quiz_surface.sql`,
+`…_evidence_commit_accepts_quiz_surface.sql`) came with #1015 and must be
+applied before its code.
 
 ```bash
 cd backend

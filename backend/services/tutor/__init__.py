@@ -20,8 +20,8 @@ and every helper and constant moved under its old name.
 - ``errors``: the package's one ``fastapi`` import (``HTTPException``).
 
 The flat modules the tutor builds on stay where they are, beside this
-package: ``services/chat_stream.py`` (``stream_structured_turn``),
-``services/tutor_router.py`` and ``services/tutor_sessions.py``.
+package: ``services/chat_stream.py`` (``stream_structured_turn``) and
+``services/tutor_sessions.py``.
 
 The names below resolve lazily, so importing this package (the quiz does, for
 ``_get_catalog_chunk``) does not pull in the agents the turn modules import.
@@ -43,7 +43,6 @@ _PUBLIC = {
     "_get_course_id_for_topic_sync": "course",
     "_get_course_info": "course",
     "_load_message_history_sync": "messages",
-    "_observe_persisted_turn": "run",
     "_turn_message_id": "messages",
     "SESSION_LIST_MAX": "sessions",
     "chat": "turns",

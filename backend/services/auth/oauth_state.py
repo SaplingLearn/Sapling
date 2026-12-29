@@ -98,7 +98,7 @@ _OAUTH_FALLBACK_STORE: dict[str, tuple[float, dict]] = {}
 # expiry. The state cookie is cleared on every callback response, but a client
 # that ignores (or an attacker that captured) the cookie could otherwise replay
 # the same state for the cookie's whole max-age. Each nonce is honoured once:
-# here, and (`stateless_locks`, services/pg_lease.py) on every replica via a
+# here, and (services/pg_lease.py) on every replica via a
 # never-released lease on the nonce's HASH. Google's code is itself single-use.
 _CONSUMED_OAUTH_NONCES: dict[str, float] = {}
 _CONSUMED_OAUTH_NONCES_LOCK = threading.Lock()

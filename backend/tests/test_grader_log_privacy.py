@@ -5,7 +5,7 @@ tuple) include `UnexpectedModelBehavior`, whose text appends the response
 body; some provider messages also embed the model's response part. The model
 answers about a student's answer, so formatting the exception into a WARNING
 put student text in the log store. Each site now logs
-`services.log_privacy.safe_exception_text(exc)`: pydantic-ai's own message,
+`services.observability.log_privacy.safe_exception_text(exc)`: pydantic-ai's own message,
 with the body withheld.
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ from pydantic_ai.models.function import FunctionModel
 from agents import grader as g
 from services import learning_decisions as ld
 from tests import grader_fakes
-from tests.test_learning_check_tool import _deps, _good, _item
+from tests.support.check_tool import _deps, _good, _item
 
 SECRET = "my answer: the base case is n == 0 (STUDENT-TEXT-7f3a)"
 HONEST = "The base case stops the recursive calls; without it the stack grows without bound."

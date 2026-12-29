@@ -48,17 +48,12 @@ vi.mock("@/context/FlagsContext", async (original) => ({
   ...await original<typeof import("@/context/FlagsContext")>(),
   useFlagMap: () => navFlags,
 }));
-// "topnav" renders the legacy My Courses panel, the easiest surface to assert
-// on; the CoursesKey empty-state test flips this to "sidebar".
-const layoutState = vi.hoisted(() => ({ pref: "topnav" }));
-vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => [layoutState.pref, vi.fn()] }));
 
 // The stage's concept box toasts its add/delete; the app always has the provider.
 vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("../graph/KnowledgeGraph", () => ({ useGraphColorMode: () => ["course", () => {}], KnowledgeGraph: () => null }));
 vi.mock("../ManageCoursesModal", () => ({ ManageCoursesModal: () => null }));
 vi.mock("../dashboard/DashboardSkeleton", () => ({ DashboardSkeleton: () => null }));
-vi.mock("../MiniStat", () => ({ MiniStat: () => null }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
 
 vi.mock("@/lib/api", () => ({
@@ -99,7 +94,6 @@ function course(code: string, term: string): EnrolledCourse {
 }
 
 beforeEach(() => {
-  layoutState.pref = "topnav";
   userState.name = "Ada";
   retention.due = false;
   retention.courseIds = [];
@@ -129,9 +123,9 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-// The "My courses" card. Course codes also appear in the graph legend, so
-// panel assertions have to be scoped.
-const panel = () => within(screen.getByText("My courses").closest(".card") as HTMLElement);
+// The Today column's courses card. Course codes also appear in the graph's
+// courses key, so panel assertions have to be scoped.
+const panel = () => within(screen.getByTestId("dashboard-mastery"));
 
 describe("Dashboard course list by active semester", () => {
   it("defaults to All semesters: every course visible, one unscoped fetch", async () => {
@@ -155,7 +149,7 @@ describe("Dashboard course list by active semester", () => {
 
     render(<Dashboard />);
 
-    await waitFor(() => expect(screen.getByText("No enrolled courses yet.")).toBeInTheDocument());
+    await waitFor(() => expect(panel().getByText("No courses yet.")).toBeInTheDocument());
     expect(getGraph).toHaveBeenCalledTimes(1);
     expect(getGraph).toHaveBeenCalledWith("u1", undefined);
   });
@@ -173,8 +167,7 @@ describe("Dashboard course list by active semester", () => {
   });
 
   it("shows the course-list empty state when the active semester has no courses", async () => {
-    // Sidebar layout: the course list sits in the mastery card of the right column.
-    layoutState.pref = "sidebar";
+    // The course list sits in the mastery card of the Today column.
     // A stored semester none of the enrolled courses belong to → courseProgress
     // is empty, but courses exist, so the course list says so (and keeps its
     // "Courses · Manage →" link to switch semester) while the graph key, with
@@ -194,46 +187,49 @@ describe("Dashboard upcoming assignments", () => {
   it("drops a row with no due date instead of dating it 1970 and calling it overdue", async () => {
     vi.mocked(getUpcomingAssignments).mockResolvedValue({
       assignments: [
-        { id: "a-dated", user_id: "u1", title: "Problem Set 4", due_date: "2026-03-05" },
+        { id: "a-dated", user_id: "u1", title: "Problem Set 4", due_date: "2026-03-02" },
         { id: "a-nodate", user_id: "u1", title: "Participation", due_date: null },
       ],
     });
 
     render(<Dashboard />);
 
-    await waitFor(() => expect(screen.getAllByText("Problem Set 4").length).toBeGreaterThan(0));
+    // Today's plan carries the nearest deadline: undated, Participation would
+    // sort first as 1970 and be called overdue.
+    await waitFor(() => expect(screen.getByTestId("dashboard-plan-due-a-dated")).toHaveTextContent("Problem Set 4"));
     expect(screen.queryByText("Participation")).toBeNull();
   });
 });
 
 describe("Dashboard async races (#769)", () => {
   it("a slow load for the previous semester can't repaint over the newer one", async () => {
-    let resolveStale!: (v: { recommendations: { concept_name: string }[] }) => void;
-    vi.mocked(getRecommendations).mockImplementation(async (_u, semester) =>
+    // The stage's count line ("N concepts across …") shows which graph landed.
+    let resolveStale!: (v: Awaited<ReturnType<typeof getGraph>>) => void;
+    vi.mocked(getGraph).mockImplementation(async (_u, semester) =>
       semester === "Fall 2025"
-        ? { recommendations: [{ concept_name: "FRESH-REC" }] }
+        ? { nodes: [], edges: [], stats: { total_nodes: 7 } }
         : new Promise(res => { resolveStale = res; }),
     );
 
     render(<Dashboard />);
-    await waitFor(() => expect(getRecommendations).toHaveBeenCalledWith("u1", undefined));
+    await waitFor(() => expect(getGraph).toHaveBeenCalledWith("u1", undefined));
 
     // Switch term while the All-semesters load is still out.
     await act(async () => {
       window.localStorage.setItem(ACTIVE_SEMESTER_STORAGE_KEY, "Fall 2025");
       window.dispatchEvent(new Event("sapling-active-semester-change"));
     });
-    expect(await screen.findByText("FRESH-REC")).toBeInTheDocument();
+    expect(await screen.findByText(/^7 concepts across/)).toBeInTheDocument();
 
-    await act(async () => { resolveStale({ recommendations: [{ concept_name: "STALE-REC" }] }); });
-    expect(screen.queryByText("STALE-REC")).toBeNull();
-    expect(screen.getByText("FRESH-REC")).toBeInTheDocument();
+    await act(async () => { resolveStale({ nodes: [], edges: [], stats: { total_nodes: 99 } }); });
+    expect(screen.queryByText(/^99 concepts across/)).toBeNull();
+    expect(screen.getByText(/^7 concepts across/)).toBeInTheDocument();
   });
 
   it("the quote hides again while a CHANGED greeting re-types", async () => {
     const { rerender } = render(<Dashboard />);
     const quote = () => screen.getByRole("heading", { level: 1 }).nextElementSibling as HTMLElement;
-    await screen.findByText("My courses");
+    await screen.findByTestId("dashboard-mastery");
     // Flush the hero's passive effects (the Typewriter's interval) first —
     // advancing before they run would fast-forward nothing.
     await act(async () => {});
@@ -253,15 +249,13 @@ describe("Dashboard async races (#769)", () => {
 });
 
 describe("Dashboard retention-check notice (spec §13 A126)", () => {
-  it.each(["topnav", "sidebar"])("is absent while nothing is due (%s layout)", async (pref) => {
-    layoutState.pref = pref;
+  it("is absent while nothing is due", async () => {
     render(<Dashboard />);
     await waitFor(() => expect(getGraph).toHaveBeenCalled());
     expect(screen.queryByTestId("dashboard-retention-due")).toBeNull();
   });
 
-  it.each(["topnav", "sidebar"])("links to the due course's retention check (%s layout)", async (pref) => {
-    layoutState.pref = pref;
+  it("links to the due course's retention check", async () => {
     retention.due = true;
     retention.courseIds = ["c-BIO-101", "c-PSY-110"];
     render(<Dashboard />);
@@ -272,8 +266,7 @@ describe("Dashboard retention-check notice (spec §13 A126)", () => {
     expect(push).toHaveBeenCalledWith("/study?retention-course=c-BIO-101");
   });
 
-  it.each(["topnav", "sidebar"])("never points at Study while hide_study hides it (%s layout)", async (pref) => {
-    layoutState.pref = pref;
+  it("never points at Study while hide_study hides it", async () => {
     retention.due = true;
     retention.courseIds = ["c-BIO-101"];
     navFlags.flags = { hide_study: "on" };

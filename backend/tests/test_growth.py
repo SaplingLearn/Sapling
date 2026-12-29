@@ -40,21 +40,18 @@ class TestXpForLevel:
 
 
 class TestLevelForXp:
-    def test_zero_xp_is_level_one(self):
+    @pytest.mark.parametrize(
+        ("xp", "level"),
+        [
+            pytest.param(0, 1, id="zero_xp_is_level_one"),
+            pytest.param(49, 1, id="just_short_of_a_level_does_not_advance"),
+            pytest.param(50, 2, id="exact_threshold_advances"),
+            pytest.param(200, 5, id="completing_the_first_band_reaches_level_five"),
+        ],
+    )
+    def test_level_for_xp(self, xp, level):
         from services.growth import level_for_xp
-        assert level_for_xp(0) == 1
-
-    def test_just_short_of_a_level_does_not_advance(self):
-        from services.growth import level_for_xp
-        assert level_for_xp(49) == 1
-
-    def test_exact_threshold_advances(self):
-        from services.growth import level_for_xp
-        assert level_for_xp(50) == 2
-
-    def test_completing_the_first_band_reaches_level_five(self):
-        from services.growth import level_for_xp
-        assert level_for_xp(200) == 5
+        assert level_for_xp(xp) == level
 
     def test_caps_at_the_terminal_level(self):
         from services.growth import level_for_xp

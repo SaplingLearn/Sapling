@@ -110,6 +110,14 @@ def enabled() -> bool:
     return model_mode() == "real" and bool(_settings().JEV_ENABLED)
 
 
+def configured() -> bool:
+    """Whether a TypeSafe key is set: the one thing `_client` needs that the
+    build guard does not check. An env read, no I/O. Without it every call is
+    `jev_absent` before a request is made (prod ran that way from the first
+    quiz v2 session, 2026-12-11, until the key was set)."""
+    return bool((os.getenv(API_KEY_ENV) or "").strip())
+
+
 def _below_warning_dropped(record: logging.LogRecord) -> bool:
     return record.levelno >= logging.WARNING
 

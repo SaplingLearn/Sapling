@@ -1,7 +1,7 @@
 """The one seam that mints the user-scoped PostgREST JWT (#115, RLS step 2).
 
-docs/security/rls-step2-plan.md §2. Under the ``db_user_scope`` flag a request
-reaches PostgREST as the student, not as service_role: ``db/connection.py``
+docs/security/rls-step2-plan.md §2. A request reaches PostgREST as the
+student, not as service_role (db/scope.py): ``db/connection.py``
 sends ``Authorization: Bearer <this token>`` and keeps ``apikey`` as the
 project's anon/publishable key (Supabase refuses a minted JWT in ``apikey``).
 PostgREST switches to the ``role`` claim and exposes the claims to the
@@ -64,8 +64,9 @@ REALTIME_TOKEN_TTL_S = 3600
 
 class SigningKeyError(RuntimeError):
     """``SUPABASE_JWT_SIGNING_KEY`` (or the anon key) is missing or unusable.
-    Under ``enforce`` this fails the request closed (503); it is never a
-    reason to fall back to the service role."""
+    A request fails closed (503); it is never a reason to fall back to the
+    service role. A deployed backend refuses to boot without them
+    (config.py::_require_user_scope_keys)."""
 
 
 def _b64url(data: bytes) -> str:

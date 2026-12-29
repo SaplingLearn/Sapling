@@ -10,10 +10,10 @@ learning-system changes must pass §21 before they are switched on.
 under the `hide_quiz` nav gate like the rest of Quiz.
 **Learning system:** everything about belief, evidence, review and misconceptions is the learning
 loop's (`backend/learning/**`, `docs/learning-loop/**`). This quiz is a new *surface* on that system,
-not a second brain. §19 is the integration; §8 is how mastery works through it. In PR #985 the
-connection is switched off at one constant, `services/quiz_v2/wire.py::LEARNING_SYSTEM = False`:
-no evidence is written and learner state reads as empty. `feat/quiz-v2-learning-system` (#1015)
-turns it on, and carries the journal columns of §3.6 and the format profile (§19.4, Q6).
+not a second brain. §19 is the integration; §8 is how mastery works through it. The connection
+is one constant, `services/quiz_v2/wire.py::LEARNING_SYSTEM`. PR #985 shipped it `False` (no
+evidence written, learner state read as empty); `feat/quiz-v2-learning-system` (#1015) turned it
+on, so it is `True` today, and added the journal columns of §3.6 and the format profile (§19.4, Q6).
 **Look:** the house design system is the authority for how the quiz looks: the app shell, the
 components in `frontend/src/components/ui/` and the app's tokens (owner decision, 2026-12-09). The
 design handoff (`docs/design/quiz-v2-reference/`, `Quiz Simulation.dc.html` and the files beside

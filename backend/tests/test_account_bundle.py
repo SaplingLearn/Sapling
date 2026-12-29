@@ -300,6 +300,8 @@ def source_db() -> FakeDB:
             "deleted_at": None, "shareability": "course_material", "shareability_confidence": 0.9,
             "index_status": "indexed", "index_attempts": 1, "index_chunk_count": 4,
             "index_leased_at": "2026-11-01T00:00:00Z", "index_error": None,
+            # #1087: the kept original lives in the source environment's bucket.
+            "blob_sha256": "a" * 64,
         }],
         "course_chunks": [{"id": "chunk-1", "doc_id": "doc-1", "chunk_text": enc(A, "chunk")}],
         "enrollments": [
@@ -704,6 +706,8 @@ def test_round_trip_reencrypts_under_the_target_key_and_remaps_catalog(use, wipe
     assert doc["index_status"] == "pending"
     assert doc["index_attempts"] == 0 and doc["index_chunk_count"] is None
     assert doc["shareability"] == "course_material"
+    # The original stays in the source's bucket: the copy is not linked to one.
+    assert "blob_sha256" not in doc
     assert "course_chunks" not in d
     # Offerings remapped: existing one reused, the missing one created.
     assert doc["offering_id"] == DST_OFF_CS
@@ -907,7 +911,7 @@ def test_every_encrypted_learning_column_of_a_bundled_table_is_listed():
     against the bundle's: a bundled table's encrypted loop column that
     ENCRYPTED does not name would fail every export that has one."""
     from tests.test_account_wipe import _loop_rls_tables
-    from tests.test_learning_loop_invariants import ENCRYPTED_LEARNING_COLUMNS
+    from tests.support.loop_invariants import ENCRYPTED_LEARNING_COLUMNS
 
     # The loop's tables, and the existing tables its migrations add columns to.
     loop = set(_loop_rls_tables()) | {"sessions", "node_mastery_events", "flashcards"}

@@ -1,50 +1,9 @@
 """Tutor run helpers the learning loop shares (#118): the textless-turn
-continuation's constants (#646) and the observe-only router hook (#640). The
-legacy chat tutor's run assembly that lived here was deleted with it
-(2026-11-30).
+continuation's constants (#646). The legacy chat tutor's run assembly that
+lived here was deleted with it (2026-11-30), and the observe-only tutor
+router hook (#640) with the router (Trov ticket 199).
 """
 from __future__ import annotations
-
-import logging
-
-
-from models import ChatBody
-from services.tutor_router import observe_tutor_turn
-
-# Log records keep the name they had in routes/learn.py before the #118 split:
-# the move must not change what an operator (or a caplog test) filters on.
-logger = logging.getLogger("routes.learn")
-
-
-def _observe_persisted_turn(
-    body: ChatBody,
-    *,
-    history: list,
-    ran_on: tuple[str, str | None],
-    request_id: str,
-) -> None:
-    """#640: schedule the observe-only tutor router for a turn that has JUST
-    been persisted (the learning loop's turn persist, services/loop/turn.py),
-    so there is exactly one decision per saved student message. Routing at
-    request entry instead double-routed a stream that failed before
-    persisting and was retried through /chat. Fire-and-forget: `observe_tutor_turn`
-    schedules and returns (and does nothing when the seam is off — that
-    check lives there, once). Guarded here too: this runs AFTER the rows are
-    saved, and on the streamed path an exception would turn a persisted turn
-    into an error event.
-    """
-    try:
-        observe_tutor_turn(
-            user_id=body.user_id, session_id=body.session_id, message=body.message,
-            history=history, mode=body.mode,
-            model_pref_requested=body.model_pref,
-            model_tier=ran_on[0],
-            tutor_model=ran_on[1],
-            request_id=request_id,
-        )
-    except Exception:
-        logger.debug("could not schedule the tutor router", exc_info=True)
-
 
 #: The user turn that triggers the continuation (#646). Deliberately minimal:
 #: every directive lives in `_CONTINUATION_INSTRUCTIONS`, so there is one

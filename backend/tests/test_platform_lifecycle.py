@@ -11,7 +11,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from services import events_service, posthog_client
+from services import events_service
+from services.observability import posthog_client
 from tests.split_patches import patch_documents
 
 
@@ -32,15 +33,12 @@ def _patch_lifecycle(stack: ExitStack, calls: list[str], *, fail_at: str | None 
         return _f
 
     stack.enter_context(patch("main.ensure_bucket_exists", new=AsyncMock()))
-    stack.enter_context(patch("services.posthog_client.initialize_posthog", sync("posthog.init")))
-    stack.enter_context(patch("services.posthog_client.shutdown_posthog", sync("posthog.shutdown")))
+    stack.enter_context(patch("services.observability.posthog_client.initialize_posthog", sync("posthog.init")))
+    stack.enter_context(patch("services.observability.posthog_client.shutdown_posthog", sync("posthog.shutdown")))
     stack.enter_context(patch("services.events_service.start_worker", sync("events.start")))
     stack.enter_context(patch("services.events_service.shutdown", sync("events.shutdown")))
     stack.enter_context(patch("services.typesafe_client.aclose_clients", async_("jev.close")))
-    stack.enter_context(patch("services.tutor_router.drain_inflight", async_("router.drain")))
-    stack.enter_context(patch("main.init_dbos", sync("dbos.init")))
     stack.enter_context(patch_documents("drain_post_roll", async_("postroll.drain")))
-    stack.enter_context(patch("main.shutdown_dbos", sync("dbos.shutdown")))
     stack.enter_context(patch("main.start_sweeper", sync("sweeper.start")))
     stack.enter_context(patch("main.stop_sweeper", async_("sweeper.stop")))
     stack.enter_context(patch("main.start_local_seed_watcher", sync("watcher.start")))
@@ -49,7 +47,7 @@ def _patch_lifecycle(stack: ExitStack, calls: list[str], *, fail_at: str | None 
 
 def test_shutdown_stops_producers_before_sinks():
     """Every producer that can still log_event stops (or drains) before the
-    events worker, and PostHog goes last; DBOS no longer outlives the sink."""
+    events worker, and PostHog goes last."""
     calls: list[str] = []
     with ExitStack() as stack:
         _patch_lifecycle(stack, calls)
@@ -59,26 +57,26 @@ def test_shutdown_stops_producers_before_sinks():
             started = list(calls)
     stopped = calls[len(started):]
     assert stopped == [
-        "watcher.stop", "sweeper.stop", "postroll.drain", "dbos.shutdown",
-        "router.drain", "jev.close", "events.shutdown", "posthog.shutdown",
+        "watcher.stop", "sweeper.stop", "postroll.drain",
+        "jev.close", "events.shutdown", "posthog.shutdown",
     ]
 
 
 def test_a_startup_failure_tears_down_what_already_started():
-    """init_dbos raising (an operator opted in and launch failed) used to skip
-    every teardown: the events worker and PostHog were left running."""
+    """A start that raises part-way used to skip every teardown: the events
+    worker and PostHog were left running."""
     calls: list[str] = []
     with ExitStack() as stack:
-        _patch_lifecycle(stack, calls, fail_at="dbos.init")
+        _patch_lifecycle(stack, calls, fail_at="sweeper.start")
         from main import app
 
-        with pytest.raises(RuntimeError, match="dbos.init failed"):
+        with pytest.raises(RuntimeError, match="sweeper.start failed"):
             with TestClient(app):
                 pass
-    assert "sweeper.start" not in calls
-    tail = calls[calls.index("dbos.init") + 1:]
+    assert "watcher.start" not in calls
+    tail = calls[calls.index("sweeper.start") + 1:]
     assert tail == [
-        "dbos.shutdown", "router.drain", "jev.close", "events.shutdown", "posthog.shutdown",
+        "postroll.drain", "jev.close", "events.shutdown", "posthog.shutdown",
     ]
 
 

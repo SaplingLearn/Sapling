@@ -100,8 +100,8 @@ def dedup_against_existing(
 
 _RATE_WINDOW_SEC = 60
 _RATE_LIMIT = 5
-#: This limiter's keys in the shared store (#117: one store, so the
-#: `stateless_rate_limit` flag moves this budget to Postgres with every other).
+#: This limiter's keys in the shared store (#117: one Postgres store for every
+#: budget).
 _RATE_KEY_PREFIX = "flashcard_import:"
 
 

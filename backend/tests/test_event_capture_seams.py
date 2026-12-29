@@ -99,6 +99,8 @@ def test_event_taxonomy_is_pinned():
         "promo_card.claimed",
         "document.upload",
         "document.processed",
+        "document.original_attached",  # test_document_original_attach.py
+        "document.rerun",  # test_document_rerun.py
         "quiz.started",
         "quiz.completed",
         "quiz.context_write_failed",  # #529/B3
@@ -150,6 +152,9 @@ def test_event_taxonomy_is_pinned():
         "session.started",
         "session.ended",
         "rag.retrieval_failed",
+        # #636: whether a tutor turn had course material. Emit coverage lives in
+        # test_tutor_turn_grounding.py.
+        "learn.turn_grounding",
         "rag.chunks_dropped",
         # #482: a document that did not finish indexing, and one the sweeper
         # later recovered. Emit coverage lives in test_document_indexing.py.
@@ -235,15 +240,14 @@ def test_event_taxonomy_is_pinned():
         # (and the no-code pin) lives in test_social_rooms.py.
         "room.join_failed",
         # #640/#642 (ADR 0027): one row per typed-decision call. Emit
-        # coverage lives in test_decisions.py / test_tutor_router.py.
+        # coverage lives in test_decisions.py.
         # docs/safety/crisis-support.md: the crisis screen fired. Emit
         # coverage (and the no-content / no-PostHog pins) lives in
         # test_crisis_support_routes.py.
         "safety.crisis_support_shown",
-        # #115: the db_user_scope rollout signals. Emit coverage lives in
-        # test_db_user_scope.py.
+        # #115: the user-scope refusals. Emit coverage lives in
+        # test_db_user_scope.py and test_db_scope_report.py.
         "db.unscoped_query",
-        "db.rls_shadow_divergence",
         "db.rls_denied",
         # Finding M13: a 🔒 value refused at read. Emit coverage lives in
         # test_encryption_aad.py.
@@ -967,7 +971,7 @@ def test_quiz_started_dimensions_report_grounding_and_repetition(sink):
     """F6: the dimensions have to actually vary with the prompt, or they
     measure nothing. Same route, a grounded run with history."""
     from agents.quiz import Quiz, QuizQuestion
-    from services.quiz.repetition import RecentQuestion
+    from services.quiz_v2.shared.repetition import RecentQuestion
 
     fake_quiz = Quiz(questions=[
         QuizQuestion(
@@ -1316,7 +1320,7 @@ def test_quiz_submit_emits_quiz_completed_on_success(sink):
     assert payload["total"] == 2
     # PKG-14b: p_delta = the evidence span's p_after − p_before (0.5 -> 0.56).
     assert payload["p_delta"] == pytest.approx(0.06)
-    from test_learning_loop_invariants import LEGACY_MASTERY_SYMBOLS
+    from tests.support.loop_invariants import LEGACY_MASTERY_SYMBOLS
 
     assert LEGACY_MASTERY_SYMBOLS[0] not in payload  # the retired key (inv_21)
 
@@ -1352,7 +1356,7 @@ SECRET_MESSAGE = "my very private question about recursion and my grades"
 
 def test_consume_pending_emits_session_started(sink):
     from services.tutor.pending import _consume_pending
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     PENDING_SESSIONS["sess-p1"] = {
         "user_id": "u1",

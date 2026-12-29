@@ -35,17 +35,13 @@ A row: {id, kind, status, label, count, detail, items, text?, latest?}
 """
 from __future__ import annotations
 
-import logging
 import math
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from db.connection import pg_quote_value, table
 from learning.bkt import LEVEL_WORDS, band
 from services.agent_events import SaplingEvent
 from services.tutor_artifacts import artifact_noun
-
-logger = logging.getLogger(__name__)
 
 RUNNING, DONE = "running", "done"
 #: The SSE event of one row (`step` names the trail, not a tool).
@@ -173,46 +169,19 @@ def tool_finished(call_id: str, tool_name: str, content: Any) -> dict | None:
 # ── The passages a turn's prompt carried ───────────────────────────────────
 
 
-def _owned_documents(doc_ids: list[str], user_id: str) -> dict[str, str]:
-    """{document id: file name} for the ids that are the student's own live documents."""
-    if not doc_ids:
-        return {}
-    in_ids = f"in.({','.join(pg_quote_value(d) for d in doc_ids)})"
-    rows = table("documents").select(
-        "id,file_name",
-        filters={"id": in_ids, "user_id": f"eq.{user_id}", "deleted_at": "is.null"},
-    ) or []
-    return {r["id"]: r.get("file_name") or "" for r in rows if r.get("id")}
-
-
-def _chunk_documents(chunk_ids: list[str]) -> dict[str, str | None]:
-    in_ids = f"in.({','.join(pg_quote_value(c) for c in chunk_ids)})"
-    rows = table("course_chunks").select("id,doc_id", filters={"id": in_ids}) or []
-    return {r["id"]: r.get("doc_id") for r in rows if r.get("id")}
-
-
-def passages_row(chunks: Iterable[dict], user_id: str) -> dict:
+def passages_row(sources: Iterable[dict]) -> dict:
     """"Read your course files · N passages": the course passages this turn's
-    prompt carried, grouped by document. A passage from one of the student's
-    own documents names it (the client opens it beside the chat); one from a
-    classmate's shared upload or the catalog is "Class material", never its
-    owner's file name. Reads two small lists (sync: the turn's plan runs off
-    the event loop); a read that fails leaves the passages unnamed."""
-    ids = [str(c["id"]) for c in chunks if c.get("id")]
+    prompt carried (`services.passage_sources.passage_sources`), grouped by
+    document. A passage from one of the student's own documents names it (the
+    client opens it beside the chat); one from a classmate's shared upload or
+    the catalog is "Class material", never its owner's file name."""
     groups: dict[str, int] = {}
     names: dict[str, str] = {}
-    try:
-        by_chunk = _chunk_documents(ids) if ids else {}
-        owned = _owned_documents(sorted({d for d in by_chunk.values() if d}), user_id)
-    except Exception:  # noqa: BLE001 — naming the passages never fails the turn
-        logger.warning("activity: could not name this turn's passages", exc_info=True)
-        by_chunk, owned = {}, {}
-    for cid in ids:
-        doc = by_chunk.get(cid)
-        key = doc if doc in owned else ""
+    for source in sources:
+        key = source.get("doc_id") or ""
         groups[key] = groups.get(key, 0) + 1
         if key:
-            names[key] = owned[key]
+            names[key] = source.get("file_name") or ""
     items = [
         {"kind": "material", "id": key, "name": names[key], "detail": _counted(n, ("passage", "passages"))}
         if key else
@@ -222,7 +191,7 @@ def passages_row(chunks: Iterable[dict], user_id: str) -> dict:
     # the student's own files first, class material last
     items.sort(key=lambda item: item["kind"] != "material")
     return _row("passages", "passages", DONE, _PASSAGES_LABEL,
-                count=len(ids), words=("passage", "passages"), items=items)
+                count=sum(groups.values()), words=("passage", "passages"), items=items)
 
 
 def passages_failed_row() -> dict:
@@ -273,7 +242,7 @@ def answer_row() -> dict:
     return _row("answer", "answer", DONE, "Checked your answer")
 
 
-def context_rows(assembly: dict, user_id: str, *, plan: str | None, mistake: bool) -> list[dict]:
+def context_rows(assembly: dict, *, plan: str | None, mistake: bool) -> list[dict]:
     """The rows of what a planned turn read before the model ran, in the order
     the prompt carries them: the plan's concept, a past mix-up, the course
     description, the course passages (or the failed retrieval), the student's
@@ -287,8 +256,8 @@ def context_rows(assembly: dict, user_id: str, *, plan: str | None, mistake: boo
         rows.append(course_row())
     if assembly.get("retrieval") == "failed":
         rows.append(passages_failed_row())
-    elif "passages" in assembly:
-        rows.append(passages_row(assembly["passages"], user_id))
+    elif "sources" in assembly:
+        rows.append(passages_row(assembly["sources"]))
     if assembly.get("concepts"):
         rows.append(mastery_row(assembly["concepts"]))
     return rows

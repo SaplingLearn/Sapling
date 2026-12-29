@@ -28,7 +28,7 @@ sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent.par
 
 from db.connection import table  # noqa: E402
 from services.quiz_v2 import profiles  # noqa: E402
-from services.quiz_v2_profile_jobs import profile_chunk  # noqa: E402
+from services.quiz_v2_chunk_profiles import profile_chunk  # noqa: E402
 
 logger = logging.getLogger("backfill_chunk_profiles")
 

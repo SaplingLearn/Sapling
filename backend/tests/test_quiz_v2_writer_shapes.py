@@ -132,24 +132,21 @@ def test_a_union_shows_every_branch():
     assert "(string|{" in shape and "blank" in shape
 
 
-def test_a_union_inside_a_list_is_parenthesised():
-    """`a|b[]` reads as "an a, or a list of b", which is a different shape."""
-    assert ")[]" in types.payload_shape("fill")
-
-
-def test_a_fixed_value_is_named():
-    # `Literal["slider"]`. Shown as plain `string` the model wrote whatever
-    # it liked and the item was refused by a pattern it had never seen.
-    assert "slider" in types.payload_shape("manip")
-
-
-def test_a_closed_set_lists_its_options():
-    assert "cells|bar|line|text" in types.payload_shape("manip")
-
-
-def test_a_bounded_list_says_how_many():
-    # `build` needs four blocks and the model wrote three.
-    assert "(4-10)" in types.payload_shape("build")
+@pytest.mark.parametrize(
+    ("fragment", "type_key"),
+    [
+        # `a|b[]` reads as "an a, or a list of b", which is a different shape.
+        pytest.param(")[]", "fill", id="a_union_inside_a_list_is_parenthesised"),
+        # `Literal["slider"]`. Shown as plain `string` the model wrote whatever
+        # it liked and the item was refused by a pattern it had never seen.
+        pytest.param("slider", "manip", id="a_fixed_value_is_named"),
+        pytest.param("cells|bar|line|text", "manip", id="a_closed_set_lists_its_options"),
+        # `build` needs four blocks and the model wrote three.
+        pytest.param("(4-10)", "build", id="a_bounded_list_says_how_many"),
+    ],
+)
+def test_the_brief_shows_the_constraint(fragment, type_key):
+    assert fragment in types.payload_shape(type_key)
 
 
 def test_a_bounded_number_says_its_range():

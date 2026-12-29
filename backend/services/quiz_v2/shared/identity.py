@@ -48,11 +48,31 @@ QUESTION_HASH_LEN = 16
 
 _HASH_VERSION = "v1"
 
+#: Separates the choices from the rest of an item's text in the hashed body.
+_CONTENT_MARK = "\x00content"
+
+#: The payload keys whose list is an item's choices, the first one present
+#: winning: E5's original identity was the prompt plus this list.
+CHOICE_KEYS = ("options", "items", "blocks", "chips")
+
+#: Payload fields that are not the question: which concept it is filed
+#: under, where it was grounded (chunk ids, a retrieval score) and the
+#: explanation served after the answer. The same question written from
+#: another passage, or explained in other words, is still the same question.
+NOT_THE_QUESTION = ("concept", "source", "explanation")
+
+#: What a fill item's gap is in its identity and its do-not-repeat line.
+BLANK_MARK = "___"
+
+#: How much of an item a do-not-repeat list shows the writer.
+MAX_STEM_CHARS = 240
+
 
 def question_hash(
     stem: Any,
     options: Iterable[Any],
     *,
+    content: Iterable[Any] = (),
     length: int = QUESTION_HASH_LEN,
 ) -> str:
     """Return the stable identity of one quiz item.
@@ -64,6 +84,13 @@ def question_hash(
     """
     parts = [_HASH_VERSION, normalize_text(stem)]
     parts.extend(sorted(normalize_text(o) for o in options))
+    # Everything else the student reads. Appended only when there is some,
+    # behind its own marker, so an item made of a stem and options keeps
+    # the identity it has always had.
+    extra = sorted(t for t in (normalize_text(c) for c in content) if t)
+    if extra:
+        parts.append(_CONTENT_MARK)
+        parts.extend(extra)
     body = SEPARATOR.join(parts)
     # errors="replace": lone surrogates from upstream text handling must not
     # raise here. Identity is metadata hanging off generation, never a gate.
@@ -105,9 +132,82 @@ def wire_question_hash(question: Any) -> str | None:
     return question_hash(stem, texts)
 
 
+def _leaves(value: Any) -> list[str]:
+    """Every string and number in a payload value, in reading order.
+
+    Booleans are switches (`multi`, `calculation`), not text the student
+    reads, and leaving them out keeps an options-only item's old identity.
+    """
+    if isinstance(value, bool) or value is None:
+        return []
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if isinstance(value, float) and value.is_integer():
+        # 40.0 is the 40 the student sees (JSON keeps the two apart).
+        return [repr(int(value))]
+    if isinstance(value, (int, float)):
+        return [repr(value)]
+    if isinstance(value, dict):
+        return [leaf for k in sorted(value) for leaf in _leaves(value[k])]
+    if isinstance(value, (list, tuple)):
+        return [leaf for v in value for leaf in _leaves(v)]
+    return []
+
+
+def _split(payload: dict) -> tuple[str, list[str], list[str]]:
+    """A quiz v2 payload as (prompt, choices, the rest of its text)."""
+    prompt = str(payload.get("prompt") or "")
+    choice_key = next((k for k in CHOICE_KEYS if payload.get(k)), None)
+    choices = [str(o) for o in payload[choice_key]] if choice_key else []
+    seen = {k: v for k, v in payload.items()
+            if k not in ("prompt", choice_key, *NOT_THE_QUESTION)}
+    # A shared scenario's stem and chart are read; its id and place in the
+    # group are bookkeeping. A picture is its alt text, not its URL.
+    if isinstance(seen.get("group"), dict):
+        seen["group"] = {k: seen["group"].get(k) for k in ("stem", "chart")}
+    if isinstance(seen.get("media"), list):
+        seen["media"] = [m.get("alt") if isinstance(m, dict) else m
+                         for m in seen["media"]]
+    # A fill gap is shown by its place in the sentence, not its id or width.
+    if isinstance(seen.get("segments"), list):
+        seen["segments"] = [BLANK_MARK if isinstance(s, dict) and "blank" in s else s
+                            for s in seen["segments"]]
+    return prompt, choices, _leaves(seen)
+
+
+def payload_hash(payload: dict) -> str:
+    """The identity of one quiz v2 item, from what the student sees.
+
+    The prompt alone is not the question for most types: a true/false
+    item's prompt is "True or false?" and its statement is the question; a
+    fill item's is "Complete the sentence."; a case, a passage, a matching
+    or a sorting item carries its substance in fields of its own. Hashing
+    only the prompt and the choices made every true/false item on a concept
+    the same item, so after one quiz the repeat guard refused each new one
+    and a second quiz on the same concepts could not be built.
+    """
+    prompt, choices, rest = _split(payload if isinstance(payload, dict) else {})
+    return question_hash(prompt, choices, content=rest)
+
+
+def display_stem(payload: dict) -> str:
+    """What a do-not-repeat list shows of an item: its prompt and the text
+    that makes it this question ("True or false? Crossing over happens in
+    prophase II."), capped."""
+    prompt, _choices, rest = _split(payload if isinstance(payload, dict) else {})
+    text = " ".join(" ".join([prompt, *rest]).split())
+    if len(text) > MAX_STEM_CHARS:
+        text = text[:MAX_STEM_CHARS - 1].rstrip() + "…"
+    return text
+
+
 __all__ = [
+    "CHOICE_KEYS",
+    "NOT_THE_QUESTION",
     "QUESTION_HASH_LEN",
+    "display_stem",
     "normalize_text",
+    "payload_hash",
     "question_hash",
     "wire_question_hash",
 ]

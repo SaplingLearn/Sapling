@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from main import app
 from models import MAX_ISSUE_SCREENSHOTS
-from tests.test_issue_screenshot_auth import _png, _storage
+from tests.support.issue_screenshots import _png, _storage
 
 client = TestClient(app)
 

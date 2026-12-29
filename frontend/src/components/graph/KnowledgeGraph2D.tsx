@@ -25,8 +25,10 @@ import {
 import { nodeBlobPath, wobbleFor } from "@/lib/graph/blobShape";
 import { IS_TEST_MODE } from "@/lib/testMode";
 import { bleedBox, NO_BLEED, type Bleed } from "./bleed";
+import { RingPulse } from "./RingPulse";
 import { renderTooltip, TOOLTIP_OFFSET } from "./NodeTooltip";
 import { GraphZoomControls } from "./GraphZoomControls";
+import { useElementRefs } from "./useElementRefs";
 import styles from "./graph.module.css";
 import { FOLLOW_GAP, followForce, followersOf, restFloor, type FreeNodes, type Tether } from "./graphFollow";
 // The follow physics' pure parts are tested where they always were imported from.
@@ -336,8 +338,6 @@ function rimToRim(
 }
 // Clearance past a node's radius: half its stroke, so the line meets the rim.
 const rimGap = (n: GraphNode) => (n.is_subject_root ? 1.25 : 0.75);
-/** The hand-drawn highlight ring is drawn at `r + 8`; its pulse is that outline scaled to `r + pad`. */
-const ringScale = (r: number, pad: number) => ((r + pad) / (r + 8)).toFixed(3);
 /**
  * Arrowhead geometry. A hand-drawn link is several units thick, so its head
  * has a fixed size in the graph's units and sits with its base on the line's
@@ -514,6 +514,9 @@ function KnowledgeGraph2DImpl({
   // `mastery` mode's per-edge gradients are in user space, so their endpoints
   // ride the same per-tick writes as the lines they paint.
   const gradElsRef = React.useRef(new Map<number, SVGLinearGradientElement>());
+  const nodeRefFor = useElementRefs(nodeElsRef);
+  const edgeRefFor = useElementRefs(edgeElsRef);
+  const gradRefFor = useElementRefs(gradElsRef);
   const tooltipRef = React.useRef<HTMLDivElement>(null);
   const [tooltipPos, setTooltipPos] = React.useState({ x: 0, y: 0 });
 
@@ -1380,10 +1383,7 @@ function KnowledgeGraph2DImpl({
           <defs>
             <linearGradient
               id={gradId}
-              ref={(el) => {
-                if (el) gradElsRef.current.set(i, el);
-                else gradElsRef.current.delete(i);
-              }}
+              ref={gradRefFor(i)}
               gradientUnits="userSpaceOnUse"
               x1={x1}
               y1={y1}
@@ -1396,10 +1396,7 @@ function KnowledgeGraph2DImpl({
           </defs>
         )}
         <line
-          ref={(el) => {
-            if (el) edgeElsRef.current.set(i, el);
-            else edgeElsRef.current.delete(i);
-          }}
+          ref={edgeRefFor(i)}
           data-testid="graph-edge"
           x1={x1}
           y1={y1}
@@ -1437,10 +1434,7 @@ function KnowledgeGraph2DImpl({
     return (
       <g
         key={n.id}
-        ref={(el) => {
-          if (el) nodeElsRef.current.set(n.id, el);
-          else nodeElsRef.current.delete(n.id);
-        }}
+        ref={nodeRefFor(n.id)}
         data-testid="graph-node"
         data-node-id={n.id}
         transform={`translate(${n.x}, ${n.y})`}
@@ -1472,9 +1466,8 @@ function KnowledgeGraph2DImpl({
         )}
         {isHl &&
           (organic ? (
-            // The highlight ring follows the node's own outline and breathes:
-            // out and fainter, then back. The `<animate>` is also what the
-            // browser suite waits on to know a node is highlighted.
+            // The highlight ring follows the node's own outline and breathes
+            // (RingPulse; still with reduced motion or in a test build).
             <path
               data-testid="graph-node-highlight"
               d={nodeBlobPath(n.id, r + 8, wobble)}
@@ -1483,14 +1476,7 @@ function KnowledgeGraph2DImpl({
               strokeWidth={2}
               opacity={0.7}
             >
-              <animateTransform
-                attributeName="transform"
-                type="scale"
-                values={`${ringScale(r, 5)};${ringScale(r, 11)};${ringScale(r, 5)}`}
-                dur="2.4s"
-                repeatCount="indefinite"
-              />
-              <animate attributeName="opacity" values="0.7;0.4;0.7" dur="2.4s" repeatCount="indefinite" />
+              <RingPulse r={r} organic />
             </path>
           ) : (
             <circle
@@ -1503,12 +1489,7 @@ function KnowledgeGraph2DImpl({
               strokeWidth={2}
               opacity={0.7}
             >
-              <animate
-                attributeName="r"
-                values={`${r + 5};${r + 11};${r + 5}`}
-                dur="2.4s"
-                repeatCount="indefinite"
-              />
+              <RingPulse r={r} organic={false} />
             </circle>
           ))}
         {practicedIdSet?.has(n.id) &&

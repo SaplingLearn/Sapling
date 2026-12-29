@@ -1,8 +1,8 @@
 """#117: learning-loop sessions pending in `tutor_pending_sessions`, through
 the real routes and PostgREST, asserted with direct SQL.
 
-Flag `stateless_tutor_sessions` on. Between requests `_other_worker()` wipes
-every module-level map the loop and its pending store keep, standing in for
+Between requests `_other_worker()` wipes every module-level map the loop
+keeps, standing in for
 "the next request landed on another worker": nothing a later request needs may
 survive only there. No model runs (the probe opener is a template, A121).
 """
@@ -22,16 +22,12 @@ LOOP = "/api/learn/loop"
 
 
 def _other_worker() -> None:
-    from services import tutor_sessions as ts
-
-    for live in (ts.PENDING_SESSIONS, ts._DISCARDED, services.loop.history._BRIEF_FAILED, services.loop.posttest._DUE_CACHE):
+    for live in (services.loop.history._BRIEF_FAILED, services.loop.posttest._DUE_CACHE):
         live.clear()
 
 
 @pytest.fixture(autouse=True)
-def _loop_on_and_stateless(monkeypatch):
-
-    monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "on")
+def _fresh_worker():
     _other_worker()
     yield
     _other_worker()
@@ -61,11 +57,9 @@ def _count(db_conn, table, column, sid) -> int:
 
 
 def test_a_loop_session_started_on_one_worker_is_answered_on_another(authed_client, db_conn):
-    from services import tutor_sessions as ts
     from services.encryption import bind, decrypt_if_present
 
     sid, greeting = _start(authed_client)
-    assert ts.PENDING_SESSIONS == {}, "flag on: nothing pending in this worker's memory"
     row = _pending_row(db_conn, sid)
     assert row["state"] == "pending" and row["loop_state"] == {}, "a loop session, empty document"
     # M13: sealed for the messages row the materialisation copies it into.

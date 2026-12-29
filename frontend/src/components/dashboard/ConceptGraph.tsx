@@ -1,8 +1,8 @@
 "use client";
 /**
  * A knowledge graph whose concepts have cards (ConceptCard), for the
- * dashboard's graph outside the desktop stage: the top-nav layout's and the
- * phone's graph card, and the fullscreen graph. Hover peeks a node's card (a
+ * dashboard's graph outside the desktop stage: the phone's graph card and
+ * the fullscreen graph. Hover peeks a node's card (a
  * phone has no hover: a tap opens it), a click opens it, and `?node=` opens
  * one, exactly as on the stage (DashboardStage), whose search and bar this
  * graph does without.

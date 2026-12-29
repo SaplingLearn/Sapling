@@ -496,7 +496,7 @@ class TestRenameSession:
         )
 
     def test_renames_pending_session(self):
-        from services.tutor_sessions import PENDING_SESSIONS
+        from tests.tutor_pending_fake import PENDING_SESSIONS
         PENDING_SESSIONS["pending-1"] = {
             "user_id": "u1",
             "topic": "Old",

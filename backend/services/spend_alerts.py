@@ -14,7 +14,7 @@ which nobody watches at 3 a.m. A lifespan task (same pattern as
   previous 24 h's hourly mean (so a steady background rate never pages).
 
 Each firing alert is emailed to every admin through
-`services/email_service.send_email`, with dedupe key
+`services/mail/service.send_email`, with dedupe key
 ``ops_alert:<type>:<UTC date>:<recipient hash>`` — so an admin hears about a
 given alert type at most ONCE per UTC day however many hourly checks see it
 (`email_sends` holds the claim; `RESEND_API_KEY` unset records ``skipped``
@@ -48,7 +48,8 @@ from datetime import datetime, timedelta, timezone
 import config
 from agents._providers import model_mode
 from db.connection import table
-from services import email_service, email_templates
+from services.mail import service as email_service
+from services.mail import templates as email_templates
 from services.admin.analytics.scan import _as_float, _scan_range
 
 logger = logging.getLogger(__name__)

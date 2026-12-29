@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { AdminAccountSummary, AdminAccountsMeta, AdminUserListItem } from "@/lib/types";
 import {
-  accountHandles, canConfirmReview, isCopyBlocked, metaView, type ReviewData, type ReviewState,
+  accountHandles, canConfirmReview, copyOutcome, isCopyBlocked, keepOrFirst, metaView, outcomeToast, seedOutcome,
+  seedSources, wipeOutcome, type ReviewData, type ReviewState,
 } from "./accountToolsModel";
 
 const USER: AdminUserListItem = {
@@ -37,24 +38,25 @@ const META: AdminAccountsMeta = {
 describe("accountHandles", () => {
   it("confirms by the trimmed email and names by name", () => {
     expect(accountHandles({ ...USER, email: "  Ada@bu.edu " })).toEqual({
-      target: "Ada@bu.edu", targetIsEmail: true, who: "Ada Lovelace",
+      target: "Ada@bu.edu", targetIsEmail: true, who: "Ada Lovelace", unreadable: false,
     });
   });
 
   it("falls back to the user id for a null or blank email", () => {
     expect(accountHandles({ ...USER, email: null })).toEqual({
-      target: "u-ada", targetIsEmail: false, who: "Ada Lovelace",
+      target: "u-ada", targetIsEmail: false, who: "Ada Lovelace", unreadable: false,
     });
     expect(accountHandles({ ...USER, email: "   " })).toEqual({
-      target: "u-ada", targetIsEmail: false, who: "Ada Lovelace",
+      target: "u-ada", targetIsEmail: false, who: "Ada Lovelace", unreadable: false,
     });
   });
 
-  it("names by email, then id, when the name is empty", () => {
+  it("names by email, else 'Unreadable record', when the name is empty", () => {
     expect(accountHandles({ ...USER, name: "" }).who).toBe("Ada@bu.edu");
-    expect(accountHandles({ ...USER, name: "", email: null }).who).toBe("u-ada");
-    // A blank (but non-empty) email still names the account, untrimmed.
-    expect(accountHandles({ ...USER, name: "", email: "  " }).who).toBe("  ");
+    expect(accountHandles({ ...USER, name: "", email: null })).toMatchObject({ who: "Unreadable record", unreadable: true });
+    expect(accountHandles({ ...USER, name: "", email: "  " })).toMatchObject({ who: "Unreadable record", unreadable: true });
+    // The list's own flag wins even when a (stale) name came through.
+    expect(accountHandles({ ...USER, undecryptable: true }).unreadable).toBe(true);
   });
 });
 
@@ -79,16 +81,55 @@ describe("isCopyBlocked", () => {
 
 describe("metaView", () => {
   it("is empty before meta loads", () => {
-    expect(metaView(null, "cs")).toEqual({ selectedMajor: null, peer: null, env: "" });
+    expect(metaView(null, "cs")).toEqual({ selectedSource: null, peer: null, env: "" });
   });
 
-  it("selects the major by key, with the peer and env", () => {
-    expect(metaView(META, "biology")).toEqual({ selectedMajor: META.majors[1], peer: "production", env: "staging" });
+  it("selects the source by key, with the peer and env", () => {
+    expect(metaView(META, "biology")).toEqual({
+      selectedSource: { ...META.majors[1], kind: "major" }, peer: "production", env: "staging",
+    });
   });
 
-  it("has no selected major for an unknown key, and a null peer when unreachable", () => {
+  it("has no selected source for an unknown key, and a null peer when unreachable", () => {
     const unreachable = { ...META, sync: { configured: true, peer_env: null } };
-    expect(metaView(unreachable, "")).toEqual({ selectedMajor: null, peer: null, env: "staging" });
+    expect(metaView(unreachable, "")).toEqual({ selectedSource: null, peer: null, env: "staging" });
+  });
+});
+
+describe("seedSources", () => {
+  it("reads an older backend's majors as major sources", () => {
+    expect(seedSources(META).map((s) => [s.key, s.kind])).toEqual([["cs", "major"], ["biology", "major"]]);
+    expect(seedSources(null)).toEqual([]);
+  });
+
+  it("prefers a current backend's sources, without the local demo", () => {
+    const meta = {
+      ...META,
+      sources: [
+        { key: "cs", kind: "major" as const, label: "Computer Science", courses: [], blurb: "CS.", contents: { concepts: 3 } },
+        { key: "local_demo", kind: "demo" as const, label: "Sapling demo", courses: [], local_only: true },
+      ],
+    };
+    expect(seedSources(meta)).toEqual([meta.sources[0]]);
+  });
+
+  it("keeps the chosen source when it is still offered, else picks the first", () => {
+    expect(keepOrFirst(META, "biology")).toBe("biology");
+    expect(keepOrFirst(META, "gone")).toBe("cs");
+    expect(keepOrFirst(META, "")).toBe("cs");
+    expect(keepOrFirst({ ...META, majors: [] }, "cs")).toBe("");
+  });
+});
+
+describe("outcomes", () => {
+  it("say a seed's added and replaced counts in seedSummary's words", () => {
+    const o = seedOutcome("Ada", "Biology", { created: { notes: 8, xp_events: 3 }, wiped: { notes: 2 } });
+    expect(o.kind === "success" && o.sections.map((s) => s.label)).toEqual(["Added", "Replaced"]);
+    expect(o.kind === "success" && outcomeToast(o)).toBe("Biology is on Ada's account: added 8 items, replaced 2 items.");
+    const w = wipeOutcome("Ada", { notes: 1 });
+    expect(w.kind === "success" && outcomeToast(w)).toBe("Ada's study data is wiped: removed 1 item.");
+    const c = copyOutcome("Ada", "pull", "production", { notes: 2, sessions: 1 });
+    expect(c.kind === "success" && outcomeToast(c)).toBe("Copied Ada from production: copied 3 items.");
   });
 });
 

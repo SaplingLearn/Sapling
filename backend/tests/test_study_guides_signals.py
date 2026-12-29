@@ -15,26 +15,10 @@ from services.encryption import encrypt_json
 from services.grounding import learner
 from services.study_guides import signals
 from services.tool_signals import Expect
+from tests.db_fakes import match_filters
 
 ME, OTHER = "user_me", "user_other"
 COURSE, OTHER_COURSE = "course-cs", "course-bio"
-
-
-def _matches(row: dict, filters: dict) -> bool:
-    for column, condition in filters.items():
-        value = str(row.get(column))
-        if condition.startswith("eq."):
-            if value != condition[3:]:
-                return False
-        elif condition.startswith("neq."):
-            if value == condition[4:]:
-                return False
-        elif condition.startswith("in.("):
-            if value not in [v.strip('"') for v in condition[4:-1].split(",")]:
-                return False
-        else:
-            raise AssertionError(f"filter {column}={condition} not modelled")
-    return True
 
 
 class _DB:
@@ -60,7 +44,7 @@ class _DB:
         class _Table:
             async def aselect(self, columns="*", filters=None, order=None, limit=None, **_):
                 db.reads.append(name)
-                rows = [r for r in db.rows[name] if _matches(r, filters or {})]
+                rows = [r for r in db.rows[name] if match_filters(r, filters or {})]
                 if name == "graph_nodes":
                     rows.sort(key=lambda r: (r["concept_name"], r["id"]))
                 return [{c: r.get(c) for c in columns.split(",")} for r in rows]

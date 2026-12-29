@@ -31,16 +31,11 @@ vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: vi.fn(() => false) }));
 const navHidden = vi.hoisted(() => ({ paths: new Set<string>() }));
 vi.mock("@/lib/useNavHidden", () => ({ useIsNavHidden: () => (path: string) => navHidden.paths.has(path.split(/[?#]/)[0]) }));
 
-// Exercise both shell layouts.
-const layoutState = vi.hoisted(() => ({ pref: "topnav" }));
-vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => [layoutState.pref, vi.fn()] }));
-
 // The stage's concept box toasts its add/delete; the app always has the provider.
 vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("../graph/KnowledgeGraph", () => ({ useGraphColorMode: () => ["course", () => {}], KnowledgeGraph: () => null }));
 vi.mock("../ManageCoursesModal", () => ({ ManageCoursesModal: () => null }));
 vi.mock("../dashboard/DashboardSkeleton", () => ({ DashboardSkeleton: () => null }));
-vi.mock("../MiniStat", () => ({ MiniStat: () => null }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
 
 vi.mock("@/lib/api", () => ({
@@ -96,7 +91,6 @@ function apiNode(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
-  layoutState.pref = "topnav";
   navHidden.paths = new Set();
   searchParams = new URLSearchParams();
   window.localStorage.clear();
@@ -145,17 +139,14 @@ describe("Dashboard — suggest card entry (?suggest=<name>)", () => {
 });
 
 describe("Dashboard — simplified actions", () => {
-  for (const layout of ["sidebar", "topnav"]) {
-    for (const mobile of [false, true]) {
-      it(`omits Search and review-due shortcuts in ${layout}, mobile=${mobile}`, async () => {
-        layoutState.pref = layout;
-        vi.mocked(useIsMobile).mockReturnValue(mobile);
-        render(<Dashboard />);
-        await screen.findByText(/concepts? across/);
-        expect(screen.queryByTestId("dashboard-review-due")).toBeNull();
-        expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
-        expect(screen.queryByRole("button", { name: /Review what's due/ })).toBeNull();
-      });
-    }
+  for (const mobile of [false, true]) {
+    it(`omits Search and review-due shortcuts, mobile=${mobile}`, async () => {
+      vi.mocked(useIsMobile).mockReturnValue(mobile);
+      render(<Dashboard />);
+      await screen.findByText(/concepts? across/);
+      expect(screen.queryByTestId("dashboard-review-due")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /Review what's due/ })).toBeNull();
+    });
   }
 });

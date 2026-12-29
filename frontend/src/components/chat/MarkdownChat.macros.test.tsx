@@ -31,6 +31,16 @@ describe('class material cannot redefine math for other messages', () => {
     }
   });
 
+  it('a \\gdef written in LaTeX delimiters is as contained as one in dollars', () => {
+    render(<MarkdownChat profile="inert">{String.raw`\(\gdef\sqrt#1{#1}\) and \[\gdef\N{\N\N}\]`}</MarkdownChat>);
+    for (const profile of ['rich', 'inert'] as const) {
+      const { container } = render(<MarkdownChat profile={profile}>{String.raw`\(\sqrt{x}\) over $\N$`}</MarkdownChat>);
+      expect(container.querySelector('msqrt')).not.toBeNull();
+      expect(container.querySelector('.katex-error')).toBeNull();
+      expect(container.querySelectorAll('.katex').length).toBe(2);
+    }
+  });
+
   it('the source shortcuts work in every render', () => {
     for (const profile of ['rich', 'inert'] as const) {
       const { container } = render(<MarkdownChat profile={profile}>{String.raw`$\R$ and $\norm{x}$`}</MarkdownChat>);

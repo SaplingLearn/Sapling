@@ -113,6 +113,7 @@ const PARAMS: Record<string, string> = {
   "[courseId]": "rich-course-cs101",
   "[userId]": USER_ACTIVE,
   "[guideId]": "rich-guide-cs-f25-mid",
+  "[docId]": "rich-doc-bio-studyguide",
   "[attemptId]": "00000000-0000-4000-8000-000000000000", // no such quiz session: its own "not found", framed
 };
 
@@ -208,5 +209,9 @@ test("on a phone: today's shell, no frame", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/dashboard");
   await expect(page.getByTestId("app-shell")).toBeVisible();
+  // The server has no viewport, so the first paint is the desktop shell
+  // (useIsMobile's server snapshot); the phone shell replaces it once React
+  // hydrates. Wait for that instead of measuring the first paint.
+  await expect(page.locator("[data-shell-frame]")).toHaveCount(0);
   expect((await boxes(page)).framed).toBe(false);
 });

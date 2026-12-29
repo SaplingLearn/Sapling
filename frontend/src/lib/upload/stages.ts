@@ -97,6 +97,17 @@ export function conceptNamesOf(
 }
 
 /**
+ * Concept names off the `extracted` step's `data` ({ concepts: string[] }),
+ * which come before the file is saved; undefined for any other step, or from
+ * a server that does not send them.
+ */
+export function namedConceptsOf(event: { step: string; data?: Record<string, unknown> | null }): string[] | undefined {
+  const names = event.step === "extracted" ? event.data?.concepts : undefined;
+  if (!Array.isArray(names)) return undefined;
+  return names.filter((n): n is string => typeof n === "string" && n.trim().length > 0);
+}
+
+/**
  * The upload's cap note (`concepts_capped`, backend services/concept_dedupe.py):
  * an upload adds at most `limit` new concepts. Null when nothing was left out.
  */

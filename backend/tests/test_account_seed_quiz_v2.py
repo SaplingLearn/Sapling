@@ -15,6 +15,7 @@ No model, no network, no database: a small in-memory PostgREST stand-in.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import defaultdict
 from copy import deepcopy
@@ -166,6 +167,19 @@ def _full_payload(item, node_id="node-x"):
 
 
 # ── the content is valid by the pipeline's own rules ─────────────────────────
+
+
+def test_the_pack_loaded_from_json_is_the_pack_the_python_literal_built():
+    """The sessions moved from a 2,177-line Python literal to
+    packs/data/biology_quiz_v2.json (Trov ticket 190). This digest is of the
+    validated pack as the literal built it, taken before the move, so the JSON
+    loads to exactly the same content. A deliberate content change updates it
+    (the digest is the expression below, run on the new pack).
+    """
+    canonical = json.dumps(QUIZ_V2.model_dump(mode="json"), sort_keys=True)
+    assert hashlib.sha256(canonical.encode()).hexdigest() == (
+        "881be02fb0f8ff07075d0d78952cf2657b8f8b29cad1288ed550722a77bccbcd"
+    )
 
 
 def test_every_payload_and_key_passes_the_real_validator():

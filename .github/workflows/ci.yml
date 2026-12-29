@@ -76,7 +76,7 @@ jobs:
       - name: Lint (ruff bug-finding rules — per-file count ratchet)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: python scripts/lint_ratchet.py
-      # #118: import boundaries (backend/.importlinter) — routes/worker ->
+      # #118: import boundaries (backend/.importlinter) — routes ->
       # services/agents/models -> db layering, and domain packages reaching each
       # other only through the package __init__. Known exceptions are listed
       # with their reason in the config; a new violation fails here.

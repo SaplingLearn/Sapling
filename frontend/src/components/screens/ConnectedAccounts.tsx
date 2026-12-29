@@ -25,18 +25,16 @@ import { useCardOpen } from "@/components/connections/ConnectionCard";
 import { GradescopeCard, type LinkedCourse } from "@/components/connections/GradescopeCard";
 import { GoogleCalendarSection } from "@/components/connections/GoogleCalendarCard";
 import { ago } from "@/components/mcp/format";
-import { useFlag } from "@/context/FlagsContext";
-import { ClaudeSection, MCP_FLAG } from "@/components/mcp/ClaudeSection";
+import { ClaudeSection } from "@/components/mcp/ClaudeSection";
 
 /**
  * Connected Accounts: the settings page for the accounts Sapling works with.
- * Each is one shared ConnectionCard (components/connections): Claude (flag
- * `mcp_connect`), then Gradescope and Google Calendar under "Course tools".
+ * Each is one shared ConnectionCard (components/connections): Claude, then
+ * Gradescope and Google Calendar under "Course tools".
  */
 export function ConnectedAccounts() {
   const { userId, userReady, signOut } = useUser();
   const toast = useToast();
-  const claudeOn = useFlag(MCP_FLAG) === "on";
   useCalendarConnectError();
 
   const [status, setStatus] = React.useState<GradescopeStatus | null>(null);
@@ -155,7 +153,7 @@ export function ConnectedAccounts() {
 
   return (
     <>
-      <ConnectionsFrame onSignOut={handleSignOut} withAssistants={claudeOn}>
+      <ConnectionsFrame onSignOut={handleSignOut}>
         {userId && <ClaudeSection userId={userId} />}
         <CourseTools>
           <GradescopeCard
@@ -238,12 +236,9 @@ function CourseTools({ children }: { children: React.ReactNode }) {
  *  page's heading and its copy, over the provider cards. */
 function ConnectionsFrame({
   onSignOut,
-  withAssistants = false,
   children,
 }: {
   onSignOut: () => void;
-  /** Claude is offered here too (flag `mcp_connect`): the intro names assistants. */
-  withAssistants?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -256,9 +251,7 @@ function ConnectionsFrame({
             <header className="mb-6">
               <h2 className="h-serif text-2xl m-0">Connected accounts</h2>
               <p className="text-sm text-text-dim mt-1 mb-0 max-w-160">
-                {withAssistants
-                  ? "Apps Sapling syncs with, and assistants that can work with your courses."
-                  : "Link the platforms you already use so Sapling can pull grades, assignments, and deadlines into one place. Credentials are encrypted at rest; you can disconnect anytime."}
+                Apps Sapling syncs with, and assistants that can work with your courses.
               </p>
             </header>
             {children}

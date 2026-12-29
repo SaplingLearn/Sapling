@@ -279,8 +279,8 @@ export function QuizResults({
         <span className="quiz-results__score" data-testid="quiz-results-score">
           {result.score} of {result.total} correct
         </span>
-        {/* R-9: submit returns no deltas, so the XP line is a separate read.
-            If either half of it failed it is omitted — never invented. */}
+        {/* R-9: the XP line is the submit reply's total minus one read before
+            the quiz. If either half of it failed it is omitted — never invented. */}
         {xpDelta !== null && session.xp && (
           <span className="quiz-results__xp" data-testid="quiz-results-xp">
             +{xpDelta} XP · {session.xp.streak}-day streak

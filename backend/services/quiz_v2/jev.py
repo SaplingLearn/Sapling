@@ -89,13 +89,33 @@ _DATA_RULE = (
 _NONE = "none"
 
 
+_unconfigured_warned = False
+
+
 async def serving(user_id: str | None = None) -> bool:
-    """Whether Jev is asked first: the build guard alone (real model mode
-    — `JEV_ENABLED` is always True), no I/O. There is no flag (owner, 2026-12-10): where
+    """Whether Jev is asked first: the build guard (real model mode
+    — `JEV_ENABLED` is always True) and a TypeSafe key, no I/O. There is no flag (owner, 2026-12-10): where
     Jev can be built it is used, and A24's gate and every failure still fall
     back to Claude. Async, and taking the student, so a per-student switch
-    can come back without touching its callers."""
-    return _jev.enabled()
+    can come back without touching its callers.
+
+    No key means Jev cannot be built, the same as function mode: Claude
+    answers and NO `decision.fallback` is emitted. A missing key is a
+    deployment fact, not a per-call failure; before this, every gate and
+    grade emitted an error-category fallback (`jev_absent`), 10 to 20 per
+    quiz, which tripped the prod error-rate alert on any quiz traffic. It is
+    said once per process instead, as a WARNING."""
+    global _unconfigured_warned
+    if not _jev.enabled():
+        return False
+    if not _jev.configured():
+        if not _unconfigured_warned:
+            _unconfigured_warned = True
+            logger.warning(
+                "quiz_v2: %s is not set, so Jev is off and Claude answers every "
+                "quiz check and rubric grade", _jev.API_KEY_ENV)
+        return False
+    return True
 
 
 def _flat(text: object) -> str:

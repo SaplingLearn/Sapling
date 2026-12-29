@@ -597,6 +597,139 @@ def test_a_first_seed_that_stopped_before_the_study_dataset_gets_it_on_the_next_
     assert _study_rows(database_with_study, "study_guides")
 
 
+# ── stages and the SeedResult (docs/design/seed-unification.md §2-3) ────────
+
+#: The tables whose every row, on a fresh account, one owner seed made.
+_RESULT_TABLES = ("graph_nodes", "graph_edges", "documents", "assignments", "quiz_attempts",
+                  "flashcards", "flashcard_sets", "sessions", "messages", "study_guides",
+                  "enrollments", "course_chunks")
+
+
+def test_a_first_seed_reports_every_stage_but_wipe_and_returns_a_seed_result(database_with_study):
+    db = database_with_study
+    stages = []
+    result = rich.run_owner_seed({"id": "user-personal", "onboarding_completed": False},
+                                 on_stage=stages.append)
+
+    assert stages == ["prepare", "courses", "coursework", "study", "finish"]
+    assert set(result) == {"source", "wiped", "created"}
+    assert result["source"] == "local_demo" and result["wiped"] == {}
+    # The rich copy's and the study layer's rows, merged per table; a concept
+    # the study layer updated in place is not counted twice.
+    for name in _RESULT_TABLES:
+        assert result["created"][name] == len(db.rows[name]), name
+    assert all(count > 0 for count in result["created"].values())
+    assert db.rows["users"][0]["onboarding_completed"] is True
+
+
+def test_the_stage_is_reported_before_its_rows_are_written(database_with_study):
+    db = database_with_study
+    seen = {}
+    rich.run_owner_seed({"id": "user-personal", "onboarding_completed": False},
+                        on_stage=lambda key: seen.setdefault(key, {
+                            name: len(db.rows[name]) for name in
+                            ("enrollments", "graph_nodes", "quiz_attempts", "study_guides")}))
+    assert seen["courses"]["enrollments"] == 0
+    assert seen["coursework"]["enrollments"] == 5 and seen["coursework"]["graph_nodes"] == 0
+    # `study` starts with the study layer's quizzes; its concepts are in by then.
+    assert seen["study"]["graph_nodes"] == len(db.rows["graph_nodes"])
+    assert seen["study"]["study_guides"] == 1  # the rich copy's one
+    assert seen["finish"]["study_guides"] == len(db.rows["study_guides"])
+
+
+def test_a_later_seed_skips_the_study_stage(local_database):
+    local_database.rows["users"][0]["onboarding_completed"] = True
+    stages = []
+    result = rich.run_owner_seed(local_database.rows["users"][0], on_stage=stages.append)
+    assert stages == ["prepare", "courses", "coursework", "finish"]
+    assert "flashcard_sets" not in result["created"]
+
+
+def test_the_study_layer_can_be_asked_for_on_an_onboarded_account(database_with_study):
+    """The local reseed wipes, then asks for both layers on an onboarded account."""
+    db = database_with_study
+    db.rows["users"][0]["onboarding_completed"] = True
+    stages = []
+    result = rich.run_owner_seed(db.rows["users"][0], on_stage=stages.append, study=True,
+                                 wiped={"documents": 4})
+    assert "study" in stages and result["wiped"] == {"documents": 4}
+    assert result["created"]["study_guides"] == len(db.rows["study_guides"]) > 1
+
+
+def test_a_failed_study_layer_leaves_its_tables_out_of_the_result(local_database, monkeypatch):
+    monkeypatch.setattr(study, "apply", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("no")))
+    result = rich.run_owner_seed({"id": "user-personal", "onboarding_completed": False})
+    assert result["created"]["documents"] == 3 and "flashcard_sets" not in result["created"]
+
+
+def test_a_reseed_that_asked_for_the_study_layer_fails_when_it_fails(local_database, monkeypatch):
+    """The reseed wiped the study rows first: Ready over half a dataset would
+    hide the failure, so it reaches the watcher (Failed, Retry)."""
+    local_database.rows["users"][0]["onboarding_completed"] = True
+    monkeypatch.setattr(study, "apply", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("no")))
+    with pytest.raises(RuntimeError, match="no"):
+        rich.run_owner_seed(local_database.rows["users"][0], study=True)
+
+
+def test_seed_owner_keeps_its_count_of_rich_rows(local_database):
+    """The CLI's return value, unchanged: the rich copy's rows created."""
+    created = rich.seed_owner({"id": "user-personal", "onboarding_completed": False}, report=False)
+    assert created == sum(1 for write in local_database.writes if write[1] == "insert")
+
+
+# ── the local demo as a seed source ─────────────────────────────────────────
+
+
+def test_the_demo_describes_its_classes():
+    assert rich.demo_courses() == [
+        {"code": "CS101", "name": "Introduction to Computer Science"},
+        {"code": "MATH210", "name": "Linear Algebra"},
+        {"code": "BIO110", "name": "Cell Biology"},
+        {"code": "ENG150", "name": "College Writing"},
+    ]
+    assert rich.DEMO_BLURB and "\n" not in rich.DEMO_BLURB
+
+
+def test_the_demo_contents_count_what_a_first_seed_writes(database_with_study):
+    """sources.local_demo_source() shows these on the picker card: they must be
+    what the seed really writes, not a hand-kept number."""
+    from datetime import date
+
+    from services.account_seed.sources import is_upcoming
+
+    db = database_with_study
+    contents = rich.demo_contents()
+    rich.run_owner_seed({"id": "user-personal", "onboarding_completed": False})
+    today = date.today()
+    assert contents == {
+        "concepts": len(db.rows["graph_nodes"]),
+        "documents": len(db.rows["documents"]),
+        "assignments": len(db.rows["assignments"]),
+        "flashcards": len(db.rows["flashcards"]),
+        "flashcard_sets": len(db.rows["flashcard_sets"]),
+        "quizzes": len(db.rows["quiz_attempts"]),
+        "study_guides": len(db.rows["study_guides"]),
+        "tutor_sessions": len(db.rows["sessions"]),
+        "upcoming": sum(is_upcoming(date.fromisoformat(a["due_date"][:10]), today)
+                        for a in db.rows["assignments"]),
+    }
+    assert contents["upcoming"] > 0  # the study layer dates an exam into the next two weeks
+
+
+def test_the_demo_source_reads_no_database(monkeypatch):
+    from services.account_seed import sources
+
+    def unexpected(_name):
+        pytest.fail("describing the demo must not read the database")
+
+    monkeypatch.setattr(rich, "table", unexpected)
+    monkeypatch.setattr(study, "table", unexpected)
+    source = sources.local_demo_source()
+    assert source["key"] == "local_demo" and source["local_only"] is True
+    assert source["courses"] == rich.demo_courses()
+    assert source["contents"] == {k: v for k, v in rich.demo_contents().items() if v}
+
+
 # ── the default dataset: the baseline every other lane asserts on ───────────
 
 #: sha256 of the default dataset, encrypted columns decrypted (see _digest).

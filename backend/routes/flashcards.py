@@ -20,7 +20,8 @@ from pydantic import BaseModel, Field
 from models import Id, LongText, ShortText
 
 from routes._errors import domain_status
-from services import abuse_limits, crisis_support
+from services import abuse_limits
+from services.crisis import support as crisis_support
 from services.auth_guard import require_self
 from services.request_limits import aenforce_abuse_limit
 from services.flashcards import (

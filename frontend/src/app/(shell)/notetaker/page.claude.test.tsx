@@ -2,8 +2,7 @@
 /**
  * Notes Claude saved (Trov #169), on the notetaker page: the From Claude
  * filter, the "Claude added N notes" banner with Keep all, the chip on a row
- * waiting for review, and the Keep / Remove bar. All of it hidden with
- * `mcp_connect` off.
+ * waiting for review, and the Keep / Remove bar.
  */
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +13,7 @@ import { ApiError } from "@/lib/apiError";
 
 const { toastError, flags } = vi.hoisted(() => ({
   toastError: vi.fn(),
-  flags: { value: { mcp_connect: "on" } as Record<string, string> },
+  flags: { value: {} as Record<string, string> },
 }));
 
 vi.mock("next/navigation", () => ({
@@ -87,7 +86,7 @@ const KEPT: ApiNote = { ...base, id: "ex", title: "Exam 2 review list", source: 
 const MINE: ApiNote = { ...base, id: "l13", title: "Lecture 13: shortest paths", source: "app", review_state: null };
 
 beforeEach(() => {
-  flags.value = { mcp_connect: "on" };
+  flags.value = {};
   Element.prototype.scrollTo = (() => {}) as typeof Element.prototype.scrollTo;
   vi.mocked(getCourses).mockResolvedValue({ courses: [COURSE] });
   vi.mocked(listNotes).mockResolvedValue({ notes: [DP, CP, KEPT, MINE] });
@@ -107,15 +106,6 @@ async function renderPage() {
 }
 
 describe("notes Claude saved", () => {
-  it("flag off: no filter, no banner, no chip, no review bar", async () => {
-    flags.value = {};
-    await renderPage();
-    expect(screen.queryByTestId("mcp-notes-filter")).toBeNull();
-    expect(screen.queryByTestId("mcp-notes-banner")).toBeNull();
-    expect(screen.queryByTestId("mcp-note-chip-dp")).toBeNull();
-    expect(screen.queryByTestId("mcp-note-review")).toBeNull();
-  });
-
   it("counts the notes waiting for review and marks their rows", async () => {
     await renderPage();
     expect(screen.getByTestId("mcp-notes-banner")).toHaveTextContent("Claude added 2 notes. Keep what helps, remove the rest.");

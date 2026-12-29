@@ -26,7 +26,8 @@ from learning.params import CHECK_REFUSALS_AS_IDK
 from models import ProbeAnswerBody
 from services.tutor import _consume_pending_off_loop
 from services.tutor import _agent_turn_or_http_error
-from services import ai_budget, crisis_support
+from services import ai_budget
+from services.crisis import support as crisis_support
 from services.check_item_service import get_check_item
 
 from services.loop.constants import _ALREADY_GRADED

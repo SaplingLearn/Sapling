@@ -11,7 +11,8 @@ from fastapi.testclient import TestClient
 
 from main import app
 from routes import learn_loop
-from services import abuse_limits, ai_budget, crisis_support, request_limits
+from services import abuse_limits, ai_budget, request_limits
+from services.crisis import support as crisis_support
 
 client = TestClient(app)
 

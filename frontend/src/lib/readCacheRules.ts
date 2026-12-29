@@ -93,12 +93,14 @@ export const WRITE_RULES: readonly WriteRule[] = [
   rule(`POST /api/onboarding/profile`, "all", "onboarding sets the courses"),
   rule(`${W} ${GRAPH}${ID}/nodes(?:/.+)?`, "all", "a concept added to or removed from the graph"),
   rule(`DELETE /api/profile/${ID}/account`, "all", "the account is deleted"),
+  rule(`POST /api/auth/local-seed`, "all", "a local reseed replaces every course and all study data"),
   rule(`${W} /api/admin/.+`, "all", "an admin tool (seed, wipe, roles …)"),
 
   // ── Documents. ──
   rule(`${W} ${DOCUMENTS}folders(?:/.+)?`, [DOCUMENTS], "a folder"),
   rule(`POST ${DOCUMENTS}upload(?:/sync)?`, DOCUMENT_READS, "an upload (concepts, a syllabus's dates)"),
-  rule(`${W} ${DOCUMENTS}(?:doc|course)/.+`, DOCUMENT_READS, "a document edited, deleted, restored or scanned"),
+  rule(`POST ${DOCUMENTS}doc/${ID}/original`, [DOCUMENTS], "a file added to a document that had none"),
+  rule(`${W} ${DOCUMENTS}(?:doc|course)/.+`, DOCUMENT_READS, "a document edited, deleted, restored, scanned or read again"),
   rule(`POST ${GRAPH}${ID}/concept-description`, [GRAPH], "a concept's description"),
 
   // ── Practice. ──

@@ -2,7 +2,7 @@
 backend/services/documents/stream.py
 
 The streaming upload's event stream (#118, moved from routes/documents.py's
-upload_document): idempotent replay, the queued relay (#116), async-OCR
+upload_document): idempotent replay, async-OCR
 extraction, the one agent pipeline with the save made before its graph merge
 (`DocumentSave`), and the post-roll side effects.
 """
@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from contextlib import aclosing
+from typing import Protocol
 
 from pydantic_ai.exceptions import UsageLimitExceeded, UnexpectedModelBehavior
 
 from agents.deps import SaplingDeps
 from agents.document import DocumentProcessingResult
-from services import document_jobs, document_pipeline, events_service
+from services import document_pipeline, events_service
 from services.agent_events import SaplingEvent, sapling_event_to_sse
 from services.documents.page_count import page_count_of
 from services.documents.persistence import (
@@ -83,8 +85,7 @@ NOT_SAVED = ("The document was processed but could not be saved. "
 async def _pipeline_frames(save: DocumentSave, deps: SaplingDeps):
     """Phases 1-3, the one pipeline (agents.document): classify ->
     summary/concepts(/syllabus) in parallel -> SAVE -> graph merge, each
-    boundary relayed as its progress events (#835: the same steps and events
-    a queued upload's worker records), then the `result` frame.
+    boundary relayed as its progress events (#835), then the `result` frame.
 
     The save is the pipeline's step before the merge (`DocumentSave`): the
     unique (user_id, request_id) key picks one attempt of a request, and the
@@ -222,8 +223,19 @@ def abandon_upload(save: DocumentSave, work: asyncio.Task) -> None:
         spawn_upload_post_roll(save)
 
 
-async def _held_frames(save: DocumentSave, frames):
-    """Relay ``frames`` from a task this request does not own.
+class _Started(Protocol):
+    """A save that says whether its write has begun."""
+
+    @property
+    def started(self) -> bool: ...
+
+
+async def _held_frames(
+    save: _Started, frames, *,
+    abandon: Callable[..., None] = abandon_upload, label: str = "upload_stream",
+):
+    """Relay ``frames`` from a task this request does not own (the upload's,
+    and a re-run's: services/documents/rerun.py).
 
     The document is saved in the middle of the pipeline (`DocumentSave`), and
     a retry of the request then only replays the saved row. So the steps
@@ -237,8 +249,8 @@ async def _held_frames(save: DocumentSave, frames):
     reader has come back for the next one: the same pace as a generator the
     request drives itself, so a reader that is gone stops the model work as
     it always did. When this generator is cancelled or closed the task is
-    stopped only if the save has not started (`abandon_upload`); after that
-    it runs to its last frame with nobody reading.
+    stopped only if the save has not started (``abandon``, given the save and
+    the task); after that it runs to its last frame with nobody reading.
 
     The reader can also be dropped while it is suspended at a ``yield`` (the
     server failed to send a frame). Nothing runs here then until the
@@ -256,7 +268,7 @@ async def _held_frames(save: DocumentSave, frames):
         finally:
             queue.put_nowait(None)
 
-    work = hold_task(pump(), "upload_stream")
+    work = hold_task(pump(), label)
     ended = False
     try:
         while (frame := await queue.get()) is not None:
@@ -265,7 +277,7 @@ async def _held_frames(save: DocumentSave, frames):
         ended = True
     finally:
         if not ended:  # cancelled, or closed, before the last frame was read
-            abandon_upload(save, work)
+            abandon(save, work)
     await work  # ended by itself: what it raised, if anything, is the stream's
 
 
@@ -358,13 +370,14 @@ async def upload_event_stream(
     content_type: str | None,
     file_bytes: bytes,
     deps: SaplingDeps,
-    queued: bool,
     extracted_text: str | None,
+    blob_sha256: str | None = None,
 ):
     """The streaming upload's SSE frames (POST /api/documents/upload; #118:
     was the route's nested ``event_stream``). Emits status/progress/result/
     error events while the pipeline runs, then a final 'done' status with the
-    persisted document_id once side-effects complete."""
+    persisted document_id once side-effects complete. ``blob_sha256``: the
+    kept original (#1087, services/documents/intake.py), saved on the row."""
     try:
         yield sapling_event_to_sse(SaplingEvent(
             type="status", step="start",
@@ -395,23 +408,6 @@ async def upload_event_stream(
                 "char_count": len(extracted_text) if extracted_text is not None else None,
             },
         )
-
-        # ── Queued (#116): the worker runs it; relay its progress ─────────
-        if queued:
-            upload_id = await asyncio.to_thread(
-                document_jobs.stage_and_enqueue,
-                user_id=user_id, offering_id=offering_id, course_id=course_id,
-                request_id=request_id, filename=filename,
-                content_type=content_type, file_bytes=file_bytes,
-            )
-            if upload_id is not None:
-                watch = document_jobs.Watch()
-                async for ev in document_jobs.stream_events(
-                    upload_id, request_id=request_id, outcome=watch,
-                ):
-                    yield sapling_event_to_sse(ev)
-                if watch.kind != document_jobs.INLINE:
-                    return
 
         # ── Phase 0: text extraction (when OCR_ASYNC_ENABLED) ─────────────
         # Failures here can NOT fall through to the legacy fallback —
@@ -475,6 +471,7 @@ async def upload_event_stream(
             user_id=user_id, offering_id=offering_id, filename=filename,
             request_id=request_id, course_id=course_id, extracted_text=extracted_text,
             page_count=lambda: page_count_of(file_bytes, filename, content_type or ""),
+            blob_sha256=blob_sha256,
         )
     except LLMBudgetExceeded as e:
         # #119: the per-user LLM budget refused the upload before the

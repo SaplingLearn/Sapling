@@ -224,7 +224,7 @@ class TestOAuthCookieDerivedKey:
         )["uid"] == "user_alice"
 
     def test_every_derived_key_label_is_distinct(self):
-        from services import email_service
+        from services.mail import service as email_service
         from services.auth import oauth_state, pending
 
         labels = [

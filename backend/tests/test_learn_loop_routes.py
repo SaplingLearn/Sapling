@@ -12,7 +12,6 @@ real store validates it.
 
 from __future__ import annotations
 
-from contextlib import nullcontext
 from unittest.mock import MagicMock
 import json
 import math
@@ -23,26 +22,25 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 from fastapi.testclient import TestClient
 
 from agents import LOOP_LIMITS
-from learning import checks, leak, policy
-from learning.checks import CheckItem, Option, RubricItem, WrongReason
+from learning import checks, policy
+from learning.checks import Option, WrongReason
 from learning.ladder import Rung, intent
 from learning.learner_state import LearnerState
 from learning.params import (
-    BAND_DEVELOP_MAX,
     GRADER_SECOND_OPINION_CONFIDENCE,
     LOOP_HISTORY_MAX_MESSAGES,
     LOOP_MAX_VISIBLE_TOKENS,
     LOOP_PRO_THINKING_BUDGET,
 )
-from learning.loop_state_store import LoadedLoopState, SaveOutcome
 from learning.policy import LoopState
 from learning.turn_shape import render_turn
 from main import app
-from services import ai_budget
+from routes import learn_loop
+from services import ai_budget, auth_guard
 from services.agent_events import SaplingEvent
 from tests.agent_run_fakes import FakeRunResult
 from tests.split_patches import patch_tutor, setattr_tutor
@@ -50,8 +48,42 @@ from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_loop, setattr_loop
 import agents.loop_tutor
 import services.loop.guard
-
-client = TestClient(app)
+from tests.loop_support import (
+    CORRECT,
+    HARD,
+    ITEM,
+    NORMAL,
+    NOW,
+    REFUSED,
+    RESET,
+    T0,
+    UNAVAILABLE,
+    WRONG,
+    _HEDGED_PARTIAL,
+    _answer,
+    _attempt,
+    _declared,
+    _fake_stream,
+    _feedback_agent,
+    _graded,
+    _hint,
+    _iso,
+    _json_agent,
+    _loop_prefix,
+    _opener_patches,
+    _out,
+    _plan_state,
+    _sibling,
+    _sse_events,
+    _state,
+    _step,
+    _turn_result,
+    _unknown_attempt,
+    client,
+    gate_on as gate_on,
+    no_rate_limit as no_rate_limit,
+    seams as seams,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -67,48 +99,12 @@ def legacy_owner_guard_for_delegation_fixtures(monkeypatch):
     setattr_tutor(monkeypatch, "arequire_session_owner", _passes)
 
 
-T0 = 1_790_000_000.0  # when the active item was first shown (float seconds, PKG-06's store)
-NOW = T0 + 600.0  # the route clock in these tests: ten minutes of independent work
-
-ITEM = CheckItem(
-    id="item-1",
-    course_id="c1",
-    concept_key="recursion",
-    format="free",
-    difficulty=2,
-    prompt="What stops factorial(0) from recursing?",
-    reference_answer="The base case returns 1 when n equals 0 without a recursive call.",
-    final_answer="The base case returns 1",  # A34 (PKG-04's structured answer)
-    canonical_answer=None,
-    rubric=[RubricItem(id="r1", text="names the base case"), RubricItem(id="r2", text="returns 1")],
-    common_wrong=[WrongReason(key="no_base", text="no base case")],
-    source_chunk_ids=["ch-1", "ch-2", "ch-3"],
-    stepwise=False,
-    question_hash="qh-1",
-)
-RESET = datetime(2026, 9, 27, tzinfo=timezone.utc)
 RESET_ISO = RESET.isoformat()
-NORMAL = SimpleNamespace(
-    level="normal",
-    reset_at=None,
-    pause_novice=False,
-    tier_ceiling="deep",
-    scope=None,
-    session_capped=False,
-)
 SOFT = SimpleNamespace(
     level="soft",
     reset_at=RESET,
     pause_novice=False,
     tier_ceiling="standard",
-    scope="daily_usd",
-    session_capped=False,
-)
-HARD = SimpleNamespace(
-    level="hard",
-    reset_at=RESET,
-    pause_novice=True,
-    tier_ceiling="none",
     scope="daily_usd",
     session_capped=False,
 )
@@ -121,34 +117,6 @@ HARD_BUDGET = {
     "session_capped": False,
     "pause_novice": True,  # #866 K35: checks on novice concepts wait too
 }
-CORRECT = SimpleNamespace(
-    correct=True,
-    confidence=0.9,
-    unavailable=False,
-    refused=None,
-    grader_backend="gemini",
-    feedback_hint="",
-    matched_wrong_key=None,
-    wrong_key=None,
-    evidence={"node_id": "node-1", "channel": "free_response", "correct": True, "assisted": False},
-)
-WRONG = SimpleNamespace(
-    **{
-        **vars(CORRECT),
-        "correct": False,
-        "evidence": {
-            "node_id": "node-1",
-            "channel": "free_response",
-            "correct": False,
-            "assisted": False,
-        },
-    }
-)
-UNAVAILABLE = SimpleNamespace(
-    **{**vars(CORRECT), "correct": None, "unavailable": True, "evidence": None}
-)
-#: A33: the guard refused the answer (a refused outcome is also `unavailable`).
-REFUSED = SimpleNamespace(**{**vars(UNAVAILABLE), "refused": "grader_directive"})
 # Tasks 6-7b extend these as their endpoints land.
 MODEL_ROUTES = [
     "/chat",
@@ -212,312 +180,82 @@ RATE_LIMITED_NO_MODEL = [
 REVIEW_ROUTES = ["/review/next", "/review/answer", "/review/summary"]
 
 
-def _sse_events(text: str) -> list[dict]:
-    out = []
-    for line in text.splitlines():
-        if line.startswith("data:"):
-            out.append(json.loads(line.split("data:", 1)[1]))
-    return out
-
-
-def _step(**fields) -> dict:
-    step = {
-        "rung": 1,
-        "attempts": 0,
-        "first_shown_at": T0,
-        "last_rung_at": None,
-        "attempted_at": [],
-        "showed_work": False,
-        "exam_mode": False,
-        "check_item_id": "item-1",
-        "node_id": "node-1",
-        "taught": True,
-        "feedback_given": False,
-    }
-    step.update(fields)
-    return step
-
-
-def _state(**step_fields) -> dict:
-    """A session with qh-1 active (PKG-06's document: `current` + `steps`), past
-    the probe and the plan (PKG-08's `phase`: teaching routes run only then)."""
-    return {"phase": "teach", "current": "qh-1", "steps": {"qh-1": _step(**step_fields)}}
-
-
-def _graded(verdict: str, **over) -> dict:
-    """qh-1 graded by _grade_submission, its feedback turn not served yet."""
-    correct = verdict == "correct"
-    return _state(
-        graded_at=NOW - 5,
-        graded=1,
-        wrong=0 if correct else 1,
-        last_correct=correct,
-        last_verdict=verdict,
-        first_attempt_correct=correct,
-        max_rung=1,
-        assisted=True,
-        channel="free_response",
-        confidence=0.9,
-        grader_backend="gemini",
-        fsrs_rating=2 if correct else 1,
-        p_before=0.5,
-        **over,
-    )
-
-
-def _out(body: str = "The base case stops it.") -> dict:
-    """A structured LoopTurnOut whose body is `body` (PKG-07 unblock S1)."""
-    return {"key_idea": "The base case ends the recursion.", "body": body, "question": "Next?"}
-
-
-def _turn_result(reply: str | dict) -> FakeRunResult:
-    out = reply if isinstance(reply, dict) else _out(reply)
-    return FakeRunResult(out, [])
-
-
-def _json_agent(reply: str | dict = "It stops the recursion."):
-    """A loop agent whose run returns the structured turn (`reply` is its body,
-    or the whole LoopTurnOut); the route serves `render_turn` of it."""
-    agent, seen = MagicMock(), {}
-
-    async def _run(msg, **kw):
-        seen["msg"], seen["kw"] = msg, kw
-        return _turn_result(reply)
-
-    agent.run = _run
-    return agent, seen
-
-
-@pytest.fixture(autouse=True)
-def no_rate_limit():
-    """The A20 dependency reads llm_usage; route tests override it (a dedicated
-    test proves which routes declare it)."""
-    app.dependency_overrides[ai_budget.enforce_rate_limit] = lambda: None
-    # the delegation lines' inline check (review round 3, m3); pinned in
-    # tests/test_learn_loop_hardening.py
-    with patch("services.ai_budget.enforce_rate_limit_for", return_value=None):
-        yield
-    app.dependency_overrides.pop(ai_budget.enforce_rate_limit, None)
-
-
-@pytest.fixture
-def gate_on():
-    with nullcontext(MagicMock()) as g:
-        yield g
-
-
-@pytest.fixture
-def seams():
-    """Every impure dependency the loop routes touch, patched at the route seam."""
-    # A38 06(q): the store's compare-and-set, in memory. `conflicts` makes the
-    # next N saves lose the race (another writer's `racer(doc)` lands first, so
-    # the route's mutate must re-apply to the fresh document).
-    store = {"doc": _state(), "rev": 0, "conflicts": 0, "racer": None}
-
-    def _load(session_id):
-        doc = LoopState.from_json(json.loads(json.dumps(store["doc"])))
-        return LoadedLoopState(doc, store["rev"])
-
-    def _save(session_id, state, *, expected_rev, require_open=False):
-        if store["conflicts"]:
-            store["conflicts"] -= 1
-            if store["racer"] is not None:
-                store["racer"](store["doc"])
-            store["rev"] += 1
-            return SaveOutcome.CONFLICT
-        assert expected_rev == store["rev"], "saved against a stale revision"
-        store["doc"] = json.loads(json.dumps(state.to_json()))
-        store["rev"] += 1
-        return SaveOutcome.SAVED
-
-    p_known = {"node-1": 0.5}
-    n_strong: dict[str, int] = {}
-    opps: dict[str, int] = {}
-
-    def _read_states(user_id, node_ids, **kw):
-        return {
-            n: LearnerState(
-                user_id=user_id,
-                node_id=n,
-                p_known=p_known[n],
-                exists=True,
-                # A110 (c): a seeded profic belief is a confirmed one (one strong
-                # unassisted observation) unless a test overrides it
-                n_strong_unassisted=n_strong.get(n, 1 if p_known[n] >= BAND_DEVELOP_MAX else 0),
-                # a seeded belief is a measured one (graded once) unless a test
-                # sets 0: a row only propagation wrote (#866 K22/K52)
-                opps=opps.get(n, 1),
-            )
-            for n in node_ids
-            if n in p_known
-        }
-
-    with ExitStack() as stack:
-
-        def p(name, **kw):
-            return stack.enter_context(patch_loop(name, **kw))
-
-        ns = SimpleNamespace(store=store, p_known=p_known, n_strong=n_strong, opps=opps)
-        ns.load = p("load_loop_state", side_effect=_load)
-        # the REAL update_loop_state runs over the store's own load/save
-        stack.enter_context(patch("learning.loop_state_store.load_loop_state", side_effect=_load))
-        # These tests read the POLICY tier off the turn, so every slot is routable
-        # here; the committed LOOP_ROUTABLE_TIERS (Task 9) has its own route test.
-        stack.enter_context(
-            patch("agents.loop_tutor.LOOP_ROUTABLE_TIERS", frozenset({"lite", "standard", "deep"}))
-        )
-        ns.save = stack.enter_context(
-            patch("learning.loop_state_store.save_loop_state", side_effect=_save)
-        )
-        ns.scope = p("_session_scope", return_value=("off-1", "c1"))
-        ns.item = p("get_check_item", return_value=ITEM)
-        # spec §13 A121: the probe-phase opener's one read (check-in vs plan intro)
-        ns.has_items = p("course_has_items", return_value=True)
-        ns.list_items = p("list_items", return_value=[])
-        ns.node = p("_node_for_item", return_value="node-1")
-        ns.prereq = p("_prereq_proficient", return_value=True)
-        ns.read_states = p("read_states", side_effect=_read_states)
-        ns.model_tier = p("policy.model_tier", wraps=policy.model_tier)
-        ns.ceiling = p("policy.ceiling_with_reason", wraps=policy.ceiling_with_reason)
-        ns.context_policy = p("policy.context_policy", wraps=policy.context_policy)
-        ns.ai_budget = p("ai_budget")
-        ns.detect = p("detect_leak", wraps=leak.detect_leak)
-        ns.zpd = p("zpd_events")
-        ns.save_msg = p("save_message")
-        ns.events = p("events_service")
-        ns.consume = p("_consume_pending")
-        from services.tutor.pending import _consume_pending_off_loop
-        ns.consume_async = p("_consume_pending_off_loop", wraps=_consume_pending_off_loop)
-        p("_load_message_history", return_value=[])
-        ns.blocks = p("_context_blocks", return_value=["CTX"])
-        ns.by_id = p("chunks_for_ids", return_value=[])
-        ns.tier_run_kwargs = p(
-            "tier_run_kwargs",
-            side_effect=lambda tier, *, tool_choice=None: {
-                "model": f"MODEL:{tier}",
-                "model_settings": {"tool_choice": tool_choice},
-            },
-        )
-        p("_now_s", return_value=NOW)
-        ns.grade = AsyncMock(return_value=CORRECT)
-
-        async def grade_with_evidence(item, answer, **kw):
-            outcome = await ns.grade(item, answer, **kw)
-            if not outcome.unavailable and not outcome.refused and not kw["deps"].pending_evidence:
-                from learning.evidence import Evidence, stated_confidence
-                ev = Evidence(
-                    **{**(outcome.evidence or {}), "node_id": kw["node_id"],
-                       "correct": bool(outcome.correct), "idk": answer.idk,
-                       "session_id": kw["deps"].session_id, "check_item_id": item.id,
-                       "question_hash": item.question_hash, "max_rung": kw["max_rung"],
-                       "same_session_recheck": kw["same_session_recheck"],
-                       "grader_backend": outcome.grader_backend, "confidence": outcome.confidence,
-                       # spec §13 A127: the stated label, as the real grade_answer journals it
-                       "student_confidence": stated_confidence(answer.confidence, idk=answer.idk),
-                       # spec §13 A141: as the real grade_answer flags a multi-concept apex
-                       "multi_concept": bool(kw.get("multi_concept"))},
-                )
-                row = ev.model_dump(mode="json")
-                kw["deps"].pending_evidence.append(row)
-                outcome = SimpleNamespace(**{**vars(outcome), "evidence": row})
-            return outcome
-
-        p("grade_answer", new=grade_with_evidence)
-        ns.seen_hashes = p("seen_hashes", return_value=set())
-        ns.revealed_hashes = p("revealed_hashes", return_value=set())
-        ns.reported_hashes = p("reported_hashes", return_value=set())  # spec §13 A113
-        # PKG-14 (spec §13 A88): the open posed items a served turn is scanned
-        # against, and the learning_reveals store (none by default)
-        ns.open_posed = p("posed_items", return_value=([], None))  # A93: (items, overflow)
-        ns.record_reveals = p("record_reveals")
-        ns.record_unscanned = p("record_unscanned")
-        ns.unscanned_since = p("unscanned_since", return_value=False)
-        # PKG-10 (A76): the evidence-journal half of the re-check rule
-        ns.journal = stack.enter_context(
-            patch("learning.misconceptions.recent_evidence", return_value=[])
-        )
-        ns.select_item = p("select_item", wraps=checks.select_item)
-        ns.reserve = p("posttest_reserves", return_value=frozenset({"qh-reserve"}))
-        ns.concept_key = p("_concept_key_for_node", return_value="recursion")
-        # #866 K08: the approved plan's names, read when a request moved its cursor
-        ns.plan_names = p("_plan_node_names", return_value={})
-        ns.flush = p("flush_pending", return_value=[{"node_id": "node-1"}])
-        ns.receipts = {}
-
-        def committed_receipt(user_id, operation):
-            if operation not in ns.receipts:
-                from learning import grade_checkpoint
-                from learning.evidence import Evidence, planning_observation
-                entry = store["doc"]["steps"]["qh-1"]
-                saved = grade_checkpoint.open_checkpoint(entry[grade_checkpoint.KEY], kind="check",
-                    operation_id=operation, user_id=user_id, session_id="s1", course_id="c1", question_hash="qh-1")
-                ns.receipts[operation] = {"operation_id": operation, "user_id": user_id, "course_id": "c1",
-                    "posteriors": dict(p_known),
-                    "observations": [planning_observation(Evidence.model_validate(ev)) for ev in saved.evidence]}
-            return ns.receipts[operation]
-
-        ns.receipt = p("read_evidence_receipt", side_effect=committed_receipt)
-        ns.ai_budget.check.return_value = NORMAL
-        yield ns
-
-
 # ── Gate + rate limit ─────────────────────────────────────────────────────
 
+#: A valid value for each field a loop request can name.
+_FIELDS = {
+    "user_id": "u1", "session_id": "s1", "course_id": "c1", "node_id": "node-1",
+    "question_hash": "qh-1", "item_id": "item-1", "prompt_id": "p1", "message": "hi",
+    "answer": "n == 0", "rating": "too_hard", "surface": "loop", "reason": "unclear",
+    "kind": "check", "attempt_ids": ["a1"], "concept_ids": ["node-1"],
+}  # fmt: skip
+
+
+def _request(route) -> tuple[str, str, dict]:
+    """(method, url, request kwargs) of a minimal valid request to `route`, read
+    off its declaration: every required field, plus the student and what a body's
+    own validator wants. A field `_FIELDS` has no value for is a KeyError here."""
+    named = ("user_id", "question_hash", "answer")
+    query = [p for p in route.dependant.query_params if p.field_info.is_required() or p.name in named]
+    kwargs: dict = {"params": {p.name: _FIELDS[p.name] for p in query}}
+    for p in route.dependant.body_params:
+        model = p.field_info.annotation
+        if hasattr(model, "model_fields"):
+            fields = model.model_fields.items()
+            kwargs["json"] = {n: _FIELDS[n] for n, f in fields if f.is_required() or n in named}
+        elif model is UploadFile:
+            kwargs["files"] = {p.name: ("x.png", b"x", "image/png")}
+        else:
+            kwargs.setdefault("data", {})[p.name] = _FIELDS[p.name]
+    return min(route.methods), "/api/learn/loop" + re.sub(r"\{\w+\}", "x1", route.path), kwargs
+
+
+#: Every endpoint the router declares, so a new one is covered with no edit here.
 _EVERY_ENDPOINT = [
-    ("GET", "/api/learn/loop/status?user_id=u1&session_id=s1", None),
-    ("POST", "/api/learn/loop/chat", {"session_id": "s1", "user_id": "u1", "message": "hi"}),
-    ("POST", "/api/learn/loop/chat/stream", {"session_id": "s1", "user_id": "u1", "message": "hi"}),
-    ("POST", "/api/learn/loop/start-session", {"user_id": "u1", "topic": "Recursion"}),
-    ("POST", "/api/learn/loop/start-session/stream", {"user_id": "u1", "topic": "Recursion"}),
-    (
-        "POST",
-        "/api/learn/loop/action",
-        {"session_id": "s1", "user_id": "u1", "action_type": "hint"},
-    ),
-    (
-        "POST",
-        "/api/learn/loop/step/attempt",
-        {"session_id": "s1", "user_id": "u1", "question_hash": "qh-1", "attempt_text": "n == 0"},
-    ),
-    (
-        "POST",
-        "/api/learn/loop/hint",
-        {"session_id": "s1", "user_id": "u1", "question_hash": "qh-1"},
-    ),
-    ("POST", "/api/learn/loop/check/next", {"session_id": "s1", "user_id": "u1"}),
-    (
-        "POST",
-        "/api/learn/loop/check/answer",
-        {"session_id": "s1", "user_id": "u1", "question_hash": "qh-1", "answer": "n == 0"},
-    ),
-    (
-        "POST",
-        "/api/learn/loop/check/answer/stream",
-        {"session_id": "s1", "user_id": "u1", "question_hash": "qh-1", "answer": "n == 0"},
-    ),
+    pytest.param(*_request(r), id=f"{min(r.methods)} {r.path}") for r in learn_loop.router.routes
 ]
+#: Those that name a loop session. /review/answer names the day's REVIEW session,
+#: which it re-derives from the student (tests/test_learning_review.py).
+_SESSION_ENDPOINTS = [
+    e for e in _EVERY_ENDPOINT
+    if "session_id" in {**e.values[2]["params"], **e.values[2].get("json", {})}
+    and not e.values[1].endswith("/review/answer")
+]  # fmt: skip
+#: Not a 404 on another student's session: these two read it as a fresh loop, so
+#: neither says it exists (`services/loop/sessions.py::_session_doc`).
+_FRESH_LOOP = ("/api/learn/loop/status", "/api/learn/loop/checkable")
 
 
-def _loop_prefix() -> str | None:
-    """Where main.py mounts the loop router. fastapi 0.138 keeps an included
-    router as one entry in app.routes (no flattened `.path`s; see
-    tests/test_auth_test_login.py), so the router's own routes are the seam."""
-    from routes import learn_loop
+@pytest.mark.parametrize("session_user, code", [(None, 401), ("someone-else", 403)])
+@pytest.mark.parametrize("method, url, kwargs", _EVERY_ENDPOINT)
+def test_every_endpoint_checks_the_student_before_any_read(
+    seams, monkeypatch, method, url, kwargs, session_user, code
+):
+    """conftest stubs the session guard; here the real one runs, with no session
+    and then with another student's."""
+    setattr_loop(monkeypatch, "require_self", auth_guard._real_require_self)
+    if session_user is None:
+        monkeypatch.setattr(auth_guard, "_decode_session", auth_guard._real_decode_session)
+        monkeypatch.setattr(auth_guard, "get_session_user_id", auth_guard._real_get_session_user_id)
+    else:
+        monkeypatch.setattr(auth_guard, "get_session_user_id", lambda *a, **k: session_user)
+    with patch_loop("table") as table:
+        r = client.request(method, url, **kwargs)
+    assert r.status_code == code, r.text
+    for read_or_write in (table, seams.scope, seams.load, seams.save):
+        read_or_write.assert_not_called()
 
-    for r in app.routes:
-        ctx = getattr(r, "include_context", None)
-        if ctx is not None and ctx.included_router is learn_loop.router:
-            return ctx.prefix
-    return None
 
-
-def _declared() -> dict:
-    from routes import learn_loop
-
-    return {
-        _loop_prefix() + r.path: {d.call for d in r.dependant.dependencies}
-        for r in learn_loop.router.routes
-    }
+@pytest.mark.parametrize("method, url, kwargs", _SESSION_ENDPOINTS)
+def test_every_session_endpoint_refuses_another_students_session(seams, method, url, kwargs):
+    """HANDOFF-06: the store keys on the session id alone — the route checks
+    that the session is the requesting student's before it reads or writes."""
+    seams.scope.side_effect = HTTPException(status_code=404, detail="Session not found")
+    r = client.request(method, url, **kwargs)
+    assert r.status_code == (200 if url in _FRESH_LOOP else 404), r.text
+    for read_or_write in (seams.load, seams.save, seams.ai_budget.check):
+        read_or_write.assert_not_called()
+    assert seams.zpd.mock_calls == []
 
 
 def test_router_mounted_under_learn_loop_prefix():
@@ -548,18 +286,6 @@ def test_rate_limited_model_route_answers_429(gate_on, seams):
         "/api/learn/loop/chat", json={"session_id": "s1", "user_id": "u1", "message": "hi"}
     )
     assert r.status_code == 429
-    seams.ai_budget.check.assert_not_called()
-
-
-def test_a_session_of_another_user_is_refused(gate_on, seams):
-    """HANDOFF-06: the store keys on the session id alone — the route checks
-    that the session is the requesting student's before it reads or writes."""
-    seams.scope.side_effect = HTTPException(status_code=403, detail="Session user mismatch")
-    r = client.post(
-        "/api/learn/loop/chat", json={"session_id": "s1", "user_id": "u1", "message": "hi"}
-    )
-    assert r.status_code == 403
-    seams.save.assert_not_called()
     seams.ai_budget.check.assert_not_called()
 
 
@@ -795,7 +521,9 @@ def test_context_blocks_follow_the_policy():
             context=policy.ContextPolicy(3, True, 0, False, "none"),
         )
         assert teach == ["RAG", "GRAPH"]
-        assert rag.call_args.kwargs == {"course_id": "CS111", "k": 3, "user_id": "u1"}
+        assert rag.call_args.kwargs == {
+            "course_id": "CS111", "k": 3, "user_id": "u1", "feature": "tutor",
+        }
         cat.assert_not_called()
         by_id.assert_not_called()
         hint = _context_blocks(
@@ -985,7 +713,7 @@ def test_status_names_why_a_goal_session_planned_each_concept(gate_on, seams, mo
 
 
 def test_status_of_a_lazy_session_is_a_fresh_state(gate_on, seams):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     seams.scope.side_effect = HTTPException(status_code=404, detail="Session not found")
     PENDING_SESSIONS["s-lazy"] = {"user_id": "u1"}
@@ -998,26 +726,6 @@ def test_status_of_a_lazy_session_is_a_fresh_state(gate_on, seams):
 
 
 # ── Streamed and JSON chat turns ──────────────────────────────────────────
-
-
-def _fake_stream(reply="Key idea: the base case. What input stops it?"):
-    """stream_structured_turn's contract: tokens and done.reply carry
-    transform(render); on_complete gets the untransformed render."""
-
-    async def fake(**kwargs):
-        xf = kwargs.get("transform") or (lambda t: t)
-        shown = (kwargs.get("transform_final") or xf)(reply)
-        yield SaplingEvent(type="status", step="start", message="Starting.")
-        yield SaplingEvent(type="token", step="reply", message="", data={"delta": shown})
-        extra = kwargs["on_complete"](reply, {}, []) or {}
-        yield SaplingEvent(
-            type="done",
-            step="reply",
-            message="Complete.",
-            data={"graph_update": {}, "mastery_changes": [], **extra, "reply": shown},
-        )
-
-    return fake
 
 
 def test_teach_stream_checks_budget_routes_the_tier_and_counts_the_request(gate_on, seams):
@@ -1033,7 +741,7 @@ def test_teach_stream_checks_budget_routes_the_tier_and_counts_the_request(gate_
     assert evs[0]["data"] == {"phase": "teach"}
     done = evs[-1]["data"]
     assert (
-        done["tier"] == "standard" and done["phase"] == "teach" and done["leak_redacted"] is False
+        done["tier"] == "deep" and done["phase"] == "teach" and done["leak_redacted"] is False
     )
     # no concept yet: the opener-less teach band comes from BKT_L0 (develop)
     seams.ai_budget.check.assert_called_once_with(
@@ -1045,14 +753,13 @@ def test_teach_stream_checks_budget_routes_the_tier_and_counts_the_request(gate_
         arm_session=False,
     )
     assert seams.model_tier.call_args.kwargs["budget_level"] == "normal"
-    seams.tier_run_kwargs.assert_called_once_with(
-        "standard", tool_choice="auto"
-    )  # no fast/smart knob
+    assert seams.policy_tiers == ["standard"]  # what the policy asked for; no fast/smart knob
+    seams.tier_run_kwargs.assert_called_once_with("deep", tool_choice="auto")
     assert seams.model_tier.call_args.args[0] == "teach"
     assert [c.args[1] for c in seams.save_msg.call_args_list] == ["user", "assistant"]
     assert (
         seams.store["doc"]["tutor_requests"] == 1
-        and seams.store["doc"].get("deep_requests", 0) == 0
+        and seams.store["doc"]["deep_requests"] == 1
     )
     assert seams.store["doc"]["phase_served"] == "teach"
     seams.events.log_event.assert_called_once()
@@ -1186,7 +893,8 @@ def test_soft_level_reaches_tier_and_context_policy(gate_on, seams):
         )
     assert seams.model_tier.call_args.kwargs["budget_level"] == "soft"
     seams.context_policy.assert_called_once_with("teach", opener=False, budget_level="soft")
-    seams.tier_run_kwargs.assert_called_once_with("standard", tool_choice="none")
+    assert seams.policy_tiers == ["standard"]
+    seams.tier_run_kwargs.assert_called_once_with("deep", tool_choice="none")
 
 
 def test_leak_path_on_a_model_turn_serves_the_ladder_line_persists_it_and_emits(gate_on, seams):
@@ -1249,6 +957,7 @@ def test_feedback_recovery_after_wrong_releases_answer_emits_step_and_clears_act
         and prefix.call_args.kwargs["answer_released"] is True
     )
     assert seams.model_tier.call_args.args[0] == "feedback_wrong"
+    assert seams.policy_tiers == ["standard"]
     assert seams.detect.call_args.kwargs["rung"] == Rung.H6, (
         "a wrong graded attempt releases the answer (spec §3.3)"
     )
@@ -1257,7 +966,7 @@ def test_feedback_recovery_after_wrong_releases_answer_emits_step_and_clears_act
     seams.zpd.emit_zpd_step.assert_called_once()
     step = seams.zpd.emit_zpd_step.call_args.kwargs
     assert (
-        step["tier"] == "standard"
+        step["tier"] == "deep"
         and step["grader_backend"] == "gemini"
         and step["question_hash"] == "qh-1"
     )
@@ -1279,21 +988,21 @@ def test_feedback_recovery_after_wrong_releases_answer_emits_step_and_clears_act
     assert ITEM.reference_answer not in json.dumps(step, default=str)
 
 
-def test_feedback_after_correct_runs_lite(gate_on, seams):
+def test_feedback_after_correct_is_a_lite_turn_served_on_deep(gate_on, seams):
     seams.store["doc"] = _graded("correct")
     with patch_loop("stream_structured_turn", _fake_stream("Right. Next?")):
         r = client.post(
             "/api/learn/loop/chat/stream",
             json={"session_id": "s1", "user_id": "u1", "message": "ok"},
         )
-    assert _sse_events(r.text)[-1]["data"]["tier"] == "lite"
     assert seams.model_tier.call_args.args[0] == "feedback_correct"
+    assert seams.policy_tiers == ["lite"]
+    assert _sse_events(r.text)[-1]["data"]["tier"] == "deep"
 
 
 def test_a_policy_tier_whose_slot_failed_its_evals_routes_to_a_routable_one(gate_on, seams):
-    """A15/§10 through the route: with only the standard slot routable (the
-    Task 9 value; review round 3 added deep), a lite feedback turn is served on
-    the standard slot."""
+    """A15/§10 through the route: with only the standard slot routable (not the
+    committed set), a lite feedback turn is served on the standard slot."""
     seams.store["doc"] = _graded("correct")
     with (
         patch("agents.loop_tutor.LOOP_ROUTABLE_TIERS", frozenset({"standard"})),
@@ -1305,7 +1014,8 @@ def test_a_policy_tier_whose_slot_failed_its_evals_routes_to_a_routable_one(gate
         )
     assert _sse_events(r.text)[-1]["data"]["tier"] == "standard"
     assert seams.tier_run_kwargs.call_args.args[0] == "standard"
-    assert seams.model_tier.call_args.args[0] == "feedback_correct"  # the policy said lite
+    assert seams.model_tier.call_args.args[0] == "feedback_correct"
+    assert seams.policy_tiers == ["lite"]
 
 
 def test_a_stream_that_fails_before_the_ladder_ends_in_a_terminal_error(gate_on, seams):
@@ -1371,7 +1081,8 @@ def test_rung1_fallback_is_the_json_turn_on_the_same_tier(gate_on, seams):
         )
     assert "fb" in r.text
     assert (
-        seen["kw"]["model"] == "MODEL:standard" and usage.call_args.kwargs["task"] == "loop_tutor"
+        seen["kw"]["model"] == "MODEL:deep"
+        and usage.call_args.kwargs["task"] == "loop_tutor_deep"
     )
     # every run site checks the budget (invariant 23): the stream and the tool-less
     # continuation the fallback runs — the fallback itself re-plans nothing
@@ -1701,19 +1412,6 @@ def test_a_withdrawn_active_item_is_dropped_and_the_turn_teaches(gate_on, seams)
 # ── Task 6: the explicit-submission route (A16) ────────────────────────────
 
 
-def _answer(**kw) -> dict:
-    return {"session_id": "s1", "user_id": "u1", "question_hash": "qh-1", **kw}
-
-
-def _feedback_agent(reply="Right: the base case stops it. What would factorial(1) return?"):
-    agent, seen = _json_agent(reply)
-    return (
-        patch_loop("loop_tutor_agent", agent),
-        patch_loop("record_agent_usage", side_effect=lambda r, **k: r),
-        seen,
-    )
-
-
 @pytest.mark.parametrize(
     "text,idk",
     [
@@ -1758,7 +1456,7 @@ def test_check_answer_grades_flushes_once_then_one_feedback_turn(gate_on, seams)
     assert (
         body["graded"] is True and body["verdict"] == "correct" and body["answer_released"] is False
     )
-    assert body["phase"] == "feedback" and body["tier"] == "lite" and body["unavailable"] is False
+    assert body["phase"] == "feedback" and body["tier"] == "deep" and body["unavailable"] is False
     seams.grade.assert_awaited_once()
     item, answer = seams.grade.call_args.args
     assert item is ITEM and answer.answer_text == "n == 0 returns 1" and answer.idk is False
@@ -1770,10 +1468,11 @@ def test_check_answer_grades_flushes_once_then_one_feedback_turn(gate_on, seams)
     seams.flush.assert_called_once_with(kw["deps"], "c1")
     assert "[VERDICT: correct]" in seen["msg"] and ITEM.reference_answer not in seen["msg"]
     assert seams.model_tier.call_args.args[0] == "feedback_correct"
-    assert usage.call_args.kwargs["task"] == "loop_tutor_lite"
+    assert seams.policy_tiers == ["lite"]
+    assert usage.call_args.kwargs["task"] == "loop_tutor_deep"
     step = seams.zpd.emit_zpd_step.call_args.kwargs
     assert (
-        step["tier"] == "lite"
+        step["tier"] == "deep"
         and step["grader_backend"] == "gemini"
         and step["question_hash"] == "qh-1"
     )
@@ -2041,7 +1740,8 @@ def test_check_answer_wrong_releases_the_answer_in_the_feedback_turn(gate_on, se
     assert (
         body["verdict"] == "not_yet"
         and body["answer_released"] is True
-        and body["tier"] == "standard"
+        and body["tier"] == "deep"
+        and seams.policy_tiers == ["standard"]
     )
     from agents.loop_tutor import _ANSWER_RELEASED
     from services.loop.served import released_lead
@@ -2616,42 +2316,6 @@ def test_the_stream_is_the_structured_stream_with_a_leak_strip_transform(gate_on
 
 # ── Task 7: attempt / hint / action + payloads / openers / end_session ─────
 
-_SIBLING_KW = dict(
-    course_id="c1",
-    concept_key="recursion",
-    format="free",
-    difficulty=2,
-    rubric=[RubricItem(id="r1", text="x"), RubricItem(id="r2", text="y")],
-    common_wrong=[WrongReason(key="k", text="t")],
-    source_chunk_ids=[],
-    stepwise=True,
-)
-
-
-def _sibling(qh: str, prompt: str, reference: str, final: str) -> CheckItem:
-    return CheckItem(
-        id=f"item-{qh}",
-        question_hash=qh,
-        prompt=prompt,
-        reference_answer=reference,
-        final_answer=final,
-        **_SIBLING_KW,
-    )
-
-
-def _attempt(**kw) -> dict:
-    return {
-        "session_id": "s1",
-        "user_id": "u1",
-        "question_hash": "qh-1",
-        "attempt_text": "n == 0",
-        **kw,
-    }
-
-
-def _hint() -> dict:
-    return {"session_id": "s1", "user_id": "u1", "question_hash": "qh-1"}
-
 
 def test_step_attempt_records_a_genuine_attempt(gate_on, seams):
     from learning import gates
@@ -2712,15 +2376,6 @@ def test_step_attempt_a_wait_under_a_tenth_of_a_second_never_reads_as_none(gate_
 def test_step_attempt_unknown_item_is_404(gate_on, seams):
     r = client.post("/api/learn/loop/step/attempt", json=_attempt(question_hash="nope"))
     assert r.status_code == 404
-
-
-#: Spec §13 A120: the live walkthrough's draft (2026-11-08). Typed into the
-#: attempt box, then Hint: /step/attempt judged it no genuine attempt, so /hint
-#: answered no_genuine_attempt and the UI said "Give it a real try first".
-_HEDGED_PARTIAL = (
-    "Separate chaining keeps colliding keys in a list at the slot. "
-    "I'm not sure what the other strategy is called."
-)
 
 
 def test_a_hedged_partial_answer_unlocks_the_hint(gate_on, seams):
@@ -3070,14 +2725,6 @@ def test_hard_level_leaking_payload_is_served_only_as_h6(gate_on, seams, h6_ok, 
         assert seams.store["doc"]["steps"]["qh-1"]["rung"] == 2
 
 
-def _opener_patches():
-    return (
-        patch_loop("_get_course_id_for_topic", return_value="c1"),
-        patch_loop("resolve_offering", return_value="off-1"),
-        patch_loop("get_graph", return_value={"nodes": []}),
-    )
-
-
 def test_start_session_stashes_pending_with_loop_flag(gate_on, seams):
     """Spec §13 A121: a new session opens in the probe phase, so its opener is
     the TEMPLATE — a neutral welcome and the check-in's intro — at the normal
@@ -3085,7 +2732,7 @@ def test_start_session_stashes_pending_with_loop_flag(gate_on, seams):
     session contract is unchanged (the model opener of a quiz-ask session,
     which teaches from its first turn, is pinned in tests/test_quiz_ask_session.py)."""
     from learning.turn_shape import LOOP_PROBE_OPENER
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     agent = MagicMock()
     agent.run = AsyncMock(side_effect=AssertionError("the probe-phase opener ran the model"))
@@ -3147,7 +2794,7 @@ def test_a_topic_only_session_lands_on_the_enrolled_offering(gate_on, seams, enr
     to the offering the student is enrolled in, and no current-term offering is
     resolved (or created) for it. Not enrolled: the current-term resolution,
     never a gate."""
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     topic_p, offering_p, graph_p = _opener_patches()
     with (
@@ -3170,7 +2817,7 @@ def test_a_topic_only_session_lands_on_the_enrolled_offering(gate_on, seams, enr
 def test_a_session_start_schedules_the_courses_undrafted_uploads(gate_on, seams, path):
     """Draft on enable (PR #866 C3): starting a loop session for a course
     schedules the student's uploads there that the loop never drafted
-    (check_item_jobs.draft_missing_for_course: throttled, the drafting off
+    (check_item_drafting.draft_missing_for_course: throttled, the drafting off
     the request's thread, never raises), so a student who gets the loop
     after uploading is not left with nothing to be checked on."""
     topic_p, offering_p, graph_p = _opener_patches()
@@ -3191,7 +2838,7 @@ def test_a_probe_opener_for_a_course_without_check_items_introduces_the_plan(gat
     (`no_check_items`), so its opener names the plan, not a check-in; an
     unreadable item bank serves the check-in intro (the probe then reports)."""
     from learning.turn_shape import LOOP_PLAN_OPENER, LOOP_PROBE_OPENER
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     for has_items, want in ((False, LOOP_PLAN_OPENER), (RuntimeError("db down"), LOOP_PROBE_OPENER)):
         if isinstance(has_items, Exception):
@@ -3223,7 +2870,7 @@ def test_a_practice_exam_sessions_opener_is_the_exams_own_template(gate_on, seam
     from learning.turn_shape import LOOP_PROBE_OPENER
     from models import LoopGoal, StartSessionBody
     from services.loop import teach
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
     from starlette.requests import Request
 
     agent = MagicMock()
@@ -3252,7 +2899,7 @@ def test_a_practice_exam_sessions_opener_is_the_exams_own_template(gate_on, seam
 
 
 def test_start_session_stream_done_carries_session_and_graph_state(gate_on, seams):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     topic_p, offering_p, graph_p = _opener_patches()
     with (
@@ -3273,19 +2920,6 @@ def test_start_session_stream_done_carries_session_and_graph_state(gate_on, seam
 
 
 # ── Task 7b: item activation + current concept (A27) ─────────────────────
-
-PLAN_STATE = {
-    "plan": {"approved": ["node-1", "node-2"], "cursor": 0},
-    "concept": "node-1",
-    "teach_turns": 0,
-    "concept_checks": 0,
-}
-
-
-def _plan_state(**over) -> dict:
-    st = json.loads(json.dumps(PLAN_STATE))
-    st.update(over)
-    return st
 
 
 def test_activation_excludes_seen_revealed_reserve_and_session_hashes(seams):
@@ -3620,12 +3254,13 @@ def test_teach_turn_band_comes_from_the_current_concept(gate_on, seams):
     tier_args = seams.model_tier.call_args.args
     assert tier_args[0] == "teach" and tier_args[1] == "novice"
     assert seams.ceiling.call_args.args[0].band == "novice"
-    assert body["tier"] == "deep", "novice teach routes to deep (§3.5 LOOP_MODEL_TIER)"
+    assert seams.policy_tiers == ["deep"], "novice teach routes to deep (§3.5 LOOP_MODEL_TIER)"
+    assert body["tier"] == "deep"
 
 
 def test_opener_at_the_hard_level_serves_the_template_not_a_429(gate_on, seams):
     from services.loop.constants import _LOOP_OPENER_TEMPLATE
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     seams.ai_budget.check.return_value = HARD
     topic_p, offering_p, graph_p = _opener_patches()
@@ -3643,7 +3278,7 @@ def test_opener_at_the_hard_level_serves_the_template_not_a_429(gate_on, seams):
 
 def test_opener_stream_at_the_hard_level_carries_the_budget_event(gate_on, seams):
     from services.loop.constants import _LOOP_OPENER_TEMPLATE
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     seams.ai_budget.check.return_value = HARD
     topic_p, offering_p, graph_p = _opener_patches()
@@ -3702,7 +3337,7 @@ def test_a_named_course_passes_the_enrollment_gate_before_the_loop_opens(gate_on
     student is enrolled, before anything is read for the plan or stashed), and an
     enrolled one keys the session on the offering the gate returns."""
     from services import academics
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     agent = MagicMock()
     agent.run = AsyncMock(side_effect=AssertionError("the probe-phase opener ran the model"))
@@ -3945,6 +3580,7 @@ def test_check_answer_confronts_on_the_deep_tier_and_saves_the_hooks_change(gate
             "/api/learn/loop/check/answer", json=_answer(answer="it just stops")
         ).json()
     assert seams.model_tier.call_args.args[4] is True
+    assert seams.policy_tiers == ["deep"]
     assert body["tier"] == "deep" and seen["kw"]["model"] == "MODEL:deep"
     msg = seen["msg"]
     assert msg.count("holds misconception") == 1
@@ -3983,15 +3619,23 @@ def test_a_pending_marker_confronts_the_next_model_turn(gate_on, seams):
         body = client.post(
             "/api/learn/loop/chat", json={"session_id": "s1", "user_id": "u1", "message": "hi"}
         ).json()
-    assert seams.model_tier.call_args.args[4] is True and body["tier"] == "deep"
+    assert seams.model_tier.call_args.args[4] is True
+    assert seams.policy_tiers == ["deep"] and body["tier"] == "deep"
     assert seen["msg"].count(CONFRONT_LINE) == 1
     assert seams.store["doc"].get("confront") is None
 
 
-def test_the_soft_level_and_the_deep_cap_still_downgrade_a_confronting_turn(gate_on, seams):
-    """model_tier's §3.5 downgrades apply: this package passes misconception_active
-    only. A turn downgraded off CONFRONT_TIERS (spec §13 A75: only the tiers whose
-    confrontation eval passes every served gate) carries no line; the marker waits."""
+@pytest.mark.parametrize("routable, tier", [(None, "deep"), ({"standard", "deep"}, "standard")])
+def test_the_deep_cap_downgrades_a_confronting_turn_only_to_a_routable_tier(
+    gate_on, seams, monkeypatch, routable, tier
+):
+    """model_tier's §3.5 downgrade applies, then routing. On the committed tiers
+    (None) `standard` is not routable, so the turn runs on deep and confronts all
+    the same (#921). Were standard routable, a turn off CONFRONT_TIERS (spec §13
+    A75: only the tiers whose confrontation eval passes every served gate) would
+    carry no line, and the marker would wait."""
+    if routable is not None:
+        monkeypatch.setattr(agents.loop_tutor, "LOOP_ROUTABLE_TIERS", frozenset(routable))
     from learning.params import LOOP_SESSION_MAX_DEEP_REQUESTS
 
     seams.store["doc"] = {
@@ -4009,9 +3653,12 @@ def test_the_soft_level_and_the_deep_cap_still_downgrade_a_confronting_turn(gate
         ).json()
     assert seams.model_tier.call_args.args[4] is True
     assert seams.model_tier.call_args.kwargs["deep_cap_reached"] is True
-    assert body["tier"] == "standard"
-    assert "holds misconception" not in seen["msg"]
-    assert seams.store["doc"]["confront"] == CONFRONT, "waits for a tier that confronts"
+    assert seams.policy_tiers == ["standard"] and body["tier"] == tier
+    confronted = tier == "deep"
+    assert ("holds misconception" in seen["msg"]) is confronted
+    assert seams.store["doc"].get("confront") == (None if confronted else CONFRONT), (
+        "waits for a tier that confronts"
+    )
 
 
 def test_confrontation_waits_while_no_model_runs(gate_on, seams):
@@ -4098,31 +3745,6 @@ def test_confrontation_line_is_withheld_when_it_states_the_unreleased_answer(gat
     assert "holds misconception" not in seen.get("msg", "")
     assert all(c.args[4] is False for c in seams.model_tier.call_args_list)
     assert seams.store["doc"]["confront"] == CONFRONT
-
-
-def _iso(qh: str, *, difficulty: int = 2, fmt: str = "free", final: str | None = "x") -> CheckItem:
-    return ITEM.model_copy(
-        update={
-            "id": f"item-{qh}",
-            "question_hash": qh,
-            "difficulty": difficulty,
-            "format": fmt,
-            "final_answer": final,
-        }
-    )
-
-
-def _unknown_attempt(qh="qh-1") -> dict:
-    return {
-        "question_hash": qh,
-        "node_id": "node-1",
-        "correct": False,
-        "wrong_key": None,
-        "confidence": None,
-        "difficulty": 2,
-        "idk": False,
-        "isomorph_of": None,
-    }
 
 
 def test_item_selection_prefers_isomorph_after_unknown(seams):
@@ -4487,7 +4109,7 @@ def test_a_release_in_another_session_counts_within_the_window(gate_on, seams, j
     the concept in this session, the evidence journal's latest row on the node
     within RECHECK_RELEASE_WINDOW_HOURS decides (wrong in session A → the twin
     in session B the same day is a re-check)."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
 
     from learning.params import RECHECK_RELEASE_WINDOW_HOURS
 
@@ -4536,42 +4158,9 @@ def test_a_released_items_twin_is_a_recheck_whatever_came_between(gate_on, seams
     assert seams.grade.call_args.kwargs["same_session_recheck"] is recheck
 
 
-@pytest.mark.parametrize("streaming", [False, True])
-@pytest.mark.parametrize("router_fails", [False, True])
-def test_active_loop_chat_observes_only_after_persistence_and_router_cannot_fail_it(
-    gate_on, seams, streaming, router_fails
-):
-    order = []
-    seams.save_msg.side_effect = lambda session_id, role, *args, **kwargs: order.append(role)
-    observed = []
-
-    def observe(**kwargs):
-        order.append("observe")
-        observed.append(kwargs)
-        if router_fails:
-            raise RuntimeError("observer unavailable")
-
-    body = {"session_id": "s1", "user_id": "u1", "message": "Explain recursion"}
-    with patch_tutor("observe_tutor_turn", side_effect=observe):
-        if streaming:
-            with patch_loop("stream_structured_turn", _fake_stream()):
-                response = client.post("/api/learn/loop/chat/stream", json=body)
-            assert _sse_events(response.text)[-1]["type"] == "done"
-        else:
-            response = client.post("/api/learn/loop/chat", json=body)
-            assert response.json()["reply"] == ITEM.prompt
-    assert response.status_code == 200
-    assert order == ["user", "assistant", "observe"]
-    assert len(observed) == 1
-    assert observed[0]["session_id"] == "s1"
-    assert observed[0]["message"] == "Explain recursion"
-    assert observed[0]["model_tier"] == "none"
-    assert observed[0]["tutor_model"] is None
-
-
 @pytest.mark.parametrize("path", ["/chat", "/chat/stream", "/check/answer", "/check/answer/stream", "/action", "/probe/answer"])
 def test_active_loop_foreign_pending_session_is_404_without_materialization(gate_on, seams, path):
-    from services.tutor_sessions import PENDING_SESSIONS
+    from tests.tutor_pending_fake import PENDING_SESSIONS
 
     body = {"session_id": "foreign-pending", "user_id": "u1"}
     if "answer" in path:  # an answer body takes its own fields only (spec §13 A127)

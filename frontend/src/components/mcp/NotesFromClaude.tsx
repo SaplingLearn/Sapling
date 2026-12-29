@@ -1,19 +1,16 @@
 "use client";
 import React from "react";
 import { Button, Chip, Toggle } from "@/components/ui";
-import { useFlag } from "@/context/FlagsContext";
 import { useToast } from "@/components/ToastProvider";
 import { humanizeError } from "@/lib/errorMessage";
 import { keepNote } from "@/lib/mcpApi";
 import { plural } from "@/lib/plural";
-import { MCP_FLAG } from "./ClaudeSection";
 import { ClaudeMark } from "./ClaudeMark";
 import { ClaudeNotice } from "./ClaudeConnectedCard";
 
 // Notes Claude saved (Trov #169): the "All notes / From Claude" filter, the
 // "Claude added N notes" banner with Keep all, the From Claude chip on a row,
-// and the Keep / Remove bar on a note that waits for review. Everything here
-// is hidden while flag `mcp_connect` is off.
+// and the Keep / Remove bar on a note that waits for review.
 
 export type NoteSourceFilter = "all" | "claude";
 
@@ -41,12 +38,11 @@ export function useClaudeNoteReview<N extends ReviewableNote>({
   notes: N[];
   setReviewState: (ids: string[], state: "pending" | "kept") => void;
 }) {
-  const on = useFlag(MCP_FLAG) === "on";
   const toast = useToast();
   const [filter, setFilter] = React.useState<NoteSourceFilter>("all");
   const [keeping, setKeeping] = React.useState(false);
 
-  const pending = on ? notes.filter(awaitingReview) : [];
+  const pending = notes.filter(awaitingReview);
 
   const keep = async (ids: string[]) => {
     if (!userId || ids.length === 0) return;
@@ -64,11 +60,10 @@ export function useClaudeNoteReview<N extends ReviewableNote>({
   };
 
   return {
-    on,
-    filter: on ? filter : "all",
+    filter,
     setFilter,
     /** The notes the list shows under the filter. */
-    visible: <T extends ReviewableNote>(list: T[]) => (on && filter === "claude" ? list.filter(fromClaude) : list),
+    visible: <T extends ReviewableNote>(list: T[]) => (filter === "claude" ? list.filter(fromClaude) : list),
     pendingCount: pending.length,
     keeping,
     keep: (id: string) => keep([id]),

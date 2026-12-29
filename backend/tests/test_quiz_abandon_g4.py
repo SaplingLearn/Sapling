@@ -26,7 +26,7 @@ from tests.split_patches import patch_quiz
 # there: two byte-identical copies drifted apart the moment either route grew
 # a column. `tests/` is on sys.path during collection, so this is the module
 # pytest already imported, not a second copy of it.
-from test_quiz_lifecycle_d import _attempt_row
+from tests.support.quiz import _attempt_row
 import pytest
 
 # #117: a sync PostgREST call reached on the event loop raises here.

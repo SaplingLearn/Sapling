@@ -9,9 +9,7 @@ import type { McpConnectionState } from "@/lib/mcpApi";
 const toast = vi.hoisted(() => ({
   show: vi.fn(), dismiss: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn(),
 }));
-const flags = vi.hoisted(() => ({ value: { mcp_connect: "on" } as Record<string, string> }));
 vi.mock("@/components/ToastProvider", () => ({ useToast: () => toast }));
-vi.mock("@/context/FlagsContext", () => ({ useFlag: (key: string) => flags.value[key] ?? "off" }));
 vi.mock("@/lib/api", () => ({ getCourses: vi.fn() }));
 vi.mock("@/lib/mcpApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mcpApi")>()),
@@ -69,7 +67,6 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
-  flags.value = { mcp_connect: "on" };
   window.localStorage.clear();
   vi.mocked(getCourses).mockResolvedValue({
     courses: [
@@ -85,13 +82,6 @@ afterEach(() => {
 });
 
 describe("ClaudeSection", () => {
-  it("renders nothing while the flag is off, and makes no request", () => {
-    flags.value = {};
-    const { container } = render(<ClaudeSection userId="u1" />);
-    expect(container).toBeEmptyDOMElement();
-    expect(getMcpConnection).not.toHaveBeenCalled();
-  });
-
   it("shows a loading card until the connection is read", async () => {
     const d = deferred<McpConnectionState>();
     vi.mocked(getMcpConnection).mockReturnValue(d.promise);

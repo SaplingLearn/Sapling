@@ -15,7 +15,7 @@ fields.
 Two ceilings, because the two body shapes have genuinely different needs:
 
 * ``multipart/form-data`` sent to a route that takes a file upload — the
-  `UPLOAD_PATHS` allowlist, exact paths. Must stay above the largest upload
+  `UPLOAD_PATHS` allowlist, exact paths (a ``{param}`` is one segment). Must stay above the largest upload
   any route accepts (`routes/documents.py::MAX_FILE_SIZE`, 100 MB) plus
   multipart framing overhead, or a legitimate document upload would be
   refused here before its own, better-worded check could run. BOTH halves
@@ -68,6 +68,7 @@ Enforcement is in two places because a client controls which applies:
 from __future__ import annotations
 
 import logging
+import re
 
 from fastapi import HTTPException
 from starlette.datastructures import Headers
@@ -80,11 +81,13 @@ logger = logging.getLogger("sapling.body_limit")
 DEFAULT_MULTIPART_MAX_BYTES = 120 * 1024 * 1024
 
 #: The routes that take a file upload (an `UploadFile`/`File(...)` parameter),
-#: the only ones the multipart ceiling applies to. Exact paths; a test pins
+#: the only ones the multipart ceiling applies to. Exact paths, a ``{param}``
+#: standing for one segment as in the route it names; a test pins
 #: this set to the app's multipart routes in both directions.
 UPLOAD_PATHS = frozenset({
     "/api/calendar/extract",
     "/api/careers/apply",
+    "/api/documents/doc/{document_id}/original",
     "/api/documents/upload",
     "/api/documents/upload/sync",
     "/api/extract/image",
@@ -111,6 +114,12 @@ DEFAULT_ACCOUNT_IMPORT_MAX_BYTES = 256 * 1024 * 1024
 
 #: Methods that carry no body worth bounding.
 _BODYLESS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
+
+
+def _path_matcher(templates: frozenset[str]) -> re.Pattern[str]:
+    """Full-matches the paths ``templates`` name, as the router would."""
+    return re.compile("|".join(
+        re.sub(r"\\{[^/]+?\\}", "[^/]+", re.escape(t)) for t in sorted(templates)))
 
 
 def _detail(limit: int) -> str:
@@ -168,13 +177,13 @@ class BodySizeLimitMiddleware:
         self.multipart_max_bytes = multipart_max_bytes
         self.anonymous_multipart_max_bytes = min(anonymous_multipart_max_bytes, multipart_max_bytes)
         self.account_import_max_bytes = account_import_max_bytes
-        self.upload_paths = upload_paths
+        self._upload_paths = _path_matcher(upload_paths)
 
     def _limit_for(self, scope: Scope) -> int:
         path = scope.get("path")
         if path == ACCOUNT_IMPORT_PATH:
             return self.account_import_max_bytes
-        if path in self.upload_paths:
+        if self._upload_paths.fullmatch(path or ""):
             content_type = Headers(scope=scope).get("content-type", "")
             if content_type.lower().startswith("multipart/form-data"):
                 if _has_valid_session(scope):

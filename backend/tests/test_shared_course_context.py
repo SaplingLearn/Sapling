@@ -449,7 +449,7 @@ class TestApplyGraphUpdateTriggersContext(unittest.TestCase):
 
     @staticmethod
     def _evidence_rpc(table_factory):
-        from test_learning_evidence_apply import _AtomicEvidenceRPC
+        from tests.support.evidence import _AtomicEvidenceRPC
 
         # Exercise the real Evidence planner/receipt path, while these tests
         # isolate its post-commit context effect from the network/database.

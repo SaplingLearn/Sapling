@@ -70,7 +70,7 @@ def _run(graph_update, *, course_id="c1", existing=EXISTING, refresh=None):
             patch("services.academics.user_offering_ids_for_course",
                   lambda u, c: [f"off-{c}"]), \
             patch("services.course_context_service.refresh_course_context",
-                  refresh or (lambda o, user_id: log.append(("refresh", o, user_id)))), \
+                  refresh or (lambda o: log.append(("refresh", o)))), \
             patch("services.achievement_service.check_achievements",
                   lambda u, e, d: log.append(("achievement", e))):
         result = gs.apply_graph_update("u1", graph_update, course_id=course_id)
@@ -134,7 +134,7 @@ class TestDictAndModelAreEquivalent:
         assert [(e["strength"], e["relationship_type"]) for e in edges] == [
             (0.5, "related"), (1.0, "prerequisite"),
         ]
-        assert ("refresh", "off-c1", "u1") in log
+        assert ("refresh", "off-c1") in log
         assert [e[1] for e in log if e[0] == "achievement"] == [
             "graph_nodes_count", "concepts_mastered", "courses_with_mastery",
         ]

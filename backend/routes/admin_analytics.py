@@ -27,6 +27,7 @@ from services.admin.analytics import db_scope as admin_db_scope
 from services.admin.analytics import learning_loop as _learning_loop
 from services.admin.analytics.learning_models import LearningLoopKpis
 from services.admin.analytics import scan as _scan
+from services.admin.analytics.tutor_grounding import TutorGrounding, tutor_grounding_report
 from services.admin.errors import Unprocessable
 from services.auth_guard import require_admin
 from services.llm_pricing import COST_SCALE
@@ -348,17 +349,34 @@ def learning_loop_kpis(
     return _learning_loop.learning_loop_report(from_iso, to_iso)
 
 
-# ── db_user_scope rollout report (#115) ──────────────────────────────────────
-#
-# docs/security/db-user-scope-rollout.md: the "read the report" step of the
-# shadow -> enforce ladder. Two views of the same signal: `top` groups the
-# db.* events every worker wrote to the `events` table over the window (the
-# cross-worker, survives-a-deploy view), and `process` is THIS worker's
-# in-process tally since boot (db/scope_report.py), which also carries what
-# the events cannot: shadow-read coverage and the inventory of writes shadow
-# could not verify.
+@router.get("/tutor-grounding", response_model=TutorGrounding)
+def tutor_grounding(
+    request: Request,
+    response: Response,
+    from_: str | None = Query(None, alias="from"),
+    to: str | None = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> TutorGrounding:
+    """Per course (#636): the tutor turns that searched its material, how many
+    ran without any and why, and the chunks it has indexed now. Counts start
+    when `learn.turn_grounding` shipped; `truncated: true` means the scan cap
+    cut them short."""
+    require_admin(request)
+    response.headers["Cache-Control"] = "private"
+    from_iso, to_iso = _resolve_range(from_, to)
+    return tutor_grounding_report(from_iso, to_iso, limit=limit, offset=offset)
 
-_DB_SCOPE_EVENTS = ("db.rls_shadow_divergence", "db.unscoped_query", "db.rls_denied")
+
+# ── RLS refusal report (#115) ────────────────────────────────────────────────
+#
+# docs/security/db-user-scope-rollout.md: every request runs as the student,
+# and this is where its refusals show up. Two views of the same signal: `top`
+# groups the db.* events every worker wrote to the `events` table over the
+# window (the cross-worker, survives-a-deploy view), and `process` is THIS
+# worker's in-process tally since boot (db/scope_report.py).
+
+_DB_SCOPE_EVENTS = ("db.unscoped_query", "db.rls_denied")
 
 #: One GROUP BY in Postgres (migration 20261109023455); grouping/merging in
 #: services/admin/analytics/db_scope.py. Until the migration is applied (or if the call
@@ -377,7 +395,7 @@ def db_scope_report(
     hours: int = Query(24, ge=1, le=_DB_SCOPE_MAX_HOURS),
     limit: int = Query(50, ge=1, le=500),
 ) -> DbScopeReport:
-    """Top `db_user_scope` divergences by route + table over the last `hours`
+    """Top RLS refusals by route + table over the last `hours`
     (at most a week), plus this worker's in-process tally. Ids, counts and
     codes only. One SQL GROUP BY; before its migration, a scan of at most
     `_DB_SCOPE_SCAN_CAP` events, newest first."""

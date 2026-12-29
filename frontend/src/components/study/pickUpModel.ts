@@ -6,8 +6,9 @@
  * a record the hub has already read: no read of its own.
  *
  *   quiz ... the course's unfinished quiz v2 session (`GET /api/quiz/v2/resume`),
- *            else the last finished one's summary (a v2 session; an older quiz
- *            has no summary page), else a new quiz on the page's scope
+ *            else a new quiz on the page's scope, carrying the last score.
+ *            Never the last finished quiz's summary: that left a student who
+ *            had taken one quiz no way to start the next from here
  *   guide .. the guide for the selected exam (else the course's newest): part
  *            read, then not started / read through / still being written,
  *            else a new guide for the exam
@@ -24,7 +25,7 @@ import { studyGuideReaderHref } from "@/lib/toolHrefs";
 import { newSessionHref } from "../quizV2/launcher/launcherModel";
 import type { ClovChat } from "./setup/clovActivity";
 import { fmtWhen } from "./studyModel";
-import { guideProgress, nextSectionText, readAction, type LastQuiz } from "./tiles/tilesModel";
+import { guideProgress, nextSectionText, readAction } from "./tiles/tilesModel";
 
 export type PickUpKind = "quiz" | "guide" | "chat" | "cards";
 
@@ -53,17 +54,6 @@ export function quizResumeItem(found: QuizV2Resumable | null, courseId: string, 
   return {
     kind: "quiz", label: `Resume: ${title}`, title, sub: `${done} of ${total} answered`,
     progress: { done, total }, href: newSessionHref(session.id, back, courseId), testId: "quiz-v2-resume",
-  };
-}
-
-/** The last finished quiz's summary, when it has one to open. */
-export function lastQuizItem(last: LastQuiz | null): PickUpItem | null {
-  if (!last?.href) return null;
-  const score = last.score === null ? "Finished" : `Scored ${last.score}%`;
-  return {
-    kind: "quiz", label: `Results: ${last.name}`, title: last.name,
-    sub: last.when ? `${score} · ${last.when}` : score,
-    progress: scoreBar(last.score), href: last.href, testId: "pick-up-last-quiz",
   };
 }
 

@@ -168,7 +168,7 @@ class TestEveryMutatorInvalidates:
         with patch_admin("table"), patch_admin("log_admin_action"), \
              patch_admin("upload_achievement_icon", return_value="https://cdn/i.png"):
             admin_achievements.upload_icon(
-                "live-0",
+                "00000000-0000-4000-8000-000000000001",  # AUD-P5-04: a UUID
                 AchievementIconBody(file_base64="AA==", content_type="image/png"),
                 actor="admin1",
             )

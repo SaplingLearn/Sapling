@@ -37,7 +37,7 @@ export type Note = {
   tags: string[];
   linkedConcepts: Concept[];
   lastSummary: string | null;
-  /** Who wrote it (flag `mcp_connect`): absent reads as the app. */
+  /** Who wrote it: absent reads as the app. */
   source?: "app" | "mcp";
   /** A note Claude saved asks for review until it is kept. */
   reviewState?: "pending" | "kept" | null;

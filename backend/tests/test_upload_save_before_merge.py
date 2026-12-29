@@ -18,16 +18,10 @@ first then finishes its own pipeline and has its insert refused with the 409
 `_existing_doc_by_request_id` or the pipeline: the real save, the real
 read-back and the real `run_document_agents` run, and `apply_graph_update` is
 counted where each caller looks it up.
-
-The queued path (`services/document_jobs.py`) is not changed and not covered
-here: its worker owns the upload row through an owner-fenced compare-and-swap
-before it merges, and duplicates of the request watch that row
-(tests/test_document_upload_jobs.py, tests/test_upload_request_key.py).
 """
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import io
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -37,20 +31,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agents import document as document_agents
-from services import document_jobs as dj
 from services.documents import persistence
-from services.documents.persistence import DocumentSave, UploadNotSaved, UploadSuperseded
+from services.documents.persistence import UploadNotSaved, UploadSuperseded
 from tests.split_patches import patch_documents
-from tests.test_upload_request_key import (
-    OFFERING,
-    REQUEST_ID,
-    USER,
-    _Documents,
-    _pg_error,
-    _result,
-    _text,
-)
-from tests.test_upload_sse_state import _agent_patches, _parse_sse
+from tests.support.uploads import OFFERING, REQUEST_ID, USER, _Documents, _pg_error, _result
+from tests.support.uploads import _agent_patches, _parse_sse
+from tests.support.uploads import _save, _upload_env
 
 
 def _app():
@@ -77,46 +63,6 @@ def _stream_post(request_id: str = REQUEST_ID) -> list[tuple[str, dict]]:
     ) as r:
         assert r.status_code == 200
         return _parse_sse(r.read())
-
-
-@contextlib.contextmanager
-def _upload_env(docs: _Documents):
-    """Both upload routes over the `documents` fake with the REAL pipeline:
-    only the three model calls are stubbed. `merge` is `apply_graph_update`
-    as the pipeline's merge AND the graph backstop look it up; `order` is
-    the sequence of documents inserts and merges as they happened."""
-    order: list[str] = []
-    merge = MagicMock(side_effect=lambda *a, **k: order.append("merge"))
-    real_insert = docs.insert
-
-    def _insert(row):
-        order.append("insert")
-        return real_insert(row)
-
-    with contextlib.ExitStack() as stack:
-        enter = stack.enter_context
-        enter(patch.object(docs, "insert", _insert))
-        enter(patch_documents("_validate_user"))
-        enter(patch_documents("require_course_enrollment", return_value=OFFERING))
-        enter(patch.object(dj, "flag_on", return_value=False))
-        enter(patch_documents("extract_text_from_file", return_value=_text()))
-        enter(patch_documents("table", side_effect=docs))
-        for agent_patch in _agent_patches()[:3]:  # classifier, summary, concepts
-            enter(agent_patch)
-        enter(patch("agents.tools.graph.apply_graph_update", merge))
-        enter(patch_documents("apply_graph_update", merge))
-        enter(patch.object(persistence.events_service, "log_event"))
-        enter(patch_documents("award_xp_safe"))
-        yield SimpleNamespace(
-            merge=merge, order=order,
-            syllabus=enter(patch_documents("_save_orchestrator_syllabus")),
-            spawn=enter(patch_documents("_spawn_post_roll")),
-            # the post-response index (+ the learning loop's check-item
-            # drafting, one chained task: services/documents/post_roll.py)
-            sched=enter(patch_documents("_index_then_check_items")),
-            refresh=enter(patch_documents("_refresh_course_context")),
-            achievements=enter(patch_documents("_check_upload_achievements")),
-        )
 
 
 # ── two attempts of one request: one merge ──────────────────────────────────
@@ -398,14 +344,6 @@ def test_a_failed_insert_is_not_a_lost_race_just_because_a_row_holds_the_request
 # ── DocumentSave and the pipeline's step ────────────────────────────────────
 
 
-def _save(**overrides) -> DocumentSave:
-    return DocumentSave(**{
-        "user_id": USER, "offering_id": OFFERING, "filename": "notes.pdf",
-        "request_id": REQUEST_ID, "course_id": "c-1", "extracted_text": "text",
-        "page_count": lambda: 3, **overrides,
-    })
-
-
 def test_before_merge_saves_once_and_ensure_saved_does_not_save_again():
     row = {"id": "doc-1"}
     save = _save()
@@ -492,24 +430,3 @@ def test_merge_gate_reaches_process_document_and_is_gone_after_the_block():
 
     assert len(calls) == 1
     assert merge.await_count == 2
-
-
-def test_merge_gate_is_ignored_when_workflows_are_durable():
-    """Under DBOS the workflow id already makes two attempts one merge, and
-    an exception raised inside the workflow would be recorded as the
-    request's outcome: the caller's step is not run there."""
-    before_merge = AsyncMock()
-
-    async def run():
-        deps = SimpleNamespace(user_id=USER, course_id="c-1", request_id="r")
-        with document_agents.merge_gate(before_merge):
-            return await document_agents.process_document("text", deps)
-
-    a, b, c, _ = _agent_patches()
-    merge = AsyncMock(return_value=1)
-    with a, b, c, patch.object(document_agents, "apply_concepts_to_graph", merge), \
-         patch.object(document_agents, "is_durable", return_value=True):
-        result = asyncio.run(run())
-
-    before_merge.assert_not_awaited()
-    assert result.graph_updated is True

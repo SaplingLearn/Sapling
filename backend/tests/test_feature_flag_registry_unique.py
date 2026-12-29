@@ -14,10 +14,11 @@ from pathlib import Path
 
 import pytest
 
-from services import feature_flags
+from services import feature_flag_registry
 from services.feature_flags import FlagDef, _registry
 
-_SOURCE = Path(feature_flags.__file__)
+# The declarations live in services/feature_flag_registry.py (ticket 189).
+_SOURCE = Path(feature_flag_registry.__file__)
 
 
 def test_registry_construction_raises_on_a_repeated_key():
@@ -48,6 +49,6 @@ def test_no_flag_key_is_declared_twice_in_the_source():
 
 
 def test_crisis_support_names_every_surface_family():
-    text = feature_flags.REGISTRY["crisis_support"].description
+    text = feature_flag_registry.REGISTRY["crisis_support"].description
     for surface in ("tutor", "learning-loop", "notes", "flashcard"):
         assert surface in text, surface

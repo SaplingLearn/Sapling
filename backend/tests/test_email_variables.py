@@ -1,7 +1,7 @@
 """Broadcast personalization variables: {{key}} and {{key|fallback}}."""
 import pytest
 
-from services.email_variables import VARIABLES, fill, unknown_variables, unknown_variables_message
+from services.mail.variables import VARIABLES, fill, unknown_variables, unknown_variables_message
 
 
 def test_fills_known_values():
@@ -45,7 +45,7 @@ def test_message_names_the_typos_and_the_options():
 # ── Link variables: buttons and labelled links ──────────────────────────────
 
 def _render(body, values=None):
-    from services import email_templates
+    from services.mail import templates as email_templates
     return email_templates.broadcast("Hi", body, unsubscribe_url="https://u.example", values=values or {})
 
 
@@ -86,7 +86,7 @@ def test_a_smuggled_link_token_is_dropped():
 
 def test_link_in_the_subject_is_its_url(monkeypatch):
     import config
-    from services import email_templates
+    from services.mail import templates as email_templates
     monkeypatch.setattr(config, "FRONTEND_URL", "https://sapling.example")
     subject, _, _ = email_templates.broadcast("Go: {{signin_link}}", "x", unsubscribe_url="https://u.example")
     assert subject == "Go: https://sapling.example"

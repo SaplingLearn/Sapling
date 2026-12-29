@@ -32,12 +32,10 @@ Routes: routes/mcp.py (/api/mcp/*, session), routes/mcp_oauth.py (public
 OAuth + discovery), routes/mcp_server.py (the /mcp endpoint).
 """
 from services.mcp import connections, consent, gate, grants, metadata, registration, server, urls
-from services.mcp.consent import FLAG
 from services.mcp.errors import AuthorizeFatal, Invalid, McpError, NotFound, OAuthError
 from services.mcp.server import PRINCIPAL_KEY
 
 __all__ = [
-    "FLAG",
     "PRINCIPAL_KEY",
     "AuthorizeFatal",
     "Invalid",

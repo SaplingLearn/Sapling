@@ -4,12 +4,7 @@ from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
-
-from learning.goals import encode_goal, public_goal
-from learning.loop_state_store import save_loop_state as _REAL_SAVE_LOOP_STATE
-from learning.params import PROBE_SESSION_CAP
-from models import LoopGoal
-from test_learning_probe_planner import (  # reuse the real CAS/evidence route harness
+from tests.support.probe_planner import (
     LOOP,
     NEXT,
     PLAN_Q,
@@ -19,36 +14,19 @@ from test_learning_probe_planner import (  # reuse the real CAS/evidence route h
     _grader,
     _node_items,
     client,
-    probe as probe,
 )
+from tests.support.probe_planner import probe as probe
 
-from tests.split_patches import patch_loop
 import services.loop.planning
 import services.loop.state
 import services.tutor_sessions
-
-
-@pytest.fixture(autouse=True)
-def _open_write_harness(probe):
-    original = probe.save.side_effect
-
-    def save(sid, state, *, expected_rev, require_open=False):
-        return original(sid, state, expected_rev=expected_rev)
-
-    probe.save.side_effect = save
-
-
-def set_goal(targets=("B",), text="Prepare for my private internship"):
-    return client.post(
-        f"{LOOP}/goal",
-        json={
-            **NEXT,
-            "goal": {
-                "text": text,
-                "target_node_ids": list(targets),
-            },
-        },
-    )
+from learning.goals import encode_goal, public_goal
+from learning.loop_state_store import save_loop_state as _REAL_SAVE_LOOP_STATE
+from learning.params import PROBE_SESSION_CAP
+from models import LoopGoal
+from tests import tutor_pending_fake
+from tests.split_patches import patch_loop
+from tests.support.goals import _open_write_harness as _open_write_harness, set_goal
 
 
 def test_goal_is_encrypted_and_roundtrips_without_logging_text(probe):
@@ -300,9 +278,10 @@ def test_goal_context_is_untrusted_and_contains_confirmed_concept_names(probe):
 
 @pytest.mark.parametrize("closed", [{"ended_at": "2026-10-18"}, {"close_json": "encrypted"}])
 def test_goal_write_atomically_requires_open_session(probe, closed):
+    from unittest.mock import MagicMock
+
     from learning.loop_state_store import LoopSessionClosed
     from learning.policy import LoopState
-    from unittest.mock import MagicMock
 
     handle = MagicMock()
     handle.update.return_value = []
@@ -325,10 +304,10 @@ def test_rejected_lazy_goal_does_not_materialize_session(probe, invalid):
         "course_id": "c1",
         "loop_state": {"phase": "teach"} if invalid == "quiz_ask" else {},
     }
-    with patch.dict(services.tutor_sessions.PENDING_SESSIONS, {"s1": pending}, clear=True):
+    with patch.dict(tutor_pending_fake.PENDING_SESSIONS, {"s1": pending}, clear=True):
         result = set_goal(("foreign",) if invalid == "foreign_target" else ("A",))
         assert result.status_code == (422 if invalid == "foreign_target" else 409)
-        assert services.tutor_sessions.PENDING_SESSIONS["s1"] == pending
+        assert tutor_pending_fake.PENDING_SESSIONS["s1"] == pending
     probe.consume.assert_not_called()
 
 

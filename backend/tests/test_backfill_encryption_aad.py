@@ -1,95 +1,16 @@
 """db/backfill_encryption_aad.py on an in-memory PostgREST fake (finding M13)."""
 from __future__ import annotations
 
-import hashlib
-
 import pytest
 
 from db import backfill_encryption_aad as bf
 from services import encryption as enc
-from services.encryption import bind, decrypt_if_present, encrypt, encrypt_bytes
+from services.encryption import bind, decrypt_if_present, encrypt
+from tests.support.encryption import FakeDB
 
 
 def _v1(plain: str) -> str:
     return encrypt(plain, v2=False)
-
-
-class FakeDB:
-    """Just enough PostgREST for the backfill: keyset select + the swap RPC."""
-
-    def __init__(self, tables: dict[str, list[dict]]):
-        self.tables = tables
-        self.selects = 0
-        self.swaps: list[dict] = []
-        self.nested_swaps: list[dict] = []
-        self.before_swap = None  # hook: simulate a concurrent app write
-
-    def table(self, name):
-        db = self
-
-        class _T:
-            def select(self, cols, filters=None, order=None, limit=None):
-                db.selects += 1
-                rows = db.tables.get(name, [])
-                pk = order.split(".")[0]
-                out = []
-                for r in sorted(rows, key=lambda r: str(r[pk])):
-                    ok = True
-                    for col, f in (filters or {}).items():
-                        if f == "not.is.null" and r.get(col) is None:
-                            ok = False
-                        elif f == "neq.{}" and r.get(col) in (None, {}):
-                            ok = False
-                        elif f.startswith("gt.") and not str(r[col]) > f[3:]:
-                            ok = False
-                    if ok:
-                        out.append({c: r.get(c) for c in cols.split(",")})
-                return out[:limit]
-
-        return _T()
-
-    def rpc(self, fn, params):
-        if fn == bf.SWAP_NESTED_FN:
-            return self.swap_nested(params)
-        assert fn == bf.SWAP_FN
-        if params["p_table"] == "encryption_key_check":
-            self.probes = getattr(self, "probes", 0) + 1  # _probe_swap: no such row
-            return False
-        if self.before_swap:
-            self.before_swap(params)
-        self.swaps.append(params)
-        for r in self.tables.get(params["p_table"], []):
-            if str(r[params["p_pk_column"]]) == params["p_pk"]:
-                cur = r[params["p_column"]]
-                if hashlib.md5(str(cur).encode()).hexdigest() != params["p_old_md5"]:
-                    return False
-                r[params["p_column"]] = params["p_new"]
-                return True
-        return False
-
-
-    def swap_nested(self, params):
-        """encryption_aad_swap_nested (20261118195701): one value inside the
-        row's loop_state, compared by md5; sessions also bump loop_state_rev."""
-        pk = {"sessions": "id", "tutor_pending_sessions": "session_id"}[params["p_table"]]
-        for r in self.tables.get(params["p_table"], []):
-            if str(r[pk]) != params["p_pk"]:
-                continue
-            if self.before_swap:
-                self.before_swap(params)
-            self.nested_swaps.append(params)
-            *parents, last = params["p_path"]
-            node = r["loop_state"]
-            for key in parents:
-                node = node.get(key) if isinstance(node, dict) else None
-            cur = node.get(last) if isinstance(node, dict) else None
-            if not isinstance(cur, str) or hashlib.md5(cur.encode()).hexdigest() != params["p_old_md5"]:
-                return False
-            node[last] = params["p_new"]
-            if "loop_state_rev" in r:
-                r["loop_state_rev"] += 1
-            return True
-        return False
 
 
 @pytest.fixture
@@ -175,22 +96,17 @@ def test_plaintext_and_moved_values_are_reported_not_touched(db, capsys):
     assert "legacy plaintext" not in out and "alice" not in out
 
 
-def test_composite_keys_redirected_cells_json_and_bytes(db):
+def test_composite_keys_and_redirected_cells(db):
     db.tables["quiz_responses"] = [
         {"id": "r1", "attempt_id": "att", "question_index": 2, "answer_text": _v1('{"text":"42"}')}]
     db.tables["tutor_pending_sessions"] = [{"session_id": "s1", "assistant_reply": _v1("hi there")}]
-    db.tables["document_uploads"] = [{"id": "u1", "file_data": encrypt_bytes(b"%PDF", v2=False),
-                                      "result": None}]
-    assert _run("--apply", "--table", "quiz_responses", "--table", "tutor_pending_sessions",
-                "--table", "document_uploads") == 0
+    assert _run("--apply", "--table", "quiz_responses", "--table", "tutor_pending_sessions") == 0
     r = db.tables["quiz_responses"][0]
     assert enc.decrypt_json_column(
         r["answer_text"], bind=bind("quiz_responses", "answer_text", r)) == {"text": "42"}
     # Sealed for the messages row materialize_tutor_session copies it into.
     p = db.tables["tutor_pending_sessions"][0]
     assert decrypt_if_present(p["assistant_reply"], bind=bind("messages", "content", "s1")) == "hi there"
-    u = db.tables["document_uploads"][0]
-    assert enc.decrypt_bytes(u["file_data"], bind=bind("document_uploads", "file_data", "u1")) == b"%PDF"
 
 
 def test_start_after_resumes_one_column_and_max_rows_caps(db):

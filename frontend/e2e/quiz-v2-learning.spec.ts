@@ -20,7 +20,7 @@
 import type { Page } from "@playwright/test";
 
 import { expectAccessible } from "./support/a11y";
-import { queryRaw } from "./support/db";
+import { markQuizV2ItemsCourseMaterial, queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
 import { openSetup, pickTypes } from "./support/quizV2";
 import { FRONTEND_URL, USER_ACTIVE } from "./support/stack";
@@ -103,6 +103,11 @@ test.describe("quiz v2", () => {
     );
     expect(beforeAnswer[0].n).toBe(0);
 
+    // The function-mode writer's items are practice-only (unverified,
+    // ungrounded) and rightly move nothing; store what a real generation
+    // over course material stores.
+    await markQuizV2ItemsCourseMaterial(USER_ACTIVE);
+
     // ── the session ─────────────────────────────────────────────────────
     await answerCorrectly(page);
     await expect(page.getByTestId("quiz-v2-verdict")).toContainText(/nice work/i);
@@ -122,18 +127,22 @@ test.describe("quiz v2", () => {
       "select count(*)::int as n from node_mastery_events where node_id = $1",
       ["rich-node-cs-recursion"],
     );
-    // This branch stubs the learning-system seam (`services/quiz_v2/wire.py`
-    // `LEARNING_SYSTEM = False`, owner decision 2026-12-07): nothing reaches
-    // `apply_graph_update`, so no mastery event is written and "Why?"
-    // says the answer did not count, where the mastery change is shown
-    // (the verdict itself no longer carries the line). The branch stacked
-    // on this one (`feat/quiz-v2-learning-system`) turns the connection on;
-    // there this is `toBeGreaterThan(0)` and the note is gone.
-    expect(events[0].n).toBe(0);
-    await expect(page.getByTestId("quiz-v2-feedback")).not.toContainText(/mastery/i);
+    // The learning system is connected (`services/quiz_v2/wire.py`
+    // `LEARNING_SYSTEM = True`, #1015): the answer reached
+    // `apply_graph_update`, so the journal has a row for the concept, the
+    // row names the question type it came from (A162), and "Why?" shows
+    // the concept's mastery line instead of the "did not count" note.
+    expect(events[0].n).toBeGreaterThan(0);
+    const surfaces = await queryRaw(
+      "select distinct surface_type from node_mastery_events "
+      + "where node_id = $1 and surface_type is not null",
+      ["rich-node-cs-recursion"],
+    );
+    expect(surfaces.map((row) => row.surface_type)).toEqual(["mc"]);
     await page.getByTestId("quiz-v2-why-open").click();
     await expect(page.getByTestId("quiz-v2-why-panel")).toBeVisible();
-    await expect(page.getByTestId("quiz-v2-unmoved")).toBeVisible();
+    await expect(page.getByTestId("quiz-v2-mastery")).toBeVisible();
+    await expect(page.getByTestId("quiz-v2-unmoved")).toHaveCount(0);
   });
 
   test("leaving keeps the session, and the Quizzes page offers it back (§9.6)", async ({ page }) => {

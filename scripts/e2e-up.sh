@@ -74,8 +74,8 @@ else
 fi
 
 # Two more Git Bash adjustments, both no-ops elsewhere (local-common.sh):
-#   • npm would run package.json's build:test / start:test through cmd.exe,
-#     which cannot read their POSIX `VAR=value` prefixes (#532 blocker 2);
+#   • npm runs package.json scripts through this bash instead of cmd.exe
+#     (#532 blocker 2);
 #   • the harness and the oracles need the venv interpreter in a form node can
 #     spawn, and in the Windows venv layout (#532 blocker 3). Set BEFORE
 #     write_e2e_slot_manifest, which copies it into .e2e/env.sh.
@@ -214,36 +214,31 @@ case "$E2E_PROFILE" in
   sec) source "$REPO_ROOT/scripts/sec-range/profile.sh" ;;
   *) echo "✗ E2E_PROFILE must be e2e or sec, got '$E2E_PROFILE'"; exit 1 ;;
 esac
-# RLS step 2e: study-room live chat subscribes ONLY with the backend-minted
-# Realtime token (room_messages has RLS on and no anon SELECT), signed with
-# SUPABASE_JWT_SIGNING_KEY. Without it GET /api/auth/realtime-token answers
-# 503, rooms are REST-only, and study-room.spec.ts cannot see live messages.
-# Every stack this script boots runs the Supabase CLI's default JWT secret,
-# whose oct JWK backend/.env.local.example carries, so when neither the shell
-# nor backend/.env sets the key, export that demo key — the same way the slot
+# Every request runs as the student (db/scope.py, Trov #199): the backend
+# mints each student's PostgREST JWT with SUPABASE_JWT_SIGNING_KEY and sends
+# SUPABASE_ANON_KEY beside it (the study-room Realtime token is signed with
+# the same key). Without them every signed-in request answers 503. Every
+# stack this script boots runs the Supabase CLI's default JWT secret and anon
+# key, which backend/.env.local.example carries, so when neither the shell
+# nor backend/.env sets one, export the demo value — the same way the slot
 # setup exports its URLs (an exported variable beats backend/.env, since
-# python-dotenv never overrides one). It is the public CLI demo secret, never
-# a real project's.
-if [ -z "${SUPABASE_JWT_SIGNING_KEY:-}" ] && ! grep -qE '^SUPABASE_JWT_SIGNING_KEY=.+' backend/.env; then
-  DEMO_JWT_SIGNING_KEY="$(grep -E '^SUPABASE_JWT_SIGNING_KEY=.+' backend/.env.local.example | tail -n1 | cut -d= -f2- | tr -d '\r')"
-  if [ -z "$DEMO_JWT_SIGNING_KEY" ]; then
-    echo "✗ SUPABASE_JWT_SIGNING_KEY is unset in backend/.env and missing from backend/.env.local.example — study rooms would get no live chat. Set it in backend/.env."
-    exit 1
+# python-dotenv never overrides one). They are the public CLI demo values,
+# never a real project's.
+for DEMO_VAR in SUPABASE_JWT_SIGNING_KEY SUPABASE_ANON_KEY; do
+  if [ -z "${!DEMO_VAR:-}" ] && ! grep -qE "^${DEMO_VAR}=.+" backend/.env; then
+    DEMO_VALUE="$(grep -E "^${DEMO_VAR}=.+" backend/.env.local.example | tail -n1 | cut -d= -f2- | tr -d '\r')"
+    if [ -z "$DEMO_VALUE" ]; then
+      echo "✗ ${DEMO_VAR} is unset in backend/.env and missing from backend/.env.local.example — every signed-in request would 503. Set it in backend/.env."
+      exit 1
+    fi
+    export "${DEMO_VAR}=${DEMO_VALUE}"
+    echo "  ℹ ${DEMO_VAR} unset in backend/.env — using the local demo value from backend/.env.local.example"
   fi
-  export SUPABASE_JWT_SIGNING_KEY="$DEMO_JWT_SIGNING_KEY"
-  echo "  ℹ SUPABASE_JWT_SIGNING_KEY unset in backend/.env — using the local demo key from backend/.env.local.example (RLS step 2e live chat)"
-fi
-# The deterministic lane exercises the typed decision seam (#640, ADR 0027).
-# The tutor router runs whatever the `decision_router` feature flag says
-# (ADR 0029) and the flag is off by default — no stored config on this stack —
-# so switch it on through its generic env override, respecting a value the
-# caller exported (`off` skips the seam). Under function mode an on variant
-# runs the scripted `function` backend; Gemini/Jev are never dialled. Function
-# mode is detected the same way as the check above: the shell first, then
-# backend/.env.
+done
+# Function mode is detected the same way as the check above: the shell first,
+# then backend/.env.
 MODEL_MODE="${SAPLING_MODEL_MODE:-$(grep -E '^SAPLING_MODEL_MODE=' backend/.env | tail -n1 | cut -d= -f2- | tr -d '\r')}"
 if [ "$MODEL_MODE" = "function" ]; then
-  export SAPLING_FLAG_DECISION_ROUTER="${SAPLING_FLAG_DECISION_ROUTER:-jev}"
   # Scripted models and 0.01x hint gates compress a full diagnostic/teaching
   # session (including grading subcalls and observer decisions) into seconds.
   # Give only this deterministic lane room for that burst. Real-model stacks
@@ -264,7 +259,7 @@ echo "▶ E2E slot $E2E_SLOT: frontend :$FRONTEND_PORT, backend :$BACKEND_PORT, 
 # With our own tracked servers gone, the ports must be free — anything still
 # listening is someone else's dev server and uvicorn/next would fail to bind.
 if command -v ss >/dev/null 2>&1; then
-  for port in "$BACKEND_PORT" "$FRONTEND_PORT"; do
+  for port in "$BACKEND_PORT" "$FRONTEND_PORT" "$OBJECT_STORE_PORT"; do
     if ss -ltn 2>/dev/null | grep -q ":$port "; then
       echo "✗ port $port is already in use by an untracked process — a server left over from an earlier run on this slot, or someone else's:"
       ss -ltnp 2>/dev/null | grep ":$port " | sed 's/^/    /'
@@ -301,6 +296,20 @@ if [ "${SEED_SEC_PERSONAS:-0}" = "1" ]; then
   ( cd backend && SUPABASE_DB_URL="$LOCAL_DB_URL" "$VENV_PY" -m db.seed_sec_personas ) \
     || { echo "✗ persona seed failed"; exit 1; }
 fi
+
+# ── Object store (document originals) ────────────────────────────────────────
+# Uploads keep their original file only where a store is configured
+# (backend/services/blob_store.py). A small local one, never the bucket
+# backend/.env may name: exported, so each beats that file.
+echo "▶ Starting object store (:$OBJECT_STORE_PORT, log: $E2E_DIR_SHOWN/objects.log)…"
+rm -rf "$E2E_DIR/objects"
+$DETACH "$VENV_PY" "$REPO_ROOT/scripts/lib/e2e_object_store.py" "$OBJECT_STORE_PORT" "$E2E_DIR/objects" \
+  >"$E2E_DIR/objects.log" 2>&1 8>&- 9>&- &
+echo $! >"$E2E_DIR/objects.pid"
+wait_for_http "object store (:$OBJECT_STORE_PORT)" "http://127.0.0.1:$OBJECT_STORE_PORT/" 15 "$E2E_DIR/objects.log"
+export ORIGINALS_R2_ENDPOINT="http://127.0.0.1:$OBJECT_STORE_PORT"
+export ORIGINALS_R2_ACCOUNT_ID=e2e ORIGINALS_R2_ACCESS_KEY_ID=e2e
+export ORIGINALS_R2_SECRET_ACCESS_KEY=e2e ORIGINALS_R2_BUCKET=e2e-originals
 
 # ── Backend (uvicorn) ────────────────────────────────────────────────────────
 # Same app entry as `python main.py` but without --reload: a file-watcher
@@ -391,27 +400,14 @@ echo "  ℹ ENCRYPTION_WRITE_V2=$ENCRYPTION_WRITE_V2 for this stack (production:
 # would orphan the server.)
 (
   cd backend || exit 1
-  $DETACH "$VENV_PY" -m uvicorn main:app --host 0.0.0.0 --port "$BACKEND_PORT" \
+  # Keep-alive well past a pause in a test: uvicorn's default 5 s closes a
+  # connection just as Next's proxy reuses it, and that request answers 500.
+  $DETACH "$VENV_PY" -m uvicorn main:app --host 0.0.0.0 --port "$BACKEND_PORT" --timeout-keep-alive 75 \
     >"$E2E_DIR/backend.log" 2>&1 8>&- 9>&- &
   echo $! >"$E2E_DIR/backend.pid"
 ) || { echo "✗ could not start backend"; exit 1; }
 wait_for_http "backend (uvicorn :$BACKEND_PORT)" \
   "http://127.0.0.1:$BACKEND_PORT/api/health" 30 "$E2E_DIR/backend.log"
-
-# ── Job worker (opt-in, #116) ────────────────────────────────────────────────
-# The lane runs the `jobs_queue` flag OFF, so nothing is enqueued and no worker
-# is needed. E2E_WORKER=1 starts `python -m worker` beside the backend, with
-# the same exported env (function mode included: the worker freezes the model
-# mode at boot like the API lifespan), for exploring the flag-on paths. Same
-# setsid-simple-command shape as the backend; e2e-down stops it.
-if [ "${E2E_WORKER:-0}" = "1" ]; then
-  echo "▶ Starting job worker (python -m worker, log: $E2E_DIR_SHOWN/worker.log)…"
-  (
-    cd backend || exit 1
-    $DETACH "$VENV_PY" -m worker --poll-interval 1 >"$E2E_DIR/worker.log" 2>&1 8>&- 9>&- &
-    echo $! >"$E2E_DIR/worker.pid"
-  ) || { echo "✗ could not start worker"; exit 1; }
-fi
 
 # ── Frontend (test-profile production build, #380) ───────────────────────────
 # `start:test` prints a "next start does not work with output: standalone"
@@ -494,9 +490,10 @@ wait_for_http "frontend (:$FRONTEND_PORT)" \
 # The server is healthy by this line, so the process listening on the port is
 # unambiguously ours: record THAT pid instead. Only on the no-setsid path —
 # under setsid the recorded pid leads the process group and is already right.
-if [ -z "$DETACH" ] && command -v netstat >/dev/null 2>&1; then
-  owner="$(netstat -ano -p tcp 2>/dev/null \
-    | awk -v p=":$FRONTEND_PORT" '$2 ~ p"$" && $4 == "LISTENING" {print $5; exit}')"
+# It is a WINDOWS pid, which bash's own `kill` cannot see; e2e-down.sh stops it
+# by asking the port again.
+if [ -z "$DETACH" ]; then
+  owner="$(windows_port_owner "$FRONTEND_PORT")"
   if [ -n "$owner" ]; then
     echo "$owner" >"$E2E_DIR/frontend.pid"
     echo "  ↳ tracking frontend by port owner (pid $owner); npm wrapper has exited"

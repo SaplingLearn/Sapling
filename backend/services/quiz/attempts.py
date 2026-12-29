@@ -99,7 +99,7 @@ def _load_owned_attempt(attempt_id: str, request: Request, columns: str = "*") -
 
     The session is checked BEFORE the read: a request with none is a 401, not
     a lookup. Read first, it told a caller with no session which attempt ids
-    exist (404 vs 401), and under `db_user_scope=enforce` the subjectless read
+    exist (404 vs 401), and under RLS (db/scope.py) the subjectless read
     was refused as a 500 (found by the security range, `make sec`). A
     signed-in stranger still gets 404 for an unknown id and 403 for another
     student's: the ids are random UUIDs, so that says nothing guessable.

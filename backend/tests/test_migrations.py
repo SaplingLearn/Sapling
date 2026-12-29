@@ -20,10 +20,12 @@ gradebook_curve BEFORE gradebook under filesystem sort, which is the opposite of
 the numeric intent." That is not what the runner does. `sorted()` compares
 `"0021_gradebook.sql"` vs `"0021_gradebook_curve.sql"` and, because `.` (0x2E) <
 `_` (0x5F), applies **gradebook first** — which is exactly the required
-dependency order. `test_gradebook_applies_before_curve` pins that.
+dependency order. `test_applies_before[gradebook_before_curve]` pins that.
 """
 import re
 from pathlib import Path
+
+import pytest
 
 from db.migrate import discover_migrations, is_valid_migration_name
 
@@ -95,12 +97,53 @@ def test_duplicate_prefix_pairs_apply_in_pinned_order():
         )
 
 
-def test_gradebook_applies_before_curve():
-    """Load-bearing: 0021_gradebook CREATEs `assignments`; 0021_gradebook_curve
-    ALTERs it. Reversed, the curve columns would be dropped on recreate. This is
-    the pin that contradicts the #398 comment's 'curve before gradebook' claim."""
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        # Load-bearing: 0021_gradebook CREATEs `assignments`; 0021_gradebook_curve
+        # ALTERs it. Reversed, the curve columns would be dropped on recreate.
+        # This is the pin that contradicts the #398 comment's 'curve before
+        # gradebook' claim.
+        pytest.param(
+            "0021_gradebook.sql",
+            "0021_gradebook_curve.sql",
+            id="gradebook_before_curve",
+        ),
+        # Load-bearing ordering for the recovered 0033.
+        # 0033_offering_section_not_null collapses NULL sections into '', which
+        # makes 0036's `WHERE section IS NULL` partial index match nothing. That
+        # is the intended end state (a later timestamped migration drops the
+        # dead index), but only in this order. Reversed, 0036 would build a
+        # real index over live NULL rows and 0033's backfill would then
+        # silently empty it, leaving an index that looks load-bearing and
+        # enforces nothing.
+        pytest.param(
+            "0033_offering_section_not_null.sql",
+            "0036_offering_null_section_unique.sql",
+            id="section_not_null_before_the_null_section_index",
+        ),
+        # The drop must land after 0036, or it drops nothing and the index
+        # survives. Timestamp prefixes sort after every legacy NNNN_ file, so
+        # this holds structurally; pinned because it is easy to break by
+        # renaming.
+        pytest.param(
+            "0036_offering_null_section_unique.sql",
+            "20260801062439_drop_dead_null_section_index.sql",
+            id="dead_null_section_index_dropped_after_it_is_created",
+        ),
+        # 0032_retire_summer_2026 deletes a term row that 0019 seeds. Reversed,
+        # the DELETE matches nothing and 0019 then re-creates summer-2026,
+        # silently undoing the retirement.
+        pytest.param(
+            "0019_conventions_terms_schools.sql",
+            "0032_retire_summer_2026.sql",
+            id="summer_retirement_after_the_terms_are_seeded",
+        ),
+    ],
+)
+def test_applies_before(first, second):
     order = _order()
-    assert order.index("0021_gradebook.sql") < order.index("0021_gradebook_curve.sql")
+    assert order.index(first) < order.index(second)
 
 
 def test_recovered_orphan_migrations_keep_their_exact_recorded_names():
@@ -118,42 +161,6 @@ def test_recovered_orphan_migrations_keep_their_exact_recorded_names():
             "its filename is the ledger's primary key and must not change. See "
             "db/migrations/README.md."
         )
-
-
-def test_section_not_null_applies_before_the_null_section_index():
-    """Load-bearing ordering for the recovered 0033.
-
-    0033_offering_section_not_null collapses NULL sections into '', which makes
-    0036's `WHERE section IS NULL` partial index match nothing. That is the
-    intended end state — a later timestamped migration drops the dead index —
-    but only in this order. Reversed, 0036 would build a real index over live
-    NULL rows and 0033's backfill would then silently empty it, leaving an index
-    that looks load-bearing and enforces nothing.
-    """
-    order = _order()
-    assert order.index("0033_offering_section_not_null.sql") < order.index(
-        "0036_offering_null_section_unique.sql"
-    )
-
-
-def test_the_dead_null_section_index_is_dropped_after_it_is_created():
-    """The drop must land after 0036, or it drops nothing and the index
-    survives. Timestamp prefixes sort after every legacy NNNN_ file, so this
-    holds structurally — pinned because it is easy to break by renaming."""
-    order = _order()
-    assert order.index("0036_offering_null_section_unique.sql") < order.index(
-        "20260801062439_drop_dead_null_section_index.sql"
-    )
-
-
-def test_summer_retirement_applies_after_the_terms_are_seeded():
-    """0032_retire_summer_2026 deletes a term row that 0019 seeds. Reversed, the
-    DELETE matches nothing and 0019 then re-creates summer-2026, silently
-    undoing the retirement."""
-    order = _order()
-    assert order.index("0019_conventions_terms_schools.sql") < order.index(
-        "0032_retire_summer_2026.sql"
-    )
 
 
 def test_discover_is_sorted_lexicographically():

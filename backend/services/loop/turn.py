@@ -23,7 +23,7 @@ from agents.loop_tutor import (
     prequestion_item_block,
     routable_tier,
 )
-from agents.usage import record_agent_usage, served_model_name
+from agents.usage import record_agent_usage
 from learning import arms, gates, ladder, policy, turn_activity, zpd_events
 from learning import prequestion as prequestion_rules
 from learning import self_explain
@@ -48,7 +48,7 @@ from learning.params import (
 from learning.turn_shape import FIELD_JOIN, clamp_model_ceiling, turn_limits
 from models import ChatBody
 from services.tutor import save_message_sync as save_message
-from services.tutor import _observe_persisted_turn, _turn_message_id
+from services.tutor import _turn_message_id
 from services.tutor_sessions import get_pending
 from services.tutor_activity import TurnActivity, attached_row, context_rows
 from services.tutor_attachments import AttachedDocument, attached_documents, attachment_context
@@ -265,8 +265,6 @@ class _LoopTurn:
     ):
         self.user_id, self.session_id = body.user_id, body.session_id
         self.observer_body = body
-        self.observer_history: list = []
-        self.served_model: str | None = None
         self.mode = body.mode
         self.message, self.kind, self.persist_user_row = message, kind, persist_user_row
         # an [ACTION: ...] turn's message is server text (so is the prequestion
@@ -345,7 +343,7 @@ class _LoopTurn:
         self.reveal_overflow = None  # A93: posed items beyond the scan window
         self.reveal_fallback: tuple | None = None  # a failed learning_reveals write
         self.retrieval_failed = False  # A128: this turn's course-material retrieval failed
-        self.materials_grounded = False  # W4.3: course passages were in this turn's prompt
+        self.materials_grounded, self.sources = False, []  # W4.3, #635: the prompt's course passages
         # Spec §13 A121, both settled in _plan before the model runs: the turn
         # poses the concept's next check (so it ends without its own question),
         # and the turn opens with the verdict on the reply to the tutor's question
@@ -655,7 +653,7 @@ class _LoopTurn:
         self.poses_check, self.answer_check, self.focus = False, False, None
         self.pq_follows, self.se_prompt = False, None
         self.retrieval_failed = False
-        self.materials_grounded = False
+        self.materials_grounded, self.sources = False, []
         if decision.pause_novice and self.band == "novice" and self.phase in _ASKING_PHASES:
             self.paused = True  # novice-band concepts pause at the hard level (§3.5)
             return
@@ -717,7 +715,6 @@ class _LoopTurn:
             context = context._replace(rag_k=0, source_chunks=0, tool_choice="none")
         nonce = new_nonce()
         history = self.history()
-        self.observer_history = history
         # N1: the provenance the served leak check reads (and the scan set's)
         self.given = _visible_text(
             history,
@@ -783,6 +780,8 @@ class _LoopTurn:
             session_id=self.session_id,
             course_id=self.course_id,
             user_message=self.message,
+            # #633: a canned cue says nothing to search on; the concept being taught does
+            query=self.focus[0] if self.trusted and self.focus else None,
             message_history=_guard_history(
                 history, nonce=nonce, withheld=self.item.prompt if withhold else None
             ),
@@ -809,12 +808,10 @@ class _LoopTurn:
         )
         self.retrieval_failed = assembly.get("retrieval") == "failed"
         self.materials_grounded = assembly.get("materials_grounded") is True
+        self.sources = assembly.get("sources") or []
         # the activity trail: what this turn read before the model ran
         for row in context_rows(
-            assembly,
-            self.user_id,
-            plan=self.focus[0] if self.focus else None,
-            mistake=self.confront_line is not None,
+            assembly, plan=self.focus[0] if self.focus else None, mistake=self.confront_line is not None,
         ):
             self.activity.add(row)
         self.activity.add(attached_row(attached.items))
@@ -931,7 +928,6 @@ class _LoopTurn:
         # PKG-10 (fix round F4): the model requests this turn cost (a run, its
         # output/leak retries, a continuation) — a confronting turn counts them all
         self.run_requests += _requests_of(run_result)
-        self.served_model = served_model_name(run_result, self.slot)
         record_agent_usage(
             run_result,
             feature="loop_tutor",
@@ -1178,15 +1174,6 @@ class _LoopTurn:
                 payload={"mode": self.mode, "session_id": self.session_id},
                 content=self.message,
             )
-        if self.kind == "chat" and self.persist_user_row:
-            # Observe only after both message rows persist. The shared helper
-            # catches scheduling failures; no router answer controls teaching.
-            _observe_persisted_turn(
-                self.observer_body,
-                history=self.observer_history,
-                ran_on=(self.tier, self.served_model),
-                request_id=self.request_id,
-            )
         offer_rung = out.get("offer_rung")
         return {
             **self._submission_extra(),
@@ -1209,7 +1196,7 @@ class _LoopTurn:
             # #866 K08: the approved plan, when this turn moved its cursor (a
             # graded check's feedback, an activation past a concept with no check)
             **_moved_plan_view(self.user_id, _plan_position(self.state), saved),
-            **_materials_grounded({"materials_grounded": self.materials_grounded}),
+            **_materials_grounded({"materials_grounded": self.materials_grounded, "sources": self.sources}),
             **teach_prompts,
             # spec §13 A138: the answer route's turn (present only there)
             **({"prequestion_answered": True} if self.kind == "prequestion" else {}),

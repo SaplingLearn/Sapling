@@ -1,5 +1,5 @@
 {
-  "include": ["routes", "services", "agents", "db", "models", "worker", "main.py", "config.py"],
+  "include": ["routes", "services", "agents", "db", "models", "main.py", "config.py"],
   "exclude": ["db/archive", "**/__pycache__"],
   "pythonVersion": "3.13",
   "pythonPlatform": "Linux",

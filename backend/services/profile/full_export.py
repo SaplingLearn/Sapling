@@ -46,6 +46,9 @@ proof of the end, as in `db.connection.page_all`), so the server holds one
 page of rows at a time however large the account is. A failure mid-stream
 leaves the JSON unterminated, so the client's parse fails loudly instead of
 saving a silently partial export.
+
+Service role. The section reads run as the service role (`_page`): many of
+the tables are service-only, and the filter above is what scopes them.
 """
 
 from __future__ import annotations
@@ -58,6 +61,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterator
 
 from db.connection import table
+from db.scope import runs_as_service
 from services import account_bundle, encryption
 
 logger = logging.getLogger(__name__)
@@ -83,7 +87,7 @@ NOT_INCLUDED: dict[str, str] = {
     "friendships / friend_requests": "These name other students.",
     "events / llm_usage": "Operational telemetry (page events, AI token counts). "
                           "Ask the Sapling team if you want a copy.",
-    "document_uploads / tutor_pending_sessions": "Short-lived processing state.",
+    "tutor_pending_sessions": "Short-lived processing state.",
 }
 
 
@@ -163,13 +167,29 @@ def plain_row(table_name: str, row: dict) -> dict:
     }
 
 
+@runs_as_service
+def _page(name: str, filters: dict, order: str, offset: int) -> list[dict]:
+    """One page of `name`'s rows matching `filters`, read as the service role.
+
+    Many exported tables are service-only (the learning loop's — learner_state,
+    misconceptions, posttest_*, learning_* — and plans, quiz v2, …: RLS on, no
+    policy), so a read as the student is refused with a 403 and the export
+    came out cut off. The scoping is the filter: every read names the
+    requesting student's id, or ids of their own parent rows already read
+    that way, and `stream_export` re-checks each row's owner. A function, not
+    a `with` around the generator's reads: a scope must never be held across
+    a `yield` (db/scope.py::runs_as_service).
+    """
+    return table(name).select(
+        "*", filters=filters, order=order, limit=_PAGE, offset=offset,
+    ) or []
+
+
 def _read(name: str, filters: dict, order: str) -> Iterator[dict]:
     """Every row of `name` matching `filters`, one page at a time."""
     offset = 0
     while True:
-        rows = table(name).select(
-            "*", filters=filters, order=order, limit=_PAGE, offset=offset,
-        ) or []
+        rows = _page(name, filters, order, offset)
         yield from rows
         if len(rows) < _PAGE:
             return
@@ -259,7 +279,10 @@ def stream_export(user_id: str, head: dict) -> Iterator[str]:
         yield f'"not_included":{_dump(NOT_INCLUDED)}'
         yield "}"
     except Exception:
-        # The response has started; the only honest signal left is an
-        # unterminated document. Log without row content.
+        # The response has started (200, headers sent), so there is no error
+        # status left to send: end the body here, unterminated, and the
+        # client's JSON parse fails loudly. Re-raising only made Starlette try
+        # to answer a 500 on a started response ("response already started").
+        # Log without row content.
         logger.exception("self export failed mid-stream for %s", user_id)
-        raise
+        return

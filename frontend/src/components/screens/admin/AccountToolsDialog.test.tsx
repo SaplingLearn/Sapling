@@ -3,23 +3,27 @@
  * Admin → Users → "Account tools" (`AccountToolsDialog`).
  *
  * What's pinned here:
- *   - `/meta` loads on open and the environment badge names it (PRODUCTION
- *     in the danger style), with the selected major's course codes listed;
+ *   - `/meta` loads on open and the environment banner names it (PRODUCTION
+ *     in the danger tone), with the selected source's card (its courses and,
+ *     from a current backend, what it will write); an older backend's
+ *     `majors` still work, and the local demo is never offered here;
  *   - the action list never runs anything: Seed / Wipe / Copy open a review
  *     that reads `/summary` (or `/copy-preview`) and calls no mutation;
- *   - the review says what will be deleted in plain words with real counts
- *     ("4 courses, 31 assignments, …, 1,250 XP"), the current course codes,
- *     and what replaces it; an empty account says nothing will be deleted;
+ *   - the review says what will be deleted in seedSummary's words with real
+ *     counts ("4 courses, 40 concepts, …, 1,250 XP"), the current course
+ *     codes, and what replaces it; an empty account says nothing will be deleted;
  *   - the final button names the action and its size and stays disabled
  *     until the account's email is typed (case-insensitive; the user id for
- *     an undecryptable row); only it calls the mutation, then toasts + closes;
+ *     an undecryptable row); only it calls the mutation, then shows the
+ *     result by area IN the dialog, with the same item count the review gave;
  *   - a copy whose destination (or source) account doesn't exist is blocked;
  *   - Back returns to the action list; a failed summary offers a retry; a
- *     failed action toasts, stays open and re-reads the summary.
+ *     failed action shows its error in the dialog, DISARMS the confirm, and
+ *     re-reads the summary; a run that ends after the dialog closed toasts.
  */
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const toastSpies = vi.hoisted(() => ({
   success: vi.fn(),
@@ -88,8 +92,8 @@ const FULL = {
 // 4 + 31 + 40 + 8 + 8 + 33 + 9 + 4 + 1 (xp_events are shown as the XP total)
 const FULL_ITEMS = "138 items";
 const FULL_SENTENCE =
-  "4 courses, 31 assignments, 40 concepts, 8 notes, 8 documents, 33 flashcards, 9 quizzes, " +
-  "4 tutor chats, 1 study guide, 1,250 XP";
+  "4 courses, 40 concepts, 8 documents, 8 notes, 31 assignments, 33 flashcards, 9 quizzes, " +
+  "1 study guide, 4 tutor chats, 1,250 XP";
 
 const EMPTY = {
   exists: true, courses: [],
@@ -137,6 +141,12 @@ const confirm = (text = "ada@BU.edu") =>
 
 const btn = (id: string) => screen.getByTestId(id) as HTMLButtonElement;
 
+/** Choose a seed source in the CustomSelect. */
+const pick = (key: string) => {
+  fireEvent.click(screen.getByTestId("admin-account-major"));
+  fireEvent.click(screen.getByTestId(`admin-account-major-option-${key}`));
+};
+
 const noMutation = () => {
   expect(api.adminSeedAccount).not.toHaveBeenCalled();
   expect(api.adminWipeAccount).not.toHaveBeenCalled();
@@ -169,7 +179,7 @@ describe("AccountToolsDialog", () => {
     expect(courses.textContent).toContain("CAS CS 111");
     expect(courses.querySelectorAll("li")).toHaveLength(4);
 
-    fireEvent.change(screen.getByTestId("admin-account-major"), { target: { value: "biology" } });
+    pick("biology");
     expect(screen.getByTestId("admin-account-major-courses").textContent).toContain("CAS BI 107");
     expect(screen.getByTestId("admin-account-major-courses").textContent).not.toContain("CAS CS 111");
   });
@@ -195,7 +205,7 @@ describe("AccountToolsDialog", () => {
 
   it("seed review: what will be deleted in plain words, current courses, and what replaces it", async () => {
     await open();
-    fireEvent.change(screen.getByTestId("admin-account-major"), { target: { value: "biology" } });
+    pick("biology");
     await review("admin-account-seed");
 
     expect(screen.getByTestId("admin-account-review-target-badge").textContent).toBe("PRODUCTION");
@@ -232,9 +242,9 @@ describe("AccountToolsDialog", () => {
     expect(btn("admin-account-review-confirm").textContent).toBe("Seed Computer Science");
   });
 
-  it("gates the final confirm on the typed email, then seeds, toasts and closes", async () => {
+  it("gates the final confirm on the typed email, then seeds and shows the result in the dialog", async () => {
     await open();
-    fireEvent.change(screen.getByTestId("admin-account-major"), { target: { value: "biology" } });
+    pick("biology");
     await review("admin-account-seed");
 
     expect(btn("admin-account-review-confirm").disabled).toBe(true);
@@ -246,10 +256,35 @@ describe("AccountToolsDialog", () => {
 
     fireEvent.click(btn("admin-account-review-confirm"));
     await waitFor(() => expect(api.adminSeedAccount).toHaveBeenCalledWith("u-ada", "biology"));
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(toastSpies.success).toHaveBeenCalledWith(
-      "Seeded Ada Lovelace with Biology: created 40 rows, replaced 2 rows.",
-    );
+    const result = await screen.findByTestId("admin-account-result");
+    expect(result.textContent).toContain("Biology is on Ada Lovelace's account");
+    // seedSummary's words and total, as the review used them.
+    expect(screen.getByTestId("admin-account-result-added-total").textContent).toBe("Added 40 items");
+    expect(screen.getByTestId("admin-account-result-added").textContent).toContain("8 documents, 8 notes");
+    expect(screen.getByTestId("admin-account-result-replaced").textContent).toBe("Replaced 2 items: 2 notes");
+    // The result takes focus: the button that ran it is gone.
+    expect(document.activeElement?.textContent).toBe("Biology is on Ada Lovelace's account");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(toastSpies.success).not.toHaveBeenCalled();
+    fireEvent.click(btn("admin-account-result-done"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows what the source will write, and offers only majors", async () => {
+    api.adminAccountsMeta.mockResolvedValue({
+      ...META,
+      sources: [
+        { ...META.majors[1], kind: "major", blurb: "A biology semester.", contents: { concepts: 64, flashcards: 80, upcoming: 2 } },
+        { key: "local_demo", kind: "demo", label: "Sapling demo", courses: [], contents: {}, local_only: true },
+      ],
+    });
+    await open();
+    expect(screen.queryByTestId("admin-account-major-option-local_demo")).toBeNull();
+    const preview = screen.getByTestId("admin-account-major-preview");
+    expect(preview.textContent).toContain("A biology semester.");
+    expect(screen.getByTestId("admin-account-major-preview-contents").textContent).toContain("64 concepts");
+    await review("admin-account-seed");
+    expect(screen.getByTestId("admin-account-review-add").textContent).toContain("2 due in the next 2 weeks");
   });
 
   it("confirms an undecryptable account by its user id", async () => {
@@ -259,7 +294,7 @@ describe("AccountToolsDialog", () => {
     expect(btn("admin-account-review-confirm").disabled).toBe(false);
   });
 
-  it("wipe review reminds what is kept; confirming wipes, toasts and closes", async () => {
+  it("wipe review reminds what is kept; confirming wipes and shows what was removed", async () => {
     await open();
     await review("admin-account-wipe");
     expect(screen.getByTestId("admin-account-review-kept").textContent).toMatch(/profile, settings, roles/);
@@ -269,8 +304,8 @@ describe("AccountToolsDialog", () => {
     confirm();
     fireEvent.click(btn("admin-account-review-confirm"));
     await waitFor(() => expect(api.adminWipeAccount).toHaveBeenCalledWith("u-ada"));
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(toastSpies.success).toHaveBeenCalledWith("Wiped Ada Lovelace's data: removed 32 rows.");
+    expect((await screen.findByTestId("admin-account-result-removed-total")).textContent).toBe("Removed 32 items");
+    expect(screen.getByTestId("admin-account-result").textContent).toContain("Ada Lovelace's study data is wiped");
   });
 
   it("Back returns to the action list without acting and forgets the typed email", async () => {
@@ -309,8 +344,8 @@ describe("AccountToolsDialog", () => {
     confirm();
     fireEvent.click(btn("admin-account-review-confirm"));
     await waitFor(() => expect(api.adminCopyAccount).toHaveBeenCalledWith("u-ada", "push"));
-    await waitFor(() => expect(toastSpies.success).toHaveBeenCalledWith("Copied Ada Lovelace to production: 4 rows."));
-    expect(onClose).toHaveBeenCalled();
+    expect((await screen.findByTestId("admin-account-result-copied-total")).textContent).toBe("Copied 4 items");
+    expect(screen.getByTestId("admin-account-result").textContent).toContain("Copied Ada Lovelace to production");
   });
 
   it("blocks a copy whose destination account doesn't exist", async () => {
@@ -343,7 +378,7 @@ describe("AccountToolsDialog", () => {
     expect(api.adminAccountSummary).toHaveBeenCalledTimes(2);
   });
 
-  it("disables everything while the action runs", async () => {
+  it("shows the run in the dialog, busy, in place of the review", async () => {
     let resolveWipe: (v: unknown) => void = () => {};
     api.adminWipeAccount.mockReturnValue(new Promise((r) => { resolveWipe = r; }));
     await open();
@@ -351,15 +386,65 @@ describe("AccountToolsDialog", () => {
     confirm();
     fireEvent.click(btn("admin-account-review-confirm"));
 
-    await waitFor(() => expect(btn("admin-account-review-confirm").textContent).toBe("Wiping…"));
-    expect(btn("admin-account-review-confirm").disabled).toBe(true);
-    expect(btn("admin-account-review-back").disabled).toBe(true);
-    expect((screen.getByTestId("admin-account-confirm-input") as HTMLInputElement).disabled).toBe(true);
-    resolveWipe({ wiped: {} });
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const running = await screen.findByTestId("admin-account-running");
+    expect(running.getAttribute("data-action")).toBe("wipe");
+    expect(screen.getByTestId("admin-account-tools").getAttribute("aria-busy")).toBe("true");
+    expect(screen.queryByTestId("admin-account-review-confirm")).toBeNull();
+    expect(screen.queryByTestId("admin-account-confirm-input")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("Wiping study data");
+    await act(async () => { resolveWipe({ wiped: {} }); });
+    expect(await screen.findByTestId("admin-account-result")).toBeTruthy();
+    expect(screen.getByTestId("admin-account-tools").getAttribute("aria-busy")).toBe("false");
   });
 
-  it("keeps the review open, toasts the backend's sentence and re-reads the summary on error", async () => {
+  it("walks a seed through the shared stages while the request runs", async () => {
+    let resolveSeed: (v: unknown) => void = () => {};
+    api.adminSeedAccount.mockReturnValue(new Promise((r) => { resolveSeed = r; }));
+    await open();
+    await review("admin-account-seed");
+    confirm();
+    fireEvent.click(btn("admin-account-review-confirm"));
+    const progress = await screen.findByTestId("admin-account-progress");
+    expect(screen.getByTestId("admin-account-progress-steps").getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByTestId("admin-account-progress-status").textContent).toBe("Step 1 of 6: Checking the account");
+    expect(progress.textContent).toMatch(/estimated/);
+    await act(async () => { resolveSeed({ major: "cs", source: "cs", wiped: {}, created: { notes: 1 } }); });
+    expect((await screen.findByTestId("admin-account-result")).textContent).toContain("Computer Science is on Ada Lovelace's account");
+  });
+
+  it("reports by toast a run that ends after the dialog closed", async () => {
+    let resolveSeed: (v: unknown) => void = () => {};
+    api.adminSeedAccount.mockReturnValue(new Promise((r) => { resolveSeed = r; }));
+    const { rerender } = render(<AccountToolsDialog user={ADA} onClose={onClose} />);
+    await screen.findByTestId("admin-account-env-badge");
+    await review("admin-account-seed");
+    confirm();
+    fireEvent.click(btn("admin-account-review-confirm"));
+    await screen.findByTestId("admin-account-running");
+    rerender(<AccountToolsDialog user={null} onClose={onClose} />);
+    await act(async () => { resolveSeed({ major: "cs", wiped: { notes: 2 }, created: { notes: 8 } }); });
+    expect(toastSpies.success).toHaveBeenCalledWith(
+      "Computer Science is on Ada Lovelace's account: added 8 items, replaced 2 items.",
+    );
+  });
+
+  it("reports by toast a run that ends after the dialog unmounted (in-app navigation)", async () => {
+    let resolveSeed: (v: unknown) => void = () => {};
+    api.adminSeedAccount.mockReturnValue(new Promise((r) => { resolveSeed = r; }));
+    const { unmount } = render(<AccountToolsDialog user={ADA} onClose={onClose} />);
+    await screen.findByTestId("admin-account-env-badge");
+    await review("admin-account-seed");
+    confirm();
+    fireEvent.click(btn("admin-account-review-confirm"));
+    await screen.findByTestId("admin-account-running");
+    unmount();
+    await act(async () => { resolveSeed({ major: "cs", wiped: { notes: 2 }, created: { notes: 8 } }); });
+    expect(toastSpies.success).toHaveBeenCalledWith(
+      "Computer Science is on Ada Lovelace's account: added 8 items, replaced 2 items.",
+    );
+  });
+
+  it("shows the backend's sentence in the dialog, disarms the confirm and re-reads the summary on error", async () => {
     api.adminWipeAccount.mockRejectedValue(
       Object.assign(new Error('{"detail":"An operation is already running for this account."}'), {
         status: 409,
@@ -371,14 +456,22 @@ describe("AccountToolsDialog", () => {
     confirm();
     fireEvent.click(btn("admin-account-review-confirm"));
 
-    await waitFor(() =>
-      expect(toastSpies.error).toHaveBeenCalledWith("An operation is already running for this account."),
-    );
+    const message = await screen.findByTestId("admin-account-run-error-message");
+    expect(message.textContent).toBe("An operation is already running for this account.");
+    expect(screen.getByTestId("admin-account-run-error").getAttribute("role")).toBe("alert");
+    expect(toastSpies.error).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
-    expect(toastSpies.success).not.toHaveBeenCalled();
     expect(screen.getByTestId("admin-account-review")).toBeTruthy();
     await waitFor(() => expect(api.adminAccountSummary).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(btn("admin-account-review-confirm").disabled).toBe(false));
+    // Disarmed: the typed email is gone, so one more click can't re-run it.
+    await screen.findByTestId("admin-account-confirm-input");
+    expect((screen.getByTestId("admin-account-confirm-input") as HTMLInputElement).value).toBe("");
+    expect(btn("admin-account-review-confirm").disabled).toBe(true);
+    // The raw body is one click away.
+    fireEvent.click(btn("admin-account-run-error-details-toggle"));
+    expect(screen.getByTestId("admin-account-run-error-details").textContent).toContain("HTTP 409");
+    confirm();
+    expect(btn("admin-account-review-confirm").disabled).toBe(false);
   });
 
   it("shows a muted note instead of copy buttons when sync isn't configured", async () => {
