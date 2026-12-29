@@ -227,15 +227,16 @@ export const WIKI_PROGRESS_TERMS = [
   { term:'Times studied', def:'How many study actions have touched a concept. It ticks up whether the action moved mastery or not.' },
 ] as const;
 
-/** services/quiz_config.py, which exists so the client builds its selectors
- *  from GET /api/quiz/config and can never offer a value the route rejects. */
+/** The quiz at /quiz: backend/services/quiz_v2/catalog.py (lengths, types),
+ *  wire.py::SESSIONS_PER_DAY and store.py::RESUME_DAYS. Pinned to them by
+ *  backend/tests/test_wiki_quiz_facts.py. */
 export const WIKI_QUIZ_SPECS = [
-  { label:'Length', value:'3, 5, or 10', note:'Ten is a hard ceiling, not a preference: the model rejects a longer structured request outright.' },
-  { label:'Difficulty', value:'Easy · Medium · Hard · Adaptive', note:'Adaptive hands the choice to the generator, which picks each question’s level and reports back the mix it settled on.' },
-  { label:'Question type', value:'Multiple choice', note:'The only type today. Grading is an exact match against the correct option, never an interpretation.' },
-  { label:'Generation limit', value:'8 per 5 minutes', note:'Sized for a person comparing difficulties or retaking a concept, not for a loop.' },
-  { label:'Generation timeout', value:'90 seconds', note:'Past this you are told to try again rather than left on a spinner.' },
-  { label:'Abandoned after', value:'24 hours', note:'A quiz is one sitting. An attempt left open longer stops being offered as resumable.' },
+  { label:'Length', value:'5, 12, or 20', note:'Quick, Standard or Deep. Standard is the default.' },
+  { label:'Difficulty', value:'Easy · Medium · Hard', note:'Set for each question from your mastery of its concept, not picked by you.' },
+  { label:'Question types', value:'26', note:'Multiple choice and fill the gap, through to worked problems, diagrams to label and written answers. A quiz uses the ones that fit your style and your material.' },
+  { label:'Grading', value:'Rules first', note:'An answer with a fixed key is checked by code. AI grades only what a key cannot settle, such as a written explanation.' },
+  { label:'Generation limit', value:'20 a day', note:'Counted over a rolling 24 hours. A quiz that fails to generate is not counted.' },
+  { label:'Resumable for', value:'7 days', note:'Leave a quiz partway and you can pick it up again within a week of creating it.' },
 ] as const;
 
 export const WIKI_MODES = [
