@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from services import encryption
 from services.profile import full_export
-from tests.support.account_bundle import FakeDB
+from test_account_bundle import FakeDB  # the in-memory PostgREST stand-in
 
 A, B = "user_alice", "user_bob"
 
@@ -316,3 +316,4 @@ def test_every_section_read_by_user_id_has_that_column_in_the_schema():
     assert not wrong, f"export sections filter on a user_id these tables do not have: {wrong}"
     children = [s for s in full_export.SECTIONS if s.parent is not None]
     assert all(c.parent in {s.name for s in full_export.SECTIONS} for c in children)
+

@@ -13,16 +13,16 @@ from __future__ import annotations
 import pytest
 
 from services import account_bundle
-from tests.support.account_bundle import (
+from tests.test_account_bundle import (  # noqa: F401  (fixtures)
     KEY_A,
     KEY_B,
     UID,
-    consent_clears as consent_clears,
+    consent_clears,
     export_from_source,
     source_db,
     target_db,
-    use as use,
-    wipes as wipes,
+    use,
+    wipes,
 )
 
 #: The columns of each table on an environment where the drop has been applied.

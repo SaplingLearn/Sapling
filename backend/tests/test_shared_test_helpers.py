@@ -16,6 +16,7 @@ TESTS = pathlib.Path(__file__).resolve().parent
 #: one that is gone fails below until it is deleted here.
 STILL_IMPORTED = {
     # changed by other open pull requests when the rest moved
+    "test_account_bundle": {"test_account_bundle_retired_columns", "test_self_export"},
     "test_account_wipe": {
         "test_account_bundle", "test_account_purge", "test_account_summary",
         "test_owned_course_check_items", "test_self_export",
