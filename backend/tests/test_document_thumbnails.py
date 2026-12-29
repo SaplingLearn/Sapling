@@ -22,18 +22,12 @@ from services.blob_store import BlobStoreError, MemoryBlobStore
 from services.documents import blob_gc, library, original_access, originals, takedown, thumbnails
 from services.image_safety import ImageTooLarge
 from tests.originals_fakes import install
+from tests.support.uploads import make_pdf
 
 client = TestClient(app)
 URL = "/api/documents/doc/doc-1/thumbnail"
 
 pytestmark = [pytest.mark.usefixtures("no_sync_db_on_loop")]
-
-
-def make_pdf(size=(612, 792), color="red") -> bytes:
-    out = io.BytesIO()
-    first, second = Image.new("RGB", size, color), Image.new("RGB", size, "blue")
-    first.save(out, "PDF", resolution=72, save_all=True, append_images=[second])
-    return out.getvalue()
 
 
 DATA = make_pdf()
