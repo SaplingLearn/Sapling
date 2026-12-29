@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from tests.integration.conftest import COURSE_CS, USER_ACTIVE
-from tests.integration.test_learning_goals_db import _node, _practice_bank, _session
+from tests.support.loop_db import _node, _practice_bank, _session
 
 pytestmark = pytest.mark.integration
 

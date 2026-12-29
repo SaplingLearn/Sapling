@@ -194,7 +194,7 @@ def _topup_message(question_format, first):
 
     from agents.quiz import Quiz
     from main import app
-    from tests.test_quiz_scoring_e import _generate_factory
+    from tests.support.quiz import _generate_factory
 
     run = AsyncMock(side_effect=[
         SimpleNamespace(output=Quiz.model_validate({"questions": first})),

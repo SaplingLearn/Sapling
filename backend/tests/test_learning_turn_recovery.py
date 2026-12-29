@@ -12,7 +12,7 @@ from starlette.requests import Request
 from learning import turn_activity
 from learning.ladder import Rung
 from tests import loop_support as routes
-from tests.test_learning_teach_attempt import CLAIM
+from tests.support.loop_turns import CLAIM
 from tests.split_patches import patch_loop
 import fastapi
 import services.loop.runner

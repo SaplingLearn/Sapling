@@ -29,7 +29,7 @@ from google.genai import errors as genai_errors
 
 from learning.checks import CheckItem, select_item
 from services import rag_service
-from tests import test_document_indexing as _indexing
+from tests.support import document_indexing as _indexing
 from tests import loop_support as _routes
 from tests.loop_support import (
     ITEM,
@@ -894,7 +894,7 @@ def test_the_opener_carries_the_mark_into_the_lazy_session(gate_on, seams):
     lazy session. A121's probe-phase opener is a template: it runs no model
     and assembles no context, so it never retrieves."""
     from tests.tutor_pending_fake import PENDING_SESSIONS
-    from tests.test_quiz_ask_session import _opener
+    from tests.support.ask_sessions import _opener
 
     seams.blocks.side_effect = _failing_retrieval
     agent, _ = _json_agent("Welcome. Ready?")

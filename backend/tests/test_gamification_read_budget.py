@@ -17,7 +17,7 @@ import collections
 import pytest
 
 from services import gamification_service
-from tests import test_quiz_gamification_g8 as g8
+from tests.support import quiz_gamification as g8
 
 pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
 

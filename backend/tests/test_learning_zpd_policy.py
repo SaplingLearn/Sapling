@@ -569,7 +569,7 @@ def test_exam_mode_is_reserved_no_production_code_sets_it():
     exercise the reserved row directly. The owner decision this waits on:
     which surface (a timed practice exam, an exam-proximity rule) turns it
     on. When one does, its amendment updates this test."""
-    import test_learning_loop_invariants as inv
+    from tests.support import loop_invariants as inv
 
     allowed = {"learning/policy.py"}
     setters = {

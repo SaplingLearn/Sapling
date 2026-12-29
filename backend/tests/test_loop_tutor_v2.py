@@ -319,8 +319,8 @@ def test_a_continuation_finishes_the_turn_in_its_variant():
 def _eval_modules():
     """tests/evals/loop_tutor.py and misconception_confront.py, loaded the way
     their own tests load them (they prepend tests/evals to sys.path)."""
-    from tests.test_learning_misconceptions import _confront_eval
-    from tests.test_loop_tutor_agent import _loop_eval_module
+    from tests.support.misconceptions import _confront_eval
+    from tests.support.loop_evals import _loop_eval_module
 
     return _loop_eval_module(), _confront_eval()
 

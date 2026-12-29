@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_mcp_foundation import USER, MemDB, connect
+from tests.support.mcp import MemDB, USER, connect
 
 BACKEND = Path(__file__).resolve().parents[1]
 OTHER = "user_other"

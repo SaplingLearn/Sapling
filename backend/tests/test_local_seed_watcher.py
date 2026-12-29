@@ -16,18 +16,9 @@ import db.seed_local_rich as rich
 import db.seed_local_study as study
 from db import seed_helpers as h, seed_local_owner as owner_seed
 from services import local_seed_watcher as watcher
-from services import profiles
-from services.encryption import encrypt
-from tests.seed_memory_db import MemoryDatabase, use_study_seed
+from tests.support.local_seed import GOOGLE, _account, build_db
 
-GOOGLE = "user_1001"
 GOOGLE_2 = "user_1002"
-
-
-def _account(user_id, **fields):
-    """A users row as Google sign-in leaves it: google id set, not deleted, not onboarded."""
-    return {"id": user_id, "google_id": user_id.removeprefix("user_"),
-            "deleted_at": None, "onboarding_completed": False, **fields}
 
 
 @pytest.fixture(autouse=True)
@@ -46,29 +37,6 @@ def local_env(monkeypatch):
 @pytest.fixture
 def db(local_env, monkeypatch):
     return build_db(monkeypatch)
-
-
-def build_db(monkeypatch) -> MemoryDatabase:
-    """One new Google account beside the fixture accounts, every seed module
-    pointed at the same in-memory database (tests/test_local_seed_reseed.py
-    builds on it too)."""
-    database = MemoryDatabase()
-    for module in (rich, h, owner_seed, profiles, watcher):
-        monkeypatch.setattr(module, "table", database.table)
-    use_study_seed(monkeypatch, database)  # a first seed writes the study dataset too
-    database.rows["roles"] = [{"id": "11111111-2222-4333-8444-555555555555", "slug": "admin"}]
-    database.rows["users"] = [
-        _account(GOOGLE, email=encrypt("me@bu.edu"), is_approved=True),
-        # Fixture accounts: the rich seed's, the staging seed's, the integration
-        # lane's. Given google ids here so the id prefix alone must keep them out.
-        _account("rich-user-new", google_id="g-rich"),
-        _account("seed-user-1", google_id="g-seed"),
-        _account("it-user-71476fdfa7d5", google_id="g-it"),
-        # SQL LIKE's `_` matches any character; the prefix check must not.
-        _account("users-lookalike", google_id="g-lookalike"),
-    ]
-    database.rows["user_profiles"] = [{"user_id": GOOGLE, "name": encrypt("Real Me")}]
-    return database
 
 
 @pytest.fixture

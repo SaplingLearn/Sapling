@@ -20,7 +20,7 @@ from fastapi import HTTPException
 import pytest
 
 from tests.integration.conftest import COURSE_CS, USER_ACTIVE
-from tests.integration.test_learning_goals_db import LOOP, _body, _goal, _node, _session
+from tests.support.loop_db import LOOP, _body, _goal, _node, _session
 from tests.split_patches import setattr_loop
 import agents.tools.check
 import services.loop.state

@@ -19,15 +19,10 @@ from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RequestUsage
 
 from agents.deps import SaplingDeps
+from tests.support.learning_decisions import QUESTION, REFERENCE, WRONG, _scripted
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
-QUESTION = "Why does every recursive function need a base case?"
-REFERENCE = "The base case stops the recursion; without it the stack grows until overflow."
 RUBRIC = {"r1": "names the base case", "r2": "explains unbounded growth"}
-WRONG = {
-    "w_loop": "confuses recursion with a loop",
-    "w_speed": "says the base case is only for speed",
-}
 
 
 def _deps(**over) -> SaplingDeps:
@@ -40,21 +35,6 @@ def _deps(**over) -> SaplingDeps:
         feature="tutor",
     )
     return SaplingDeps(**{**kw, **over})
-
-
-def _scripted(outputs: list[dict]):
-    """FunctionModel emitting each dict in turn through the run's output tool."""
-    calls = {"n": 0, "prompts": []}
-
-    def handler(messages, info):
-        calls["prompts"].append(messages[-1].parts[-1].content)
-        payload = outputs[min(calls["n"], len(outputs) - 1)]
-        calls["n"] += 1
-        return ModelResponse(
-            parts=[ToolCallPart(tool_name=info.output_tools[0].name, args=payload)]
-        )
-
-    return FunctionModel(handler), calls
 
 
 @pytest.fixture
@@ -724,7 +704,7 @@ NODE = "node-recursion"  # grade_answer's node_id (the caller resolves it from i
 def _pkg05(name: str, **over):
     """PKG-05's own helpers (_item/_answer/_deps; names per Read-before (f)) — the exact
     shapes grade_answer was built against."""
-    import tests.test_learning_check_tool as t
+    from tests.support import check_tool as t
 
     return getattr(t, name)(**over)
 

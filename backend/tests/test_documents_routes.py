@@ -14,42 +14,23 @@ import json
 from types import SimpleNamespace
 import pytest
 from unittest.mock import AsyncMock, patch
-from fastapi.testclient import TestClient
 from pydantic_ai.exceptions import UsageLimitExceeded, UnexpectedModelBehavior
 
-from main import app
 from tests.db_fakes import fake_table, with_async_twins
 from tests.split_patches import patch_documents
 from tests.upload_fixtures import docx_bytes, pptx_bytes, xlsx_bytes
+from tests.support.documents import (
+    _doc_text,
+    _make_orchestrator_result,
+    _make_upload,
+    _mock_validate_user,
+    _parse_sse_stream,
+    client,
+)
 
 # #117: the converted handlers run on the async seam; a sync PostgREST call
 # creeping back onto the event loop raises instead of only logging.
 pytestmark = [pytest.mark.usefixtures("no_sync_db_on_loop")]
-
-client = TestClient(app)
-
-
-
-def _mock_validate_user():
-    """Patch _validate_user to always succeed."""
-    return patch_documents("_validate_user", return_value=None)
-
-
-def _doc_text(label: str = "document") -> str:
-    """Extraction output long enough to clear `MIN_EXTRACTED_CHARS`.
-
-    The upload routes reject documents whose extracted text is near-empty (a
-    rasterized PDF has no text layer, so extraction returns "" with no
-    exception to catch). Happy-path fixtures therefore have to supply as much
-    text as a real document would - a bare "text" is now indistinguishable
-    from a failed extraction.
-
-    `label` is preserved so each fixture still reads as its own document.
-    """
-    return (
-        f"{label}. This sample body gives the upload fixture enough extracted "
-        "text to look like a document that was actually read successfully."
-    )
 
 
 # ── GET /api/documents/user/{user_id} ────────────────────────────────────────
@@ -332,25 +313,6 @@ class TestUpdateDocument:
 
 # ── POST /api/documents/upload ───────────────────────────────────────────────
 
-def _make_upload(
-    filename="notes.pdf",
-    content_type="application/pdf",
-    content=b"%PDF-1.4 sample content for testing",
-    course_id="course-1",
-    user_id="u1",
-):
-    """Helper: build a multipart upload request.
-
-    Targets /upload/sync so the response is a single JSON dict. The
-    streaming /upload route is exercised separately in stream-specific
-    tests.
-    """
-    return client.post(
-        "/api/documents/upload/sync",
-        files={"file": (filename, io.BytesIO(content), content_type)},
-        data={"course_id": course_id, "user_id": user_id},
-    )
-
 
 class TestUploadValidation:
     """Request validation on /upload/sync — extension/content-type, size cap,
@@ -474,59 +436,6 @@ class TestUploadValidation:
 
 
 # ── POST /api/documents/upload/sync — orchestrator success path ─────────────
-
-def _make_orchestrator_result(
-    *,
-    category="lecture_notes",
-    is_syllabus=False,
-    summary_abstract="A concise overview.",
-    concept_names=None,
-    syllabus_assignments=None,
-    grading_categories=None,
-    course_title=None,
-    graph_updated=False,
-):
-    """Build a DocumentProcessingResult with sensible defaults for tests."""
-    from agents.classifier import DocumentClassification
-    from agents.summary import Summary
-    from agents.concept_extraction import Concept, ConceptList
-    from agents.syllabus_extraction import (
-        SyllabusAssignment, SyllabusAssignments, GradingCategory,
-    )
-    from agents.document import DocumentProcessingResult
-
-    classification = DocumentClassification(
-        category=category, is_syllabus=is_syllabus,
-        confidence=0.9, rationale="test",
-    )
-    summary = Summary(
-        headline="Test doc",
-        abstract=summary_abstract,
-        key_points=["a", "b", "c"],
-    )
-    concepts = ConceptList(concepts=[
-        Concept(name=n, description="d", importance=0.5)
-        for n in (concept_names or ["Concept A"])
-    ])
-    syllabus = None
-    if is_syllabus:
-        syllabus = SyllabusAssignments(
-            course_title=course_title,
-            instructor=None,
-            assignments=[
-                SyllabusAssignment(**a) for a in (syllabus_assignments or [])
-            ],
-            grading_categories=[
-                GradingCategory(**c) for c in (grading_categories or [])
-            ],
-        )
-    return DocumentProcessingResult(
-        classification=classification,
-        summary=summary,
-        concepts=concepts,
-        syllabus=syllabus,
-        graph_updated=graph_updated,
-    )
 
 
 class TestUploadDocumentOrchestrator:
@@ -812,31 +721,6 @@ class TestUploadSyncAgentFailure:
 
 
 # ── POST /api/documents/upload — streaming SSE route ────────────────────────
-
-def _parse_sse_stream(raw: bytes) -> list[dict]:
-    """Parse an EventSourceResponse byte stream into a list of {event, data} dicts.
-
-    SSE wire format: blank-line separated blocks; each block has lines like
-    `event: <name>` and `data: <json>`. Comments and empty lines are skipped.
-    """
-    text = raw.decode("utf-8")
-    events: list[dict] = []
-    cur: dict = {}
-    for line in text.splitlines():
-        if not line.strip():
-            if cur:
-                events.append(cur)
-                cur = {}
-            continue
-        if line.startswith(":"):
-            continue
-        if ":" not in line:
-            continue
-        field, _, value = line.partition(":")
-        cur[field.strip()] = value.lstrip()
-    if cur:
-        events.append(cur)
-    return events
 
 
 class TestUploadDocumentStreaming:

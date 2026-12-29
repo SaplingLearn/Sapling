@@ -166,7 +166,7 @@ def _agent(summary: str = "Class summary.") -> AsyncMock:
 
 @contextmanager
 def _world(db: _DB, agent_run: AsyncMock):
-    from test_learning_evidence_apply import _AtomicEvidenceRPC
+    from tests.support.evidence import _AtomicEvidenceRPC
 
     # The shared RPC emulator commits the real graph writer's prepared plan.
     # Wrap these tables rather than replacing the graph calculation: committed

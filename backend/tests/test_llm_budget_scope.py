@@ -28,13 +28,13 @@ from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserProm
 
 from services import llm_budget, request_context
 from services.llm_budget import LLMBudgetExceeded
-from tests.test_llm_budget import (  # noqa: F401  (fixtures: _fresh is autouse)
+from tests.support.llm_budget import (
     RESET,
     USER,
-    _counting,
-    _fresh,
-    _over,
     _ResilientFn,
+    _counting,
+    _fresh as _fresh,
+    _over,
     session_user,
 )
 from tests.split_patches import patch_documents
@@ -178,7 +178,7 @@ def test_the_budget_applies_to_work_run_for_a_user(budget):
 
 
 def _fake_pdf(pages):
-    from tests.test_extraction_service import _fake_pdf as fake
+    from tests.support.documents import _fake_pdf as fake
 
     return fake(pages=pages)
 
@@ -233,7 +233,7 @@ def test_a_clean_vision_run_is_cached(monkeypatch):
 
 
 def test_an_ocr_budget_refusal_is_the_sync_upload_429():
-    from tests.test_documents_routes import _make_upload, _mock_validate_user
+    from tests.support.documents import _make_upload, _mock_validate_user
 
     with (
         _mock_validate_user(),
@@ -250,7 +250,7 @@ def test_an_ocr_budget_refusal_is_the_streamed_upload_terminal_event():
     from fastapi.testclient import TestClient
 
     from main import app
-    from tests.test_documents_routes import _mock_validate_user, _parse_sse_stream
+    from tests.support.documents import _mock_validate_user, _parse_sse_stream
 
     with (
         _mock_validate_user(),
@@ -345,7 +345,7 @@ def test_quiz_submit_context_update_never_sees_a_refusal(budget):
     from fastapi.testclient import TestClient
 
     from main import app
-    from tests.test_quiz_context_repair import _submit_factory
+    from tests.support.quiz import _submit_factory
 
     budget.value = _over()
     seen = {}

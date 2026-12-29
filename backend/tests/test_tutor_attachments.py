@@ -20,7 +20,7 @@ from services.tutor.messages import _message_row
 from services.tutor_attachments import AttachedDocument
 from tests import loop_support as _routes
 from tests.split_patches import patch_loop
-from tests.test_tutor_hierarchy import _materializer, _start
+from tests.support.tutor_turns import _materializer, _start
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
 

@@ -42,8 +42,8 @@ from services.integrity_guard import (
     open_guard,
 )
 from tests import loop_support as _routes
-from tests.test_learning_help_ledger import _grade_appends
-from tests.test_notes_routes import fake_get_note
+from tests.support.loop_turns import _grade_appends
+from tests.support.notes import fake_get_note
 from tests.split_patches import patch_flashcards
 from tests.split_patches import patch_loop
 import services.loop.reveals

@@ -13,7 +13,7 @@ import pytest
 import config
 from learning import params
 from tests import loop_support as _routes
-from tests import test_learning_probe_planner as _planner
+from tests.support import probe_planner as _planner
 from tests.loop_support import CORRECT, WRONG, _answer, _feedback_agent, client
 
 # the route suites' fixtures (their rate-limit overrides apply here too)

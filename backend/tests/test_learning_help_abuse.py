@@ -18,7 +18,7 @@ from tests.split_patches import ADMIN_ANALYTICS_MODULES, setattr_in
 from learning import params
 from learning.help_abuse import BOTTOM_OUT_RUNG, help_abuse
 from main import app
-from tests.test_admin_learning_loop_kpis import URL, _FakeTable
+from tests.support.loop_kpis import URL, _FakeTable
 
 T = datetime(2026, 7, 10, 9, 0, tzinfo=timezone.utc)
 GATE_MS = params.GATE_INDEPENDENT_MIN_S * 1000

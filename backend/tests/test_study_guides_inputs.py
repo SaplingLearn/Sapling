@@ -10,14 +10,8 @@ from models.study_guide import Section
 from services.study_guides import inputs, store
 from services.study_guides.errors import GuideInvalid
 from services.study_guides.signals import QuizMistake
-from tests.test_study_guides_generation import (  # noqa: F401 (fixtures)
-    CONCEPTS,
-    COURSE,
-    GUIDE,
-    MADE_AT,
-    world,
-)
-from tests.test_study_guides_store import ME, OFFERING
+from tests.support.study_guides import CONCEPTS, COURSE, GUIDE, MADE_AT, world as world
+from tests.support.study_guides import ME, OFFERING
 
 
 def run(coro):

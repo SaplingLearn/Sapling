@@ -24,34 +24,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from learning import params
-from learning.checks import CheckItem, RubricItem, WrongReason, select_item, serve_quality
-from learning.multi_concept import SEP, STEP_KEY, combo_key
+from learning.checks import select_item, serve_quality
+from learning.multi_concept import SEP, STEP_KEY
 from learning.surface import Surface
 from tests.loop_support import ITEM, NOW, _iso, _plan_state, _unknown_attempt
 from tests.loop_support import seams as seams
 from tests.split_patches import setattr_loop
-
-T = "2026-11-01T00:00:00+00:00"
-
-
-def _item(qh, fmt="free", difficulty=2, *, verified=False, lint=None, created=T, concept="k1"):
-    return CheckItem(
-        id=f"id-{qh}",
-        course_id="c1",
-        concept_key=concept,
-        format=fmt,
-        difficulty=difficulty,
-        prompt=f"Question {qh}?",
-        reference_answer=f"Because {qh}. Final answer: {qh} result.",
-        rubric=[RubricItem(id="r1", text="states it")],
-        common_wrong=[WrongReason(key="w", text="a wrong idea")],
-        source_chunk_ids=["ch"],
-        question_hash=qh,
-        final_answer=f"{qh} result",
-        canonical_verified=verified,
-        lint_flags=lint,
-        created_at=created,
-    )
+from tests.support.loop_turns import APEX, PRE, PRE2, _combo, _item, _pick
 
 
 # ── A140: select_item ────────────────────────────────────────────────────────
@@ -352,32 +331,6 @@ def test_the_graded_anchor_records_its_difficulty():
 
 
 # ── A141: the multi-concept pick ─────────────────────────────────────────────
-
-APEX, PRE, PRE2 = "learning rate", "gradient descent", "loss"
-
-
-def _combo(qh, fmt="free", comps=(APEX, PRE), **over):
-    return _item(qh, fmt, params.MULTI_CONCEPT_DIFFICULTY, concept=combo_key(list(comps)), **over)
-
-
-def _pick(monkeypatch, combos, *, steps=None, goal=False, target=3, states=None, excluded=(), formats=("free", "teachback", "mc_reason")):
-    from services import varied_practice
-
-    monkeypatch.setattr("services.check_item_service.multi_concept_items", lambda c, k: combos)
-    default = {k: (0.97, 1) for k in (APEX, PRE, PRE2)}
-    monkeypatch.setattr(
-        varied_practice,
-        "_component_states",
-        lambda u, c, keys: {
-            k: varied_practice.ComponentState(*v) for k, v in (states or default).items() if k in keys
-        },
-    )
-    state = {"steps": steps if steps is not None else {"q0": {"node_id": "n-apex", "graded_at": 1.0}}}
-    if goal:
-        state["goal"] = {"x": 1}
-    return varied_practice.multi_concept_pick(
-        "u1", "c1", state, "n-apex", APEX, target=target, formats=list(formats), excluded=set(excluded)
-    )
 
 
 def test_the_pick_serves_a_combination_when_the_dial_and_the_gate_allow(monkeypatch):

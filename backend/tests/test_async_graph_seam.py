@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 import routes.graph as graph_routes
 from main import app
-from tests.test_async_handlers_off_loop import Wire, wire  # noqa: F401 (fixture)
+from tests.support.off_loop import Wire, wire as wire
 
 client = TestClient(app)
 

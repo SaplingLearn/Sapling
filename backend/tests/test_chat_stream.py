@@ -10,6 +10,13 @@ import pytest
 
 from agents.deps import SaplingDeps
 from services.chat_stream import merge_graph_updates
+from tests.support.tutor_turns import (
+    _TURN,
+    _loop_agent,
+    _loop_deps,
+    _streamed_model,
+    collect_structured,
+)
 
 #: #117 wave 3: a sync PostgREST call on the event loop raises here.
 pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
@@ -108,13 +115,6 @@ class FakeAgent:
             yield ev
 
 
-def make_deps():
-    return SaplingDeps(
-        user_id="u1", course_id="c1", supabase=None,
-        request_id="r1", session_id="s1",
-    )
-
-
 # ── merge ─────────────────────────────────────────────────────────────────
 
 def test_merge_concatenates_and_never_clobbers():
@@ -168,17 +168,11 @@ import json  # noqa: E402
 
 import pytest  # noqa: E402
 from pydantic_ai import Agent, PromptedOutput  # noqa: E402
-from pydantic_ai.models.function import DeltaToolCall, FunctionModel  # noqa: E402
+from pydantic_ai.models.function import FunctionModel  # noqa: E402
 
-from learning.ladder import Rung  # noqa: E402
-from learning.turn_shape import LoopTurnOut, render_turn, turn_limits  # noqa: E402
+from learning.turn_shape import LoopTurnOut, render_turn  # noqa: E402
 from services.chat_stream import stream_structured_turn  # noqa: E402
 
-_TURN = {
-    "key_idea": "A base case is where a recursive function stops.",
-    "body": "Without one, every call makes another call and the stack overflows.",
-    "question": "Which input should make factorial stop?",
-}
 _BAD_TURN = {  # two questions: the loop tutor's output validator retries it
     "key_idea": "A base case is where a recursive function stops.",
     "body": "Without one, every call makes another call and the stack overflows.",
@@ -186,76 +180,8 @@ _BAD_TURN = {  # two questions: the loop tutor's output validator retries it
 }
 
 
-def _streamed_model(turns, *, fail_at=None, chunk=6, tool_first=None):
-    """One FunctionModel request per entry of `turns` (a dict → its JSON), each
-    streamed in `chunk`-char deltas. fail_at=(request, delta) raises there;
-    tool_first=<name> makes the FIRST request a call to that tool."""
-    calls = {"n": 0}
-
-    async def stream_fn(messages, info):
-        i = calls["n"]
-        calls["n"] += 1
-        if tool_first and i == 0:
-            yield {0: DeltaToolCall(name=tool_first, json_args="{}", tool_call_id="t1")}
-            return
-        body = turns[i - (1 if tool_first else 0)]
-        text = body if isinstance(body, str) else json.dumps(body)
-        for j in range(0, len(text), chunk):
-            if fail_at is not None and (i, j // chunk) == fail_at:
-                raise RuntimeError("model blew up")
-            yield text[j : j + chunk]
-
-    def fn(messages, info):  # the non-stream path is never used here
-        raise AssertionError("stream_structured_turn must stream")
-
-    return FunctionModel(fn, stream_function=stream_fn), calls
-
-
-def _loop_deps(limits=None):
-    deps = make_deps()
-    deps.loop_turn = limits or turn_limits("teach", Rung.H3, False)
-    return deps
-
-
-async def collect_structured(
-    agent,
-    deps,
-    model,
-    on_complete,
-    *,
-    nonstream_fallback=None,
-    on_usage=None,
-    on_incomplete_usage=None,
-    run_kwargs=None,
-    transform=None,
-    transform_final=None,
-):
-    events = []
-    async for ev in stream_structured_turn(
-        agent=agent,
-        user_message="hi",
-        run_kwargs={"deps": deps, "model": model, **(run_kwargs or {})},
-        deps=deps,
-        on_complete=on_complete,
-        nonstream_fallback=nonstream_fallback,
-        on_usage=on_usage,
-        on_incomplete_usage=on_incomplete_usage,
-        request_id="r1",
-        transform=transform,
-        transform_final=transform_final,
-    ):
-        events.append(ev)
-    return events
-
-
 def _tokens(events):
     return "".join(e.data["delta"] for e in events if e.type == "token")
-
-
-def _loop_agent():
-    from agents.loop_tutor import loop_tutor_agent
-
-    return loop_tutor_agent
 
 
 def test_structured_stream_emits_rendered_sentences_not_json():

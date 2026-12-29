@@ -18,19 +18,16 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi.testclient import TestClient
 
-from main import app
 from agents.quiz import Quiz, QuizQuestion
 from tests.db_fakes import pg_unique_violation, with_async_twins
 from tests.split_patches import patch_quiz
 
 # #117: a sync PostgREST call reached on the event loop raises here.
 from tests.quiz_flow_harness import unplanned_generation  # noqa: F401,E402  (fixture)
+from tests.support.quiz import _generate_factory, _loop_table, _noop_ctx_agent, client
 
 pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop", "unplanned_generation")
-
-client = TestClient(app)
 
 
 def _q(question="Q?", options=("a", "b", "c", "d"), correct="a", difficulty="easy"):
@@ -43,26 +40,6 @@ def _q(question="Q?", options=("a", "b", "c", "d"), correct="a", difficulty="eas
         explanation="x",
         concept="Loops",
     )
-
-
-def _generate_factory():
-    def factory(name):
-        mock = MagicMock()
-        if name == "graph_nodes":
-            mock.select.return_value = [{
-                "id": "node1",
-                "course_id": "course1",
-                "concept_name": "Loops",
-                "mastery_score": 0.5,
-            }]
-        elif name == "quiz_attempts":
-            mock.insert.return_value = [{"id": "quiz-generated"}]
-        else:
-            mock.select.return_value = []
-            mock.insert.return_value = []
-        return mock
-
-    return factory
 
 
 def _generate(num_questions=3):
@@ -517,29 +494,6 @@ class TestConcurrency:
 # A132: an item-flaw code such as correct_longest would keep an answer out of
 # the evidence these tests count), so the options are alike in length.
 
-LOOP_QUESTIONS = [
-    {
-        "id": 1,
-        "question": "What does a for-loop do?",
-        "options": [
-            {"label": "A", "text": "iterates", "correct": True},
-            {"label": "B", "text": "allocates", "correct": False},
-        ],
-        "explanation": "A.",
-        "question_hash": "deadbeefdeadbeef",
-    },
-    {
-        "id": 2,
-        "question": "What is a function?",
-        "options": [
-            {"label": "C", "text": "a repeating loop", "correct": False},
-            {"label": "D", "text": "a reusable block", "correct": True},
-        ],
-        "explanation": "D.",
-    },
-]
-
-
 # Every table() the legacy submit_quiz opens for this fixture, in order:
 # attempt load, the atomic completed_at claim, the quiz_responses read, the concept
 # node, the snapshot write, the quiz-context node read. Recorded against the
@@ -554,43 +508,6 @@ LEGACY_SUBMIT_TABLES = [
     "quiz_attempts", "graph_nodes", "quiz_attempts", "quiz_responses",
     "quiz_attempts", "quiz_attempts",
 ]
-
-
-def _loop_table(questions=LOOP_QUESTIONS, tables: list | None = None):
-    def factory(name):
-        if tables is not None:
-            tables.append(name)
-        mock = MagicMock()
-        if name == "quiz_attempts":
-            mock.select.return_value = [{
-                "id": "quiz1",
-                "user_id": "user_andres",
-                "concept_node_id": "node1",
-                "difficulty": "medium",
-                "questions_json": questions,
-            }]
-        elif name == "graph_nodes":
-            mock.select.return_value = [{
-                "mastery_score": 0.5,
-                "concept_name": "Loops",
-                "course_id": "course1",
-            }]
-        elif name == "quiz_evidence_claims":
-            # spec §13 A100: every hash is fresh — the insert claims it
-            mock.insert_ignore_duplicates.side_effect = lambda rows, on_conflict=None: list(rows)
-            mock.update.return_value = []
-            return mock
-        else:
-            mock.select.return_value = []
-        mock.update.return_value = [{"id": "updated"}]
-        return mock
-    return factory
-
-
-def _noop_ctx_agent():
-    return AsyncMock(
-        return_value=SimpleNamespace(output=SimpleNamespace(model_dump=lambda: {}))
-    )
 
 
 def _submit_one_right_one_wrong(*, apply_mock: MagicMock, tables: list | None = None):

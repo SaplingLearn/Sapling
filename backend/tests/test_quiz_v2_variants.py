@@ -23,7 +23,8 @@ from agents import quiz_v2_writer as writer
 from quiz_v2_fixtures import ITEMS, VARIANT_ITEMS
 from services.quiz_v2 import catalog, checking, grading, planner, sessions, types, writing
 from services.quiz_v2.fit import Material
-from test_quiz_v2_sessions import FakeStore, options, run
+from tests.support.quiz_v2 import FakeStore, options, run
+from tests.support.quiz_v2 import function_mode as function_mode
 
 #: A concept every type can be planned for: numbers, prose and a diagram.
 RICH = Material(
@@ -289,23 +290,6 @@ def test_a_spare_is_asked_for_in_the_form_of_the_question_it_replaces():
 
 
 # ── function mode: a question per slot ──────────────────────────────────────
-
-
-@pytest.fixture
-def function_mode(monkeypatch):
-    """Function mode with the E2E handlers registered, whatever ran first
-    (see the fixture of the same name in `test_quiz_v2_writer.py`)."""
-    monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
-    monkeypatch.setenv("SAPLING_FUNCTION_HANDLERS", "agents.function_handlers_e2e")
-    import importlib
-
-    import agents._providers as providers
-
-    monkeypatch.setattr(providers, "_FROZEN_MODE", None, raising=False)
-    handlers = importlib.import_module("agents.function_handlers_e2e")
-    if "quiz_v2_write" not in providers._FUNCTION_HANDLERS:
-        importlib.reload(handlers)
-    monkeypatch.setattr(writing, "record_agent_usage", lambda *a, **k: None)
 
 
 def _write(specs, *, avoid=None) -> list[checking.Candidate]:

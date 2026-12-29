@@ -12,7 +12,7 @@ from learning.evidence import Evidence, PlanningPersistenceUnavailable, planning
 from learning.goals import encode_goal
 from models import LoopCheckAnswerBody, LoopGoal
 from tests.loop_support import ITEM, seams as seams
-from test_learning_probe_planner import _grader
+from tests.support.probe_planner import _grader
 from tests.split_patches import patch_loop
 import learning.params
 import services.loop.grading

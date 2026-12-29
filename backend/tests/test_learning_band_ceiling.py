@@ -19,7 +19,7 @@ from learning import params, policy
 from learning.ladder import Rung, intent
 from learning.policy import BandAction, CeilingReason, LearnerView, StepState
 from tests import loop_support as routes
-from tests.test_learning_band_control import HIT, MISS, _answer, _learner_reads
+from tests.support.loop_turns import HIT, MISS, _answer, _learner_reads
 from tests.split_patches import patch_loop
 
 gate_on, no_rate_limit, seams = routes.gate_on, routes.no_rate_limit, routes.seams
@@ -145,7 +145,7 @@ def test_a_new_clause_replaces_the_last_one_never_stacks(loop):
 
 @pytest.mark.parametrize("action", ["stop_practice", "wheelspin"])
 def test_verdicts_without_a_clause_emit_a_zero_delta_and_move_no_ceiling(loop, action):
-    from tests.test_learning_band_control import STEADY
+    from tests.support.loop_turns import STEADY
 
     loop.store["doc"]["band_ceiling"] = {"node-1": UP}
     if action == "stop_practice":

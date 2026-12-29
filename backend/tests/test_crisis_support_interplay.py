@@ -36,8 +36,8 @@ from tests import loop_support as _routes
 from tests.test_crisis_support_routes import CRISIS
 from tests.loop_support import ITEM, _opener_patches, _plan_state, _sse_events
 from tests.test_learning_outside_integrity import posed, records  # noqa: F401  (fixtures)
-from tests.test_learning_turn_template import CHAT, _chat
-from tests.test_notes_routes import fake_get_note
+from tests.support.tutor_turns import CHAT, _chat
+from tests.support.notes import fake_get_note
 from tests.split_patches import patch_loop
 import services.loop.practice
 

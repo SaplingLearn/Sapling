@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import copy
 import json
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -25,11 +25,9 @@ from tests import loop_support as _routes
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_loop, patch_tutor
 from tests.loop_support import ITEM, NOW, WRONG, _feedback_agent, client
+from tests.support.tutor_turns import LOOP, _materializer, _start
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
-
-LOOP = "/api/learn/loop"
-
 
 # ── 1. Session kinds ────────────────────────────────────────────────────────
 
@@ -124,22 +122,6 @@ def _opener(**extra):
     return topic_p, offering_p, graph_p
 
 
-def _start(path="/start-session", *, agent=None, materialize=None, **extra):
-    from tests.tutor_pending_fake import PENDING_SESSIONS
-
-    topic_p, offering_p, graph_p = _routes._opener_patches()
-    if agent is None:
-        agent = MagicMock()
-        agent.run = AsyncMock(side_effect=AssertionError("a chat's start runs no model"))
-    with topic_p, offering_p, graph_p, \
-            patch_loop("loop_tutor_agent", agent), \
-            patch_loop("record_agent_usage", side_effect=lambda r, **k: r), \
-            patch_loop("_consume_pending_off_loop", AsyncMock(side_effect=materialize or (lambda *a: False))):
-        r = client.post(LOOP + path, json={"user_id": "u1", "topic": "Ask anything", "course_id": "c1",
-                                           "origin": "just_ask", **extra})
-    return r, PENDING_SESSIONS
-
-
 def test_a_chat_started_empty_saves_no_greeting_and_nothing_yet(gate_on, seams):
     r, pending = _start()
     assert r.status_code == 200, r.text
@@ -148,20 +130,6 @@ def test_a_chat_started_empty_saves_no_greeting_and_nothing_yet(gate_on, seams):
     assert payload["assistant_reply"] is None  # materialisation writes no greeting row
     assert payload["loop_state"] == just_ask_state()
     seams.save_msg.assert_not_called()  # nothing saved until the student writes
-
-
-def _materializer(seams, seen):
-    """What the first turn's materialisation does, here: the pending chat's row
-    (its loop document) and — since it has no greeting — no message."""
-    from tests.tutor_pending_fake import PENDING_SESSIONS
-
-    def materialize(session_id, user_id):
-        payload = PENDING_SESSIONS.pop(session_id)
-        seen.update(session_id=session_id, payload=payload)
-        seams.store["doc"] = copy.deepcopy(payload["loop_state"])
-        return True
-
-    return materialize
 
 
 def test_a_json_start_on_a_first_message_is_refused(gate_on, seams):

@@ -8,29 +8,18 @@ decided by the same conditional writes production uses.
 from __future__ import annotations
 
 import asyncio
-import itertools
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from models.study_guide import (
-    GUIDE_FORMAT,
-    CheckAnswer,
-    CheckBlock,
-    CheckOption,
-    GuideContent,
-    Paragraph,
-    ProseItem,
-    Section,
-)
+from models.study_guide import CheckAnswer, GuideContent
 from services.encryption import bind, decrypt_json, encrypt_json
 from services.study_guides import store
 from services.study_guides.errors import GuideBusy, GuideInvalid, GuideNotFound
 from services.study_guides.legacy import UNTITLED
 from tests.db_fakes import add_async_twins
+from tests.support.study_guides import FakeGuides, ME, OFFERING, OTHER, _content
 
-ME, OTHER = "user_guides_me", "user_guides_other"
-OFFERING = "off-cs-f26"
 
 def _opened(row: dict, column: str):
     """A stored study_guides column opened in its own cell (M13 binding)."""
@@ -42,105 +31,7 @@ def run(coro):
     return asyncio.run(coro)
 
 
-def _content(title: str = "Midterm 1") -> GuideContent:
-    check = CheckBlock(
-        id="s1-i2",
-        question="How many times does the loop run?",
-        options=[CheckOption(id="a", text="3"), CheckOption(id="b", text="4"),
-                 CheckOption(id="c", text="5")],
-        correct_id="b",
-        explain_correct="It runs once per value from 0 to 3.",
-        explain_incorrect="Count the values the condition lets through.",
-        concept="Loops",
-    )
-    prose = ProseItem(
-        id="s1-i1",
-        paragraphs=[Paragraph(text="A **while loop** checks its condition first.")],
-        summary="A while loop repeats while its condition holds.",
-    )
-    section = Section(id="s1", title="Loops", concept="Loops", tier="learning", weight=100,
-                      one_line="Count the passes.", status="written", items=[prose, check])
-    return GuideContent(title=title, deck="Loops, traced by hand.", sections=[section],
-                        scope_label=title)
-
-
 # ── A tiny PostgREST stand-in ───────────────────────────────────────────────
-
-
-def _matches(row: dict, filters: dict | None) -> bool:
-    for col, cond in (filters or {}).items():
-        value = row.get(col)
-        if cond == "is.null":
-            ok = value is None
-        elif cond == "not.is.null":
-            ok = value is not None
-        elif cond.startswith("eq."):
-            ok = value is not None and str(value) == cond[3:]
-        elif cond.startswith("lt."):
-            ok = value is not None and str(value) < cond[3:]
-        else:
-            raise AssertionError(f"filter {col}={cond} not modelled")
-        if not ok:
-            return False
-    return True
-
-
-class FakeGuides:
-    """The `study_guides` table. `before_update`, when set, runs just before
-    every update is applied, to play a concurrent writer."""
-
-    def __init__(self):
-        self.rows: list[dict] = []
-        self.before_update = None
-        self._clock = itertools.count(1)
-
-    def _tick(self) -> str:
-        stamp = datetime(2026, 11, 1, tzinfo=timezone.utc) + timedelta(seconds=next(self._clock))
-        return stamp.isoformat()
-
-    def add(self, guide_id: str, user_id: str = ME, **over) -> dict:
-        now = self._tick()
-        row = {
-            "id": guide_id, "user_id": user_id, "offering_id": OFFERING, "exam_id": "exam-1",
-            "scope_kind": "exam", "goal": "exam_prep", "depth": "standard",
-            "use_history": True, "status": "ready", "format": GUIDE_FORMAT,
-            "content": encrypt_json(_content().model_dump(mode="json")),
-            "previous_content": None, "material_ids": [], "read_sections": [],
-            "answers": None, "feedback": None, "saved_at": None, "generating_at": None,
-            "generated_at": now, "created_at": now, "updated_at": now,
-            **over,
-        }
-        self.rows.append(row)
-        return row
-
-    def stored(self, guide_id: str) -> dict:
-        return next(r for r in self.rows if r["id"] == guide_id)
-
-    def select(self, columns="*", filters=None, order=None, limit=None, **_):
-        rows = [dict(r) for r in self.rows if _matches(r, filters)]
-        for part in reversed((order or "").split(",")):
-            if part:
-                col, _, direction = part.partition(".")
-                rows.sort(key=lambda r: str(r.get(col) or ""), reverse=direction == "desc")
-        rows = rows[:limit] if limit else rows
-        return [{c: r.get(c) for c in columns.split(",")} for r in rows]
-
-    def insert(self, data):
-        now = self._tick()
-        row = {"previous_content": None, "read_sections": [], "answers": None, "feedback": None,
-               "saved_at": None, "generating_at": None, "created_at": now, "updated_at": now,
-               **data}
-        self.rows.append(row)
-        return [dict(row)]
-
-    def update(self, data, filters, prefer_return_minimal=False):
-        if self.before_update is not None:
-            self.before_update()
-        hit = [r for r in self.rows if _matches(r, filters)]
-        for row in hit:
-            row.update(data)
-            row["updated_at"] = self._tick()
-        return [] if prefer_return_minimal else [dict(r) for r in hit]
 
 
 @pytest.fixture

@@ -17,6 +17,7 @@ from services.extraction_service import (
     extract_text_from_pptx,
     extract_text_from_file,
 )
+from tests.support.documents import _fake_pdf
 
 
 # ── _clean_text ───────────────────────────────────────────────────────────────
@@ -476,33 +477,6 @@ class TestGeminiVisionFallback:
             extract_text_from_pdf_ocr(b"pdf")
 
         assert mock_vision.call_count == 1
-
-
-class _FakeSandboxedPdf:
-    """A ``services.pdf_sandbox.SandboxedPdf`` stand-in (pdfium renders in a
-    child process there): every page renders to a 2x2 white image."""
-
-    def __init__(self, pages):
-        self.pages = pages
-        self.rendered = []
-
-    def __len__(self):
-        return self.pages
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return None
-
-    def render(self, index, scale=2.0):
-        from PIL import Image
-        self.rendered.append((index, scale))
-        return Image.new("RGB", (2, 2), color="white")
-
-
-def _fake_pdf(pages=2):
-    return _FakeSandboxedPdf(pages)
 
 
 class TestRescuersRunInSequence:

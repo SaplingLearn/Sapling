@@ -27,7 +27,7 @@ from fastapi.testclient import TestClient
 
 from main import app
 from tests.split_patches import patch_loop
-from tests import test_async_handlers_off_loop as _off_loop
+from tests.support import off_loop as _off_loop
 
 wire = _off_loop.wire  # the real-table mock transport fixture
 

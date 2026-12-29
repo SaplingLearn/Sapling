@@ -23,9 +23,9 @@ from pydantic_ai.messages import ModelResponse, TextPart, UserPromptPart
 import agents.loop_tutor as lt
 from learning.ladder import Rung, check_pose
 from services.loop.guard import _guard_history
-from tests import test_learn_loop_hardening as _hardening
+from tests.support import loop_hardening as _hardening
 from tests.split_patches import patch_loop
-from tests.test_learn_loop_hardening import (
+from tests.support.loop_hardening import (
     DERIV,
     DERIV_SOURCE,
     Obedient,

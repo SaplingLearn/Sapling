@@ -25,9 +25,9 @@ from services.encryption import bind, decrypt_if_present
 from services.tutor import pending as tutor_pending
 from tests import loop_support as routes
 from tests.split_patches import patch_tutor
-from tests.test_learning_teach_attempt import CLAIM
-from tests.test_quiz_ask_session import _opener
-from tests.test_tutor_sessions_store import _FakeDB
+from tests.support.loop_turns import CLAIM
+from tests.support.ask_sessions import _opener
+from tests.support.tutor_sessions import _FakeDB
 from tests.split_patches import patch_loop
 import services.loop.history
 import services.loop.posttest
@@ -261,7 +261,7 @@ def test_a_never_answered_loop_session_closes_on_the_other_worker(monkeypatch, d
     """`/close` of a session nobody answered in (Behaviour 10): the payload is
     claimed — taken away in one atomic call — and the close writes the row
     itself, with no greeting and no `session.started`, exactly as from memory."""
-    from tests.test_learning_close_brief import _wire_close
+    from tests.support.close_brief import _wire_close
 
     tables, events, _ = _wire_close(monkeypatch, session=False)
     a, b = Worker(), Worker()
