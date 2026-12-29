@@ -41,14 +41,14 @@ export function ListHeader({ title, meta, backHref, actions }: {
 }) {
   const { title: H } = useShellHeadings();
   return (
-    <header className="flex min-w-0 items-center gap-3 border-b border-border pb-4">
+    <header className="flex min-w-0 flex-wrap items-center gap-3 border-b border-border pb-4">
       {backHref && (
         <Link href={backHref} aria-label="Back to Study" data-testid="study-list-back"
           className="grid size-8 shrink-0 place-items-center rounded-md text-text-dim no-underline transition-colors duration-(--dur-fast) hover:bg-bg-subtle hover:text-text">
           <Icon name="chev-left" size={16} />
         </Link>
       )}
-      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+      <div className="flex min-w-0 grow basis-48 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
         <H className="h-serif m-0 text-4xl leading-tight tracking-[-0.01em] text-text">{title}</H>
         {meta && <span data-testid="study-list-meta" className="text-sm text-text-muted">{meta}</span>}
       </div>
