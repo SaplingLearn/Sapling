@@ -19,7 +19,7 @@ import React from "react";
 
 import { uploadDocumentStream, type UploadEvent } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
-import { cappedNoteOf, conceptNamesOf, isUploadStep } from "@/lib/upload/stages";
+import { cappedNoteOf, conceptNamesOf, isUploadStep, namedConceptsOf } from "@/lib/upload/stages";
 
 /**
  * How many files stream at once. A folder can add up to 20; each upload holds
@@ -66,6 +66,11 @@ export interface UploadRow {
    * where the upload stopped.
    */
   step?: string;
+  /**
+   * The concepts the server named while the file was still being saved, so the
+   * tree can start on them. `concepts` is what was linked in the end.
+   */
+  found?: string[];
   /** The concepts the document was linked to, once it is saved. */
   concepts?: string[];
   /** The cap note when the upload left new concepts out (`cappedNoteOf`). */
@@ -164,6 +169,7 @@ export function useUploadQueue(userId: string): UploadQueue {
       requestCourseId: courseId,
       error: undefined,
       documentId: undefined,
+      found: undefined,
       concepts: undefined,
       cappedNote: undefined,
       finishedSeq: undefined,
@@ -180,11 +186,13 @@ export function useUploadQueue(userId: string): UploadQueue {
       fd.append("user_id", userId);
       const outcome = await uploadDocumentStream(fd, (ev: UploadEvent) => {
         if (ev.type === "status" && ev.step === "done") return;
+        const found = namedConceptsOf(ev);
         const evRid = (ev.data as { request_id?: unknown } | undefined)?.request_id;
         setRows(prev => prev.map(r => (r.id === row.id ? {
           ...r,
           progress: ev.message,
           ...(isUploadStep(ev.step) ? { step: ev.step } : {}),
+          ...(found ? { found } : {}),
           ...(typeof evRid === "string" && evRid ? { requestId: evRid } : {}),
         } : r)));
       }, ac.signal, requestId);
