@@ -44,10 +44,13 @@ export interface NotesTitleProps {
   courseName: string;
   courseColor: string;
   editedAt: number | null;
+  /** There are no notes yet, so there is no last edit to name. */
+  unwritten?: boolean;
 }
 
 export function NotesTitle({
   titleRef, editorRef, final, locked, onTitle, courseName, courseColor, editedAt,
+  unwritten,
 }: NotesTitleProps) {
   return (
     <div className="flex items-start gap-5 mb-5.5">
@@ -85,8 +88,10 @@ export function NotesTitle({
             <span className="w-2 h-2 rounded-[50%]" style={{ background: courseColor }} />
             {courseName}
           </span>
-          <span>·</span>
-          <span>{editedLabel(editedAt, "today")}</span>
+          {!unwritten && <>
+            <span>·</span>
+            <span>{editedLabel(editedAt, "today")}</span>
+          </>}
           {final && (
             <span className="inline-flex items-center gap-1 h-6 py-0 px-2 rounded-full bg-leaf-50 text-leaf-800 text-sm font-bold">
               <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">

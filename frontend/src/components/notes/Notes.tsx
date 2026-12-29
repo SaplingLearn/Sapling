@@ -22,7 +22,7 @@ import { courseLabel, dedupeCourses, titleOf } from "../library/libraryModel";
 
 import { highlightColor } from "@/lib/notes/tokens";
 import { exportHTML, exportMarkdown, download, fileBase, printPDF } from "@/lib/notes/export";
-import { editedLabel, useDocumentNotes } from "@/lib/notes/useDocumentNotes";
+import { editedLabel, useDocumentNotes, type DocumentNotesState } from "@/lib/notes/useDocumentNotes";
 import { codeBlockAt, codeHistory, notesHtml, notesText } from "@/lib/notes/codeEditors";
 import { highlightAllCode } from "@/lib/notes/codeHighlight";
 import { useCodeEditors } from "@/lib/notes/useCodeEditors";
@@ -53,6 +53,7 @@ import { BlockTools } from "./BlockTools";
 import { TableTools } from "./TableTools";
 import { useDeckMaker } from "./useDeckMaker";
 import { useBlockTools } from "./useBlockTools";
+import { useNotesWriting } from "./useNotesWriting";
 import { useTableTools } from "./useTableTools";
 import { useNoteLists } from "./useNoteLists";
 import { useNoteLinks } from "./useNoteLinks";
@@ -113,7 +114,17 @@ function insertInlineMath(root: HTMLElement | null): HTMLElement | null {
   return span;
 }
 
-export function Notes({ documentId }: { documentId: string }) {
+/** There are notes on the page, and they are the student's to change. */
+const canEdit = (notes: DocumentNotesState) =>
+  !notes.final && !notes.loading && !notes.error && notes.exists;
+
+export interface NotesProps {
+  documentId: string;
+  /** Opened by a Create Notes button: write them, if there are none. */
+  create?: boolean;
+}
+
+export function Notes({ documentId, create = false }: NotesProps) {
   const router = useRouter();
   const toast = useNotesToast();
   const { userId, userReady } = useUser();
@@ -178,6 +189,11 @@ export function Notes({ documentId }: { documentId: string }) {
     documentId, userId, ready: userReady && !!userId, read: readNotes, write: writeNotes,
   });
 
+  // ── Clov writes the notes (Library workspace) ───────────────────────────
+  const writing = useNotesWriting({
+    documentId, userId, create, notes, editorRef, flash: toast.flash,
+  });
+
   // The page opened but the opening draft could not be written (the model was
   // unavailable). Said once, because an empty editor otherwise reads as notes
   // that went missing rather than a draft that never arrived.
@@ -201,8 +217,8 @@ export function Notes({ documentId }: { documentId: string }) {
   }, [notes.title]);
 
   // ── the editor's parts ──────────────────────────────────────────────────
-  /** Read-only: finalized, or about to be replaced by notes on their way. */
-  const locked = notes.final || notes.replacing;
+  /** Read-only: finalized, not there yet, or about to change under the student. */
+  const locked = notes.final || writing.locked;
   const math = useNoteMath({
     rootRef: editorRef, onChange: notes.touch, readOnly: locked,
   });
@@ -227,10 +243,10 @@ export function Notes({ documentId }: { documentId: string }) {
   });
   const codeLang = useCodeLangMenu({ boxRef: linkBoxRef, readOnly: locked, onChange: notes.touch });
 
-  // Render the loaded markup once it is in the DOM.
+  // Render the loaded markup once it is in the DOM, and each section Clov adds.
   React.useEffect(() => {
     if (!notes.loading && !notes.error) afterInsert();
-  }, [notes.loading, notes.error, afterInsert]);
+  }, [notes.loading, notes.error, writing.sections, afterInsert]);
 
   // ── Ask Clov ────────────────────────────────────────────────────────────
   const [copied, setCopied] = React.useState<number | null>(null);
@@ -244,9 +260,10 @@ export function Notes({ documentId }: { documentId: string }) {
   /** Where a "Replace Selection" reply should go. */
   const rewriteRange = React.useRef<Range | null>(null);
 
+  const { locked: beingWritten } = writing;
   const insertReply = React.useCallback((m: ClovMessage) => {
     const ed = editorRef.current;
-    if (!ed || notes.replacing) return;
+    if (!ed || beingWritten) return;
 
     if (m.forRewrite && rewriteRange.current) {
       ed.focus();
@@ -275,7 +292,7 @@ export function Notes({ documentId }: { documentId: string }) {
     if (sc) sc.scrollTop = Math.max(0, quote.offsetTop - 160);
     notes.touch();
     toast.flash(anchor ? "Added below your cursor" : "Added to the end of your notes");
-  }, [editor.lastRange, notes, toast]);
+  }, [editor.lastRange, notes, toast, beingWritten]);
 
   // ── the selection bubble ────────────────────────────────────────────────
   const selection = useNotesSelection({
@@ -434,8 +451,6 @@ export function Notes({ documentId }: { documentId: string }) {
     void notes.flush().finally(() => router.push("/library"));
   }, [notes, router]);
 
-  const editable = !notes.final && !notes.loading && !notes.error;
-
   return (
     <FullHeightScreen>
       <main
@@ -471,6 +486,8 @@ export function Notes({ documentId }: { documentId: string }) {
               narrow={narrowBar}
               final={notes.final}
               onBack={back}
+              onOriginal={writing.openOriginal}
+              bare={writing.bare}
               onShare={share}
               onToggleFinal={toggleFinal}
               onRegenerate={notes.canRegenerate ? regenerate.trigger : undefined}
@@ -481,7 +498,7 @@ export function Notes({ documentId }: { documentId: string }) {
               onMenu={menus.openHeader}
               downloads={downloads}
               onPrint={print}
-              tools={editable && (
+              tools={writing.status ?? (canEdit(notes) && (
                 <div inert={notes.replacing} className="min-w-0">
                   <NotesToolbar
                     formats={editor.formats}
@@ -503,7 +520,7 @@ export function Notes({ documentId }: { documentId: string }) {
                     setBlockStyle={editor.formatBlock}
                   />
                 </div>
-              )}
+              ))}
             />
 
             <div
@@ -529,9 +546,12 @@ export function Notes({ documentId }: { documentId: string }) {
                       courseName={courseName}
                       courseColor={course?.color || "var(--ink-400)"}
                       editedAt={notes.editedAt}
+                      unwritten={writing.absent}
                     />
 
-                    <div ref={linkBoxRef} className="relative" 
+                    {writing.offer}
+
+                    <div ref={linkBoxRef} hidden={writing.absent} className="relative"
                       onMouseMove={e => { tables.onMouseMove(e); blockTools.onMouseMove(e); }}
                       onMouseLeave={() => { tables.onMouseLeave(); blockTools.onMouseLeave(); }}
                     >
@@ -542,7 +562,7 @@ export function Notes({ documentId }: { documentId: string }) {
                       contentEditable={!locked}
                       // Finished notes are still read, and scrolled, by keyboard.
                       tabIndex={0}
-                      aria-busy={notes.replacing}
+                      aria-busy={writing.busy}
                       suppressContentEditableWarning
                       spellCheck={false}
                       onInput={e => { tidyRows(e.currentTarget); blocks.onInput(e); }}
@@ -597,7 +617,9 @@ export function Notes({ documentId }: { documentId: string }) {
                         }
                       }}
                       aria-label="Notes editor"
-                      className="min-h-150"
+                      // An empty page is still somewhere to click. Not when
+                      // something follows the notes.
+                      className={writing.after ? undefined : "min-h-150"}
                     />
                     <TableTools tools={tables} editorRef={editorRef} />
                     <BlockTools tools={blockTools} editorRef={editorRef} />
@@ -609,6 +631,7 @@ export function Notes({ documentId }: { documentId: string }) {
                       readOnly={notes.final}
                       onCopied={ok => toast.flash(ok ? "Link copied" : "Couldn't copy the link")}
                     />
+                    {writing.after}
                     </div>
                   </>
                 )}

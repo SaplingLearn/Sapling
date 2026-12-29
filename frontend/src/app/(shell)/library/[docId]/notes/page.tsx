@@ -5,10 +5,12 @@ import { Notes } from "@/components/notes/Notes";
  * a document's notes is shareable and survives a reload.
  */
 export default async function NotesPage({
-  params,
+  params, searchParams,
 }: {
   params: Promise<{ docId: string }>;
+  searchParams: Promise<{ create?: string }>;
 }) {
   const { docId } = await params;
-  return <Notes documentId={docId} />;
+  const { create } = await searchParams;
+  return <Notes documentId={docId} create={create === "1"} />;
 }

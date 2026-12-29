@@ -22,6 +22,7 @@ vi.mock("@/context/UserContext", () => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/context/FlagsContext", () => ({
   useFlagMap: () => ({ flags: {}, ready: true }),
+  useFlag: () => "off",
 }));
 // KaTeX is loaded lazily by the math hook and is not what these pin.
 vi.mock("@/lib/notes/useNoteMath", () => ({

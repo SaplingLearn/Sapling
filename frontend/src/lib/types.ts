@@ -189,6 +189,11 @@ export interface Document {
    * a backend with no object store, have no original.
    */
   has_original?: boolean;
+  /**
+   * The document has notes. Only the Library workspace (flag
+   * `library_workspace`) is told; absent otherwise.
+   */
+  has_notes?: boolean;
 }
 
 /** A named box inside a course that holds documents. */
@@ -221,6 +226,13 @@ export interface DocumentNotes {
   has_earlier?: boolean;
   /** False for a New Document, which has nothing to draft notes from. */
   can_regenerate?: boolean;
+  /**
+   * In the Library workspace a read never writes notes: false says there are
+   * none yet, and Create Notes makes them. Absent outside it.
+   */
+  exists?: boolean;
+  /** Create Notes stopped part way, and can carry on. */
+  unfinished?: boolean;
   created_at: string;
   updated_at: string;
 }

@@ -26,6 +26,10 @@ export interface NotesHeaderProps {
   narrow: boolean;
   final: boolean;
   onBack: () => void;
+  /** To the file these notes are about; absent when there is none. */
+  onOriginal?: () => void;
+  /** There is nothing to save or act on yet: no notes, or Clov is writing them. */
+  bare?: boolean;
   onShare: () => void;
   onPrint: () => void;
   onToggleFinal: () => void;
@@ -48,6 +52,7 @@ const PATHS = {
   print: ["M4.5 5.5v-3h7v3", "M4.5 11.5h-2v-6h11v6h-2", "M4.5 9.5h7v4h-7z"],
   download: ["M8 2.5V10M5 7l3 3 3-3M3 13.5h10"],
   chevron: ["M4.5 6.5L8 10l3.5-3.5"],
+  original: ["M4 2h5.5L12.5 5v9H4z", "M9.5 2v3h3"],
 };
 
 function Glyph({ of, size = 16 }: { of: keyof typeof PATHS; size?: number }) {
@@ -99,6 +104,24 @@ function FinishedActions({ onShare, onPrint, downloads, menu, onMenu }: NotesHea
   );
 }
 
+function OriginalButton({ onClick, wordless }: { onClick: () => void; wordless: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      title="Open Original"
+      aria-label="Open Original"
+      data-testid="notes-original"
+      className={cn(
+        "sapHoverWarm h-8.5 shrink-0 inline-flex items-center justify-center gap-1.5 border-0 rounded-md bg-transparent text-ink-600 [font-family:inherit] text-base font-semibold cursor-pointer",
+        wordless ? "w-8.5" : "px-2.5",
+      )}
+    >
+      <Glyph of="original" />
+      {!wordless && "Original"}
+    </button>
+  );
+}
+
 /** A tick, and the word beside it where there is room. */
 function SaveState({ state, narrow }: { state: string; narrow: boolean }) {
   const lost = state === "Not saved";
@@ -126,7 +149,7 @@ function SaveState({ state, narrow }: { state: string; narrow: boolean }) {
 
 export function NotesHeader(props: NotesHeaderProps) {
   const {
-    saveState, narrow, final, onBack, onShare, onPrint,
+    saveState, narrow, final, onBack, onOriginal, bare, onShare, onPrint,
     onToggleFinal, onRegenerate, regenerating, onRestore, replacing, menu, onMenu, downloads,
     tools,
   } = props;
@@ -150,12 +173,14 @@ export function NotesHeader(props: NotesHeaderProps) {
           <path d="M11 4L6 9l5 5" />
         </svg>
       </button>
-
+      {/* The word goes only when the tools need its room. */}
+      {onOriginal && <OriginalButton onClick={onOriginal} wordless={narrow && !bare} />}
       </div>
 
       {tools}
 
       <div className="flex-[1_1_0] flex items-center justify-end gap-1.5">
+        {!bare && <>
         <SaveState state={saveState} narrow={narrow} />
         {final ? <FinishedActions {...props} /> : <Menu
           open={menu === "actions"}
@@ -250,6 +275,7 @@ export function NotesHeader(props: NotesHeaderProps) {
             </>
           )}
         </button>
+        </>}
       </div>
     </header>
   );

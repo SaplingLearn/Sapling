@@ -44,6 +44,20 @@ export interface DocumentNotesState {
    * once: an empty editor otherwise reads as notes that went missing.
    */
   draftFailed: boolean;
+  /** False when the document has no notes, in the Library workspace only. */
+  exists: boolean;
+  /** Create Notes stopped part way and can carry on. */
+  unfinished: boolean;
+  /** Start with an empty page instead of Clov's notes. */
+  writeOwn: () => void;
+  /** Keep unfinished notes as they are. */
+  keep: () => void;
+  /** Save any unsaved edit; false when the server still does not have it. */
+  saved: () => Promise<boolean>;
+  /** A section Clov wrote is on the page. */
+  arrived: () => void;
+  /** Clov's notes are all on the page, which is the student's from here. */
+  completed: () => void;
 
   title: string;
   setTitle: (t: string) => void;
@@ -86,6 +100,8 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [draftFailed, setDraftFailed] = React.useState(false);
+  const [exists, setExists] = React.useState(true);
+  const [unfinished, setUnfinished] = React.useState(false);
   const [attempt, setAttempt] = React.useState(0);
   const [title, setTitleState] = React.useState("");
   const [final, setFinalState] = React.useState(false);
@@ -99,7 +115,7 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
   const writeRef = React.useRef(write);
   writeRef.current = write;
   /** What the next save should carry beyond the body. */
-  const pending = React.useRef<{ title?: string; final?: boolean }>({});
+  const pending = React.useRef<{ title?: string; final?: boolean; unfinished?: false }>({});
   /** An edit the server does not have yet: not sent, or sent and refused. */
   const dirty = React.useRef(false);
   /** The save on its way, if there is one. */
@@ -160,7 +176,9 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
         setFinalState(!!n.final);
         setEditedAt(Date.parse(n.updated_at) || null);
         writeRef.current(n.content || "");
-        loaded.current = true;
+        loaded.current = n.exists !== false;
+        setExists(n.exists !== false);
+        setUnfinished(!!n.unfinished);
         setDraftFailed(!!n.draft_failed);
         setLoading(false);
       })
@@ -198,6 +216,34 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
     touch();
   }, [touch]);
 
+  const saved = React.useCallback(async () => {
+    await sending.current;
+    await save();
+    return !dirty.current;
+  }, [save]);
+
+  const keep = React.useCallback(() => {
+    setUnfinished(false);
+    pending.current.unfinished = false;
+    touch();
+  }, [touch]);
+
+  const writeOwn = React.useCallback(() => {
+    writeRef.current("<p><br></p>");
+    loaded.current = true;
+    setExists(true);
+    pending.current.title = title;
+    keep();
+  }, [title, keep]);
+
+  const arrived = React.useCallback(() => setExists(true), []);
+
+  const completed = React.useCallback(() => {
+    loaded.current = true;
+    setUnfinished(false);
+    setEditedAt(Date.now());
+  }, []);
+
   const replace = React.useCallback(async (kind: "draft" | "earlier") => {
     const failed = kind === "draft"
       ? "Couldn't regenerate these notes. They have not changed."
@@ -206,9 +252,7 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
     setReplacing(kind);
     try {
       // The server can only keep what it has, so the last edit goes first.
-      await sending.current;
-      await save();
-      if (dirty.current) {
+      if (!await saved()) {
         return "Your latest changes couldn't be saved, so nothing was replaced.";
       }
       const call = kind === "draft" ? regenerateDocumentNotes : restoreDocumentNotes;
@@ -219,6 +263,7 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
       setNotes(n);
       setTitleState(n.title || "");
       setFinalState(false);
+      setUnfinished(false);
       setEditedAt(Date.parse(n.updated_at) || Date.now());
       writeRef.current(n.content || "");
       loaded.current = true;
@@ -230,7 +275,7 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
     } finally {
       setReplacing(null);
     }
-  }, [documentId, userId, save]);
+  }, [documentId, userId, saved]);
   const regenerate = React.useCallback(() => replace("draft"), [replace]);
   const restore = React.useCallback(() => replace("earlier"), [replace]);
 
@@ -238,6 +283,7 @@ export function useDocumentNotes(input: DocumentNotesInput): DocumentNotesState 
 
   return {
     notes, loading, error, retry, draftFailed,
+    exists, unfinished, writeOwn, keep, saved, arrived, completed,
     title, setTitle, final, setFinal, saveState, editedAt,
     touch, flush: save, regenerate, restore,
     replacing: replacing !== null, regenerating: replacing === "draft",
