@@ -23,7 +23,9 @@ process) and answers None without another try for :data:`UNDRAWABLE_TTL_S`.
 A preview never outlives its original: it is stored, and only then is the
 original's row looked for. The row gone means a takedown or the GC won, and
 the preview is removed again; the row still there means their own preview
-delete, which comes after the row's, has yet to run.
+delete, which comes after the row's, has yet to run. A delete the store
+refuses is tried again (``originals.delete_preview``), and a takedown run again
+deletes the previews of its hash in every school, whether a row is left or not.
 """
 from __future__ import annotations
 
@@ -38,7 +40,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
 
-from services import blob_store
 from services.documents import originals
 from services.http_cache import make_etag
 from services.image_safety import ImageTooLarge
@@ -131,11 +132,12 @@ def _store(sha256: str, scope: str, webp: bytes) -> bool:
         held = originals.blob_exists(school_id=scope, sha256=sha256)
     finally:
         if not held:
-            blob_store.delete([key])
+            originals.delete_preview(key)
     return held
 
 
 def _render(sha256: str, scopes: list[str]) -> bytes | None:
+    originals.retry_preview_deletes()
     if _known_undrawable(sha256):
         return None
     ready = _stored(sha256, scopes)

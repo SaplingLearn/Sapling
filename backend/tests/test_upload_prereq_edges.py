@@ -494,7 +494,7 @@ def test_the_write_goes_through_apply_graph_update_oriented(db):
     assert written == 8
     agu.assert_called_once()
     (user, update), kwargs = agu.call_args
-    assert user == USER and kwargs == {"course_id": COURSE}
+    assert user == USER and kwargs == {"course_id": COURSE, "achievements": True}
     assert set(update) == {"new_edges"}
     assert [(e["source"], e["target"]) for e in update["new_edges"]] == list(DECK_EDGES)
     # In the table: source = prerequisite, target = dependent (spec §3.1).
@@ -736,7 +736,7 @@ def test_upload_extracts_with_context_and_writes_oriented_edges(
     write.assert_called_once()
     agu.assert_called_once()
     (user, update), agu_kwargs = agu.call_args
-    assert (user, agu_kwargs) == (USER, {"course_id": COURSE})
+    assert (user, agu_kwargs) == (USER, {"course_id": COURSE, "achievements": True})
     assert [(e["source"], e["target"], e["relationship_type"]) for e in update["new_edges"]] == [
         (p, d, "prerequisite") for p, d in DECK_EDGES
     ]

@@ -236,9 +236,10 @@ async def attach_original_fields(user_id: str, docs: list[dict]) -> None:
     """Set ``has_original``, ``original_state``, ``has_preview`` and
     ``original_size`` on every Library row."""
     fields = [_UNAVAILABLE] * len(docs)
-    if docs and originals.enabled():
-        try:
-            fields = await asyncio.to_thread(_original_fields, user_id, docs)
+    if docs:
+        try:  # `enabled` too: it raises on a malformed store address
+            if originals.enabled():
+                fields = await asyncio.to_thread(_original_fields, user_id, docs)
         except Exception:  # noqa: BLE001  (the Library still loads; no row offers its original)
             logger.warning("document originals: unreadable for the Library; showing none",
                            exc_info=True)

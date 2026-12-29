@@ -337,3 +337,51 @@ def test_indexing_reports_the_ids_it_upserted_private_ones_included():
         chunk_id("CAS CS 330", c, visibility="private", uploader_id="u1")
         for c in ("alpha", "beta")
     )
+
+
+# ── a document read again: the earlier text's chunks ────────────────────────
+
+
+@pytest.fixture
+def reread(db):
+    """doc-1 now produces `new`; `old` and `shared` are its earlier text's, and
+    a classmate's live doc-2 produces `shared` too. `moved` is in another course."""
+    db.add("documents", id="doc-1", user_id="u1", deleted_at=None, extracted_text="sealed-2")
+    db.add("documents", id="doc-2", user_id="u2", deleted_at=None, extracted_text="theirs")
+    for cid, course in (("new", "CS 1"), ("old", "CS 1"), ("shared", "CS 1"), ("moved", "CS 2")):
+        db.add("course_chunks", id=cid, doc_id="doc-1", course_id=course, category="reading",
+               visibility="shared", uploader_id="u1")
+        db.add("course_chunk_sources", chunk_id=cid, doc_id="doc-1")
+        db.add("course_chunk_contributors", chunk_id=cid, user_id="u1")
+    db.add("course_chunk_sources", chunk_id="shared", doc_id="doc-2")
+    db.add("course_chunk_contributors", chunk_id="shared", user_id="u2")
+    return db
+
+
+ROW = {"id": "doc-1", "user_id": "u1", "extracted_text": "sealed-2"}
+
+
+def test_stale_chunks_go_and_the_new_ones_stay(reread):
+    assert cv.withdraw_stale_chunks(ROW, "CS 1", ("new",)) is True
+    assert reread.ids("course_chunks") == ["moved", "new", "shared"]
+    held = {(r["chunk_id"], r["user_id"]) for r in reread.rows["course_chunk_contributors"]}
+    assert held == {("new", "u1"), ("moved", "u1"), ("shared", "u2")}  # a classmate's stays theirs
+
+
+def test_a_newer_texts_chunks_are_not_a_slower_indexs_to_remove(reread):
+    before = reread.ids("course_chunks")
+    assert cv.withdraw_stale_chunks({**ROW, "extracted_text": "sealed-1"}, "CS 1", ("old",)) is True
+    assert reread.ids("course_chunks") == before
+
+
+def test_without_the_written_ids_nothing_is_called_stale(reread):
+    before = reread.ids("course_chunks")
+    assert cv.withdraw_stale_chunks(ROW, "CS 1", ()) is True
+    assert reread.ids("course_chunks") == before
+
+
+def test_a_failure_is_reported_not_raised(reread, monkeypatch):
+    def boom(*_a, **_k):
+        raise RuntimeError("chunks down (test)")
+    monkeypatch.setattr(cv, "_withdraw_document_chunks", boom)
+    assert cv.withdraw_stale_chunks(ROW, "CS 1", ("new",)) is False

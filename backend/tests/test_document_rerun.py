@@ -65,6 +65,8 @@ class Env:
         self.syllabus: SyllabusAssignments | None = None
         self.merges: list[dict] = []
         self.merge_errors = 0
+        self.awarded: list[bool] = []
+        self.extracted_as: list[str] = []
         self.on_merge = lambda: None
         self.reindexed: list[tuple] = []
         self.events: list[tuple] = []
@@ -80,6 +82,10 @@ class Env:
     def stored_text(self) -> str:
         return decrypt(self.doc["extracted_text"],
                        bind=bind("documents", "extracted_text", "doc-1"))
+
+    def prereqs(self, *_a, achievements=True) -> int:
+        self.awarded.append(achievements)
+        return 0
 
     def tree(self) -> list[str]:
         return [n["concept_name"] for n in self.db.rows["graph_nodes"]]
@@ -111,7 +117,8 @@ def env(monkeypatch):
         concept_notes=encrypt_json(OLD_NOTES, bind=bind("documents", "concept_notes", "doc-1")))
     e.plant("Chain Rule", "Limits")
 
-    def merge(user_id, update, course_id=None, **_):
+    def merge(user_id, update, course_id=None, achievements=True, **_):
+        e.awarded.append(achievements)
         e.on_merge()
         if e.merge_errors:
             e.merge_errors -= 1
@@ -124,7 +131,7 @@ def env(monkeypatch):
         return AsyncMock(side_effect=lambda *a, **k: SimpleNamespace(output=make()))
 
     monkeypatch.setattr(route, "get_session_user_id", lambda request: e.user)
-    monkeypatch.setattr(rerun, "extract_text_from_file", lambda data, name, mime: e.text)
+    monkeypatch.setattr(rerun, "extract_text_from_file", lambda data, name, mime: e.extracted_as.append(name) or e.text)
     monkeypatch.setattr(rerun, "_reindex", lambda *a: e.reindexed.append(a))
     monkeypatch.setattr(rerun.events_service, "log_event",
                         lambda name, **kw: e.events.append((name, kw)))
@@ -143,7 +150,7 @@ def env(monkeypatch):
                 lambda: e.syllabus),
             "agents.document.record_agent_usage": lambda r, **kw: r,
             "agents.document.course_concept_names": lambda u, c: [],
-            "agents.document.write_document_prerequisites": lambda *a: 0,
+            "agents.document.write_document_prerequisites": e.prereqs,
             "agents.tools.graph.apply_graph_update": merge,
         }.items():
             stack.enter_context(patch(target, mock))
@@ -284,8 +291,36 @@ def test_a_syllabus_saves_no_dates_and_no_run_awards_xp(env):
     assert env.doc["category"] == "reading"
     for mock in (save, save_home, xp):
         mock.assert_not_called()
+    assert env.awarded == [False, False]  # the nodes, then the edges: no achievement either
     assert {name for name, _verb, _svc in env.db.calls} == {
         "documents", "document_blobs", "courses", "graph_nodes"}
+
+
+@pytest.mark.parametrize("name, mime, read_as", [
+    ("notes.txt", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+     "original.docx"),
+    ("Week 3", "application/pdf", "original.pdf"),
+    ("Week 3.PDF", "application/pdf", "Week 3.PDF"),
+    ("scan.txt", "application/octet-stream", "scan.txt"),
+])
+def test_a_renamed_document_is_read_as_what_it_is(env, name, mime, read_as):
+    """The extractor goes by the extension too, and the name is the student's."""
+    env.doc["file_name"] = name
+    env.db.rows["document_blobs"][0]["mime_type"] = mime
+    _run()
+    assert env.extracted_as == [read_as]
+
+
+def test_the_retried_merge_writes_only_the_plans_names_and_awards_nothing(env):
+    env.names = [f"Topic {w}" for w in (
+        "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel")]
+    env.merge_errors = 1
+    with patch.object(rerun, "apply_concepts_to_graph", wraps=rerun.apply_concepts_to_graph) as again:
+        result = _data(_run(), "finalize")
+    (_user, _course, names), kwargs = again.call_args
+    assert names == result["rerun"]["added"] and len(names) == 6
+    assert kwargs == {"achievements": False}
+    assert not any(env.awarded)
 
 
 # ── new text ────────────────────────────────────────────────────────────────

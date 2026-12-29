@@ -255,6 +255,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/academics.py", "school_peer_user_ids", "runs_as_service"): "reads other students' enrollments",
     ("services/graph_service.py", "_catalog_course_ids", "service_scope"):
         "reads past RLS which course ids are typed courses, to leave them OUT of a graph others see",
+    ("services/chunk_visibility.py", "withdraw_stale_chunks", "runs_as_service"):
+        "shared course_chunks + both ledgers; called by the indexer for the row it holds",
     ("services/chunk_visibility.py", "withdraw_moved_document_chunks", "runs_as_service"):
         "a course move rewrites shared course_chunks + both ledgers, like a deletion's withdrawal",
     ("services/documents/library.py", "_write_move", "runs_as_service"):

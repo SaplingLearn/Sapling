@@ -383,7 +383,8 @@ def _log_outcome(user_id: str, course_id: str, res: PrereqResolution) -> None:
 
 
 def write_document_prerequisites(
-    user_id: str, course_id: str | None, concepts: BaseConceptList,
+    user_id: str, course_id: str | None, concepts: BaseConceptList, *,
+    achievements: bool = True,
 ) -> int:
     """Write one document's prerequisite edges (A118); returns how many new
     edges were written.
@@ -418,6 +419,7 @@ def write_document_prerequisites(
                     user_id,
                     {"new_edges": [edge_payload(pre, dep) for pre, dep in res.edges]},
                     course_id=course_id,
+                    achievements=achievements,
                 )
     except Exception:
         logger.exception(

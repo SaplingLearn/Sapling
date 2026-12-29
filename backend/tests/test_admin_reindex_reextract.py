@@ -72,7 +72,7 @@ def test_reextracts_reseals_and_reindexes(db, doc, seen):
     assert r.json() == {"document_id": "doc-1", "status": INDEXED, "chunk_count": 4,
                         "error": None, "reextracted_chars": len(NEW_TEXT)}
     # The stored MIME type picks the extractor (a renamed file has no extension).
-    assert seen["extract"] == [(DATA, "notes", "application/pdf")]
+    assert seen["extract"] == [(DATA, "original.pdf", "application/pdf")]
     sealed = doc["extracted_text"]
     assert NEW_TEXT not in sealed
     assert decrypt(sealed, bind=bind("documents", "extracted_text", "doc-1")) == NEW_TEXT

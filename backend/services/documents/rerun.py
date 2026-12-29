@@ -28,7 +28,8 @@ What a run writes
   process that dies there leaves a lease that expires, and the sweeper
   finishes it.
 
-Never written: ``category``, ``shareability``, assignments, XP.
+Never written: ``category``, ``shareability``, assignments, XP. The merge
+dispatches no achievement (``achievements=False``), so none pays XP.
 ``share_block_reason`` is only ever set where it was empty.
 """
 from __future__ import annotations
@@ -82,6 +83,7 @@ from services.extraction_service import extract_text_from_file
 from services.llm_budget import LLMBudgetExceeded
 from services.request_limits import aenforce_abuse_limit
 from services.share_screen import screen_for_sharing
+from services.upload_validation import name_for_type
 
 logger = logging.getLogger(__name__)
 
@@ -315,7 +317,8 @@ def _read_original(run: Rerun, file_name: str) -> str:
     found = originals.find_original_sync(run.blob_sha256, prefer_scope=scope)
     if found is None:
         raise RerunFailed(NO_ORIGINAL)
-    return extract_text_from_file(found.data, file_name, found.mime_type)
+    return extract_text_from_file(
+        found.data, name_for_type(file_name, found.mime_type), found.mime_type)
 
 
 @dataclass
@@ -407,10 +410,12 @@ class RerunSave:
 
 def _reindex(document_id: str, user_id: str) -> None:
     """New text: the old text's chunks out, then the new text's in, on the
-    index claim the save took."""
+    index claim the save took. Old chunks this could not withdraw are the
+    index's to finish: it counts as done only once they are gone, and the
+    sweeper retries it until then (chunk_visibility.withdraw_stale_chunks)."""
     try:
         withdraw_moved_document_chunks(document_id, user_id)
-    except Exception:  # noqa: BLE001  (the new text is saved; the old chunks linger, logged)
+    except Exception:  # noqa: BLE001  (logged; the index is not done until they are out, below)
         logger.error("rerun: withdrawing the old chunks of doc %s failed", document_id,
                      exc_info=True)
     index_document(document_id, claimed=True)
@@ -427,7 +432,7 @@ async def _merge_again(save: RerunSave) -> DocumentProcessingResult | None:
         return None
     try:
         merged = await apply_concepts_to_graph(
-            run.user_id, run.course_id, [c.name for c in result.concepts.concepts])
+            run.user_id, run.course_id, plan.names, achievements=False)
     except Exception:
         logger.exception("rerun: the graph merge of document %s failed twice", run.document_id)
         return None
@@ -506,7 +511,7 @@ async def _work(run: Rerun, relay: _Relay, tail: list[dict]):
     result: DocumentProcessingResult | None = None
     try:
         async with aclosing(document_pipeline.run_document_agents(
-                text, deps, before_merge=save.before_merge)) as steps:
+                text, deps, before_merge=save.before_merge, achievements=False)) as steps:
             async for step in steps:
                 for event in document_pipeline.step_events(step):
                     yield sapling_event_to_sse(event)

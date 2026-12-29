@@ -139,6 +139,29 @@ def test_an_object_that_will_not_delete_puts_the_row_back(db, store, monkeypatch
     assert db.rows["document_blobs"] == [before]  # same created_at: retried next pass
 
 
+def test_a_preview_that_will_not_delete_leaves_the_original_whole(db, store, monkeypatch):
+    """The row goes back, so the next upload of these bytes stores nothing: its
+    object must still be there."""
+    key = blob(db, store, sha(1))
+    preview = originals.thumbnail_key("school-1", sha(1))
+    store.objects[preview] = b"sealed"
+    real = store.delete
+
+    def refuse_previews(keys):
+        for k in keys:
+            if k == preview:
+                raise BlobStoreError("R2 DELETE answered 500")
+            real([k])
+
+    monkeypatch.setattr(store, "delete", refuse_previews)
+    assert sweep()["failed"] == 1
+    assert held(db) == {("school-1", sha(1))} and key in store.objects
+
+    monkeypatch.setattr(store, "delete", real)
+    assert sweep()["released"] == 1
+    assert store.objects == {}
+
+
 def test_idempotent_a_second_pass_finds_nothing(db, store):
     blob(db, store, sha(1))
     assert sweep()["released"] == 1

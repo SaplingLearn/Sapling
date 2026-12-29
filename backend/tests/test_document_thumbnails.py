@@ -40,6 +40,7 @@ def _forget():
     thumbnails._undrawable.clear()
     yield
     thumbnails._undrawable.clear()
+    originals._undeleted_previews.clear()
 
 
 @pytest.fixture
@@ -379,6 +380,88 @@ def test_a_preview_stored_inside_the_delete_is_removed_too(stored, store, monkey
     _delete()
     assert kept == [True]
     assert store.objects == {}
+
+
+@pytest.fixture
+def flaky(store, monkeypatch):
+    """Refuse the next ``n`` deletes of the preview."""
+    monkeypatch.setattr(originals, "_PREVIEW_DELETE_WAITS", (0, 0, 0))
+    left, real = {"n": 0}, store.delete
+
+    def delete(keys):
+        for k in keys:
+            if k == KEY and left["n"]:
+                left["n"] -= 1
+                raise BlobStoreError("R2 DELETE answered 500")
+            real([k])
+    monkeypatch.setattr(store, "delete", delete)
+    return left
+
+
+def _render_after_the_row_is_gone(stored, store):
+    stored.rows["document_blobs"].clear()
+    return thumbnails._store(SHA, "school-1", b"webp")
+
+
+def test_a_preview_delete_is_tried_again(stored, store, flaky):
+    flaky["n"] = 2
+    assert _render_after_the_row_is_gone(stored, store) is False
+    assert KEY not in store.objects
+
+
+def test_a_refused_preview_delete_is_remembered_for_the_next_render(stored, store, flaky):
+    flaky["n"] = 3
+    with pytest.raises(BlobStoreError):
+        _render_after_the_row_is_gone(stored, store)
+    assert KEY in store.objects
+    assert thumbnails._render(SHA, []) is None
+    assert KEY not in store.objects
+
+
+def test_a_refused_preview_delete_is_remembered_for_the_next_gc_pass(stored, store, flaky):
+    flaky["n"] = 3
+    with pytest.raises(BlobStoreError):
+        _render_after_the_row_is_gone(stored, store)
+    blob_gc.sweep()
+    assert KEY not in store.objects
+
+
+@pytest.mark.parametrize("who", ["the takedown's own last delete", "a render that lost"])
+def test_a_takedown_run_again_removes_a_preview_no_row_names(
+        stored, store, flaky, quiet_takedown, who):
+    """Also in a process that remembers nothing: the row is gone, so only the
+    hash and the schools lead to it."""
+    real, fired = originals.delete_preview, []
+
+    def last_delete(key):
+        originals.put_sealed(KEY, b"webp")  # a render put it back
+        flaky["n"] = 4
+        fired.append(key)
+        real(key)
+    if who.startswith("the takedown"):
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(originals, "delete_preview", last_delete)
+            assert not takedown.take_down(SHA, reason="DMCA", admin_id="admin").complete
+        assert fired == [KEY]
+    else:
+        assert takedown.take_down(SHA, reason="DMCA", admin_id="admin").complete
+        flaky["n"] = 3
+        with pytest.raises(BlobStoreError):
+            thumbnails._store(SHA, "school-1", b"webp")
+    assert KEY in store.objects and stored.rows["document_blobs"] == []
+    originals._undeleted_previews.clear()  # a restart
+
+    assert takedown.take_down(SHA, reason="DMCA", admin_id="admin").complete
+    assert store.objects == {}
+
+
+def test_a_delete_whose_preview_is_refused_keeps_the_original_and_its_row(stored, store, flaky):
+    originals.put_sealed(KEY, b"webp")
+    flaky["n"] = 1
+    with pytest.raises(BlobStoreError):
+        _delete()
+    assert originals.object_key("school-1", SHA) in store.objects
+    assert len(stored.rows["document_blobs"]) == 1
 
 
 def test_an_unreadable_row_after_the_put_leaves_no_preview(stored, store, monkeypatch):

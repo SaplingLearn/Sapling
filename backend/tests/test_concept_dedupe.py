@@ -65,7 +65,7 @@ def test_merge_writes_canonical_names_capped():
     names = ["Call Stack", *[f"Topic {w}" for w in words]]
     with (
         patch.object(graph, "course_concept_names_all", return_value=["The Call Stack"]),
-        patch.object(graph, "apply_graph_update", side_effect=lambda u, p, c: writes.append(p)),
+        patch.object(graph, "apply_graph_update", side_effect=lambda u, p, c, **_: writes.append(p)),
     ):
         out = asyncio.run(graph.merge_concepts_to_graph("u1", "c1", names))
     assert out.names[0] == "The Call Stack"
