@@ -1,8 +1,8 @@
 "use client";
 /**
- * The Library as a workspace (flag `library_workspace`): a row of tabs over
- * the page of the one in front, or of two side by side. It lives in the Library's layout, so moving
- * between tabs never loads a page.
+ * The Library as a workspace (flag `library_workspace`): one window, or two side
+ * by side, each a row of tabs over the page of one of them. It lives in the
+ * Library's layout, so moving between tabs never loads a page.
  */
 import React from "react";
 import dynamic from "next/dynamic";
@@ -13,14 +13,17 @@ import { NotesLoading } from "../notes/NotesLoading";
 import { OriginalSkeleton } from "../original/states";
 import { Button } from "../ui/Button";
 import Dialog from "../Dialog";
+import { cn } from "@/lib/cn";
 
+import { DropPreview } from "./DropPreview";
 import { Pane, paneId } from "./Pane";
 import { SplitDivider } from "./SplitDivider";
 import { TabRow } from "./TabRow";
+import { useTabDrag } from "./useTabDrag";
 import { useWorkspace } from "./useWorkspace";
 import { useWorkspaceKeys } from "./useWorkspaceKeys";
 import { ActionsContext, NotesStateContext } from "./WorkspaceContext";
-import { pairOf, sideOf, type Tab } from "./workspaceModel";
+import { onPage, windowOf, type Side, type Tab } from "./workspaceModel";
 
 const loadNotes = () => import("../notes/Notes").then(m => m.Notes);
 const loadOriginal = () => import("../original/OriginalView").then(m => m.OriginalView);
@@ -61,10 +64,16 @@ function UnsavedDialog({ count, onStay, onClose }: { count: number; onStay: () =
 
 export function Workspace({ userId }: { userId: string }) {
   const {
-    w, actions, row, phone, canSplit, beside, unsaved, notes, takeFocus, writes, panes, describe,
+    w, actions, row, phone, canSplit, two, unsaved, notes, takeFocus, writes, panes, describe,
   } = useWorkspace(userId);
-  const pageRef = React.useRef<HTMLDivElement>(null);
-  const share = pairOf(w, w.active)?.share ?? 0.5;
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  /** The rows. Without the width for two windows, all the tabs are in one. */
+  const rows = two ? w.windows : [{ tabs: w.tabs, active: w.active }];
+  const sideAt = (window: number): Side | null => (two ? (window ? "right" : "left") : null);
+  /** The row's own number for a window, as `move` wants it. */
+  const into = (window: number) => (two ? window : undefined);
+  const onSplit = canSplit ? row.split : null;
+  const drag = useTabDrag(rootRef, { onMove: (id, to, window) => row.move(id, to, into(window)), onSplit });
 
   React.useEffect(() => {
     const timer = setTimeout(() => { void loadNotes(); void loadOriginal(); }, WARM_MS);
@@ -73,10 +82,10 @@ export function Workspace({ userId }: { userId: string }) {
 
   useWorkspaceKeys({
     goAt: index => {
-      const tab = w.tabs[index];
+      const tab = rows[two ? w.front : 0].tabs[index];
       if (tab) row.go(tab.id);
     },
-    newTab: row.newTab,
+    newTab: () => row.newTab(),
     closeFront: () => row.close([w.active]),
   });
 
@@ -84,28 +93,31 @@ export function Workspace({ userId }: { userId: string }) {
     <ActionsContext.Provider value={actions}>
       <NotesStateContext.Provider value={notes}>
         <FullHeightScreen>
-          {!phone && (
-            <TabRow
-              w={w} describe={describe} onGo={row.go} onClose={row.close} onMove={row.move}
-              onReopen={row.reopen} onNew={row.newTab}
-              pageRef={pageRef} canSplit={canSplit} onPutBeside={row.putBeside} onSeparate={row.separate}
-            />
-          )}
-          <div ref={pageRef} className="relative flex-1 min-h-0">
+          <div ref={rootRef} className={cn("relative flex-1 min-h-0", two && "bg-sidenav-bg")}>
+            {!phone && rows.map((win, at) => (
+              <TabRow
+                key={at} at={at} side={sideAt(at)} share={w.share} inFront={!two || at === w.front}
+                tabs={win.tabs} active={win.active} describe={describe} drag={drag.rowOf(at)}
+                windows={{ two, onSplit, onToOther: row.toOther, onMerge: row.merge }}
+                onGo={row.go} onClose={row.close} onMove={(id, to) => row.move(id, to, into(at))}
+                onReopen={w.closed.length ? row.reopen : null} onNew={() => row.newTab(into(at))}
+              />
+            ))}
             {panes.map(tab => (
               <Pane
-                key={tab.id} id={tab.id} label={describe(tab).name ?? "Document"} active={tab.id === w.active}
-                side={beside && (tab.id === w.active || tab.id === beside.id) ? sideOf(w, tab.id) : null}
-                share={share} onFront={row.front} takeFocus={takeFocus}
+                key={tab.id} id={tab.id} label={describe(tab).name ?? "Document"} under={!phone}
+                active={tab.id === w.active} shown={two ? onPage(w, tab.id) : tab.id === w.active}
+                side={sideAt(windowOf(w, tab.id))} share={w.share} onFront={row.front} takeFocus={takeFocus}
               >
                 <Page tab={tab} create={writes.has(tab.id)} />
               </Pane>
             ))}
-            {beside && (
+            {two && (
               <SplitDivider
-                share={share} onResize={row.resize} controls={`${paneId(w.active)} ${paneId(beside.id)}`}
+                share={w.share} onResize={row.resize} controls={w.windows.map(win => paneId(win.active)).join(" ")}
               />
             )}
+            {drag.lift && <DropPreview lift={drag.lift} w={w} describe={describe} />}
           </div>
         </FullHeightScreen>
         {unsaved.length > 0 && (

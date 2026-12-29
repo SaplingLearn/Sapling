@@ -85,14 +85,15 @@ vi.mock("../notes/Notes", async () => {
 import { ToastProvider } from "../ToastProvider";
 import { Workspace } from "./Workspace";
 import { readTabs, TABS_PREFIX, writeTabs } from "./workspaceMemory";
-import { MAX_TABS, putBeside, start, tabFor, type Tab } from "./workspaceModel";
+import { MAX_TABS, split, start, tabFor, type Tab } from "./workspaceModel";
 
 const KEY = `${TABS_PREFIX}u1`;
 const names = () => screen.getAllByRole("tab").map(tab => tab.textContent);
 const front = () => screen.getByRole("tab", { selected: true }).textContent;
 const alt = (code: string, over = {}) => fireEvent.keyDown(document.body, { code, altKey: true, ...over });
 
-const remember = (tabs: Tab[], scrolls = {}) => writeTabs("u1", start(tabs, tabs[0]), scrolls);
+const last = (tabs: Tab[]) => start([{ tabs, active: tabs.at(-1)!.id }]);
+const remember = (tabs: Tab[], scrolls = {}) => writeTabs("u1", last(tabs), scrolls);
 
 async function open(path = "/library", ...docs: string[]) {
   window.history.replaceState(null, "", path);
@@ -244,102 +245,152 @@ describe("closing", () => {
   });
 });
 
-describe("two side by side", () => {
+describe("two windows", () => {
   const pane = (tab: string) => screen.getByTestId(`workspace-pane-${tab}`);
   const shown = (tab: string) => !pane(tab).hasAttribute("inert");
-  const choose = (tab: string, item: string) => {
-    fireEvent.contextMenu(screen.getByTestId(`workspace-tab-${tab}`));
+  const tab = (id: string) => screen.getByTestId(`workspace-tab-original:${id}`);
+  /** Each window's row. */
+  const rows = () => screen.getAllByRole("tablist").map(list => [...list.querySelectorAll('[role="tab"]')]
+    .map(el => el.textContent!.replace("Doc ", "") + (el.getAttribute("aria-selected") === "true" ? "!" : "")).join(" "));
+  const choose = (id: string, item: string) => {
+    fireEvent.contextMenu(tab(id));
     fireEvent.click(screen.getByRole("menuitem", { name: item }));
   };
-  /** Press a tab and hold it at a place. Tabs are 200 wide; all else is the page. */
-  const hold = (tab: string, x: number, y: number) => {
+  /** The page is 1000 by 600, a row 36 high, a tab 100 wide. */
+  const place = () => {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function box(this: Element) {
-      const at = [...document.querySelectorAll("[data-tab]")].indexOf(this);
-      return at < 0 ? new DOMRect(0, 40, 1000, 600) : new DOMRect(at * 200, 0, 200, 40);
+      const bars = [...document.querySelectorAll("[data-window]")];
+      const bar = bars.indexOf(this.closest("[data-window]")!);
+      if (bar < 0) return new DOMRect(0, 0, 1000, 600);
+      const wide = 1000 / bars.length;
+      const at = [...bars[bar].querySelectorAll("[data-tab]")].indexOf(this);
+      return at < 0 ? new DOMRect(bar * wide, 0, wide, 36) : new DOMRect(bar * wide + at * 100, 0, 100, 36);
     });
-    fireEvent.pointerDown(screen.getByTestId(`workspace-tab-${tab}`), { button: 0, clientX: 100, clientY: 20 });
+  };
+  /** Press a tab and hold it at a place. */
+  const hold = (id: string, x: number, y: number) => {
+    place();
+    fireEvent.pointerDown(tab(id), { button: 0, clientX: 50, clientY: 20 });
     fireEvent.pointerMove(window, { clientX: x, clientY: y });
   };
+  const drop = () => fireEvent.pointerUp(window);
+  const landing = () => screen.queryByTestId("workspace-drop")?.dataset;
   afterEach(() => { vi.restoreAllMocks(); });
 
-  it("shows where a tab held over the page will go, and puts it there", async () => {
+  it("shows where a tab held over the page will go, and makes it a window there", async () => {
     await open("/library/a", "a", "b");
-    hold("original:b", 900, 300);
-    expect(screen.getByTestId("workspace-drop").dataset.side).toBe("right");
+    hold("b", 900, 300);
+    expect(landing()).toMatchObject({ in: "side", side: "right" });
     fireEvent.pointerMove(window, { clientX: 100, clientY: 300 });
-    expect(screen.getByTestId("workspace-drop").dataset.side).toBe("left");
-    fireEvent.pointerUp(window);
-    expect(screen.queryByTestId("workspace-drop")).toBeNull();
-    expect(names()).toEqual(["Doc b", "Doc a"]);
+    expect(landing()).toMatchObject({ in: "side", side: "left" });
+    drop();
+    expect(landing()).toBeUndefined();
+    expect(rows()).toEqual(["b!", "a!"]);
     expect([shown("original:a"), shown("original:b")]).toEqual([true, true]);
     expect(window.location.pathname).toBe("/library/b");
   });
 
   it("leaves everything as it was on Escape, or back in the row", async () => {
     await open("/library/a", "a", "b");
-    hold("original:b", 900, 300);
+    hold("b", 900, 300);
     fireEvent.keyDown(window, { key: "Escape" });
-    fireEvent.pointerUp(window);
-    hold("original:b", 900, 300);
-    fireEvent.pointerMove(window, { clientX: 100, clientY: 20 });
-    expect(screen.queryByTestId("workspace-drop")).toBeNull();
-    fireEvent.pointerUp(window);
-    expect(names()).toEqual(["Doc a", "Doc b"]);
-    expect(screen.queryByTestId("workspace-divider")).toBeNull();
+    drop();
+    hold("b", 900, 300);
+    fireEvent.pointerMove(window, { clientX: 60, clientY: 20 });
+    expect(landing()).toBeUndefined();
+    drop();
+    expect(rows()).toHaveLength(1);
   });
 
-  it("follows the side that is clicked, without a step for Back", async () => {
+  it("takes a tab to a place in the other window's row, or onto its page", async () => {
+    await open("/library/a", "a", "b", "c");
+    choose("c", "New Window on the Right");
+    expect(rows()).toEqual(["a! b", "c!"]);
+    hold("b", 520, 20);
+    expect(landing()).toMatchObject({ in: "row", side: "right" });
+    drop();
+    expect(rows()).toEqual(["a!", "b! c"]);
+    // Over its own window's page there is nowhere to go.
+    hold("c", 900, 300);
+    expect(landing()).toBeUndefined();
+    fireEvent.pointerMove(window, { clientX: 200, clientY: 300 });
+    expect(landing()).toMatchObject({ in: "page", side: "left" });
+    drop();
+    expect(rows()).toEqual(["a c!", "b!"]);
+    // The last one of a window takes the window with it.
+    hold("b", 200, 300);
+    drop();
+    expect(rows()).toEqual(["a c b!"]);
+    expect(env.mounts, "no page was loaded again").toBe(6);
+  });
+
+  it("has a plus in each window, for a tab there", async () => {
     await open("/library/a", "a", "b");
-    choose("original:b", "Show on Right Side");
-    expect(front()).toBe("Doc b");
+    choose("b", "New Window on the Right");
+    fireEvent.click(screen.getByRole("button", { name: "New tab, left window" }));
+    expect(rows()).toEqual(["a Library!", "b!"]);
+    fireEvent.click(screen.getByRole("button", { name: "New tab, right window" }));
+    expect(rows()).toEqual(["a Library!", "b Library!"]);
+    alt("KeyW");
+    expect(rows()).toEqual(["a Library!", "b!"]);
+    alt("KeyW");
+    expect(rows()).toEqual(["a Library!"]);
+  });
+
+  it("follows the window that is clicked, without a step for Back", async () => {
+    await open("/library/a", "a", "b");
+    choose("b", "New Window on the Right");
     const before = window.history.length;
     fireEvent.pointerDown(screen.getByText("count a 0"));
-    expect(front()).toBe("Doc a");
+    expect(window.location.pathname).toBe("/library/a");
     expect(pane("original:a").contains(document.activeElement)).toBe(true);
     act(() => screen.getByText("count b 0").focus());
-    expect(front()).toBe("Doc b");
     expect(window.location.pathname).toBe("/library/b");
+    fireEvent.click(tab("a"));
+    expect(window.location.pathname).toBe("/library/a");
     expect(window.history.length).toBe(before);
     expect(env.mounts, "no page was loaded again").toBe(4);
   });
 
-  it("comes and goes as one, and parts from the menu", async () => {
+  it("changes tabs in one window and leaves the other alone", async () => {
     await open("/library/a", "a", "b", "c");
-    choose("original:b", "Show on Right Side");
-    fireEvent.click(screen.getByTestId("workspace-tab-original:c"));
-    expect([shown("original:a"), shown("original:b")]).toEqual([false, false]);
-    fireEvent.click(screen.getByTestId("workspace-tab-original:a"));
-    expect([shown("original:a"), shown("original:b")]).toEqual([true, true]);
-    choose("original:a", "Separate Tabs");
-    expect([shown("original:a"), shown("original:b")]).toEqual([true, false]);
+    choose("c", "New Window on the Right");
+    fireEvent.click(tab("b"));
+    expect(rows()).toEqual(["a b!", "c!"]);
+    expect(["a", "b", "c"].map(d => shown(`original:${d}`))).toEqual([false, true, true]);
+    alt("Digit1");
+    expect(rows()).toEqual(["a! b", "c!"]);
+    choose("c", "Merge Windows");
+    expect(rows()).toEqual(["a! b c"]);
   });
 
   it("is resized with the keyboard, and is there after a reload", async () => {
-    const { unmount } = await open("/library/a", "a", "b");
-    choose("original:b", "Show on Right Side");
-    const divider = screen.getByRole("separator", { name: "Resize the two sides" });
-    fireEvent.keyDown(divider, { key: "ArrowRight", shiftKey: true });
-    expect(divider.getAttribute("aria-valuenow")).toBe("60");
+    const divider = () => screen.getByRole("separator", { name: "Resize the two windows" });
+    const { unmount } = await open("/library/a", "a", "b", "c");
+    choose("b", "New Window on the Right");
+    fireEvent.keyDown(divider(), { key: "ArrowRight", shiftKey: true });
+    expect(divider().getAttribute("aria-valuenow")).toBe("60");
     unmount();
     await open("/library/b");
-    expect(screen.getByRole("separator", { name: "Resize the two sides" }).getAttribute("aria-valuenow")).toBe("60");
-    fireEvent.keyDown(screen.getByRole("separator", { name: "Resize the two sides" }), { key: "Enter" });
-    expect(screen.getByRole("separator", { name: "Resize the two sides" }).getAttribute("aria-valuenow")).toBe("50");
+    expect(rows()).toEqual(["a! c", "b!"]);
+    expect(divider().getAttribute("aria-valuenow")).toBe("60");
+    fireEvent.keyDown(divider(), { key: "Enter" });
+    expect(divider().getAttribute("aria-valuenow")).toBe("50");
   });
 
-  it("is two ordinary tabs where the window is too narrow", async () => {
-    remember([tabFor("a", "original"), tabFor("b", "original")]);
-    const w = putBeside(start([tabFor("a", "original"), tabFor("b", "original")], tabFor("a", "original")), "original:a", "left");
-    writeTabs("u1", w, {});
+  it("is one window where the browser's is too narrow, with all the tabs", async () => {
+    writeTabs("u1", split(last([tabFor("a", "original"), tabFor("b", "original")]), "original:a", "left"), {});
     env.width = 900;
     await open("/library/a");
-    expect([shown("original:a"), screen.queryByTestId("workspace-divider")]).toEqual([true, null]);
-    expect(names()).toEqual(["Doc a", "Doc b"]);
-    hold("original:b", 900, 300);
-    expect(screen.queryByTestId("workspace-drop")).toBeNull();
-    fireEvent.pointerUp(window);
-    fireEvent.contextMenu(screen.getByTestId("workspace-tab-original:b"));
-    expect(screen.queryByRole("menuitem", { name: "Show on Right Side" })).toBeNull();
+    expect([shown("original:a"), screen.queryByRole("separator")]).toEqual([true, null]);
+    expect(rows()).toEqual(["a! b"]);
+    fireEvent.click(tab("b"));
+    expect([shown("original:a"), shown("original:b")]).toEqual([false, true]);
+    hold("b", 900, 300);
+    expect(landing()).toBeUndefined();
+    drop();
+    fireEvent.contextMenu(tab("b"));
+    expect(screen.queryByRole("menuitem", { name: /Window/ })).toBeNull();
   });
 });
 
@@ -363,10 +414,12 @@ describe("memory", () => {
 
   it("keeps the place in a page, and survives what it cannot read", () => {
     remember([tabFor("a", "notes")], { "notes:a": 0.123456789 });
-    expect(readTabs("u1")).toEqual({ tabs: [tabFor("a", "notes")], pairs: [], scrolls: { "notes:a": 0.12346 } });
+    expect(readTabs("u1")).toEqual({
+      windows: [{ tabs: [tabFor("a", "notes")], active: "notes:a" }], share: 0.5, scrolls: { "notes:a": 0.12346 },
+    });
     localStorage.setItem(KEY, "{nope");
-    expect(readTabs("u1").tabs).toEqual([]);
+    expect(readTabs("u1").windows).toEqual([]);
     localStorage.setItem(KEY, '[1,{"d":"a","v":"x"},{"d":"a","v":"o"},{"d":"a","v":"o"}]');
-    expect(readTabs("u1").tabs).toEqual([tabFor("a", "original")]);
+    expect(readTabs("u1").windows.map(win => win.tabs)).toEqual([[tabFor("a", "original")]]);
   });
 });

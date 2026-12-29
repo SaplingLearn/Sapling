@@ -1,11 +1,11 @@
 "use client";
 /**
- * Dragging a tab along the row: it follows the pointer and the others step
- * aside, and the order changes only when it is let go. Escape puts it back.
- * Past the last tab the row grows with it, which takes the plus along.
- * Held over the page instead, it is lifted out of the row, and let go there it
- * takes that side of the page.
- * (The tab's menu does both without a drag.)
+ * Dragging a tab. Along its own row it follows the pointer and the others step
+ * aside, and the order changes only when it is let go; past the last tab the row
+ * grows with it, which takes the plus along. Out of the row it is lifted off,
+ * and goes where it is let go: in the other window's row, on its page, or on a
+ * side of the page to be a window there. Escape puts it back.
+ * (The tab's menu does all of it without a drag.)
  */
 import React from "react";
 
@@ -13,11 +13,12 @@ import type { Side } from "./workspaceModel";
 
 /** How far the pointer moves before a press is a drag and not a click. */
 const SLOP = 5;
-/** How far under the row it is out of it. */
+/** How far above or under its row it is out of it. */
 const OUT = 14;
 
 interface Drag {
   id: string;
+  window: number;
   dx: number;
   from: number;
   to: number;
@@ -26,14 +27,30 @@ interface Drag {
   past: number;
 }
 
-/** A tab held over the page. */
+interface Box { left: number; top: number; width: number; height: number }
+
+/** Where a lifted tab would go. */
+export type Target =
+  /** A window of its own, where there is one. `box`: the page. */
+  | { kind: "side"; side: Side; box: Box }
+  /** The end of the other window. `box`: its page. */
+  | { kind: "page"; window: number; box: Box }
+  /** A place in the other window's row. `box`: the line there. */
+  | { kind: "row"; window: number; to: number; box: Box };
+
+/** A tab held out of its row. */
 export interface Lift {
   id: string;
-  /** The side it would take. */
-  side: Side;
   x: number;
   y: number;
-  page: { left: number; top: number; width: number; height: number };
+  /** Null: it would go back. */
+  target: Target | null;
+}
+
+export interface TabDrop {
+  onMove: (id: string, to: number, window: number) => void;
+  /** Null where there is no room for two windows. */
+  onSplit: ((id: string, side: Side) => void) | null;
 }
 
 /** The empty space after the plus, which the row can grow into. */
@@ -45,13 +62,37 @@ function spaceAfter(row: HTMLElement): number {
   return Math.max(0, end - plus.getBoundingClientRect().right);
 }
 
-export function useTabDrag(
-  rowRef: React.RefObject<HTMLElement | null>,
-  onMove: (id: string, to: number) => void,
-  /** The page, where there is room for two side by side. */
-  pageRef: React.RefObject<HTMLElement | null> | null,
-  onPutBeside: (id: string, side: Side) => void,
-) {
+const holds = (box: DOMRect, x: number, y: number) =>
+  x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+
+const tabsIn = (el: Element) => [...el.querySelectorAll<HTMLElement>("[data-tab]")].map(tab => {
+  const box = tab.getBoundingClientRect();
+  return { id: tab.dataset.tab, left: box.left, right: box.right, top: box.top, height: box.height, middle: box.left + box.width / 2, width: box.width };
+});
+
+/** What is under the pointer, for a tab from `from`. */
+function targetAt(root: HTMLElement, from: number, x: number, y: number): Target | null {
+  const all = root.getBoundingClientRect();
+  const bars = [...root.querySelectorAll<HTMLElement>("[data-window]")];
+  if (!holds(all, x, y)) return null;
+  for (const [window, bar] of bars.entries()) {
+    const box = bar.getBoundingClientRect();
+    if (x < box.left || x > box.right) continue;
+    if (y <= box.bottom) {
+      if (window === from) return null;
+      const tabs = tabsIn(bar);
+      const to = tabs.filter(t => t.middle < x).length;
+      const at = tabs[to]?.left ?? tabs.at(-1)?.right ?? box.left;
+      return { kind: "row", window, to, box: { left: at, top: box.top, width: 2, height: box.height } };
+    }
+    const page = { left: box.left, top: box.bottom, width: box.width, height: all.bottom - box.bottom };
+    if (bars.length < 2) return { kind: "side", side: x < box.left + box.width / 2 ? "left" : "right", box: page };
+    return window === from ? null : { kind: "page", window, box: page };
+  }
+  return null;
+}
+
+export function useTabDrag(rootRef: React.RefObject<HTMLElement | null>, { onMove, onSplit }: TabDrop) {
   const [lift, setLift] = React.useState<Lift | null>(null);
   const [drag, setDrag] = React.useState<Drag | null>(null);
   /** A drag just ended, so the click that comes with it is not one. */
@@ -59,16 +100,14 @@ export function useTabDrag(
   const stop = React.useRef<(() => void) | null>(null);
   React.useEffect(() => () => stop.current?.(), []);
 
-  const onPointerDown = React.useCallback((e: React.PointerEvent<HTMLElement>, id: string) => {
+  const onPointerDown = React.useCallback((e: React.PointerEvent<HTMLElement>, id: string, window_: number) => {
     dragged.current = false;
     if (e.button !== 0 || e.pointerType === "touch") return;
-    const row = rowRef.current;
-    if (!row) return;
+    const root = rootRef.current;
+    const row = e.currentTarget.parentElement;
+    if (!row || !root) return;
     const startX = e.clientX;
-    const boxes = [...row.querySelectorAll<HTMLElement>("[data-tab]")].map(el => {
-      const box = el.getBoundingClientRect();
-      return { id: el.dataset.tab, left: box.left, right: box.right, middle: box.left + box.width / 2, width: box.width };
-    });
+    const boxes = tabsIn(row);
     const from = boxes.findIndex(b => b.id === id);
     if (from < 0) return;
     const edge = row.getBoundingClientRect();
@@ -76,13 +115,14 @@ export function useTabDrag(
     const most = Math.max(0, edge.right + spaceAfter(row) - boxes[from].right);
     let last: Drag | null = null;
     let held: Lift | null = null;
-    const page = pageRef?.current?.getBoundingClientRect();
 
-    /** Over the page: out of the row, and which side the pointer is on. */
+    /** Out of its row, where there can be another window to go to. */
     const over = (ev: PointerEvent): Lift | null => {
-      if (!page || ev.clientY < page.top + OUT || ev.clientY > page.bottom
-        || ev.clientX < page.left || ev.clientX > page.right) return null;
-      return { id, side: ev.clientX < page.left + page.width / 2 ? "left" : "right", x: ev.clientX, y: ev.clientY, page };
+      const { clientX: x, clientY: y } = ev;
+      const inRow = y > edge.top - OUT && y < edge.bottom + OUT;
+      if (!onSplit) return null;
+      const target = targetAt(root, window_, x, y);
+      return inRow && target?.kind !== "row" ? null : { id, x, y, target };
     };
     const move = (ev: PointerEvent) => {
       const moved = ev.clientX - startX;
@@ -99,14 +139,16 @@ export function useTabDrag(
       // The tab stops at the ends of the bar; the pointer still says the place.
       const dx = Math.min(most, Math.max(least, moved));
       const to = boxes.filter((b, i) => i !== from && b.middle < middle).length;
-      last = { id, dx, from, to, width: boxes[from].width, past: Math.max(0, boxes[from].right + dx - edge.right) };
+      last = { id, window: window_, dx, from, to, width: boxes[from].width, past: Math.max(0, boxes[from].right + dx - edge.right) };
       dragged.current = true;
       setDrag(last);
     };
     const end = () => {
       stop.current?.();
-      if (held) onPutBeside(id, held.side);
-      else if (last && last.to !== from) onMove(id, last.to);
+      const target = held?.target;
+      if (target?.kind === "side") onSplit?.(id, target.side);
+      else if (target) onMove(id, target.kind === "row" ? target.to : Infinity, target.window);
+      else if (!held && last && last.to !== from) onMove(id, last.to, window_);
     };
     const key = (ev: KeyboardEvent) => {
       if (ev.key !== "Escape") return;
@@ -127,16 +169,28 @@ export function useTabDrag(
       setDrag(null);
       setLift(null);
     };
-  }, [rowRef, onMove, pageRef, onPutBeside]);
+  }, [rootRef, onMove, onSplit]);
 
-  /** How far the tab at `index` is from its own place, in pixels. */
-  const shift = (id: string, index: number): number => {
-    if (!drag) return 0;
-    if (id === drag.id) return drag.dx;
-    if (index > drag.from && index <= drag.to) return -drag.width;
-    if (index < drag.from && index >= drag.to) return drag.width;
-    return 0;
+  /** One row's part of it. */
+  const rowOf = (window: number) => {
+    const mine = drag?.window === window ? drag : null;
+    return {
+      lifted: lift?.id ?? null,
+      dragging: mine?.id ?? null,
+      past: mine?.past ?? 0,
+      /** How far the tab at `index` is from its own place, in pixels. */
+      shift: (id: string, index: number): number => {
+        if (!mine) return 0;
+        if (id === mine.id) return mine.dx;
+        if (index > mine.from && index <= mine.to) return -mine.width;
+        if (index < mine.from && index >= mine.to) return mine.width;
+        return 0;
+      },
+      onPointerDown: (e: React.PointerEvent<HTMLElement>, id: string) => onPointerDown(e, id, window),
+      wasDrag: () => dragged.current,
+    };
   };
-
-  return { lift, dragging: drag?.id ?? null, past: drag?.past ?? 0, shift, onPointerDown, wasDrag: () => dragged.current };
+  return { lift, rowOf };
 }
+
+export type RowDrag = ReturnType<ReturnType<typeof useTabDrag>["rowOf"]>;

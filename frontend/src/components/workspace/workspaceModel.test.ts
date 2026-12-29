@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  afterClose, close, hrefOf, libraryIn, mounted, move, newLibrary, open as openTab, pairOf, partnerOf, putBeside, reopen,
-  resize, separate, sideOf, start, swap, tabAt, tabFor, visit, without, type Workspace,
+  close, hrefOf, libraryIn, merge, mounted, move, moveInOne, newLibrary, open as openTab, reopen, split, start, swap,
+  tabAt, tabFor, visit, without, type Workspace,
 } from "./workspaceModel";
 
 const t = (docId: string) => tabFor(docId, "original");
 /** The row, with the Library as "*". */
 const ids = (w: Workspace) => w.tabs.map(x => x.docId || "*").join("");
-const open = (...docs: string[]) => docs.slice(1).reduce((w, d) => visit(w, t(d)), start([], t(docs[0])));
+const open = (...docs: string[]) => docs.reduce((w, d) => visit(w, t(d)), start([]));
 
 describe("addresses", () => {
   it("names the Library, an original and its notes, both ways", () => {
@@ -57,16 +57,16 @@ describe("opening", () => {
   });
 
   it("opens a link beside the tabs from last time", () => {
-    expect(ids(start([t("a"), t("b")], t("z")))).toBe("abz");
+    const before = start([{ tabs: [t("a"), t("b")], active: t("a").id }]);
+    expect(ids(visit(before, t("z")))).toBe("azb");
   });
 });
 
 describe("closing", () => {
   it("goes to the next tab, then the one before, then the Library", () => {
     const w = visit(open("a", "b", "c"), t("b"));
-    expect(afterClose(w, [t("b").id])).toEqual(t("c"));
-    expect(afterClose(w, [t("b").id, t("c").id])).toEqual(t("a"));
-    expect(afterClose(w, w.tabs.map(x => x.id))).toBeNull();
+    expect(close(w, [t("b").id]).active).toBe(t("c").id);
+    expect(close(w, [t("b").id, t("c").id]).active).toBe(t("a").id);
     const none = close(w, w.tabs.map(x => x.id));
     expect(ids(none)).toBe("*");
     expect(none.active).toBe(none.tabs[0].id);
@@ -116,76 +116,80 @@ describe("order", () => {
   });
 });
 
-describe("two side by side", () => {
-  /** The row, with each pair in brackets. */
-  const row = (w: Workspace) => w.tabs.map(x => {
-    const side = sideOf(w, x.id);
-    const name = x.docId || "*";
-    return side === "left" ? `[${name}` : side === "right" ? `${name}]` : name;
-  }).join("");
+describe("two windows", () => {
   const id = (docId: string) => t(docId).id;
-  /** a, b and c open, c in front, with b on its left. */
-  const pair = () => putBeside(open("a", "b", "c"), id("b"), "left");
+  /** Each window's row; the tab on its page in brackets, the front window's in both. */
+  const show = (w: Workspace) => w.windows.map((win, i) => win.tabs.map(x => {
+    const name = x.docId || "*";
+    if (x.id !== win.active) return name;
+    return i === w.front ? `[[${name}]]` : `[${name}]`;
+  }).join("")).join(" | ");
+  /** a and b on the left, c on the right and in front. */
+  const two = () => split(open("a", "b", "c"), id("c"), "right");
 
-  it("puts a tab on the side it was dropped on, beside the one in front", () => {
-    expect(row(pair())).toBe("a[bc]");
-    expect(pair().active).toBe(id("b"));
-    expect(row(putBeside(open("a", "b", "c"), id("a"), "right"))).toBe("b[ca]");
+  it("takes a tab out to a window on that side, and leaves the rest in the other", () => {
+    expect(show(two())).toBe("a[b] | [[c]]");
+    expect(show(split(open("a", "b", "c"), id("a"), "left"))).toBe("[[a]] | b[c]");
   });
 
-  it("puts the tab in front beside the one used before it, or a Library to pick in", () => {
-    const w = visit(open("a", "b", "c"), t("a"));
-    expect(row(putBeside(w, id("a"), "right"))).toBe("b[ca]");
-    expect(row(putBeside(open("a"), id("a"), "right"))).toBe("[*a]");
+  it("has a Library in the other when there was only one tab", () => {
+    expect(show(split(open("a"), id("a"), "right"))).toBe("[*] | [[a]]");
   });
 
-  it("takes the place of the tab on that side of a pair, or changes sides in its own", () => {
-    expect(row(putBeside(pair(), id("a"), "left"))).toBe("b[ac]");
-    expect(row(putBeside(pair(), id("a"), "right"))).toBe("[ba]c");
-    expect(row(putBeside(pair(), id("b"), "right"))).toBe("a[cb]");
-    expect(row(putBeside(pair(), id("b"), "left"))).toBe("a[bc]");
-    expect(row(putBeside(pair(), id("c"), "left"))).toBe("a[cb]");
+  it("opens in the window asked for, and else in the one in front", () => {
+    const w = two();
+    expect(show(visit(w, newLibrary(w)))).toBe("a[b] | c[[*]]");
+    expect(show(visit(w, newLibrary(w), 0))).toBe("ab[[*]] | [c]");
+    expect(show(visit(w, t("z")))).toBe("a[b] | c[[z]]");
+    expect(show(visit(w, t("a")))).toBe("[[a]]b | [c]");
   });
 
-  it("changes sides when one is moved past the other, and parts when it is moved away", () => {
-    expect(row(move(pair(), id("b"), 2))).toBe("a[cb]");
-    expect(row(move(pair(), id("c"), 0))).toBe("cab");
-    expect(row(separate(pair(), id("c")))).toBe("abc");
+  it("turns a Library into the document picked in it, in its own window", () => {
+    const w = visit(two(), newLibrary(two()), 0);
+    expect(show(openTab(w, t("z")))).toBe("ab[[z]] | [c]");
+    // On the other window's page: it is gone to, and the Library stays.
+    expect(show(openTab(w, t("c")))).toBe("ab[*] | [[c]]");
+    // Behind the other window's page: it comes here.
+    const behind = visit(visit(w, t("d"), 1), w.tabs[2]);
+    expect(show(behind)).toBe("ab[[*]] | c[d]");
+    expect(show(openTab(behind, t("c")))).toBe("ab[[c]] | [d]");
   });
 
-  it("lets nothing come between the two", () => {
-    expect(row(move(pair(), id("a"), 1))).toBe("[bc]a");
-    const w = move(pair(), id("a"), 2);
-    expect(row(move(w, id("a"), 1))).toBe("a[bc]");
-    expect(row(visit(pair(), t("z")))).toBe("a[bc]z");
-    // Closed where the pair has been made since.
-    const closed = close(open("a", "b", "c"), [id("b")]);
-    expect(row(reopen(putBeside(closed, id("a"), "left")).next)).toBe("[ac]b");
+  it("moves a tab to a place in the other window, and along its own", () => {
+    expect(show(move(two(), id("a"), 0, 1))).toBe("[b] | [[a]]c");
+    expect(show(move(two(), id("b"), Infinity, 1))).toBe("[a] | c[[b]]");
+    expect(show(move(two(), id("a"), 1))).toBe("[b]a | [[c]]");
   });
 
-  it("goes to the other when one closes, and shows it alone", () => {
-    const w = close(visit(visit(pair(), t("d")), t("c")), [id("c")]);
-    expect([row(w), w.active]).toEqual(["abd", id("b")]);
+  it("is one window again when the last tab of one leaves, closes, or they are merged", () => {
+    expect(show(move(two(), id("c"), 1, 0))).toBe("a[[c]]b");
+    expect(show(close(two(), [id("c")]))).toBe("a[[b]]");
+    expect(show(close(two(), [id("a"), id("b")]))).toBe("[[c]]");
+    expect(show(merge(two()))).toBe("ab[[c]]");
   });
 
-  it("keeps the pair when a document is picked in a Library beside another", () => {
-    const from = visit(open("a", "b"), t("a"));
-    const w = putBeside(visit(from, newLibrary(from)), "library:1", "left");
-    expect(row(w)).toBe("[*a]b");
-    expect(row(openTab(w, t("z")))).toBe("[za]b");
-    // Open elsewhere: it comes here. Open right beside: the Library stays.
-    expect(row(openTab(w, t("b")))).toBe("[ba]");
-    const there = openTab(w, t("a"));
-    expect([row(there), there.active]).toEqual(["[*a]b", id("a")]);
+  it("goes to the next tab of the same window when one closes", () => {
+    const w = visit(two(), t("a"));
+    expect(show(close(w, [id("a")]))).toBe("[[b]] | [c]");
+    expect(show(close(w, [id("b")]))).toBe("[[a]] | [c]");
   });
 
-  it("keeps the width, and both pages", () => {
-    const w = resize(pair(), id("c"), 0.7);
-    expect(pairOf(w, id("b"))?.share).toBe(0.7);
-    expect(pairOf(putBeside(w, id("a"), "left"), id("a"))?.share).toBe(0.7);
-    const more = ["d", "e", "f", "g", "h"].reduce((x, d) => visit(x, t(d)), w);
-    expect(mounted(visit(more, t("b")), () => false).map(x => x.docId)).toContain("c");
-    expect(partnerOf(w, id("a"))).toBeNull();
+  it("reopens a tab in the window it was in", () => {
+    const w = close(two(), [id("a")]);
+    expect(show(w)).toBe("[b] | [[c]]");
+    expect(show(reopen(w).next)).toBe("a[b] | [[c]]");
+    expect(show(reopen(close(two(), [id("c")])).next)).toBe("a[[b]]c");
+  });
+
+  it("moves a tab as if in one row, where both are shown in one", () => {
+    expect(show(moveInOne(two(), id("a"), 1))).toBe("[b]a | [[c]]");
+    expect(show(moveInOne(two(), id("a"), 2))).toBe("[b] | c[[a]]");
+    expect(show(moveInOne(two(), id("c"), 0))).toBe("[[c]]ab");
+  });
+
+  it("keeps both pages", () => {
+    const more = ["d", "e", "f", "g", "h"].reduce((w, d) => visit(w, t(d)), two());
+    expect(mounted(more, () => false).map(x => x.docId)).toContain("b");
   });
 });
 
