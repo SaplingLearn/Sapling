@@ -966,6 +966,7 @@ def ev():
             "decisions_eval", BACKEND / "tests" / "evals" / "decisions.py"
         )
         mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod  # its generic pydantic models look themselves up by name
         spec.loader.exec_module(mod)
     finally:
         sys.path[:] = saved  # the eval puts tests/evals on sys.path; keep the suite's clean
@@ -1010,7 +1011,7 @@ def test_gold_loader_refuses_unconsented_provenance_and_fixtures_comply(ev, tmp_
     )
 
 
-def test_eval_caps_each_gold_file_not_the_whole_dataset(tmp_path):
+def test_eval_caps_each_gold_file_not_the_whole_dataset(tmp_path, monkeypatch):
     """Behaviour 11: DECISION_EVAL_MAX_CASES caps each gold FILE (load_gold). This
     session's 8-case recording budget is not a dataset invariant: a later package
     that adds a 9th case in another file must not break the eval module's import."""
@@ -1027,6 +1028,7 @@ def test_eval_caps_each_gold_file_not_the_whole_dataset(tmp_path):
         (tmp_path / f"{stem}.json").write_text(json.dumps(doc))
     mod = types.ModuleType("decisions_eval_wide")
     mod.__file__ = str(path)
+    monkeypatch.setitem(sys.modules, mod.__name__, mod)  # as in `ev` above
     saved = list(sys.path)
     try:
         # dont_inherit: this file's `from __future__ import annotations` must not leak in
