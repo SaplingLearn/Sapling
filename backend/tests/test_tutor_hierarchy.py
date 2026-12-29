@@ -21,10 +21,10 @@ import pytest
 
 from services.just_ask import CHAT_CHECK_KEY, UNGRADED_DETAIL, grades_in_chat, just_ask_state
 from services.session_modes import session_kind, session_plan_id
-from tests import test_learn_loop_routes as _routes
+from tests import loop_support as _routes
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_loop, patch_tutor
-from tests.test_learn_loop_routes import ITEM, NOW, WRONG, _feedback_agent, client
+from tests.loop_support import ITEM, NOW, WRONG, _feedback_agent, client
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
 

@@ -18,7 +18,7 @@ from services.prompt_safety import UNTRUSTED_BEGIN_PREFIX, UNTRUSTED_END
 from services.rag_service import Retrieval
 from services.tutor.messages import _message_row
 from services.tutor_attachments import AttachedDocument
-from tests import test_learn_loop_routes as _routes
+from tests import loop_support as _routes
 from tests.split_patches import patch_loop
 from tests.test_tutor_hierarchy import _materializer, _start
 

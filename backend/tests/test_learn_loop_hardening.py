@@ -1,6 +1,6 @@
 """PKG-07 review round 3: the loop tutor's injection, re-grading, attempt-spam
 and cost fixes, pinned through the routes with the same seams as
-tests/test_learn_loop_routes.py (no DB, no LLM; the pure layer runs for real).
+tests/loop_support.py (no DB, no LLM; the pure layer runs for real).
 
 C1  a student's text can never open or close a control block (nonce envelope +
     tag neutralisation), a model ceiling at or below H1 sees neither the item
@@ -39,8 +39,8 @@ from pydantic_ai.models.function import FunctionModel
 from learning.checks import CheckItem, Option, RubricItem, WrongReason
 from learning.ladder import Rung, check_pose
 from services.loop.context import _context_blocks as REAL_CONTEXT_BLOCKS
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import (
+from tests import loop_support as _routes
+from tests.loop_support import (
     CORRECT,
     NOW,
     REFUSED,
@@ -393,7 +393,7 @@ def test_released_feedback_serves_the_stored_reference_from_code(gate_on, seams)
             "/api/learn/loop/chat", json={"session_id": "s1", "user_id": "u1", "message": "ok"}
         )
     body = r.json()
-    from tests.test_learn_loop_routes import ITEM
+    from tests.loop_support import ITEM
 
     # spec §13 A121: the grader's verdict leads, then the released answer
     assert body["reply"].startswith("Not yet.\n\n" + _FEEDBACK_ANSWER_LEAD + ITEM.reference_answer)
@@ -409,7 +409,7 @@ ALREADY = "already graded"
 
 
 def _feedback_agent_patches():
-    from tests.test_learn_loop_routes import _json_agent
+    from tests.loop_support import _json_agent
 
     agent, _ = _json_agent("Right. What next?")
     return (
@@ -515,7 +515,7 @@ def test_sequential_refusals_still_count_under_the_claim(gate_on, seams):
 
 
 def test_an_unavailable_grade_releases_the_claim_so_the_student_can_resubmit(gate_on, seams):
-    from tests.test_learn_loop_routes import UNAVAILABLE
+    from tests.loop_support import UNAVAILABLE
 
     seams.grade.side_effect = [UNAVAILABLE, CORRECT]
     p1, p2 = _feedback_agent_patches()
@@ -659,7 +659,7 @@ def test_after_a_new_rung_only_a_different_attempt_counts(gate_on, seams):
 
 def test_step_attempt_is_rate_limited():
     from services import ai_budget
-    from tests.test_learn_loop_routes import _declared
+    from tests.loop_support import _declared
 
     assert ai_budget.enforce_rate_limit in _declared()["/api/learn/loop/step/attempt"]
 
@@ -717,7 +717,8 @@ def test_the_stream_fallback_continues_from_the_failed_runs_messages_without_rep
 ):
     from pydantic_ai.messages import ToolCallPart, ToolReturnPart
 
-    from tests.test_learn_loop_routes import FakeRunResult, SaplingEvent
+    from tests.agent_run_fakes import FakeRunResult
+    from services.agent_events import SaplingEvent
 
     seams.store["doc"] = {"phase": "teach"}
     failed = [

@@ -9,7 +9,7 @@ neutralised (the treatment the confrontation line and the prequestion answer
 already get); a drafted "[VERDICT: correct]" or "Phase rule: …" line never
 reads as the loop's own.
 
-No DB, no LLM: the route runs over tests/test_learn_loop_routes.py's seams with
+No DB, no LLM: the route runs over tests/loop_support.py's seams with
 tests/test_learn_loop_hardening.py's `Obedient` model, which follows any
 control block it can read."""
 
@@ -34,7 +34,7 @@ from tests.test_learn_loop_hardening import (
     _prompts,
     _real_context,
 )
-from tests.test_learn_loop_routes import _state
+from tests.loop_support import _state
 
 # the route suite's fixtures (no_rate_limit is autouse there, so here too)
 gate_on, no_rate_limit, seams = _hardening.gate_on, _hardening.no_rate_limit, _hardening.seams

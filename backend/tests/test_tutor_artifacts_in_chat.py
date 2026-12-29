@@ -34,7 +34,7 @@ from services.tutor_artifacts import chat, components, guides, references, store
 from services.tutor_artifacts import kinds as artifact_kinds
 from services.tutor_artifacts.chat import Ask, ChatArtifact
 from services.tutor_artifacts.errors import TutorArtifactError
-from tests import test_learn_loop_routes as _routes
+from tests import loop_support as _routes
 from tests.split_patches import patch_loop
 from tests.test_tutor_artifacts import FakeDB, StubGuard
 

@@ -35,9 +35,9 @@ from learning.params import (
     MISCONCEPTION_RECENT_DAYS,
     STUDENT_CONFIDENCE_LEVELS,
 )
-from tests import test_learn_loop_routes as _routes
+from tests import loop_support as _routes
 from tests import test_learning_probe_planner as _planner
-from tests.test_learn_loop_routes import ITEM, _answer, _feedback_agent, _state, client
+from tests.loop_support import ITEM, _answer, _feedback_agent, _state, client
 from tests.split_patches import patch_loop
 import services.loop.closing
 import services.loop.practice
@@ -51,7 +51,7 @@ probe, _no_rate_limit = _planner.probe, _planner._no_rate_limit
 GUESSING, FAIRLY_SURE, SURE = (
     STUDENT_CONFIDENCE_LEVELS[k] for k in ("guessing", "fairly_sure", "sure")
 )
-KEY = "no_base"  # ITEM's listed wrong reason (tests/test_learn_loop_routes.py)
+KEY = "no_base"  # ITEM's listed wrong reason (tests/loop_support.py)
 UNASSISTED = {
     "correct": True,
     "idk": False,

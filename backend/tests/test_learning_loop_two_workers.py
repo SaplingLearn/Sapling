@@ -23,7 +23,7 @@ from learning.ladder import Rung
 from services import tutor_sessions as ts
 from services.encryption import bind, decrypt_if_present
 from services.tutor import pending as tutor_pending
-from tests import test_learn_loop_routes as routes
+from tests import loop_support as routes
 from tests.split_patches import patch_tutor
 from tests.test_learning_teach_attempt import CLAIM
 from tests.test_quiz_ask_session import _opener
@@ -386,5 +386,3 @@ def test_the_failure_anchor_only_moves_forward_and_fences_a_newer_turn():
 
 
 # ── flag off: the in-memory store, as before ─────────────────────────────────
-
-

@@ -27,8 +27,8 @@ from learning import params
 from learning.checks import CheckItem, RubricItem, WrongReason, select_item, serve_quality
 from learning.multi_concept import SEP, STEP_KEY, combo_key
 from learning.surface import Surface
-from tests.test_learn_loop_routes import ITEM, NOW, _iso, _plan_state, _unknown_attempt
-from tests.test_learn_loop_routes import seams as seams  # the loop routes' fixture
+from tests.loop_support import ITEM, NOW, _iso, _plan_state, _unknown_attempt
+from tests.loop_support import seams as seams
 from tests.split_patches import setattr_loop
 
 T = "2026-11-01T00:00:00+00:00"

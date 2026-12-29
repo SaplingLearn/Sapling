@@ -20,17 +20,8 @@ from learning import prequestion as pq
 from learning import self_explain as se
 from learning.checks import CheckItem, Option, RubricItem, WrongReason
 from services.prompt_safety import neutralise_control_tags
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import (
-    HARD,
-    ITEM,
-    NOW,
-    _graded,
-    _json_agent,
-    _plan_state,
-    _state,
-    client,
-)
+from tests import loop_support as _routes
+from tests.loop_support import HARD, ITEM, NOW, _graded, _json_agent, _plan_state, _state, client
 from tests.split_patches import patch_loop
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams

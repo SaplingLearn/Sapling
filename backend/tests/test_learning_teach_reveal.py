@@ -29,10 +29,10 @@ from learning import params
 from learning.checks import CheckItem, RubricItem, WrongReason
 from learning.ladder import Rung
 from services.chat_stream import SaplingEvent
-from tests import test_learn_loop_routes as _routes
+from tests import loop_support as _routes
 from tests import tutor_pending_fake
 from tests.split_patches import patch_loop
-from tests.test_learn_loop_routes import client
+from tests.loop_support import client
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
 from services.loop import posed as loop_posed  # noqa: E402  (spec §13 A149: the scan set's home)

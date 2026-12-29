@@ -52,8 +52,8 @@ from learning.turn_shape import (
     turn_limits,
     validate_turn,
 )
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import (
+from tests import loop_support as _routes
+from tests.loop_support import (
     ITEM,
     _graded,
     _json_agent,

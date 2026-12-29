@@ -29,7 +29,7 @@ from services import encryption, tutor_activity
 from services.chat_stream import stream_structured_turn
 from services.tutor.messages import _message_row, message_activity
 from services.tutor_activity import TurnActivity
-from tests import test_learn_loop_routes as _routes
+from tests import loop_support as _routes
 from tests.agent_run_fakes import FakeRunResult
 from tests.split_patches import patch_loop
 

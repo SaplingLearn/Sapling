@@ -28,8 +28,8 @@ from agents._providers import clear_function_handlers, model_for, register_funct
 from agents.deps import SaplingDeps
 from learning.ladder import Rung
 from learning.turn_shape import LoopTurnOut, LoopTurnOutV2, turn_limits
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import _json_agent, _plan_state, client
+from tests import loop_support as _routes
+from tests.loop_support import _json_agent, _plan_state, client
 from tests.split_patches import patch_loop
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams

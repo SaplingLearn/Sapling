@@ -32,9 +32,9 @@ from learning.turn_shape import LOOP_PROBE_OPENER
 from main import app
 from services import integrity_guard
 from services.integrity_guard import REFUSED_DETAIL, REFUSED_REPLY
-from tests import test_learn_loop_routes as _routes
+from tests import loop_support as _routes
 from tests.test_crisis_support_routes import CRISIS
-from tests.test_learn_loop_routes import ITEM, _opener_patches, _plan_state, _sse_events
+from tests.loop_support import ITEM, _opener_patches, _plan_state, _sse_events
 from tests.test_learning_outside_integrity import posed, records  # noqa: F401  (fixtures)
 from tests.test_learning_turn_template import CHAT, _chat
 from tests.test_notes_routes import fake_get_note

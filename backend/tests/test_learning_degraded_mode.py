@@ -30,8 +30,8 @@ from google.genai import errors as genai_errors
 from learning.checks import CheckItem, select_item
 from services import rag_service
 from tests import test_document_indexing as _indexing
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import (
+from tests import loop_support as _routes
+from tests.loop_support import (
     ITEM,
     PLAN_STATE,
     _fake_stream,

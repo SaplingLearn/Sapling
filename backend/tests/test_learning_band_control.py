@@ -7,7 +7,7 @@ leak guards are untouched.
 
 Policy tests run the pure layer; route tests drive /check/answer (and the
 feedback turn it serves) through the shared hermetic harness of
-tests/test_learn_loop_routes.py, with the concept's evidence window and
+tests/loop_support.py, with the concept's evidence window and
 learner state patched at the route seam. No DB, no model.
 """
 
@@ -22,7 +22,7 @@ from learning import params, policy
 from learning.learner_state import LearnerState
 from learning.ladder import Rung
 from learning.policy import BandAction, CursorMove, Opportunity, Prerequisite
-from tests import test_learn_loop_routes as routes
+from tests import loop_support as routes
 from tests.split_patches import patch_loop
 import services.loop.learner
 

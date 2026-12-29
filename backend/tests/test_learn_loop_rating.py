@@ -9,8 +9,8 @@ from __future__ import annotations
 import pytest
 
 from learning import params
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import (
+from tests import loop_support as _routes
+from tests.loop_support import (
     REFUSED,
     UNAVAILABLE,
     _answer,

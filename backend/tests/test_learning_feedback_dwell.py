@@ -12,9 +12,9 @@ import pytest
 
 import config
 from learning import params
-from tests import test_learn_loop_routes as _routes
+from tests import loop_support as _routes
 from tests import test_learning_probe_planner as _planner
-from tests.test_learn_loop_routes import CORRECT, WRONG, _answer, _feedback_agent, client
+from tests.loop_support import CORRECT, WRONG, _answer, _feedback_agent, client
 
 # the route suites' fixtures (their rate-limit overrides apply here too)
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams

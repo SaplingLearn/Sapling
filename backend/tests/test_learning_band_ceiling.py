@@ -7,7 +7,7 @@ post-test (H0) and review are untouched: tests in test_learning_posttest.py
 and test_learning_review.py.
 
 Policy tests run the pure layer; route tests use the shared hermetic harness
-of tests/test_learn_loop_routes.py. No DB, no model.
+of tests/loop_support.py. No DB, no model.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import pytest
 from learning import params, policy
 from learning.ladder import Rung, intent
 from learning.policy import BandAction, CeilingReason, LearnerView, StepState
-from tests import test_learn_loop_routes as routes
+from tests import loop_support as routes
 from tests.test_learning_band_control import HIT, MISS, _answer, _learner_reads
 from tests.split_patches import patch_loop
 

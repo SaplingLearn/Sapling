@@ -18,10 +18,10 @@ import pytest
 from learning import params
 from learning.checks import CheckItem, RubricItem
 from learning.ladder import Rung
-from tests import test_learn_loop_routes as _routes
+from tests import loop_support as _routes
 from tests import test_learning_probe_planner as _probe
 from tests import test_learning_posttest as _post
-from tests.test_learn_loop_routes import client
+from tests.loop_support import client
 from tests.split_patches import patch_loop, setattr_loop
 import services.loop.practice
 import services.loop.reveals

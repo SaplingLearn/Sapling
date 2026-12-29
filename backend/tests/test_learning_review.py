@@ -2960,7 +2960,7 @@ def review_report(monkeypatch):
     """The served review item, today's review session (the CAS store, read by
     the real loader) and the report store faked; the `item_reports` flag on.
     /report carries the A20 rate-limit dependency (it reads llm_usage):
-    overridden here, as tests/test_learn_loop_routes.py does."""
+    overridden here, as tests/loop_support.py does."""
     from learning import item_reports
     from main import app
     from services import ai_budget

@@ -21,8 +21,8 @@ import pytest
 from fastapi import HTTPException
 
 from learning import params
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import client
+from tests import loop_support as _routes
+from tests.loop_support import client
 from tests.split_patches import patch_tutor
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_loop
