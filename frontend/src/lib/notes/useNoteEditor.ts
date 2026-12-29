@@ -11,6 +11,7 @@
 import React from "react";
 
 import { BLOCKS } from "./blocks";
+import { holderOf, blockAt } from "./columns";
 import { caretAtStart } from "./checklistKeys";
 import { CODE, codeBlockAt, focusCode } from "./codeEditors";
 import { DECK, editDeck } from "./decks";
@@ -59,16 +60,6 @@ export interface NoteEditorInput {
   /** Re-renders inserted math and graphs. */
   afterInsert: () => void;
   readOnly: boolean;
-}
-
-/**
- * The top-level block (a direct child of the editor: `<p>`, `<h1>`, ...)
- * that holds `node`, or null if `node` is not inside one.
- */
-function blockFor(ed: HTMLElement, node: Node | null): HTMLElement | null {
-  let anchor: Node | null = node;
-  while (anchor && anchor.parentNode !== ed) anchor = anchor.parentNode;
-  return anchor as HTMLElement | null;
 }
 
 /**
@@ -124,7 +115,7 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
       setFormats(NO_FORMATS);
       return;
     }
-    const onEmptyBlock = range.collapsed && isEmptyBlock(blockFor(ed, range.startContainer));
+    const onEmptyBlock = range.collapsed && isEmptyBlock(blockAt(ed, range.startContainer));
     setCanApplyStyle(!range.collapsed || onEmptyBlock);
     const next = readFormats();
     setFormats(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
@@ -168,7 +159,7 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
     const ed = editorRef.current;
     const range = lastRange.current;
     if (!ed || !range) return;
-    const onEmptyBlock = range.collapsed && isEmptyBlock(blockFor(ed, range.startContainer));
+    const onEmptyBlock = range.collapsed && isEmptyBlock(blockAt(ed, range.startContainer));
     if (!range.collapsed || onEmptyBlock) exec("formatBlock", block);
   }, [readOnly, editorRef, exec]);
 
@@ -180,7 +171,7 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
   /**
    * Insert block markup at the caret.
    *
-   * A block goes BETWEEN the editor's top-level children, never inside a
+   * A block goes BETWEEN the editor's top-level children (or a half's), never inside a
    * paragraph, so it lands beside the block the caret is in. An empty
    * paragraph at that spot is consumed, so inserting twice does not leave
    * blank lines stacking up.
@@ -198,13 +189,15 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
     let anchor = lastRange.current && ed.contains(lastRange.current.startContainer)
       ? (lastRange.current.startContainer as Node | null)
       : null;
-    while (anchor && anchor.parentNode !== ed) anchor = anchor.parentNode;
+    // In half of a row it goes in that half.
+    const holder = holderOf(ed, anchor);
+    while (anchor && anchor.parentNode !== holder) anchor = anchor.parentNode;
 
     const anchorEl = anchor as HTMLElement | null;
     const emptyAnchor = !!anchorEl && anchorEl.tagName === "P" && !anchorEl.textContent?.trim();
     const ref = emptyAnchor ? anchorEl : (anchorEl?.nextSibling ?? null);
 
-    nodes.forEach(n => ed.insertBefore(n, ref));
+    nodes.forEach(n => holder.insertBefore(n, ref));
     if (emptyAnchor && anchorEl && anchorEl !== nodes[nodes.length - 1]) anchorEl.remove();
 
     afterRef.current();

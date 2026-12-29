@@ -456,3 +456,23 @@ textarea::placeholder { color: var(--ink-400); }
 [data-notes] .code-ed :is(.hljs-name, .hljs-selector-tag, .hljs-deletion) { color: var(--code-tag); }
 [data-notes] .code-ed .hljs-emphasis { font-style: italic; }
 [data-notes] .code-ed .hljs-strong { font-weight: 700; }
+/* Two blocks side by side (lib/notes/columns.ts). `--at` is the left half's
+   share; under 220px each, they stack. The gap holds the right half's grip. */
+[data-notes] .cols { display: flex; flex-wrap: wrap; gap: 0 var(--sp-20); }
+[data-notes] .col { flex: calc(100 - var(--at, 50)) 1 0; min-width: min(100%, 220px); container-type: inline-size; } [data-notes] .col:first-child { flex-grow: var(--at, 50); }
+[data-notes] .col > .blk:first-child { margin-top: 0; }
+[data-notes]:not([contenteditable="false"]) .col > p:only-child:has(> br:only-child)::before { content: "Type here"; float: left; height: 0; color: var(--text-muted); pointer-events: none; }
+/* Half a page is too narrow for a list beside a chart or a card: a chart's
+   goes under it and a deck's over it, and the kinds of chart are icons. */
+@container (max-width: 520px) {
+  [data-notes] .gx { padding: 0; } [data-notes] .gx .g-head { padding: 0 0 var(--sp-3); }
+  [data-notes] .gx .g-kinds button { gap: 0; padding: 0 var(--sp-4); font-size: 0; }
+  [data-notes] .gx .g-side { order: 1; }
+  [data-notes] .blk.gx > .g-body { padding: 0; }
+  [data-notes] .gx .g-body, [data-notes] .gx:not([data-kind="fn"]) .g-body { grid-template-columns: minmax(0, 1fr); }
+  [data-notes] .ch-side { position: static; max-height: 180px; }
+  [data-notes] .blk[data-blk="card"][data-editing="1"] { grid-template-columns: minmax(0, 1fr); }
+  [data-notes] .fc-side-in { position: static; max-height: 150px; }
+  [data-notes] .fc-face { min-height: 200px; padding: var(--sp-14) var(--sp-10); font-size: var(--fs-xl); }
+  [data-notes] .fc-bar { flex-wrap: wrap; }
+}

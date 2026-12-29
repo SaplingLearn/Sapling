@@ -17,7 +17,7 @@ export type ListKind = "check" | "ul" | "ol";
 const LINE = "p, h1, h2, h3, h4, h5, h6, blockquote, div:not([class])";
 const INLINE = "a, b, br, code, em, font, i, mark, s, span, strike, strong, sub, sup, u";
 /** What holds lines of its own. */
-const HOLDER = "td, th, .tg-body, [data-notes]";
+const HOLDER = "td, th, .tg-body, .col, [data-notes]";
 const LISTS = ":scope > ul, :scope > ol";
 
 interface Spot { node: Node; offset: number }

@@ -56,7 +56,7 @@ export function graphHTML(o: GraphOptions = {}): string {
   return `<div class="blk gx" contenteditable="false" data-blk="graph" data-kind="${kind}" `
     + `data-view="${o.view || `0,0,${(20 / W).toFixed(6)}`}" data-final="${o.final ? 1 : 0}"${axes}>${REMOVE_HANDLE}`
     + '<div class="g-head"><div class="g-kinds">'
-    + GRAPH_KINDS.map(k => `<button data-act="g-kind" data-k="${k.key}" `
+    + GRAPH_KINDS.map(k => `<button data-act="g-kind" data-k="${k.key}" title="${k.label}" `
       + `class="${k.key === kind ? "on" : ""}">`
       + '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" '
       + `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${k.icon}"/></svg>`

@@ -11,6 +11,7 @@
 
 import { chartRows, chartTitle, kindOf } from "./chartParts";
 import { codeText } from "./codeHighlight";
+import { ROW } from "./columns";
 import { DECK, restDecks } from "./decks";
 import assets from "./exportAssets.json";
 import { tokenValues } from "./tokens";
@@ -57,6 +58,8 @@ export function exportHTML(editor: HTMLElement, title: string, meta: string): st
     + "pre{background:var(--code-bg);color:var(--code-fg);padding:14px;border-radius:8px;overflow:auto}"
     + "a{color:var(--c-sky)}"
     + ".math{text-align:center;margin:12px 0}.blk{margin:16px 0}svg{max-width:100%;height:auto}"
+    + ".cols{display:flex;flex-wrap:wrap;gap:0 32px}.col{flex:calc(100 - var(--at,50)) 1 0;min-width:min(100%,220px)}"
+    + ".col:first-child{flex-grow:var(--at,50)}"
     + ".tg-title{font-weight:700}.tg-body{margin:4px 0 0 20px}"
     + ".ch-svg text{font-family:sans-serif;fill:var(--ink-600)}.ch-svg .ch-ttl{font:600 18px Georgia,serif}"
     + ".fc-card{border:1px solid var(--ink-200);border-radius:8px;padding:12px 16px;margin:8px 0;break-inside:avoid}"
@@ -124,6 +127,7 @@ function chartLines(blk: HTMLElement): string[] {
 
 /** The blocks that are written in a way of their own. */
 const BLOCK_LINES: Record<string, (blk: HTMLElement) => string[]> = {
+  [ROW]: row => [...row.children].flatMap(markdownLines),
   ":has(> .tg-head)": toggleLines,
   ".gx:not([data-kind='fn'])": chartLines,
   [DECK]: deckLines,

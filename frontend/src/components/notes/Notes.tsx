@@ -27,6 +27,7 @@ import { codeBlockAt, codeHistory, notesHtml, notesText } from "@/lib/notes/code
 import { highlightAllCode } from "@/lib/notes/codeHighlight";
 import { useCodeEditors } from "@/lib/notes/useCodeEditors";
 import { useClovChat, type ClovMessage } from "@/lib/notes/useClovChat";
+import { tidyRows } from "@/lib/notes/columns";
 import { normalizeLegacyBlocks } from "@/lib/notes/legacyBlocks";
 import { safeNotes } from "@/lib/notes/sanitize";
 import { useLatest } from "@/lib/notes/useLatest";
@@ -47,8 +48,10 @@ import { NotesToast, useNotesToast } from "./NotesToast";
 import { LinkPopover } from "./LinkPopover";
 import { SelectionBubble } from "./SelectionBubble";
 import { NotesToolbar, type ToolbarMenu } from "./NotesToolbar";
+import { BlockTools } from "./BlockTools";
 import { TableTools } from "./TableTools";
 import { useDeckMaker } from "./useDeckMaker";
+import { useBlockTools } from "./useBlockTools";
 import { useTableTools } from "./useTableTools";
 import { useNoteLists } from "./useNoteLists";
 import { useNoteLinks } from "./useNoteLinks";
@@ -209,14 +212,17 @@ export function Notes({ documentId }: { documentId: string }) {
     rootRef: editorRef, onChange: notes.touch, readOnly: locked,
   });
 
+  // On what stays the same between renders: a redraw drops the focus a chart's
+  // part has, so it must not come with every one of them.
+  const { refresh: renderEquations } = math;
   const afterInsert = React.useCallback(() => {
-    math.refresh();
+    renderEquations();
     if (editorRef.current) drawAllGraphs(editorRef.current);
     // Notes that arrive from a save hold their code as plain text; colour it
     // once it is in the DOM, the same beat equations and graphs render on.
     highlightAllCode(editorRef.current);
     openCode();
-  }, [math, openCode]);
+  }, [renderEquations, openCode]);
 
   const editor = useNoteEditor({
     editorRef, onChange: notes.touch, afterInsert, readOnly: locked,
@@ -310,6 +316,7 @@ export function Notes({ documentId }: { documentId: string }) {
   });
   const { record } = tables;
   const history = { page: () => readNotes() ?? "", record };
+  const blockTools = useBlockTools({ editorRef, boxRef: linkBoxRef, scrollRef, readOnly: locked, ...history });
   const decks = useDeckMaker({
     editorRef, userId, readOnly: locked, flash: toast.flash, refresh: afterInsert, ...history,
   });
@@ -552,7 +559,10 @@ export function Notes({ documentId }: { documentId: string }) {
                       editedAt={notes.editedAt}
                     />
 
-                    <div ref={linkBoxRef} className="relative" onMouseMove={tables.onMouseMove} onMouseLeave={tables.onMouseLeave}>
+                    <div ref={linkBoxRef} className="relative" 
+                      onMouseMove={e => { tables.onMouseMove(e); blockTools.onMouseMove(e); }}
+                      onMouseLeave={() => { tables.onMouseLeave(); blockTools.onMouseLeave(); }}
+                    >
                     <div
                       ref={editorRef}
                       data-notes=""
@@ -561,7 +571,7 @@ export function Notes({ documentId }: { documentId: string }) {
                       aria-busy={notes.replacing}
                       suppressContentEditableWarning
                       spellCheck={false}
-                      onInput={blocks.onInput}
+                      onInput={e => { tidyRows(e.currentTarget); blocks.onInput(e); }}
                       onClick={e => {
                         if (notes.replacing) return;
                         // A click on an equation opens it at the glyph that
@@ -600,7 +610,7 @@ export function Notes({ documentId }: { documentId: string }) {
                           math.close();
                           return;
                         }
-                        if (tables.onKeyDown(e)) return;
+                        if (tables.onKeyDown(e) || blockTools.onKeyDown(e)) return;
                         // Enter/Backspace exiting an empty checklist item, and
                         // Tab/Shift+Tab nesting one, are new behaviour the
                         // browser doesn't do on its own (checklistKeys.ts).
@@ -616,6 +626,7 @@ export function Notes({ documentId }: { documentId: string }) {
                       className="min-h-150"
                     />
                     <TableTools tools={tables} editorRef={editorRef} />
+                    <BlockTools tools={blockTools} editorRef={editorRef} />
                     <CodeLangMenu menu={codeLang} />
                     <ChartCard card={chart} />
                     {decks.dialog}
