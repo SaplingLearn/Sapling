@@ -368,6 +368,13 @@ echo "  ℹ FEATURE_FLAGS_SNAPSHOT_TTL_S=0, FEATURE_FLAGS_ROLES_TTL_S=0 for this
 export POSTHOG_PROJECT_TOKEN=
 export POSTHOG_PERSONAL_API_KEY=
 echo "  ℹ POSTHOG_PROJECT_TOKEN and POSTHOG_PERSONAL_API_KEY blank for this stack (ADR 0028)"
+# Uploaded files go to a folder of this stack, never to the bucket backend/.env
+# may name: the Library's document page shows them. Emptied on every boot,
+# because the database that names them is new.
+rm -rf "${E2E_DIR:?}/originals"
+export ORIGINALS_LOCAL_DIR="$E2E_DIR/originals"
+export ORIGINALS_R2_ACCOUNT_ID= ORIGINALS_R2_ACCESS_KEY_ID= ORIGINALS_R2_SECRET_ACCESS_KEY= ORIGINALS_R2_BUCKET=
+echo "  ℹ ORIGINALS_LOCAL_DIR=$ORIGINALS_LOCAL_DIR for this stack"
 # Finding M13 (docs/security/encryption-aad-plan.md): the lane seeds a fresh
 # database, so it writes the row-bound v2 envelope everywhere. The
 # `ciphertext` oracle opens each value under its own row's binding, and run
