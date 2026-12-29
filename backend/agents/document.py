@@ -49,7 +49,7 @@ import asyncio
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import AsyncIterator, Awaitable, Callable, Iterator
+from typing import AsyncGenerator, Awaitable, Callable, Iterator
 
 from pydantic import BaseModel, Field, SerializeAsAny
 
@@ -106,7 +106,7 @@ class DocumentProcessingResult(BaseModel):
 #: PipelineStep names, in the order `run_document_agents` yields them.
 CLASSIFY = "classify"        # about to classify
 CLASSIFIED = "classified"    # classification known (category, is_syllabus)
-EXTRACTED = "extracted"      # summary/concepts(/syllabus) done (concept_count)
+EXTRACTED = "extracted"      # summary/concepts(/syllabus) done (concept_count, concepts)
 MERGED = "merged"            # concepts merged into the graph (merged)
 DONE = "done"                # the composed result (result, merged)
 
@@ -119,6 +119,7 @@ class PipelineStep:
     category: str | None = None
     is_syllabus: bool = False
     concept_count: int = 0
+    concepts: tuple[str, ...] = ()
     merged: int = 0
     result: DocumentProcessingResult | None = None
 
@@ -237,7 +238,7 @@ async def _step_apply_prereqs(
 
 async def run_document_agents(
     text: str, deps: SaplingDeps, *, before_merge: BeforeMerge | None = None,
-) -> AsyncIterator[PipelineStep]:
+) -> AsyncGenerator[PipelineStep, None]:
     """The upload pipeline: classify first (it gates syllabus extraction),
     then summary + concepts (+ syllabus) in parallel, then merge the concepts
     into the course graph. Yields a PipelineStep at each boundary, ending
@@ -267,14 +268,14 @@ async def run_document_agents(
         )
     else:
         summary, concepts = await asyncio.gather(summary_task, concepts_task)
-    yield PipelineStep(EXTRACTED, concept_count=len(concepts.concepts))
+    names = [c.name for c in concepts.concepts]
+    yield PipelineStep(EXTRACTED, concept_count=len(names), concepts=tuple(names))
 
     if before_merge is not None:
         await before_merge(DocumentProcessingResult(
             classification=classification, summary=summary, concepts=concepts,
             syllabus=syllabus, graph_updated=False,
         ))
-    names = [c.name for c in concepts.concepts]
     # Read before the merge: after it, every kept concept is an existing one.
     capped = await _step_cap_report(deps.user_id, deps.course_id, names)
     merged = await _step_apply_graph(deps.user_id, deps.course_id, names)

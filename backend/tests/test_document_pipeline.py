@@ -46,6 +46,7 @@ def test_the_pipeline_yields_every_boundary_in_order(is_syllabus):
     assert [s.name for s in steps] == [dp.CLASSIFY, dp.CLASSIFIED, dp.EXTRACTED, dp.MERGED,
                                        dp.DONE]
     assert steps[1].category == "lecture_notes" and steps[1].is_syllabus is is_syllabus
+    assert steps[2].concepts == ("Backprop",)
     assert steps[2].concept_count == 1 and steps[3].merged == 1
     result = steps[-1].result
     assert result.graph_updated is True and steps[-1].merged == 1
@@ -82,6 +83,12 @@ def test_extraction_has_its_own_pair_of_events():
         ("progress", "extracting_text", "Extracting text from document...", None),
         ("progress", "extracted_text", "Extracted 9 chars.", None),
     ]
+
+
+def test_the_extracted_event_names_the_concepts_in_server_order():
+    step = dp.PipelineStep(dp.EXTRACTED, concept_count=2, concepts=("Tree", "Heap"))
+    assert _dump(dp.step_events(step))[0] == (
+        "progress", "extracted", "Extracted 2 concept(s).", {"concepts": ["Tree", "Heap"]})
 
 
 def test_done_has_no_progress_events():

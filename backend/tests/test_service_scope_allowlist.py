@@ -322,6 +322,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "the upload's documents insert carries the server's share decision (shareability, its "
         "confidence, share_block_reason), the index_* queue columns and the kept original's "
         "blob_sha256 (#1087); routes passed require_self",
+    ("services/documents/rerun.py", "_update", "service_scope"):
+        "a student's re-run saves the server's columns with the summary and concepts "
+        "(extracted_text, the index_* claim, share_block_reason); open_rerun checked ownership "
+        "and the update is filtered to the student's own live row",
     ("services/documents/originals.py", "_svc", "service_scope"):
         "#1087 uploaded originals: document_blobs / document_blob_blocks are service-only, and the "
         "upload's text reuse reads classmates' documents rows by blob_sha256 in the uploader's "

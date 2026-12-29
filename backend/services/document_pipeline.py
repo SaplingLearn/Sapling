@@ -57,7 +57,9 @@ def step_events(step: PipelineStep) -> list[SaplingEvent]:
     if step.name == EXTRACTED:
         return [
             SaplingEvent(type="progress", step="extracted",
-                         message=f"Extracted {step.concept_count} concept(s)."),
+                         message=f"Extracted {step.concept_count} concept(s).",
+                         # Named before the merge, so the client can start its graphic.
+                         data={"concepts": list(step.concepts)}),
             SaplingEvent(type="progress", step="graph_update",
                          message="Merging concepts into the course graph..."),
         ]

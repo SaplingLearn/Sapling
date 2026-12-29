@@ -259,7 +259,7 @@ echo "▶ E2E slot $E2E_SLOT: frontend :$FRONTEND_PORT, backend :$BACKEND_PORT, 
 # With our own tracked servers gone, the ports must be free — anything still
 # listening is someone else's dev server and uvicorn/next would fail to bind.
 if command -v ss >/dev/null 2>&1; then
-  for port in "$BACKEND_PORT" "$FRONTEND_PORT"; do
+  for port in "$BACKEND_PORT" "$FRONTEND_PORT" "$OBJECT_STORE_PORT"; do
     if ss -ltn 2>/dev/null | grep -q ":$port "; then
       echo "✗ port $port is already in use by an untracked process — a server left over from an earlier run on this slot, or someone else's:"
       ss -ltnp 2>/dev/null | grep ":$port " | sed 's/^/    /'
@@ -296,6 +296,20 @@ if [ "${SEED_SEC_PERSONAS:-0}" = "1" ]; then
   ( cd backend && SUPABASE_DB_URL="$LOCAL_DB_URL" "$VENV_PY" -m db.seed_sec_personas ) \
     || { echo "✗ persona seed failed"; exit 1; }
 fi
+
+# ── Object store (document originals) ────────────────────────────────────────
+# Uploads keep their original file only where a store is configured
+# (backend/services/blob_store.py). A small local one, never the bucket
+# backend/.env may name: exported, so each beats that file.
+echo "▶ Starting object store (:$OBJECT_STORE_PORT, log: $E2E_DIR_SHOWN/objects.log)…"
+rm -rf "$E2E_DIR/objects"
+$DETACH "$VENV_PY" "$REPO_ROOT/scripts/lib/e2e_object_store.py" "$OBJECT_STORE_PORT" "$E2E_DIR/objects" \
+  >"$E2E_DIR/objects.log" 2>&1 8>&- 9>&- &
+echo $! >"$E2E_DIR/objects.pid"
+wait_for_http "object store (:$OBJECT_STORE_PORT)" "http://127.0.0.1:$OBJECT_STORE_PORT/" 15 "$E2E_DIR/objects.log"
+export ORIGINALS_R2_ENDPOINT="http://127.0.0.1:$OBJECT_STORE_PORT"
+export ORIGINALS_R2_ACCOUNT_ID=e2e ORIGINALS_R2_ACCESS_KEY_ID=e2e
+export ORIGINALS_R2_SECRET_ACCESS_KEY=e2e ORIGINALS_R2_BUCKET=e2e-originals
 
 # ── Backend (uvicorn) ────────────────────────────────────────────────────────
 # Same app entry as `python main.py` but without --reload: a file-watcher

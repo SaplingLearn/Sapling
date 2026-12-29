@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from contextlib import aclosing
+from typing import Protocol
 
 from pydantic_ai.exceptions import UsageLimitExceeded, UnexpectedModelBehavior
 
@@ -221,8 +223,19 @@ def abandon_upload(save: DocumentSave, work: asyncio.Task) -> None:
         spawn_upload_post_roll(save)
 
 
-async def _held_frames(save: DocumentSave, frames):
-    """Relay ``frames`` from a task this request does not own.
+class _Started(Protocol):
+    """A save that says whether its write has begun."""
+
+    @property
+    def started(self) -> bool: ...
+
+
+async def _held_frames(
+    save: _Started, frames, *,
+    abandon: Callable[..., None] = abandon_upload, label: str = "upload_stream",
+):
+    """Relay ``frames`` from a task this request does not own (the upload's,
+    and a re-run's: services/documents/rerun.py).
 
     The document is saved in the middle of the pipeline (`DocumentSave`), and
     a retry of the request then only replays the saved row. So the steps
@@ -236,8 +249,8 @@ async def _held_frames(save: DocumentSave, frames):
     reader has come back for the next one: the same pace as a generator the
     request drives itself, so a reader that is gone stops the model work as
     it always did. When this generator is cancelled or closed the task is
-    stopped only if the save has not started (`abandon_upload`); after that
-    it runs to its last frame with nobody reading.
+    stopped only if the save has not started (``abandon``, given the save and
+    the task); after that it runs to its last frame with nobody reading.
 
     The reader can also be dropped while it is suspended at a ``yield`` (the
     server failed to send a frame). Nothing runs here then until the
@@ -255,7 +268,7 @@ async def _held_frames(save: DocumentSave, frames):
         finally:
             queue.put_nowait(None)
 
-    work = hold_task(pump(), "upload_stream")
+    work = hold_task(pump(), label)
     ended = False
     try:
         while (frame := await queue.get()) is not None:
@@ -264,7 +277,7 @@ async def _held_frames(save: DocumentSave, frames):
         ended = True
     finally:
         if not ended:  # cancelled, or closed, before the last frame was read
-            abandon_upload(save, work)
+            abandon(save, work)
     await work  # ended by itself: what it raised, if anything, is the stream's
 
 

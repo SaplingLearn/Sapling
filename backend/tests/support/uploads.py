@@ -5,11 +5,13 @@ SSE reader (#927).
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
+from PIL import Image
 
 from services.documents import persistence
 from services.documents.persistence import DocumentSave
@@ -18,6 +20,14 @@ from tests.db_fakes import match_filters
 
 
 USER, OFFERING, REQUEST_ID = "u1", "off-1", "req-race-1"
+
+
+def make_pdf(size=(612, 792), color="red") -> bytes:
+    """A real two-page PDF: the first page in `color`, the second blue."""
+    out = io.BytesIO()
+    first, second = Image.new("RGB", size, color), Image.new("RGB", size, "blue")
+    first.save(out, "PDF", resolution=72, save_all=True, append_images=[second])
+    return out.getvalue()
 
 
 def _pg_error(status: int, code: str, message: str, details: str | None = None):

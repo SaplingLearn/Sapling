@@ -86,8 +86,11 @@ stop_tracked() { # name pidfile port
 
 stop_tracked "frontend (next start)" "$E2E_DIR/frontend.pid" "$FRONTEND_PORT"
 stop_tracked "backend (uvicorn)" "$E2E_DIR/backend.pid" "$BACKEND_PORT"
+stop_tracked "object store" "$E2E_DIR/objects.pid" "$OBJECT_STORE_PORT"
 
 [ "$APPS_ONLY" = "1" ] && exit 0
+
+rm -rf "$E2E_DIR/objects"
 
 # A slot's database is throwaway: dropping its volume means the next run on
 # the slot migrates and seeds from empty, so no run inherits another branch's
