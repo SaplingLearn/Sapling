@@ -2,7 +2,8 @@
 /**
  * The Graph block's behaviour: build one, render it, and let the student edit
  * it by dragging the picture — a curve, a point, a bar, a scatter dot, a pie
- * boundary — with the expression or the value written back as they go.
+ * boundary — with the expression or the value written back as they go. A click
+ * on a part of a chart asks for its card (`components/notes/ChartCard.tsx`).
  *
  * Ported from the plot/chart half of `designs/notes-graph.js`. The drawing and
  * the maths live in `graphs.ts` and are tested there; this is the DOM.
@@ -10,11 +11,17 @@
 import React from "react";
 
 import {
-  CHART_DATA, DEFAULT_EXPRS, PALETTE, W, H, compile, compose, esc, fmt, nextColor,
-  parseView, renderChart, renderLegend, renderPlot, snap, viewAttr, zoomView,
-  type ChartFreeze, type ChartKind, type ChartModel, type ChartRow,
+  DEFAULT_EXPRS, PALETTE, W, H, compile, compose, esc, fmt, nextColor,
+  parseView, renderLegend, renderPlot, snap, viewAttr, zoomView,
   type PlotModel, type PlotRow, type Trace, type View,
 } from "./graphs";
+import {
+  CHART_DATA, chartWidth, renderChart, type ChartFreeze, type ChartKind, type ChartModel, type ChartRow,
+} from "./charts";
+import {
+  ROW_NOUN, chartOptions, chartRow, chartRows, chartTitle, dressRows, isEditing, kindOf,
+  numberLabels, rowsOf, setInput, snapGraph, wordLabels,
+} from "./chartParts";
 import { GRAPH_KINDS, REMOVE_HANDLE } from "./blocks";
 import { useLatest } from "./useLatest";
 
@@ -25,18 +32,14 @@ const exprRow = (value: string, color: string) =>
   + 'aria-label="Expression">'
   + '<button class="pl-del" data-act="g-del" aria-label="Remove">×</button></div>';
 
-/** A chart row's label + value inputs. */
-const chartRow = (label: string | number, value: string | number) =>
-  '<div class="ch-row">'
-  + `<input class="ch-l" type="text" value="${esc(label)}" placeholder="Label" aria-label="Label">`
-  + `<input class="ch-v" type="text" value="${esc(value)}" placeholder="0" aria-label="Value">`
-  + '<button class="pl-del" data-act="g-rowdel" aria-label="Remove">×</button></div>';
-
 export interface GraphOptions {
   kind?: ChartKind | "fn";
   exprs?: string[];
   title?: string;
   rows?: ChartRow[];
+  /** The axis names. */
+  x?: string;
+  y?: string;
   view?: string;
   final?: boolean;
 }
@@ -45,12 +48,13 @@ export interface GraphOptions {
 export function graphHTML(o: GraphOptions = {}): string {
   const kind = o.kind || "fn";
   const data = o.rows
-    ? { title: o.title || "", rows: o.rows }
+    ? { title: o.title || "", rows: o.rows, x: o.x, y: o.y }
     : CHART_DATA[kind === "fn" ? "bar" : kind];
   const exprs = o.exprs?.length ? o.exprs : DEFAULT_EXPRS;
+  const axes = (["x", "y"] as const).map(k => (data[k] ? ` data-${k}="${esc(data[k])}"` : "")).join("");
 
   return `<div class="blk gx" contenteditable="false" data-blk="graph" data-kind="${kind}" `
-    + `data-view="${o.view || `0,0,${(20 / W).toFixed(6)}`}" data-final="${o.final ? 1 : 0}">${REMOVE_HANDLE}`
+    + `data-view="${o.view || `0,0,${(20 / W).toFixed(6)}`}" data-final="${o.final ? 1 : 0}"${axes}>${REMOVE_HANDLE}`
     + '<div class="g-head"><div class="g-kinds">'
     + GRAPH_KINDS.map(k => `<button data-act="g-kind" data-k="${k.key}" `
       + `class="${k.key === kind ? "on" : ""}">`
@@ -103,12 +107,6 @@ const paramValues = (b: HTMLElement): Record<string, number> => {
   return p;
 };
 
-const chartRows = (b: HTMLElement): ChartRow[] =>
-  [...b.querySelectorAll<HTMLElement>(".ch-row")].map(r => [
-    r.querySelector<HTMLInputElement>(".ch-l")!.value.trim(),
-    parseFloat(r.querySelector<HTMLInputElement>(".ch-v")!.value),
-  ]);
-
 /** Give every free parameter a slider, and take away the ones nothing uses. */
 function syncSliders(b: HTMLElement): void {
   const rows = plotRows(b);
@@ -152,11 +150,12 @@ function drawPlot(b: HTMLElement, trace?: Trace): void {
 function drawChart(b: HTMLElement): void {
   const svg = b.querySelector(".ch-svg");
   if (!svg) return;
-  const title = b.querySelector<HTMLInputElement>(".ch-title")?.value ?? "";
   const state = STATE.get(b);
+  dressRows(b);
   const { svg: body, model } = renderChart(
-    (b.dataset.kind || "bar") as ChartKind, title, chartRows(b), state?.freeze,
+    kindOf(b), chartTitle(b), chartRows(b), state?.freeze, chartOptions(b),
   );
+  svg.setAttribute("viewBox", `0 0 ${chartWidth(isEditing(b))} ${H}`);
   svg.innerHTML = body;
   STATE.set(b, { ...state, chart: model });
 }
@@ -176,12 +175,6 @@ export function drawAllGraphs(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>('.blk[data-blk="graph"]').forEach(drawGraph);
 }
 
-/** Keep an input's VALUE ATTRIBUTE in step, so the markup survives a save. */
-function setInput(el: HTMLInputElement, v: string | number): void {
-  el.value = String(v);
-  el.setAttribute("value", String(v));
-}
-
 interface Drag {
   block: HTMLElement;
   svg: SVGSVGElement;
@@ -189,6 +182,10 @@ interface Drag {
   pan?: { x: number; y: number; view: View };
   /** Dragging a curve, a point, a bar, a dot or a pie boundary. */
   item?: {
+    /** Where it was pressed. Until it moves, it is a click. */
+    from: { x: number; y: number };
+    moved: boolean;
+    key?: string;
     index: number;
     curve: boolean;
     point: boolean;
@@ -202,25 +199,47 @@ interface Drag {
   };
 }
 
-export interface NoteGraphs {
-  refresh: () => void;
-  /** The markup for a new graph of the given kind. */
-  html: (kind: ChartKind | "fn") => string;
-}
+/** How far a press moves before it is a drag. */
+const DRAG_FROM = 4;
 
 export interface NoteGraphsInput {
   rootRef: React.RefObject<HTMLElement | null>;
+  readOnly: boolean;
   onChange: () => void;
+  /** Lets Undo take back what was done to `block` since this was called. */
+  track: (block: HTMLElement) => () => void;
+  /** A part of a chart was clicked: open its card. */
+  onPart: (block: HTMLElement, key: string, at: Element) => void;
 }
 
-export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraphs {
-  const changeRef = useLatest(onChange);
-  const dragRef = React.useRef<Drag | null>(null);
+/** `track`, over the note's own undo steps. */
+export function trackGraph(
+  block: HTMLElement, page: () => string, record: (before: string, undo: () => void, redo: () => void) => void,
+): () => void {
+  const before = page();
+  const was = snapGraph(block);
+  return () => {
+    const is = snapGraph(block);
+    const then = (put: () => void) => () => {
+      put();
+      drawGraph(block);
+      // The part that had the focus is gone; the next Ctrl+Z or Ctrl+Y is the note's.
+      block.closest<HTMLElement>("[data-notes]")?.focus({ preventScroll: true });
+    };
+    record(before, then(was), then(is));
+  };
+}
 
-  const refresh = React.useCallback(() => {
-    const root = rootRef.current;
-    if (root) drawAllGraphs(root);
-  }, [rootRef]);
+export function useNoteGraphs(input: NoteGraphsInput): void {
+  const { rootRef, readOnly } = input;
+  const latest = useLatest(input);
+  const dragRef = React.useRef<Drag | null>(null);
+  const commitRef = React.useRef<(() => void) | null>(null);
+
+  // A chart that can be edited shows more than one that cannot.
+  React.useEffect(() => {
+    if (rootRef.current) drawAllGraphs(rootRef.current);
+  }, [rootRef, readOnly]);
 
   React.useEffect(() => {
     const root = rootRef.current;
@@ -228,8 +247,9 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
 
     const svgPoint = (svg: SVGSVGElement, e: PointerEvent) => {
       const r = svg.getBoundingClientRect();
+      const wide = svg.classList.contains("ch-svg") ? chartWidth(true) : W;
       return {
-        px: (e.clientX - r.left) / r.width * W,
+        px: (e.clientX - r.left) / r.width * wide,
         py: (e.clientY - r.top) / r.height * H,
       };
     };
@@ -239,7 +259,7 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
       const handle = (e.target as HTMLElement).closest?.(".ch-drag, .pl-drag, .pl-hit");
       if (!handle) return;
       const block = handle.closest(".blk") as HTMLElement | null;
-      if (!block || block.dataset.final === "1") return;
+      if (!block || !isEditing(block)) return;
       e.preventDefault();
       e.stopPropagation();
 
@@ -265,6 +285,9 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
       );
       const curve = handle.classList.contains("pl-hit");
       const item: NonNullable<Drag["item"]> = {
+        from: { x: e.clientX, y: e.clientY },
+        moved: false,
+        key: (handle as HTMLElement).dataset.key,
         index,
         curve,
         point: handle.classList.contains("pl-drag"),
@@ -290,6 +313,7 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
         });
       }
 
+      commitRef.current = latest.current.track(block);
       dragRef.current = { block, svg, item };
       block.classList.add("dragging");
       const tip = block.querySelector<HTMLElement>(".ch-tip");
@@ -301,9 +325,10 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
       const svg = (e.target as HTMLElement).closest?.(".pl-svg") as SVGSVGElement | null;
       if (!svg) return;
       const block = svg.closest(".blk") as HTMLElement | null;
-      if (!block || block.dataset.final === "1") return;
+      if (!block || !isEditing(block)) return;
       e.preventDefault();
       try { svg.setPointerCapture(e.pointerId); } catch { /* not every browser */ }
+      commitRef.current = latest.current.track(block);
       dragRef.current = {
         block, svg,
         pan: { x: e.clientX, y: e.clientY, view: parseView(block.dataset.view) },
@@ -357,10 +382,11 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
      * keeping their total — the rest of the pie does not move.
      */
     const dragPie = (
-      drag: Drag, model: ChartModel, rows: NodeListOf<HTMLElement>,
+      drag: Drag, model: ChartModel, rows: HTMLElement[],
       p: { px: number; py: number },
     ): void => {
       const i = drag.item!.index;
+      const [one, two] = [rows[model.slices![i]], rows[model.slices![i + 1]]];
       let a = Math.atan2(p.py - model.cy!, p.px - model.cx!) + Math.PI / 2;
       if (a < 0) a += Math.PI * 2;
       const lo = model.starts![i] + 0.04;
@@ -368,8 +394,8 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
       if (hi <= lo) return;
       a = Math.min(hi, Math.max(lo, a));
       const span = model.ends![i + 1] - model.starts![i];
-      const first = rows[i].querySelector<HTMLInputElement>(".ch-v")!;
-      const second = rows[i + 1].querySelector<HTMLInputElement>(".ch-v")!;
+      const first = one.querySelector<HTMLInputElement>(".ch-v")!;
+      const second = two.querySelector<HTMLInputElement>(".ch-v")!;
       const pair = parseFloat(first.value) + parseFloat(second.value);
       const q = pair >= 20 ? 1 : 0.1;
       const v = Math.round((a - model.starts![i]) / span * pair / q) * q;
@@ -382,7 +408,7 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
     const dragChart = (drag: Drag, p: { px: number; py: number }): void => {
       const model = STATE.get(drag.block)?.chart;
       if (!model) return;
-      const rows = drag.block.querySelectorAll<HTMLElement>(".ch-row");
+      const rows = rowsOf(drag.block);
       if (model.kind === "pie") { dragPie(drag, model, rows, p); return; }
 
       const row = rows[drag.item!.index];
@@ -421,12 +447,21 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
       const drag = dragRef.current;
       if (!drag) { hover(e); return; }
       if (drag.pan) { panTo(drag, e); return; }
-      if (!drag.item) return;
+      const { item } = drag;
+      if (!item) return;
+      item.moved ||= Math.hypot(e.clientX - item.from.x, e.clientY - item.from.y) >= DRAG_FROM;
+      if (!item.moved) return;
 
       const p = svgPoint(drag.svg, e);
-      if (drag.item.curve) dragCurve(drag, p);
-      else if (drag.item.point) dragPoint(drag, p);
+      if (item.curve) dragCurve(drag, p);
+      else if (item.point) dragPoint(drag, p);
       else dragChart(drag, p);
+    };
+
+    /** Open the card of the part named `key`. */
+    const openPart = (block: HTMLElement, key: string | undefined) => {
+      const at = key && block.querySelector(`[data-key="${key}"]`);
+      if (at) latest.current.onPart(block, key, at);
     };
 
     const onUp = () => {
@@ -436,7 +471,15 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
       drag.block.classList.remove("dragging");
       STATE.set(drag.block, { ...STATE.get(drag.block), freeze: null });
       drawGraph(drag.block);
-      changeRef.current();
+      const { item } = drag;
+      const commit = commitRef.current;
+      commitRef.current = null;
+      if (item && !item.moved) {
+        openPart(drag.block, item.key);
+        return;
+      }
+      commit?.();
+      latest.current.onChange();
     };
 
     const onOut = (e: PointerEvent) => {
@@ -457,7 +500,7 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
       const svg = (e.target as HTMLElement).closest?.(".pl-svg") as SVGSVGElement | null;
       if (!svg) return;
       const block = svg.closest(".blk") as HTMLElement | null;
-      if (!block || block.dataset.final === "1") return;
+      if (!block || !isEditing(block)) return;
       e.preventDefault();
       const r = svg.getBoundingClientRect();
       const px = (e.clientX - r.left) / r.width * W;
@@ -467,7 +510,7 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
       );
       drawPlot(block);
       if (wheelTimer) clearTimeout(wheelTimer);
-      wheelTimer = setTimeout(() => changeRef.current(), 300);
+      wheelTimer = setTimeout(() => latest.current.onChange(), 300);
     };
 
     let inputTimer: ReturnType<typeof setTimeout> | null = null;
@@ -490,7 +533,7 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
         drawGraph(block);
       }
       if (inputTimer) clearTimeout(inputTimer);
-      inputTimer = setTimeout(() => changeRef.current(), 250);
+      inputTimer = setTimeout(() => latest.current.onChange(), 250);
     };
 
     const addExpression = (block: HTMLElement) => {
@@ -507,7 +550,16 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
         e.preventDefault();
         const block = t.closest(".blk") as HTMLElement | null;
         if (block) addExpression(block);
+        return;
       }
+      // What is drawn has no press of its own from the keyboard.
+      const drawn = (e.key === "Enter" || e.key === " ") && t.closest?.(".ch-svg [role='button']");
+      const block = drawn && drawn.closest<HTMLElement>(".blk");
+      if (!drawn || !block) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (drawn.hasAttribute("data-key")) openPart(block, drawn.getAttribute("data-key")!);
+      else drawn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     };
 
     /** One `data-act="g-…"` action on a graph block. */
@@ -532,16 +584,11 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
         block.setAttribute("data-kind", kind);
         block.querySelectorAll(".g-kinds button")
           .forEach(x => x.classList.toggle("on", x === btn));
-        // A scatter needs numeric x values; word labels become indices rather
-        // than silently drawing nothing.
-        if (kind !== "scatter") return;
-        const labels = [...block.querySelectorAll<HTMLInputElement>(".ch-l")];
-        if (labels.some(l => !Number.isFinite(parseFloat(l.value)))) {
-          labels.forEach((l, i) => setInput(l, i + 1));
-        }
+        if (kind === "scatter") numberLabels(block);
+        else if (kind !== "fn") wordLabels(block);
       },
       "g-rowadd": block => {
-        const count = block.querySelectorAll(".ch-row").length;
+        const count = rowsOf(block).length;
         block.querySelector(".ch-rows")?.insertAdjacentHTML(
           "beforeend", chartRow(block.dataset.kind === "scatter" ? count + 1 : "", ""),
         );
@@ -551,54 +598,49 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
       "g-rowdel": (_block, btn) => btn.closest(".ch-row")?.remove(),
       // The "+" slot on a bar chart: a new bar the height of the last.
       "g-rowadd2": block => {
-        const rows = block.querySelectorAll<HTMLElement>(".ch-row");
-        const last = rows[rows.length - 1];
-        const height = last
-          ? parseFloat(last.querySelector<HTMLInputElement>(".ch-v")!.value)
-          : 1;
+        const rows = rowsOf(block);
+        const height = parseFloat(rows.at(-1)?.querySelector<HTMLInputElement>(".ch-v")?.value ?? "");
         block.querySelector(".ch-rows")?.insertAdjacentHTML(
           "beforeend",
-          chartRow(`Item ${rows.length + 1}`, Number.isFinite(height) ? height : 1),
+          chartRow(`${ROW_NOUN.bar[0].toUpperCase()}${ROW_NOUN.bar.slice(1)} ${rows.length + 1}`, Number.isFinite(height) ? height : 1),
         );
+        const list = block.querySelector(".ch-rows");
+        if (list) list.scrollTop = list.scrollHeight;
       },
+    };
+
+    /** A click on something drawn that names a part of the chart. */
+    const onDrawn = (e: MouseEvent): void => {
+      const at = (e.target as HTMLElement).closest?.("[data-key], [data-open]");
+      const block = at?.closest<HTMLElement>(".blk.gx");
+      // A bar or a dot is opened as it is let go, in `onUp`.
+      if (!at || !block || !isEditing(block) || at.classList.contains("ch-drag")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openPart(block, at.getAttribute("data-key") ?? at.getAttribute("data-open")!);
     };
 
     const onClick = (e: MouseEvent) => {
       const btn = (e.target as HTMLElement).closest?.("[data-act^='g-']") as HTMLElement | null;
       const block = btn?.closest(".blk") as HTMLElement | null;
       const run = btn && GRAPH_ACTIONS[btn.dataset.act!];
-      if (!btn || !block || !run) return;
+      if (btn?.dataset.act === "g-dot" && block) {
+        e.preventDefault();
+        e.stopPropagation();
+        latest.current.onPart(block, `row-${rowsOf(block).indexOf(btn.closest<HTMLElement>(".ch-row")!)}`, btn);
+        return;
+      }
+      if (!btn || !block || !run) { onDrawn(e); return; }
       e.preventDefault();
       e.stopPropagation();
+      const commit = latest.current.track(block);
       run(block, btn);
       drawGraph(block);
-      changeRef.current();
+      commit();
+      latest.current.onChange();
+      // A new bar wants a name.
+      if (btn.dataset.act === "g-rowadd2") openPart(block, `row-${rowsOf(block).length - 1}`);
     };
-
-    // Flashcards: a click flips, a double-click edits the face instead.
-    const onCardClick = (e: MouseEvent) => {
-      const face = (e.target as HTMLElement).closest?.(".fc-face");
-      if (!face) return;
-      const card = face.closest('.blk[data-blk="card"]') as HTMLElement | null;
-      if (!card || card.dataset.editing === "1") return;
-      // A click that ends a text selection is not a flip.
-      const sel = window.getSelection();
-      if (sel && !sel.isCollapsed) return;
-      card.setAttribute("data-open", card.getAttribute("data-open") === "1" ? "0" : "1");
-      changeRef.current();
-    };
-    const onCardDouble = (e: MouseEvent) => {
-      const face = (e.target as HTMLElement).closest?.(".fc-face");
-      const card = face?.closest('.blk[data-blk="card"]') as HTMLElement | null;
-      if (card) card.dataset.editing = "1";
-    };
-    const onCardBlur = () => setTimeout(() => {
-      const sel = window.getSelection();
-      const node = sel?.anchorNode;
-      const el = node && (node.nodeType === 1 ? node as HTMLElement : node.parentElement);
-      root.querySelectorAll<HTMLElement>('.blk[data-blk="card"][data-editing="1"]')
-        .forEach(c => { if (!el || !c.contains(el)) delete c.dataset.editing; });
-    }, 0);
 
     root.addEventListener("pointerdown", onItemDown, true);
     root.addEventListener("pointerdown", onCanvasDown);
@@ -609,9 +651,6 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
     root.addEventListener("input", onInput, true);
     root.addEventListener("keydown", onKeyDown, true);
     root.addEventListener("click", onClick, true);
-    root.addEventListener("click", onCardClick);
-    root.addEventListener("dblclick", onCardDouble);
-    root.addEventListener("focusout", onCardBlur);
 
     return () => {
       root.removeEventListener("pointerdown", onItemDown, true);
@@ -623,13 +662,8 @@ export function useNoteGraphs({ rootRef, onChange }: NoteGraphsInput): NoteGraph
       root.removeEventListener("input", onInput, true);
       root.removeEventListener("keydown", onKeyDown, true);
       root.removeEventListener("click", onClick, true);
-      root.removeEventListener("click", onCardClick);
-      root.removeEventListener("dblclick", onCardDouble);
-      root.removeEventListener("focusout", onCardBlur);
       if (wheelTimer) clearTimeout(wheelTimer);
       if (inputTimer) clearTimeout(inputTimer);
     };
-  }, [rootRef, changeRef]);
-
-  return { refresh, html: kind => graphHTML({ kind }) };
+  }, [rootRef, latest]);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  compile, compose, DEFAULT_VIEW, fmt, nice, parseView, pretty, renderChart,
+  compile, compose, DEFAULT_VIEW, fmt, nice, parseView, pretty,
   renderPlot, snap, viewAttr, zoomView, W,
 } from "./graphs";
 
@@ -118,49 +118,6 @@ describe("renderPlot", () => {
       { src: "x", color: "#2E5F96" },
     ], DEFAULT_VIEW, NO_PARAMS);
     expect(svg).toContain("#2E5F96");
-  });
-});
-
-describe("renderChart", () => {
-  const rows = [["Mon", 3], ["Tue", 5]] as [string, number][];
-
-  it("draws a bar chart with a draggable bar per row", () => {
-    const { svg, model } = renderChart("bar", "Hours", rows);
-    expect(svg).toContain("Hours");
-    expect((svg.match(/ch-drag/g) || []).length).toBe(2);
-    expect(model?.kind).toBe("bar");
-  });
-
-  it("offers a + slot on an editable bar chart, and not on a frozen one", () => {
-    expect(renderChart("bar", "t", rows).svg).toContain("ch-add");
-    expect(renderChart("bar", "t", rows, { lo: 0, hi: 6, step: 2 }).svg).not.toContain("ch-add");
-  });
-
-  it("fits a trend line to a scatter", () => {
-    const { svg } = renderChart("scatter", "x vs y", [["1", 2], ["2", 4], ["3", 6]]);
-    expect(svg).toContain("stroke-dasharray");
-    expect(svg).toContain("y = 2x");
-  });
-
-  it("gives a pie a handle between each pair of slices", () => {
-    const { svg, model } = renderChart("pie", "Split", [["a", 1], ["b", 1], ["c", 2]]);
-    expect((svg.match(/pie-h/g) || []).length).toBe(2);
-    expect(model?.total).toBe(4);
-  });
-
-  it("draws just the title when there is no usable data", () => {
-    const { svg, model } = renderChart("bar", "Empty", [["", Number.NaN]]);
-    expect(svg).toContain("Empty");
-    expect(model).toBeNull();
-  });
-
-  it("escapes a label rather than letting it become markup", () => {
-    const { svg } = renderChart("bar", "<script>", [["<b>", 1]]);
-    // `<` is what opens a tag, so escaping it is what makes the label inert;
-    // a bare `>` in text is not markup and is left as typed.
-    expect(svg).not.toContain("<script>");
-    expect(svg).not.toContain("<b>");
-    expect(svg).toContain("&lt;b");
   });
 });
 

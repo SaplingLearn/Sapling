@@ -43,7 +43,6 @@ export interface NotesToolbarProps {
   onMenu: (m: ToolbarMenu) => void;
   menuClosing: boolean;
   exec: (cmd: string, value?: string) => void;
-  insertHTML: (html: string) => void;
   insertLink: () => void;
   insertEquation: () => void;
   insertBlock: (html: string) => void;
@@ -105,7 +104,7 @@ function useNarrowWindow(): boolean {
 export function NotesToolbar(props: NotesToolbarProps) {
   const {
     formats, canApplyStyle, clovOpen, barRef, menu, onMenu, menuClosing,
-    exec, insertHTML,
+    exec,
     insertLink, insertEquation, insertBlock, insertGraph, setBlockStyle,
   } = props;
 
@@ -126,7 +125,7 @@ export function NotesToolbar(props: NotesToolbarProps) {
   const anim = menuClosing ? MENU_OUT : MENU_IN;
   const style = currentStyle(formats);
   const lead = leadingTools({ exec });
-  const tools = mainTools({ formats, exec, insertHTML, insertLink });
+  const tools = mainTools({ formats, exec, insertLink });
 
   return (
     // Its own row across the editor column, in normal flow — not absolutely

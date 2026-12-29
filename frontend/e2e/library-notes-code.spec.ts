@@ -8,6 +8,7 @@
  *
  * Selectors: the `library-*` / `notes-*` testids (docs/frontend-testids.md).
  */
+import { expectAccessible } from "./support/a11y";
 import { expect, test } from "./support/fixtures";
 
 test("code is typed, indented, coloured, saved and reopened", async ({ page }) => {
@@ -37,7 +38,14 @@ test("code is typed, indented, coloured, saved and reopened", async ({ page }) =
   // The caret is already in it. Enter keeps the indentation; Tab adds to it.
   const code = editor.locator(".blk.code").last();
   await expect(code.locator(".cm-content")).toBeFocused();
-  await code.locator(".code-lang").selectOption("python");
+  // The language list is Sapling's own menu: the browser's was unreadable here.
+  await code.getByRole("button", { name: "Code language: Auto-detect" }).click();
+  const languages = page.getByRole("menu", { name: "Code language" });
+  await expect(languages.getByRole("menuitemradio", { name: "Auto-detect" })).toBeFocused();
+  await expectAccessible(page, "notes: a code block's language menu");
+  await languages.getByRole("menuitemradio", { name: "Python" }).click();
+  await expect(languages).toHaveCount(0);
+  await expect(code.getByRole("button", { name: "Code language: Python" })).toBeFocused();
   await code.locator(".cm-content").click();
   const keys = page.keyboard;
   await keys.type("def area(r):");

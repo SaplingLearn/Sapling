@@ -1,10 +1,14 @@
 "use client";
 /**
  * The Notes page's top row: back to the Library, the breadcrumb, the save
- * state, Share, Download, Regenerate, Earlier notes, and Finalize / Edit.
+ * state, and what can be done with the document.
  *
- * Its right edge moves with the Ask Clov panel so it is never slid under it,
- * and Share and Download drop their labels when the panel takes the room.
+ * While it is being written that is Finalize, with the rest behind a "⋯": the
+ * formatting toolbar needs the room. Finished notes have no toolbar, and
+ * sharing, printing and downloading are what is left to do with them, so those
+ * are buttons that say so.
+ *
+ * Its right edge moves with the Ask Clov panel so it is never slid under it.
  */
 import React from "react";
 
@@ -12,7 +16,7 @@ import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } fr
 import { METRICS, SQUEEZE } from "./toolbarModel";
 import { cn } from "@/lib/cn";
 
-export type HeaderMenu = "download" | null;
+export type HeaderMenu = "actions" | "download" | null;
 
 export interface NotesHeaderProps {
   courseLabel: string;
@@ -24,6 +28,7 @@ export interface NotesHeaderProps {
   final: boolean;
   onBack: () => void;
   onShare: () => void;
+  onPrint: () => void;
   onToggleFinal: () => void;
   /** Absent on a New Document, which has nothing to draft notes from. */
   onRegenerate?: () => void;
@@ -42,9 +47,65 @@ export interface NotesHeaderProps {
   rightRef: React.RefObject<HTMLDivElement | null>;
 }
 
+const PATHS = {
+  share: ["M8 10V2.5M5 5.5l3-3 3 3M3 9v3.5h10V9"],
+  print: ["M4.5 5.5v-3h7v3", "M4.5 11.5h-2v-6h11v6h-2", "M4.5 9.5h7v4h-7z"],
+  download: ["M8 2.5V10M5 7l3 3 3-3M3 13.5h10"],
+  chevron: ["M4.5 6.5L8 10l3.5-3.5"],
+};
+
+function Glyph({ of, size = 16 }: { of: keyof typeof PATHS; size?: number }) {
+  return (
+    <svg
+      width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor"
+      strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+    >
+      {PATHS[of].map(d => <path key={d} d={d} />)}
+    </svg>
+  );
+}
+
+/** A finished document's action: its icon and its name. */
+const ACTION = "sapHoverWarm h-9 px-3 inline-flex items-center gap-1.5 border-0 rounded-md bg-transparent text-ink-600 [font-family:inherit] text-base font-bold whitespace-nowrap cursor-pointer";
+
+/** One row for each format, with the ending the file will have. */
+function DownloadItems({ downloads }: Pick<NotesHeaderProps, "downloads">) {
+  return downloads.map(d => (
+    <MenuItem
+      key={d.ext}
+      className="justify-between"
+      onSelect={d.run}
+      data-testid={`notes-download-${d.ext.replace(/^\./, "")}`}
+    >
+      <span className="flex items-center gap-3"><Glyph of="download" />{d.label}</span>
+      <span className="font-code text-sm font-normal text-text-dim">{d.ext}</span>
+    </MenuItem>
+  ));
+}
+
+/** Share, Print and Download, each written out. */
+function FinishedActions({ onShare, onPrint, downloads, menu, onMenu }: NotesHeaderProps) {
+  return (
+    <>
+      <button className={ACTION} onClick={onShare} data-testid="notes-share"><Glyph of="share" />Share</button>
+      <button className={ACTION} onClick={onPrint} data-testid="notes-print"><Glyph of="print" />Print</button>
+      <Menu open={menu === "download"} onOpenChange={next => onMenu(next ? "download" : null)}>
+        <MenuTrigger asChild>
+          <button className={ACTION} data-testid="notes-download">
+            <Glyph of="download" />Download<Glyph of="chevron" size={12} />
+          </button>
+        </MenuTrigger>
+        <MenuContent label="Download" align="end" width="w-56">
+          <DownloadItems downloads={downloads} />
+        </MenuContent>
+      </Menu>
+    </>
+  );
+}
+
 export function NotesHeader(props: NotesHeaderProps) {
   const {
-    courseLabel, courseColor, docTitle, saveState, clovOpen, final, onBack, onShare,
+    courseLabel, courseColor, docTitle, saveState, clovOpen, final, onBack, onShare, onPrint,
     onToggleFinal, onRegenerate, regenerating, onRestore, replacing, menu, onMenu, downloads,
     leftRef, rightRef, center,
   } = props;
@@ -119,8 +180,8 @@ export function NotesHeader(props: NotesHeaderProps) {
       {center ?? <div className="flex-1" />}
 
       {/*
-        * Two controls, at every width: the one thing you came here to do
-        * (Finalize / Edit) and everything else behind a single "⋯".
+        * While writing, two controls at every width: the one thing you came
+        * here to do (Finalize) and everything else behind a single "⋯".
         *
         * It used to be four side by side — Regenerate, Share, Download,
         * Finalize — two of which dropped their labels when the row got tight,
@@ -130,9 +191,9 @@ export function NotesHeader(props: NotesHeaderProps) {
         * named rows than as three similar outline glyphs.
         */}
       <div ref={rightRef} className="shrink-0 flex items-center gap-1.5 ml-1">
-        <Menu
-          open={menu === "download"}
-          onOpenChange={next => onMenu(next ? "download" : null)}
+        {final ? <FinishedActions {...props} /> : <Menu
+          open={menu === "actions"}
+          onOpenChange={next => onMenu(next ? "actions" : null)}
         >
           <MenuTrigger asChild>
             <button
@@ -150,7 +211,7 @@ export function NotesHeader(props: NotesHeaderProps) {
             </button>
           </MenuTrigger>
           <MenuContent label="Document actions" align="end" width="w-60">
-            {!final && onRegenerate && (
+            {onRegenerate && (
               <MenuItem
                 disabled={replacing}
                 onSelect={onRegenerate}
@@ -167,7 +228,7 @@ export function NotesHeader(props: NotesHeaderProps) {
               </MenuItem>
             )}
 
-            {!final && onRestore && (
+            {onRestore && (
               <MenuItem disabled={replacing} onSelect={onRestore} data-testid="notes-restore">
                 <svg
                   width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
@@ -180,15 +241,8 @@ export function NotesHeader(props: NotesHeaderProps) {
               </MenuItem>
             )}
 
-            <MenuItem onSelect={onShare} data-testid="notes-share">
-              <svg
-                width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
-                strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
-              >
-                <path d="M8 10V2.5M5 5.5l3-3 3 3M3 9v3.5h10V9" />
-              </svg>
-              <span>Share</span>
-            </MenuItem>
+            <MenuItem onSelect={onShare} data-testid="notes-share"><Glyph of="share" /><span>Share</span></MenuItem>
+            <MenuItem onSelect={onPrint} data-testid="notes-print"><Glyph of="print" /><span>Print</span></MenuItem>
 
             <MenuSeparator />
 
@@ -199,27 +253,9 @@ export function NotesHeader(props: NotesHeaderProps) {
                 group heading — "Web page / Markdown / PDF" on their own do
                 not say that choosing one downloads it. */}
             <MenuLabel>Download</MenuLabel>
-            {downloads.map(d => (
-              <MenuItem
-                key={d.ext}
-                className="justify-between"
-                onSelect={d.run}
-                data-testid={`notes-download-${d.ext.replace(/^\./, "")}`}
-              >
-                <span className="flex items-center gap-3">
-                  <svg
-                    width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
-                    strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
-                  >
-                    <path d="M8 2.5V10M5 7l3 3 3-3M3 13.5h10" />
-                  </svg>
-                  {d.label}
-                </span>
-                <span className="font-code text-sm font-normal text-ink-400">{d.ext}</span>
-              </MenuItem>
-            ))}
+            <DownloadItems downloads={downloads} />
           </MenuContent>
-        </Menu>
+        </Menu>}
 
         <button
           onClick={onToggleFinal}

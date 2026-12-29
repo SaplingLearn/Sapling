@@ -30,11 +30,14 @@ import { useClovChat, type ClovMessage } from "@/lib/notes/useClovChat";
 import { normalizeLegacyBlocks } from "@/lib/notes/legacyBlocks";
 import { safeNotes } from "@/lib/notes/sanitize";
 import { useLatest } from "@/lib/notes/useLatest";
+import { restDecks } from "@/lib/notes/decks";
 import { useNoteBlocks } from "@/lib/notes/useNoteBlocks";
 import { useNoteEditor } from "@/lib/notes/useNoteEditor";
-import { useNoteGraphs } from "@/lib/notes/useNoteGraphs";
+import { drawAllGraphs, graphHTML, trackGraph, useNoteGraphs } from "@/lib/notes/useNoteGraphs";
 import { posAt, useNoteMath } from "@/lib/notes/useNoteMath";
 
+import { ChartCard, useChartCard } from "./ChartCard";
+import { CodeLangMenu, useCodeLangMenu } from "./CodeLangMenu";
 import { ClovButton, ClovPanel, CLOV_WIDTH } from "./ClovPanel";
 import { MathPalette } from "./MathPalette";
 import { NotesLoadError, NotesTitle } from "./NotesDocHead";
@@ -45,7 +48,9 @@ import { LinkPopover } from "./LinkPopover";
 import { SelectionBubble } from "./SelectionBubble";
 import { NotesToolbar, type ToolbarMenu } from "./NotesToolbar";
 import { TableTools } from "./TableTools";
+import { useDeckMaker } from "./useDeckMaker";
 import { useTableTools } from "./useTableTools";
+import { useNoteLists } from "./useNoteLists";
 import { useNoteLinks } from "./useNoteLinks";
 import { useNotesMenus } from "./useNotesMenus";
 import { useNotesSelection } from "./useNotesSelection";
@@ -197,7 +202,6 @@ export function Notes({ documentId }: { documentId: string }) {
   // ── the editor's parts ──────────────────────────────────────────────────
   /** Read-only: finalized, or about to be replaced by notes on their way. */
   const locked = notes.final || notes.replacing;
-  const graphs = useNoteGraphs({ rootRef: editorRef, onChange: notes.touch });
   const math = useNoteMath({
     rootRef: editorRef, onChange: notes.touch, readOnly: locked,
   });
@@ -207,17 +211,17 @@ export function Notes({ documentId }: { documentId: string }) {
 
   const afterInsert = React.useCallback(() => {
     math.refresh();
-    graphs.refresh();
+    if (editorRef.current) drawAllGraphs(editorRef.current);
     // Notes that arrive from a save hold their code as plain text; colour it
     // once it is in the DOM, the same beat equations and graphs render on.
     highlightAllCode(editorRef.current);
     openCode();
-  }, [math, graphs, openCode]);
+  }, [math, openCode]);
 
   const editor = useNoteEditor({
     editorRef, onChange: notes.touch, afterInsert, readOnly: locked,
   });
-  const blocks = useNoteBlocks({ onChange: notes.touch, refresh: afterInsert });
+  const codeLang = useCodeLangMenu({ boxRef: linkBoxRef, readOnly: locked, onChange: notes.touch });
 
   // Render the loaded markup once it is in the DOM.
   React.useEffect(() => {
@@ -301,6 +305,24 @@ export function Notes({ documentId }: { documentId: string }) {
   const tables = useTableTools({
     editorRef, boxRef: linkBoxRef, readOnly: locked, onChange: notes.touch, onSelect: selection.hide,
   });
+  const runList = useNoteLists({
+    editorRef, editor, readOnly: locked, refresh: afterInsert, record: tables.record,
+  });
+  const { record } = tables;
+  const history = { page: () => readNotes() ?? "", record };
+  const decks = useDeckMaker({
+    editorRef, userId, readOnly: locked, flash: toast.flash, refresh: afterInsert, ...history,
+  });
+  const blocks = useNoteBlocks({
+    onChange: notes.touch, refresh: afterInsert, onCodeLang: codeLang.toggle, onMakeCards: decks.make, ...history,
+  });
+  const trackChart = React.useCallback(
+    (block: HTMLElement) => trackGraph(block, () => readNotes() ?? "", record), [readNotes, record],
+  );
+  const chart = useChartCard({ readOnly: locked, onChange: notes.touch, track: trackChart });
+  useNoteGraphs({
+    rootRef: editorRef, readOnly: locked, onChange: notes.touch, track: trackChart, onPart: chart.show,
+  });
   /** The toolbar's Undo and Redo take back what was done in code or to a table too. */
   const { history: tableHistory } = tables;
   const { exec: runCommand, lastRange } = editor;
@@ -308,8 +330,8 @@ export function Notes({ documentId }: { documentId: string }) {
     const back = cmd === "undo";
     if ((back || cmd === "redo")
       && (codeHistory(lastRange.current?.startContainer ?? null, back) || tableHistory(back))) return;
-    runCommand(cmd, value);
-  }, [tableHistory, runCommand, lastRange]);
+    if (!runList(cmd)) runCommand(cmd, value);
+  }, [tableHistory, runList, runCommand, lastRange]);
 
   // The header row used to measure itself here — the header's width against
   // a table of hardcoded bar widths — and pick one of four sizes from it,
@@ -344,13 +366,14 @@ export function Notes({ documentId }: { documentId: string }) {
     })();
   }, [docTitle, toast]);
 
-  const downloads = React.useMemo(() => {
+  const { print, downloads } = React.useMemo(() => {
     const html = () => {
       const ed = editorRef.current;
       return ed ? exportHTML(ed, docTitle, metaLine) : "";
     };
     const base = fileBase(docTitle);
-    return [
+    const print = () => printPDF(html(), base);
+    const downloads = [
       { label: "Web page", ext: ".html", run: () => download(`${base}.html`, html(), "text/html") },
       {
         label: "Markdown",
@@ -360,8 +383,9 @@ export function Notes({ documentId }: { documentId: string }) {
           if (ed) download(`${base}.md`, exportMarkdown(ed, docTitle), "text/markdown");
         },
       },
-      { label: "PDF", ext: ".pdf", run: () => printPDF(html(), base) },
+      { label: "PDF", ext: ".pdf", run: print },
     ];
+    return { print, downloads };
   }, [docTitle, metaLine]);
 
   const toggleFinal = React.useCallback(() => {
@@ -371,6 +395,7 @@ export function Notes({ documentId }: { documentId: string }) {
       // Finalizing settles every block into its read-only shape, so what is
       // saved is what a reader will see.
       ed.querySelectorAll(".blk.gx").forEach(b => b.setAttribute("data-final", "1"));
+      restDecks(ed);
       math.close();
     }
     notes.setFinal(next);
@@ -439,6 +464,7 @@ export function Notes({ documentId }: { documentId: string }) {
           menu={menus.header}
           onMenu={menus.openHeader}
           downloads={downloads}
+          onPrint={print}
           leftRef={leftRef}
           rightRef={rightRef}
         />
@@ -475,7 +501,6 @@ export function Notes({ documentId }: { documentId: string }) {
                   onMenu={menus.openToolbar}
                   menuClosing={menuClosing}
                   exec={exec}
-                  insertHTML={editor.insertHTML}
                   insertLink={() => links.open()}
                   insertEquation={() => {
                     editor.restore();
@@ -484,7 +509,7 @@ export function Notes({ documentId }: { documentId: string }) {
                     notes.touch();
                   }}
                   insertBlock={editor.insertHTML}
-                  insertGraph={kind => editor.insertHTML(graphs.html(kind))}
+                  insertGraph={kind => editor.insertHTML(graphHTML({ kind }))}
                   setBlockStyle={editor.formatBlock}
                   />
                 </div>
@@ -591,6 +616,9 @@ export function Notes({ documentId }: { documentId: string }) {
                       className="min-h-150"
                     />
                     <TableTools tools={tables} editorRef={editorRef} />
+                    <CodeLangMenu menu={codeLang} />
+                    <ChartCard card={chart} />
+                    {decks.dialog}
                     <LinkPopover
                       links={links}
                       readOnly={notes.final}

@@ -8,6 +8,7 @@
  */
 import type React from "react";
 
+import { currentChecklistItem } from "@/lib/notes/checklistKeys";
 import { highlightColor } from "@/lib/notes/tokens";
 
 /** The icon paths the toolbar uses, from the design. */
@@ -179,6 +180,7 @@ export interface Formats {
   strikeThrough: boolean;
   insertUnorderedList: boolean;
   insertOrderedList: boolean;
+  checklist: boolean;
   justifyLeft: boolean;
   justifyCenter: boolean;
   justifyRight: boolean;
@@ -188,7 +190,7 @@ export interface Formats {
 
 export const NO_FORMATS: Formats = {
   bold: false, italic: false, underline: false, strikeThrough: false,
-  insertUnorderedList: false, insertOrderedList: false,
+  insertUnorderedList: false, insertOrderedList: false, checklist: false,
   justifyLeft: false, justifyCenter: false, justifyRight: false, block: "",
 };
 
@@ -201,13 +203,16 @@ export function readFormats(): Formats {
   try { block = String(document.queryCommandValue("formatBlock") || "").toLowerCase(); } catch {
     block = "";
   }
+  // To the browser a checklist is one more bulleted list.
+  const checklist = !!currentChecklistItem();
   return {
     bold: q("bold"),
     italic: q("italic"),
     underline: q("underline"),
     strikeThrough: q("strikeThrough"),
-    insertUnorderedList: q("insertUnorderedList"),
+    insertUnorderedList: !checklist && q("insertUnorderedList"),
     insertOrderedList: q("insertOrderedList"),
+    checklist,
     justifyLeft: q("justifyLeft"),
     justifyCenter: q("justifyCenter"),
     justifyRight: q("justifyRight"),
@@ -237,9 +242,8 @@ export const isSeparator = (t: ToolOrSeparator): t is { separator: true } =>
 
 export interface ToolsInput {
   formats: Formats;
-  /** Runs a `document.execCommand`, restoring the selection first. */
+  /** Runs a `document.execCommand`, or `checklist`, which is Sapling's own. */
   exec: (cmd: string, value?: string) => void;
-  insertHTML: (html: string) => void;
   insertLink: () => void;
 }
 
@@ -253,7 +257,7 @@ export function leadingTools({ exec }: Pick<ToolsInput, "exec">): Tool[] {
 
 /** Everything after the style dropdown, up to the equation button. */
 export function mainTools(input: ToolsInput): ToolOrSeparator[] {
-  const { formats: f, exec, insertHTML, insertLink } = input;
+  const { formats: f, exec, insertLink } = input;
   const tools: ToolOrSeparator[] = [
     {
       key: "bold", tip: "Bold (Ctrl+B)", label: "B", on: f.bold, weight: 700,
@@ -287,8 +291,8 @@ export function mainTools(input: ToolsInput): ToolOrSeparator[] {
       run: () => exec("insertOrderedList"),
     },
     {
-      key: "checklist", tip: "Checklist", path: PATHS.checklist,
-      run: () => insertHTML("@checklist"),
+      key: "checklist", tip: "Checklist", path: PATHS.checklist, on: f.checklist,
+      run: () => exec("checklist"),
     },
     { separator: true },
   ];

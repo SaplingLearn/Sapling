@@ -1,5 +1,5 @@
 /**
- * The Graph block: a function plotter and four chart kinds, as SVG.
+ * The Graph block's function plotter, as SVG. The chart kinds are `charts.ts`.
  *
  * Ported from `designs/notes-graph.js`. The expression parser, the view
  * model, the tick choice and every drawing rule are the handoff's; what
@@ -324,11 +324,11 @@ export function renderPlot(
       const tw = t.length * 7.6 + 16;
       const tx = Math.min(W - tw - 4, b.px + 12);
       const ty = Math.max(4, b.py - 34);
-      g += `<circle cx="${b.px.toFixed(1)}" cy="${b.py.toFixed(1)}" r="5" fill="var(--bg-panel)" `
+      g += `<g class="pl-trace"><circle cx="${b.px.toFixed(1)}" cy="${b.py.toFixed(1)}" r="5" fill="var(--bg-panel)" `
         + `stroke="${esc(b.c)}" stroke-width="2.5" pointer-events="none"/>`
         + `<g pointer-events="none"><rect x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" `
         + `width="${tw.toFixed(1)}" height="24" rx="6" fill="var(--ink-800)" opacity="0.88"/>`
-        + `<text x="${(tx + 8).toFixed(1)}" y="${(ty + 16).toFixed(1)}" class="pl-tip">${t}</text></g>`;
+        + `<text x="${(tx + 8).toFixed(1)}" y="${(ty + 16).toFixed(1)}" class="pl-tip">${t}</text></g></g>`;
     }
   }
 
@@ -352,222 +352,11 @@ export function renderLegend(rows: PlotRow[], params: Record<string, number>): s
       : "");
 }
 
-export type ChartKind = "bar" | "line" | "scatter" | "pie";
-
-/** A chart's rows: a label (or an x value, for a scatter) and a number. */
-export type ChartRow = [string, number];
-
-export interface ChartModel {
-  kind: ChartKind;
-  /** Pixel → value, for dragging a bar or a point. */
-  toValue?: (py: number) => number;
-  toX?: (px: number) => number;
-  lo?: number;
-  hi?: number;
-  step?: number;
-  xLo?: number;
-  xHi?: number;
-  xStep?: number;
-  /** Pie only: each slice's start and end angle, and the total. */
-  starts?: number[];
-  ends?: number[];
-  total?: number;
-  cx?: number;
-  cy?: number;
-}
-
-/** The chart axes are frozen while a drag is running, so they do not jump. */
-export interface ChartFreeze {
-  lo: number; hi: number; step: number;
-  xLo?: number; xHi?: number; xStep?: number;
-}
-
-const CHART_PAD = { l: 56, r: 24, t: 54, b: 44 };
-
-/** Draw a chart. Returns the SVG body and the model the drags need. */
-export function renderChart(
-  kind: ChartKind, title: string, rows: ChartRow[], freeze?: ChartFreeze | null,
-): { svg: string; model: ChartModel | null } {
-  let g = `<text x="${W / 2}" y="30" text-anchor="middle" class="ch-ttl">${esc(title)}</text>`;
-  const data = rows.filter(([l, v]) => l !== "" && Number.isFinite(v));
-  if (!data.length) return { svg: g, model: null };
-
-  const iw = W - CHART_PAD.l - CHART_PAD.r;
-  const ih = H - CHART_PAD.t - CHART_PAD.b;
-
-  if (kind === "pie") {
-    const total = data.reduce((a, [, v]) => a + Math.max(0, v), 0) || 1;
-    const cx = 230;
-    const cy = H / 2 + 14;
-    const r = 140;
-    let a0 = -Math.PI / 2;
-    const starts: number[] = [];
-    const ends: number[] = [];
-    data.forEach(([l, v], i) => {
-      const fr = Math.max(0, v) / total;
-      const a1 = a0 + fr * Math.PI * 2;
-      const big = a1 - a0 > Math.PI ? 1 : 0;
-      const c = PALETTE[i % PALETTE.length];
-      // A single slice covering everything cannot be drawn as an arc to itself.
-      const p = fr >= 0.9999
-        ? `M${cx},${cy - r}A${r},${r} 0 1 1 ${cx - 0.01},${cy - r}Z`
-        : `M${cx},${cy}L${(cx + r * Math.cos(a0)).toFixed(1)},${(cy + r * Math.sin(a0)).toFixed(1)}`
-          + `A${r},${r} 0 ${big} 1 ${(cx + r * Math.cos(a1)).toFixed(1)},`
-          + `${(cy + r * Math.sin(a1)).toFixed(1)}Z`;
-      starts.push(a0 + Math.PI / 2);
-      ends.push(a1 + Math.PI / 2);
-      g += `<path class="ch-hit" d="${p}" fill="${c}" stroke="var(--bg-panel)" stroke-width="2" `
-        + `data-tip="${esc(l)}: ${fmt(v)} (${Math.round(fr * 100)}%)"/>`;
-      const ly = cy - data.length * 16 + i * 32;
-      g += `<rect x="440" y="${ly.toFixed(1)}" width="14" height="14" rx="4" fill="${c}"/>`
-        + `<text x="464" y="${(ly + 12).toFixed(1)}" class="ch-leg">`
-        + `${esc(l)} · ${Math.round(fr * 100)}%</text>`;
-      a0 = a1;
-    });
-    // A handle on each internal boundary drags the split between two slices.
-    for (let i = 0; i < data.length - 1; i += 1) {
-      const a = ends[i] - Math.PI / 2;
-      g += `<circle class="ch-drag pie-h" data-i="${i}" `
-        + `cx="${(cx + r * Math.cos(a)).toFixed(1)}" cy="${(cy + r * Math.sin(a)).toFixed(1)}" r="8"/>`;
-    }
-    return { svg: g, model: { kind, starts, ends, total, cx, cy } };
-  }
-
-  const values = data.map(([, v]) => v);
-  let lo = Math.min(0, ...values);
-  let hi = Math.max(0, ...values);
-  if (hi === lo) hi = lo + 1;
-  let step = nice((hi - lo) / 5);
-  lo = Math.floor(lo / step) * step;
-  hi = Math.ceil(hi / step) * step;
-  if (freeze) { lo = freeze.lo; hi = freeze.hi; step = freeze.step; }
-
-  const sy = (y: number) => CHART_PAD.t + ih - (y - lo) / (hi - lo) * ih;
-  const toValue = (py: number) => lo + (CHART_PAD.t + ih - py) / ih * (hi - lo);
-
-  for (let y = lo; y <= hi + step / 2; y += step) {
-    g += `<line x1="${CHART_PAD.l}" y1="${sy(y).toFixed(1)}" x2="${W - CHART_PAD.r}" `
-      + `y2="${sy(y).toFixed(1)}" stroke="${Math.abs(y) < step / 2 ? "var(--ink-400)" : "var(--ink-100)"}"/>`
-      + `<text x="${CHART_PAD.l - 10}" y="${(sy(y) + 4).toFixed(1)}" text-anchor="end" `
-      + `class="pl-num">${fmt(+y.toPrecision(10))}</text>`;
-  }
-
-  if (kind === "scatter") {
-    const xs = data.map(([l]) => parseFloat(l)).filter(Number.isFinite);
-    if (!xs.length) return { svg: g, model: null };
-    let xLo = Math.min(...xs);
-    let xHi = Math.max(...xs);
-    if (xHi === xLo) xHi = xLo + 1;
-    let xStep = nice((xHi - xLo) / 6);
-    xLo = Math.floor(xLo / xStep) * xStep;
-    xHi = Math.ceil(xHi / xStep) * xStep;
-    if (freeze?.xLo !== undefined) { xLo = freeze.xLo; xHi = freeze.xHi!; xStep = freeze.xStep!; }
-    const sx = (x: number) => CHART_PAD.l + (x - xLo) / (xHi - xLo) * iw;
-
-    for (let x = xLo; x <= xHi + xStep / 2; x += xStep) {
-      g += `<text x="${sx(x).toFixed(1)}" y="${H - CHART_PAD.b + 22}" text-anchor="middle" `
-        + `class="pl-num">${fmt(+x.toPrecision(10))}</text>`;
-    }
-    // A least-squares line, when there is more than one point to fit.
-    if (xs.length > 1 && xs.length === values.length) {
-      const n = xs.length;
-      const mx = xs.reduce((a, b) => a + b) / n;
-      const my = values.reduce((a, b) => a + b) / n;
-      const sxx = xs.reduce((a, x) => a + (x - mx) ** 2, 0);
-      if (sxx > 0) {
-        const m = xs.reduce((a, x, i) => a + (x - mx) * (values[i] - my), 0) / sxx;
-        const c0 = my - m * mx;
-        g += `<line x1="${sx(xLo).toFixed(1)}" y1="${sy(m * xLo + c0).toFixed(1)}" `
-          + `x2="${sx(xHi).toFixed(1)}" y2="${sy(m * xHi + c0).toFixed(1)}" `
-          + 'stroke="var(--c-amber)" stroke-width="2" stroke-dasharray="6 5"/>'
-          + `<text x="${W - CHART_PAD.r}" y="${CHART_PAD.t - 8}" text-anchor="end" `
-          + `class="pl-lab">y = ${fmt(m)}x ${c0 < 0 ? "−" : "+"} ${fmt(Math.abs(c0))}</text>`;
-      }
-    }
-    xs.forEach((x, i) => {
-      g += `<circle class="ch-hit ch-drag" data-i="${i}" cx="${sx(x).toFixed(1)}" `
-        + `cy="${sy(values[i]).toFixed(1)}" r="7" fill="var(--brand-forest)" fill-opacity="0.88" `
-        + `data-tip="(${fmt(x)}, ${fmt(values[i])})"/>`;
-    });
-    return {
-      svg: g,
-      model: {
-        kind, lo, hi, step, xLo, xHi, xStep, toValue,
-        toX: (px: number) => xLo + (px - CHART_PAD.l) / iw * (xHi - xLo),
-      },
-    };
-  }
-
-  // A bar chart that is still editable keeps one slot free for "+".
-  const addSlot = !freeze && kind === "bar";
-  const bw = iw / (data.length + (addSlot ? 1 : 0));
-  const cxs = data.map((_, i) => CHART_PAD.l + bw * (i + 0.5));
-
-  data.forEach(([l], i) => {
-    g += `<text x="${cxs[i].toFixed(1)}" y="${H - CHART_PAD.b + 22}" text-anchor="middle" `
-      + `class="pl-num">${esc(l)}</text>`;
-  });
-
-  if (kind === "bar") {
-    data.forEach(([l, v], i) => {
-      const y0 = sy(0);
-      const y1 = sy(v);
-      const w = Math.min(64, bw * 0.62);
-      g += `<rect class="ch-hit ch-drag" data-i="${i}" x="${(cxs[i] - w / 2).toFixed(1)}" `
-        + `y="${Math.min(y0, y1).toFixed(1)}" width="${w.toFixed(1)}" `
-        + `height="${Math.max(1, Math.abs(y1 - y0)).toFixed(1)}" rx="5" fill="var(--brand-forest)" `
-        + `data-tip="${esc(l)}: ${fmt(v)}"/>`
-        + `<rect class="ch-grip" x="${(cxs[i] - 11).toFixed(1)}" y="${(y1 - 3).toFixed(1)}" `
-        + 'width="22" height="6" rx="3"/>';
-    });
-  } else {
-    g += `<path d="${data.map(([, v], i) => (i ? "L" : "M") + cxs[i].toFixed(1) + "," + sy(v).toFixed(1)).join("")}" `
-      + 'fill="none" stroke="var(--brand-forest)" stroke-width="2.8" stroke-linejoin="round"/>';
-    data.forEach(([l, v], i) => {
-      g += `<circle class="ch-hit ch-drag" data-i="${i}" cx="${cxs[i].toFixed(1)}" `
-        + `cy="${sy(v).toFixed(1)}" r="6" fill="var(--bg-panel)" stroke="var(--brand-forest)" stroke-width="2.5" `
-        + `data-tip="${esc(l)}: ${fmt(v)}"/>`;
-    });
-  }
-
-  if (addSlot) {
-    const ax = CHART_PAD.l + bw * (data.length + 0.5);
-    const w = Math.min(64, bw * 0.62);
-    g += '<g class="ch-add" data-act="g-rowadd2">'
-      + `<rect x="${(ax - w / 2).toFixed(1)}" y="${(CHART_PAD.t + ih * 0.35).toFixed(1)}" `
-      + `width="${w.toFixed(1)}" height="${(ih * 0.65).toFixed(1)}" rx="6"/>`
-      + `<text x="${ax.toFixed(1)}" y="${(CHART_PAD.t + ih * 0.675 + 8).toFixed(1)}" `
-      + 'text-anchor="middle">+</text></g>';
-  }
-
-  return { svg: g, model: { kind, lo, hi, step, toValue } };
-}
-
 /** Snap a dragged value to a tenth of the axis step, as the prototype does. */
 export function snap(v: number, step: number): number {
   const q = step / 10;
   return +(Math.round(v / q) * q).toPrecision(12);
 }
-
-/** The default data each chart kind starts with. */
-export const CHART_DATA: Record<ChartKind, { title: string; rows: ChartRow[] }> = {
-  bar: {
-    title: "Study Hours",
-    rows: [["Mon", 3], ["Tue", 5], ["Wed", 2], ["Thu", 6], ["Fri", 4]],
-  },
-  line: {
-    title: "Quiz Scores",
-    rows: [["Wk 1", 62], ["Wk 2", 70], ["Wk 3", 68], ["Wk 4", 81], ["Wk 5", 88]],
-  },
-  scatter: {
-    title: "Hours vs. Score",
-    rows: [["1", 58], ["2", 64], ["3", 70], ["4", 73], ["5", 82], ["6", 88]],
-  },
-  pie: {
-    title: "Grade Weighting",
-    rows: [["Lectures", 35], ["Readings", 25], ["Labs", 20], ["Exams", 20]],
-  },
-};
 
 /** The two expressions a new function plot opens with. */
 export const DEFAULT_EXPRS = ["x^2 - 2x - 3", "(1, -4)"];

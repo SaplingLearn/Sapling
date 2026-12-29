@@ -139,32 +139,34 @@ export function highlightCode(pre: HTMLElement): void {
   codeEl.className = "hljs";
 }
 
-/** The language dropdown and Copy button that sit above a code block. */
+/** The language button and Copy button that sit above a code block. The menu
+ *  the first one opens is `components/notes/CodeLangMenu.tsx`. */
 export function codeBarHtml(lang: string): string {
-  const id = normaliseLang(lang);
-  const options = CODE_LANGS.map(l =>
-    `<option value="${l.id}"${id === l.id ? " selected" : ""}>${l.label}</option>`).join("");
+  const label = langLabel(normaliseLang(lang));
   return '<div class="code-bar" contenteditable="false">'
-    + `<select class="code-lang" data-act="code-lang" aria-label="Code language">${options}</select>`
+    + '<button class="code-lang" data-act="code-lang" type="button" aria-haspopup="menu" '
+    + `aria-label="Code language: ${label}"><span>${label}</span>`
+    + '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5L6 7.5 9 4.5" fill="none" '
+    + 'stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>'
     + '<button class="sbtn code-copy" data-act="code-copy" type="button">Copy</button>'
     + "</div>";
 }
 
 /**
- * Give a code block saved before the dropdown existed one now.
+ * Give a code block from an older note today's bar.
  *
- * Notes are stored as the editor's own markup, so every note written before
- * this feature holds a bare `<pre class="code-ed">`. Without this they would
- * keep their old shape for ever — colouring would work (it reads `data-lang`,
- * which defaults to auto) but the student would have no way to choose a
- * language. Adding the bar on load upgrades them in place, and the next save
- * keeps it.
+ * Notes are stored as the editor's own markup, so one written before the bar
+ * existed holds a bare `<pre class="code-ed">`, and one from before the menu
+ * was Sapling's own holds a `<select>`, which the browser draws unreadably on
+ * the dark block. Upgrading on load fixes both, and the next save keeps it.
  */
 function ensureCodeBar(pre: HTMLElement): void {
   const blk = pre.closest(".blk") as HTMLElement | null;
-  if (!blk || blk.querySelector(".code-bar")) return;
+  if (!blk) return;
   if (!blk.dataset.lang) blk.dataset.lang = "auto";
-  pre.insertAdjacentHTML("beforebegin", codeBarHtml(blk.dataset.lang));
+  const bar = blk.querySelector(".code-bar");
+  if (!bar) pre.insertAdjacentHTML("beforebegin", codeBarHtml(blk.dataset.lang));
+  else if (bar.querySelector("select")) bar.outerHTML = codeBarHtml(blk.dataset.lang);
 }
 
 /** Upgrade and colour every code block under `root`. */

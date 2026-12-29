@@ -12,7 +12,7 @@ import { EditorView } from "@codemirror/view";
 import { BLOCKS } from "./blocks";
 import {
   closeCodeEditors, codeHistory, focusCode, handleCodeKeyDown, lockCodeEditors, notesHtml, openCodeEditors,
-  relabelCode,
+  setCodeLang,
 } from "./codeEditors";
 import { detectLang } from "./codeHighlight";
 import { safeNotes } from "./sanitize";
@@ -247,8 +247,9 @@ describe("the language", () => {
     expect(root.querySelector(".code-found")?.textContent).toBe("Python");
     expect(notesHtml(root)).not.toContain("code-found");
     const blk = root.querySelector<HTMLElement>(".blk")!;
-    blk.dataset.lang = "java";
-    relabelCode(blk);
+    setCodeLang(blk, "java");
+    expect(blk.dataset.lang).toBe("java");
+    expect(root.querySelector(".code-lang")!.textContent).toBe("Java");
     expect(root.querySelector(".code-found")).toBeNull();
     expect(root.querySelector(".cm-content")!.getAttribute("aria-label")).toBe("Code, Java");
   });

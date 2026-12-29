@@ -429,7 +429,7 @@ export function useTableTools(input: TableToolsInput) {
   return {
     hover: readOnly ? null : hover, selection: readOnly ? null : selection, menu,
     onMouseDown, onMouseMove, onMouseLeave, onContextMenu, onKeyDown, onCopy,
-    pullBar, pullEdge, selectLine, openMenu, closeMenu, act, history,
+    pullBar, pullEdge, selectLine, openMenu, closeMenu, act, history, record,
   };
 }
 

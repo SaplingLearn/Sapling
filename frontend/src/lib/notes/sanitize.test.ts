@@ -3,7 +3,8 @@ import katex from "katex";
 import { describe, expect, it } from "vitest";
 
 import { BLOCKS } from "./blocks";
-import { CHART_DATA, renderChart, renderLegend, renderPlot } from "./graphs";
+import { CHART_DATA, renderChart } from "./charts";
+import { renderLegend, renderPlot } from "./graphs";
 import { safeNotes, trustsTex } from "./sanitize";
 import { graphHTML } from "./useNoteGraphs";
 

@@ -27,7 +27,7 @@ const OLD_PROMPTS = new Set([
 type Holder = Element | DocumentFragment;
 
 const textOf = (el: Holder) => (el.textContent ?? "").replace(/\u200b/g, "");
-const hasContent = (el: Holder) => !!textOf(el).trim() || !!el.querySelector(SOLID);
+export const hasContent = (el: Holder) => !!textOf(el).trim() || !!el.querySelector(SOLID);
 const isBlankLine = (el: Element | null): el is HTMLElement => el?.tagName === "P" && !hasContent(el);
 
 const titleOf = (blk: Element) => blk.querySelector<HTMLElement>(":scope > .tg-head > .tg-title")!;
@@ -43,7 +43,7 @@ function newLine(...nodes: Node[]): HTMLParagraphElement {
 const bodyIsEmpty = (body: HTMLElement) =>
   body.children.length <= 1 && isBlankLine(body.firstElementChild);
 
-function markEmpty(el: HTMLElement, empty: boolean): void {
+export function markEmpty(el: HTMLElement, empty: boolean): void {
   if (empty) el.dataset.empty = "1";
   else delete el.dataset.empty;
 }

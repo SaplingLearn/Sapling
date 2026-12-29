@@ -13,6 +13,7 @@ import React from "react";
 import { BLOCKS } from "./blocks";
 import { caretAtStart } from "./checklistKeys";
 import { CODE, codeBlockAt, focusCode } from "./codeEditors";
+import { DECK, editDeck } from "./decks";
 import { useLatest } from "./useLatest";
 import { NO_FORMATS, readFormats, type Formats } from "@/components/notes/toolbarModel";
 
@@ -80,7 +81,7 @@ function isEmptyBlock(block: HTMLElement | null): boolean {
 }
 
 /**
- * A checklist, a question and a code block are what a student types into
+ * A checklist, a question, a flashcard and a code block are what a student types into
  * immediately, with no click of their own: every other insert (a table, a
  * matrix) leaves the caret where it was because there's a specific spot to
  * click first, but here typing can just continue (owner, 2026-12-22: "each time
@@ -88,6 +89,7 @@ function isEmptyBlock(block: HTMLElement | null): boolean {
  */
 function caretInNew(ed: HTMLElement, block: HTMLElement): void {
   if (block.matches(CODE)) { focusCode(block); return; }
+  if (block.matches(DECK)) { editDeck(block); return; }
   const line = block.querySelector<HTMLElement>(
     ":scope > .tg-head > .tg-title, :scope:is(ul.check) > li span:last-child",
   );

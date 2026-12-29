@@ -215,6 +215,27 @@ describe("Notes: autosave", () => {
 });
 
 describe("Notes: finalize", () => {
+  it("writes out what a finished document is for, and puts it away again for editing", async () => {
+    renderNotes();
+    await screen.findByTestId("notes-editor");
+    fireEvent.click(screen.getByTestId("notes-finalize"));
+    for (const name of ["Share", "Print", "Download", "Edit"]) {
+      expect(await screen.findByRole("button", { name })).toBeInTheDocument();
+    }
+    expect(screen.queryByTestId("notes-actions")).toBeNull();
+
+    const trigger = screen.getByTestId("notes-download");
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    fireEvent.click(trigger);
+    const formats = await screen.findAllByRole("menuitem");
+    expect(formats.map(f => f.textContent)).toEqual(["Web page.html", "Markdown.md", "PDF.pdf"]);
+    fireEvent.keyDown(formats[0], { key: "Escape" });
+
+    fireEvent.click(screen.getByTestId("notes-finalize"));
+    expect(await screen.findByTestId("notes-actions")).toBeInTheDocument();
+    expect(screen.queryByTestId("notes-print")).toBeNull();
+  });
+
   it("turns the editor read-only and offers Edit back", async () => {
     renderNotes();
     const editor = await screen.findByTestId("notes-editor");

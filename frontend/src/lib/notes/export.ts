@@ -2,21 +2,23 @@
  * Download the notes as a web page or as Markdown.
  *
  * Both are produced from the editor's own DOM rather than from stored HTML,
- * so what is exported is what is on screen — a flipped flashcard and an edited
- * table included. A closed toggle is exported in full: what it hides is part
+ * so what is exported is what is on screen, an edited table included. A closed
+ * toggle and a deck of flashcards are exported in full: what they hide is part
  * of the notes.
  *
  * Ported from `exportHTML` / `exportMD` in `designs/Sapling Notes.dc.html`.
  */
 
+import { chartRows, chartTitle, kindOf } from "./chartParts";
 import { codeText } from "./codeHighlight";
+import { DECK, restDecks } from "./decks";
 import assets from "./exportAssets.json";
 import { tokenValues } from "./tokens";
 
 /** The chrome that only makes sense while editing. */
 const EDITOR_ONLY = [
-  ".code-cm", ".code-bar", ".blk-handle", ".tbl-bar", ".tg-arrow", ".g-head", ".g-side",
-  ".pl-zoom", ".ch-tip", ".mq-pop", ".ch-add", ".ch-grip", ".pie-h", ".mslot-key",
+  ".code-cm", ".code-bar", ".blk-handle", ".tbl-bar", ".tg-arrow", ".fc-del", ".g-head", ".g-side",
+  ".pl-zoom", ".ch-tip", ".mq-pop", ".ch-add", ".ch-grip", ".pie-h", ".ch-line", ".ch-empty", ".mslot-key",
 ].join(", ");
 
 function esc(s: unknown): string {
@@ -35,8 +37,16 @@ function esc(s: unknown): string {
  */
 export function exportHTML(editor: HTMLElement, title: string, meta: string): string {
   const copy = editor.cloneNode(true) as HTMLElement;
+  restDecks(copy);
   copy.querySelectorAll(EDITOR_ONLY).forEach(n => n.remove());
   copy.querySelectorAll("[contenteditable]").forEach(n => n.removeAttribute("contenteditable"));
+  // A graph holds a drawing for a function and one for a chart; the page hides one.
+  copy.querySelectorAll('.gx[data-kind="fn"] .ch-svg, .gx:not([data-kind="fn"]) :is(.pl-svg, .pl-legend)')
+    .forEach(n => n.remove());
+  // A chart left open for editing: its parts are no longer buttons.
+  copy.querySelectorAll("[data-key]").forEach(n => {
+    ["data-key", "tabindex", "role", "aria-label"].forEach(a => n.removeAttribute(a));
+  });
   const t = esc(title);
   const page = `<!doctype html><html><head><meta charset="utf-8"><title>${t}</title>`
     + `<link rel="stylesheet" href="${assets.katexStylesheet}">`
@@ -48,7 +58,9 @@ export function exportHTML(editor: HTMLElement, title: string, meta: string): st
     + "a{color:var(--c-sky)}"
     + ".math{text-align:center;margin:12px 0}.blk{margin:16px 0}svg{max-width:100%;height:auto}"
     + ".tg-title{font-weight:700}.tg-body{margin:4px 0 0 20px}"
-    + ".fc-back{border-top:1px dashed var(--ink-200);padding-top:8px}"
+    + ".ch-svg text{font-family:sans-serif;fill:var(--ink-600)}.ch-svg .ch-ttl{font:600 18px Georgia,serif}"
+    + ".fc-card{border:1px solid var(--ink-200);border-radius:8px;padding:12px 16px;margin:8px 0;break-inside:avoid}"
+    + ".fc-front{font-weight:700;padding-bottom:8px}.fc-back{border-top:1px dashed var(--ink-200);padding-top:8px}"
     + ".fc-face{display:block!important;transform:none!important}</style></head>"
     + `<body><h1>${t}</h1><p style="color:var(--text-muted)">${esc(meta)}</p>${copy.innerHTML}</body></html>`;
   // The tokens live in our stylesheet, which the file leaves behind.
@@ -82,6 +94,40 @@ function toggleLines(blk: HTMLElement): string[] {
   const title = inline(blk.querySelector(".tg-title")!).replace(/\*\*/g, "").trim();
   return [...(title ? [`**${title}**`] : []), ...markdownLines(blk.querySelector(".tg-body")!)];
 }
+
+const cell = (v: unknown) => String(v ?? "").replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
+
+/** A deck of flashcards: a table with a card to a row. */
+function deckLines(blk: HTMLElement): string[] {
+  const deck = blk.cloneNode(true) as HTMLElement;
+  deck.querySelectorAll("br").forEach(br => br.replaceWith(" "));
+  const rows = [...deck.querySelectorAll(".fc-card")]
+    .map(card => [...card.querySelectorAll(".fc-face")].map(f => cell(inline(f))))
+    .filter(sides => sides.some(Boolean))
+    .map(sides => `| ${sides.join(" | ")} |`);
+  return rows.length ? [["| Front | Back |", "| --- | --- |", ...rows].join("\n")] : [];
+}
+
+/** A chart: its title in bold, then its numbers as a table. */
+function chartLines(blk: HTMLElement): string[] {
+  const rows = chartRows(blk).filter(([l, v]) => l !== "" && Number.isFinite(v));
+  const named = rows.some(([, , look]) => look?.name);
+  const scatter = kindOf(blk) === "scatter";
+  const table = [
+    [blk.dataset.x || (scatter ? "x" : "Label"), blk.dataset.y || (scatter ? "y" : "Value"), ...(named ? ["Label"] : [])],
+    ...rows.map(([l, v, look]) => [l, v, ...(named ? [look?.name] : [])]),
+  ].map(r => `| ${r.map(cell).join(" | ")} |`);
+  table.splice(1, 0, `|${" --- |".repeat(named ? 3 : 2)}`);
+  const title = chartTitle(blk).trim();
+  return [...(title ? [`**${title}**`] : []), ...(rows.length ? [table.join("\n")] : [])];
+}
+
+/** The blocks that are written in a way of their own. */
+const BLOCK_LINES: Record<string, (blk: HTMLElement) => string[]> = {
+  ":has(> .tg-head)": toggleLines,
+  ".gx:not([data-kind='fn'])": chartLines,
+  [DECK]: deckLines,
+};
 
 function markdownLines(root: Element): string[] {
   const out: string[] = [];
@@ -119,7 +165,8 @@ function markdownLines(root: Element): string[] {
       out.push(`$$\n${el.getAttribute("data-tex")}\n$$`);
       return;
     }
-    if (el.querySelector(":scope > .tg-head")) { out.push(...toggleLines(el)); return; }
+    const block = Object.keys(BLOCK_LINES).find(sel => el.matches(sel));
+    if (block) { out.push(...BLOCK_LINES[block](el)); return; }
     const code = el.querySelector(".code-ed code");
     if (code) {
       const lang = el.dataset.lang ?? "";
@@ -134,8 +181,8 @@ function markdownLines(root: Element): string[] {
       out.push(rows.join("\n"));
       return;
     }
-    // Anything else (a graph, a flashcard) contributes its text, with the
-    // editor's own glyphs stripped.
+    // Anything else (a function graph) contributes its text, with the editor's
+    // own glyphs stripped.
     const s = (el.innerText || el.textContent || "").replace(/[×✓]/g, "").trim();
     if (s) out.push(s);
   });

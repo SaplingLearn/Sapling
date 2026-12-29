@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { BLOCKS } from "./blocks";
-import { CODE_LANGS, codeHtml, highlightAllCode, highlightCode, normaliseLang } from "./codeHighlight";
+import { codeHtml, highlightAllCode, highlightCode, normaliseLang } from "./codeHighlight";
 
 describe("normaliseLang", () => {
   it("keeps a language the dropdown offers", () => {
@@ -41,19 +41,14 @@ describe("codeHtml", () => {
 });
 
 describe("the code block", () => {
-  it("defaults to auto-detect and offers every language once", () => {
-    const html = BLOCKS.code();
-    expect(html).toContain('data-lang="auto"');
-    for (const l of CODE_LANGS) expect(html).toContain(`value="${l.id}"`);
-    expect(html.match(/<option/g)).toHaveLength(CODE_LANGS.length);
-  });
-
-  it("marks the chosen language with the selected ATTRIBUTE", () => {
-    // Only the attribute survives the block being saved as innerHTML and read
-    // back, so a reload must not lose the language.
+  it("defaults to auto-detect, and its button names the language", () => {
+    expect(BLOCKS.code()).toContain('data-lang="auto"');
+    expect(BLOCKS.code()).toContain("<span>Auto-detect</span>");
     const html = BLOCKS.code("java");
-    expect(html).toContain('<option value="java" selected>');
     expect(html).toContain('data-lang="java"');
+    expect(html).toContain('aria-label="Code language: Java"');
+    // The browser's own list was unreadable on the dark block.
+    expect(html).not.toContain("<select");
   });
 });
 
@@ -101,11 +96,23 @@ describe("notes saved before the dropdown existed", () => {
     highlightAllCode(root);
 
     const blk = root.querySelector(".blk") as HTMLElement;
-    expect(blk.querySelector("select.code-lang")).not.toBeNull();
+    expect(blk.querySelector("button.code-lang")).not.toBeNull();
     expect(blk.querySelector(".code-copy")).not.toBeNull();
     expect(blk.dataset.lang).toBe("auto");
     expect(root.querySelector(".code-ed code")?.textContent).toBe("def f(): pass");
     expect(root.querySelector(".code-ed")?.innerHTML).toContain("hljs-");
+  });
+
+  it("trade the browser's dropdown for Sapling's, keeping the language", () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<div class="blk code" data-blk="code" data-lang="java"><div class="code-bar">'
+      + '<select class="code-lang"><option value="auto">Auto-detect</option><option value="java" selected>Java</option></select>'
+      + '</div><div class="blk-body"><pre class="code-ed"><code>int x;</code></pre></div></div>';
+    highlightAllCode(root);
+    expect(root.querySelector("select")).toBeNull();
+    expect(root.querySelectorAll(".code-bar")).toHaveLength(1);
+    expect(root.querySelector("button.code-lang")?.textContent).toBe("Java");
+    expect(root.querySelector(".code-ed code")?.textContent).toBe("int x;");
   });
 
   it("are upgraded once, not on every refresh", () => {

@@ -67,6 +67,28 @@ export function toggleParts(title = "", body = "", open = true): string {
     + `<div class="tg-body"${body ? "" : ' data-empty="1"'}><p>${body || "<br>"}</p></div>`;
 }
 
+/**
+ * What is inside a flashcard block: its cards, and the buttons for studying and
+ * for editing them, of which the stylesheet shows one set. At rest, on the first
+ * card with its front up; `decks.ts` does the rest.
+ */
+export function cardParts(cards: [front: string, back: string][]): string {
+  const face = (side: "front" | "back", text: string) =>
+    `<div class="fc-face fc-${side}"${text ? "" : ' data-empty="1"'}${side === "back" ? ' aria-hidden="true"' : ""}>`
+    + `${text || "<br>"}</div>`;
+  const button = (act: string, label: string) => `<button class="sbtn" data-act="${act}">${label}</button>`;
+  const step = (act: string, label: string) =>
+    `<button class="sbtn fc-step" data-act="${act}" title="${label}" aria-label="${label}"></button>`;
+  return REMOVE_HANDLE + '<div class="blk-body" contenteditable="false">'
+    + cards.map(([front, back], i) => `<div class="fc-card"${i ? "" : ' data-on="1"'}>`
+      + face("front", front) + face("back", back)
+      + '<button class="fc-del" data-act="fc-del" title="Remove card" aria-label="Remove card"></button></div>').join("")
+    + '</div><div class="tbl-bar fc-bar" contenteditable="false">'
+    + step("fc-prev", "Previous card") + `<span class="fc-at" aria-live="polite">Card 1 of ${cards.length}</span>`
+    + step("fc-next", "Next card") + button("open", "Flip") + button("fc-edit", "Edit")
+    + button("fc-add", "Add card") + button("fc-make", "Generate from notes") + button("fc-done", "Done") + "</div>";
+}
+
 /** A trailing empty paragraph, so there is always somewhere to type after a block. */
 const TAIL = "<p><br></p>";
 
@@ -145,21 +167,15 @@ export const BLOCKS = {
   qa: (q?: string, a?: string) =>
     `<div class="blk" data-blk="qa" data-open="${a ? 0 : 1}">${toggleParts(q, a, !a)}</div>${TAIL}`,
 
-  card: (front?: string, back?: string) =>
-    '<div class="blk" data-blk="card" data-open="0">' + REMOVE_HANDLE
-    + `<div class="blk-body"><div class="fc-face fc-front">${front || "Front"}</div>`
-    + `<div class="fc-face fc-back">${back || "Back"}</div></div>`
-    + '<div class="tbl-bar" contenteditable="false">'
-    + `<button class="sbtn" data-act="open">Flip Card</button></div></div>${TAIL}`,
+  /** One card, blank unless it is given; the deck opens to be written when it is inserted. */
+  card: (front = "", back = "") =>
+    `<div class="blk" data-blk="card" data-open="0">${cardParts([[front, back]])}</div>${TAIL}`,
 
   /**
    * Empty: the editor that opens in it (`codeEditors.ts`) shows the prompt.
    *
-   * A code block carries its language on the block itself (`data-lang`) and
-   * in the `selected` ATTRIBUTE of its option — the attribute, not the
-   * property, because only the attribute survives the block being saved as
-   * `innerHTML` and read back. `codeHighlight` colours the `<pre>` from
-   * `data-lang`.
+   * A code block carries its language on the block itself (`data-lang`), and
+   * its button names it. `codeHighlight` colours the `<pre>` from `data-lang`.
    */
   code: (lang?: string) => {
     const id = normaliseLang(lang);
@@ -214,8 +230,7 @@ export function handleCodeShortcutInput(): HTMLElement | null {
  * A checklist is not one of them (owner, 2026-12-22: "remove checklist as a
  * thing from inserting"): it belongs with bullets and numbers in the text
  * tools, not the widget menu, so it is made only by the toolbar's checklist
- * button (`toolbarModel.ts`'s `mainTools`, resolved in `useNoteEditor.ts`),
- * which inserts the same bare `BLOCKS.check()` this menu used to.
+ * button, which turns the lines the caret is in into one (`noteLists.ts`).
  */
 export interface BlockMenuItem {
   label: string;

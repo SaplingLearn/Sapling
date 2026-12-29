@@ -8,11 +8,13 @@
  * action. Current markup passes unchanged, apart from questions closing.
  */
 import { REMOVE_HANDLE } from "./blocks";
+import { loadDecks } from "./decks";
 import { loadToggles } from "./toggles";
 
 export function normalizeLegacyBlocks(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>(".blk-x").forEach(x => { x.outerHTML = REMOVE_HANDLE; });
   loadToggles(root);
+  loadDecks(root);
 
   // A table's controls are drawn over it now, and none are saved with it.
   root.querySelectorAll<HTMLElement>('.blk[data-blk="table"]').forEach(blk => {

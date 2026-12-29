@@ -21,7 +21,6 @@ function tools(): ToolOrSeparator[] {
   return mainTools({
     formats: FORMATS,
     exec: vi.fn(),
-    insertHTML: vi.fn(),
     insertLink: vi.fn(),
   });
 }

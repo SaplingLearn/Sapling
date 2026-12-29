@@ -14,6 +14,7 @@
  */
 import { caretAtEnd, caretAtStart } from "./checklistKeys";
 import { codeText, detectLang, langLabel, normaliseLang } from "./codeHighlight";
+import { DECK, restDecks } from "./decks";
 import type { CodeView, Edge } from "./codeMirror";
 
 export const CODE = '.blk[data-blk="code"]';
@@ -47,11 +48,20 @@ export const codeBlockAt = (n: Node | null) => elementOf(n)?.closest<HTMLElement
 
 // ── reading the page ───────────────────────────────────────────────────────
 
+/** A language button whose menu is open. */
+const OPENED = ".code-lang[aria-expanded]";
+/** What a graph draws for the moment: a "Name this axis", and what the pointer is over. */
+const PASSING = ".ch-empty, .pl-trace";
+const TIP = ".ch-tip[style]";
+
 /** The note as it is stored. */
 export function notesHtml(root: HTMLElement): string {
-  if (!root.querySelector(LIVE)) return root.innerHTML;
+  if (!root.querySelector(`${LIVE}, ${OPENED}, ${PASSING}, ${TIP}, ${DECK}`)) return root.innerHTML;
   const copy = root.cloneNode(true) as HTMLElement;
-  copy.querySelectorAll(LIVE).forEach(n => n.remove());
+  copy.querySelectorAll(`${LIVE}, ${PASSING}`).forEach(n => n.remove());
+  copy.querySelectorAll(TIP).forEach(n => { n.textContent = ""; n.removeAttribute("style"); });
+  copy.querySelectorAll(OPENED).forEach(n => n.removeAttribute("aria-expanded"));
+  restDecks(copy);
   return copy.innerHTML;
 }
 
@@ -241,8 +251,13 @@ export function lockCodeEditors(on: boolean): void {
   open.forEach(it => it.view.setReadOnly(on));
 }
 
-/** The block's language was changed in its picker. */
-export function relabelCode(blk: HTMLElement): void {
+/** Change a block's language, on its button and in its colours. */
+export function setCodeLang(blk: HTMLElement, lang: string): void {
+  const id = normaliseLang(lang);
+  const btn = blk.querySelector(".code-lang");
+  blk.dataset.lang = id;
+  btn?.setAttribute("aria-label", `Code language: ${langLabel(id)}`);
+  btn?.querySelector("span")?.replaceChildren(langLabel(id));
   open.get(blk)?.detect();
 }
 
@@ -252,6 +267,3 @@ export function codeHistory(at: Node | null, back: boolean): boolean {
   it?.view.history(back);
   return !!it;
 }
-
-/** Whether a block's editor is up, so its `<pre>` need not be coloured. */
-export const isCodeOpen = (blk: HTMLElement | null) => !!blk && open.has(blk);
