@@ -235,6 +235,9 @@ export interface NoteGraphsInput {
   track: (block: HTMLElement) => () => void;
   /** A part of a chart was clicked: open its card. */
   onPart: (block: HTMLElement, key: string, at: Element) => void;
+  /** A part of a chart is dragged: before its first change, after each, and once
+   *  it is let go. A card open on the chart stays open meanwhile. */
+  onDrag?: (block: HTMLElement, stage: "start" | "move" | "end") => void;
 }
 
 /** `track`, over the note's own undo steps. */
@@ -476,13 +479,17 @@ export function useNoteGraphs(input: NoteGraphsInput): void {
       if (drag.pan) { panTo(drag, e); return; }
       const { item } = drag;
       if (!item) return;
-      item.moved ||= Math.hypot(e.clientX - item.from.x, e.clientY - item.from.y) >= DRAG_FROM;
-      if (!item.moved) return;
+      if (!item.moved) {
+        item.moved = Math.hypot(e.clientX - item.from.x, e.clientY - item.from.y) >= DRAG_FROM;
+        if (!item.moved) return;
+        latest.current.onDrag?.(drag.block, "start");
+      }
 
       const p = svgPoint(drag.svg, e);
       if (item.curve) dragCurve(drag, p);
       else if (item.point) dragPoint(drag, p);
       else dragChart(drag, p);
+      latest.current.onDrag?.(drag.block, "move");
     };
 
     /** Open the card of the part named `key`. */
@@ -506,6 +513,7 @@ export function useNoteGraphs(input: NoteGraphsInput): void {
         return;
       }
       commit?.();
+      if (item) latest.current.onDrag?.(drag.block, "end");
       latest.current.onChange();
     };
 

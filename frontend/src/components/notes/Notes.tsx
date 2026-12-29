@@ -332,7 +332,7 @@ export function Notes({ documentId, create = false }: NotesProps) {
   );
   const chart = useChartCard({ readOnly: locked, onChange: notes.touch, track: trackChart });
   useNoteGraphs({
-    rootRef: editorRef, readOnly: locked, onChange: notes.touch, track: trackChart, onPart: chart.show,
+    rootRef: editorRef, readOnly: locked, onChange: notes.touch, track: trackChart, onPart: chart.show, onDrag: chart.follow,
   });
   /** The toolbar's Undo and Redo take back what was done in code or to a table too. */
   const { history: tableHistory } = tables;
