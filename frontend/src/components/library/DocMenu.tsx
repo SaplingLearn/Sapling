@@ -14,7 +14,9 @@
  *    shown only while the document has one (`has_original`), a link to
  *    `GET /api/documents/doc/{id}/original` in a new tab. Older documents
  *    have no original (their bytes were cleared after processing).
- *    **Download Notes** opens the notes page, where the exports are.
+ *    **Download Notes** opens the notes page, where the exports are. In the
+ *    workspace (flag `library_workspace`) Open is the original, so there is
+ *    no View original, and this item is **Open Notes** or **Create Notes**.
  *  - The **summary and the key concepts** the pipeline extracted. v2 drops the
  *    preview panel they used to live in, and the prototype's menu does not
  *    show them — but they are the old Library's content, and the handoff is
@@ -27,7 +29,7 @@ import React from "react";
 import type { DocFolder, Document as Doc } from "@/lib/types";
 import { documentOriginalUrl, type EnrolledCourse } from "@/lib/api";
 import { LibraryDocNext } from "./LibraryDocNext";
-import { TYPE_ORDER, TYPES, courseLabelWithName } from "./libraryModel";
+import { TYPE_ORDER, TYPES, courseLabelWithName, fromFile } from "./libraryModel";
 import {
   ChevronRight, FolderIcon, Glyph, MENU_IN, MENU_OUT, MenuDivider, MenuScrim,
 } from "./primitives";
@@ -90,7 +92,10 @@ export interface DocMenuProps {
   onClose: () => void;
   onOpen: () => void;
   onRename: () => void;
-  onDownload: () => void;
+  /** To the notes, writing them first in the workspace when there are none. */
+  onNotes: () => void;
+  /** Flag `library_workspace`: Open shows the original. */
+  workspace: boolean;
   onMoveCourse: (courseId: string | null) => void;
   onMoveFolder: (folderId: string | null) => void;
   onType: (c: Doc["category"]) => void;
@@ -142,11 +147,15 @@ function DocumentFacts({ doc }: { doc: Doc }) {
 export function DocMenu(props: DocMenuProps) {
   const {
     doc, position, closing, courses, folders, sub, onSub, onClose, onOpen, onRename,
-    onDownload, onMoveCourse, onMoveFolder, onType, onScan, scanState, onTrash,
+    onNotes, workspace, onMoveCourse, onMoveFolder, onType, onScan, scanState, onTrash,
   } = props;
 
   const anim = closing ? MENU_OUT : MENU_IN;
-  const originalShown = doc.has_original === true;
+  // In the workspace Open is the original.
+  const originalShown = doc.has_original === true && !workspace;
+  const notesItem = !workspace
+    ? { label: "Download Notes", title: "Opens the notes, where you can download them" }
+    : doc.has_notes ? { label: "Open Notes" } : { label: "Create Notes" };
   // A folder lives inside a course, so only this document's course offers any.
   const ownFolders = folders.filter(f => (f.course_id || null) === (doc.course_id || null));
 
@@ -229,14 +238,17 @@ export function DocMenu(props: DocMenuProps) {
           <button role="menuitem" className={ACTION_ITEM} onClick={onRename}>
             Rename
           </button>
-          <button
-            role="menuitem"
-            className="sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer"
-            onClick={onDownload}
-            title="Opens the notes, where you can download them"
-          >
-            Download Notes
-          </button>
+          {(!workspace || fromFile(doc)) && (
+            <button
+              role="menuitem"
+              className={ACTION_ITEM}
+              onClick={onNotes}
+              title={notesItem.title}
+              data-testid="library-doc-notes"
+            >
+              {notesItem.label}
+            </button>
+          )}
 
           <MenuDivider />
 

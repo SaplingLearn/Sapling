@@ -7,7 +7,7 @@ import React from "react";
 
 import type { DocFolder, Document as Doc } from "@/lib/types";
 import { CheckBox, DotsIcon, FolderIcon } from "./primitives";
-import { RenameInput } from "./LibraryList";
+import { NotesMark, RenameInput, isRowEnter } from "./LibraryList";
 import { pagePreview, type RowView } from "./rowModel";
 import { cn } from "@/lib/cn";
 
@@ -48,7 +48,7 @@ export function FolderCard(props: FolderCardProps) {
       aria-pressed={selected}
       onClick={onSelect}
       onDoubleClick={onOpen}
-      onKeyDown={e => { if (e.key === "Enter") onOpen(); }}
+      onKeyDown={e => { if (isRowEnter(e)) onOpen(); }}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
@@ -89,6 +89,10 @@ export interface DocCardProps {
   onCancel: () => void;
   onSelect: () => void;
   onOpen: () => void;
+  /** Absent where one click opens the card. */
+  onDoubleClick?: () => void;
+  /** To the document's notes; absent when it has none. */
+  onNotes?: (e: React.MouseEvent) => void;
   onCheck: (e: React.MouseEvent) => void;
   onMenu: (e: React.MouseEvent) => void;
   onRestore: (e: React.MouseEvent) => void;
@@ -99,8 +103,8 @@ export interface DocCardProps {
 export function DocCard(props: DocCardProps) {
   const {
     view, doc, isTrash, selected, checked, dimmed, menuOpen, showCourseDot,
-    editing, draft, onDraft, onCommit, onCancel, onSelect, onOpen, onCheck,
-    onMenu, onRestore, onDragStart, onDragEnd,
+    editing, draft, onDraft, onCommit, onCancel, onSelect, onOpen, onDoubleClick,
+    onNotes, onCheck, onMenu, onRestore, onDragStart, onDragEnd,
   } = props;
   const page = pagePreview(doc);
 
@@ -114,8 +118,8 @@ export function DocCard(props: DocCardProps) {
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onClick={onSelect}
-      onDoubleClick={onOpen}
-      onKeyDown={e => { if (e.key === "Enter") onOpen(); }}
+      onDoubleClick={onDoubleClick}
+      onKeyDown={e => { if (isRowEnter(e)) onOpen(); }}
       className={cn("relative flex flex-col rounded-[14px] bg-bg-panel overflow-hidden cursor-pointer", selected ? "border border-brand-forest-bright" : "border border-[rgba(42,39,31,0.12)]", selected ? "[box-shadow:0_0_0_2px_rgba(89,117,54,0.25),_0_6px_18px_rgba(25,37,11,0.08)]" : "[box-shadow:0_1px_2px_rgba(25,37,11,0.04)]", dimmed ? "opacity-45" : "opacity-100")} style={{ animation: view.anim, animationDelay: view.delay }}
     >
       <div className="relative h-44 bg-[#EFEBE2] pt-4 px-5.5 pb-0 box-border overflow-hidden">
@@ -180,6 +184,7 @@ export function DocCard(props: DocCardProps) {
         <div className="flex items-center gap-[7px] text-md leading-[20px] text-text-muted">
           <span className={cn("w-2 h-2 rounded-[50%] box-border shrink-0 [transform:translateY(-0.5px)]", view.courseColor ? "border-0" : "border-[1.5px] border-dashed border-ink-400", showCourseDot ? "inline-block" : "hidden")} style={{ background: view.courseColor || "transparent" }} />
           <span className="min-w-0 whitespace-nowrap overflow-hidden text-ellipsis">{view.cardMeta}</span>
+          {onNotes && <NotesMark onClick={onNotes} className="ml-auto" />}
         </div>
       </div>
     </div>

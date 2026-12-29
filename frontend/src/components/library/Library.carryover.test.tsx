@@ -19,6 +19,7 @@ vi.mock("@/context/UserContext", () => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/context/FlagsContext", () => ({
   useFlagMap: () => ({ flags: {}, ready: true }),
+  useFlag: () => "off",
 }));
 vi.mock("@/lib/api", () => ({
   getDocuments: vi.fn(),

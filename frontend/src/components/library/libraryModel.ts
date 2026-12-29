@@ -223,3 +223,10 @@ export function foldersAtLoc(folders: DocFolder[], loc: Loc, q: string): DocFold
   const courseId = id === "none" ? null : id;
   return folders.filter(f => (f.course_id || null) === courseId);
 }
+
+/**
+ * Whether a document came from a file. A page the student made in Sapling has
+ * none, and nothing was read out of it: it is only its notes.
+ */
+export const fromFile = (doc: Doc): boolean =>
+  !!(doc.has_original || doc.summary || doc.concept_notes?.length);

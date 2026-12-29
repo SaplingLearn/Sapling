@@ -20,7 +20,9 @@ import { useRouter } from "next/navigation";
 
 import { FullHeightScreen } from "../FullHeightScreen";
 import { useToast } from "../ToastProvider";
+import { useFlag } from "@/context/FlagsContext";
 import { useUser } from "@/context/UserContext";
+import type { Document as Doc } from "@/lib/types";
 
 import { DocMenu } from "./DocMenu";
 import { BulkBar, BulkBarReveal, UndoToast } from "./LibraryBits";
@@ -28,7 +30,7 @@ import { LibraryBody } from "./LibraryBody";
 import { LibraryHeader } from "./LibraryHeader";
 import { LibraryScopeBar } from "./LibraryScopeBar";
 import { LibrarySkeleton } from "./LibrarySkeleton";
-import { courseLabel, dedupeCourses, titleOf } from "./libraryModel";
+import { courseLabel, dedupeCourses, fromFile, titleOf } from "./libraryModel";
 import { scopeLabels, scopeOptions } from "./scopeText";
 import { UploadWhereModal } from "./UploadWhereModal";
 import { useLibraryActions } from "./useLibraryActions";
@@ -60,9 +62,18 @@ export function Library() {
     ui, data.documents, data.trash, data.folders, courses, courseById,
   );
 
-  const openDoc = React.useCallback(
-    (docId: string) => router.push(`/library/${docId}/notes`), [router],
-  );
+  // Outside the workspace a document opens on its notes. In it, on its file,
+  // unless it is a page made in Sapling, which is only its notes.
+  const workspace = useFlag("library_workspace") === "on";
+  const openDoc = React.useCallback((doc: Doc) => {
+    const file = workspace && (fromFile(doc) || !doc.has_notes);
+    router.push(file ? `/library/${doc.id}` : `/library/${doc.id}/notes`);
+  }, [router, workspace]);
+  /** To its notes. A document without any has them written there. */
+  const openNotes = React.useCallback((doc: Doc) => {
+    const write = workspace && !doc.has_notes && fromFile(doc);
+    router.push(`/library/${doc.id}/notes${write ? "?create=1" : ""}`);
+  }, [router, workspace]);
 
   // Checking rows takes over from the single current row: it clears, so it
   // does not come back when the checks are cleared.
@@ -92,6 +103,8 @@ export function Library() {
     isTrash: scope.isTrash,
     sectionRef,
     openDoc,
+    openNotes,
+    workspace,
   });
 
   const notifySyllabus = React.useCallback(
@@ -332,13 +345,13 @@ export function Library() {
               sub={ui.docMenu.sub}
               onSub={ui.setDocMenuSub}
               onClose={ui.closeAllMenus}
-              onOpen={() => { ui.closeAllMenus(); openDoc(menuDoc.id); }}
+              onOpen={() => { ui.closeAllMenus(); openDoc(menuDoc); }}
               onRename={() => {
                 ui.closeAllMenus();
                 ui.startEdit(menuDoc.id, "doc", titleOf(menuDoc));
               }}
-              // The exports live on the notes page, so this opens it.
-              onDownload={() => { ui.closeAllMenus(); openDoc(menuDoc.id); }}
+              onNotes={() => { ui.closeAllMenus(); openNotes(menuDoc); }}
+              workspace={workspace}
               onMoveCourse={id => { ui.closeAllMenus(); act.moveToCourse([menuDoc.id], id); }}
               onMoveFolder={id => { ui.closeAllMenus(); act.moveToFolder([menuDoc.id], id); }}
               onType={c => { ui.closeAllMenus(); void data.setCategory(menuDoc.id, c); }}

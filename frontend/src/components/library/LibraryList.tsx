@@ -41,6 +41,31 @@ export function RenameInput({
   );
 }
 
+/** Enter on the row itself, not on a button or the rename box inside it. */
+export const isRowEnter = (e: React.KeyboardEvent) =>
+  e.key === "Enter" && e.target === e.currentTarget;
+
+/** The document has notes; press it to open them. */
+export function NotesMark({ onClick, className }: {
+  onClick: (e: React.MouseEvent) => void;
+  className?: string;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      title="Open Notes"
+      data-testid="library-notes-mark"
+      className={cn("sapHoverChip h-7 px-2.5 shrink-0 inline-flex items-center gap-1.5 border-0 rounded-sm bg-leaf-50 text-leaf-800 [font-family:inherit] text-md font-bold cursor-pointer", className)}
+    >
+      <svg
+        width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+        strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+      ><path d="M10.5 2.5l3 3-8 8H2.5v-3z" /></svg>
+      Notes
+    </button>
+  );
+}
+
 export interface ListHeaderProps {
   columns: string;
   showCourse: boolean;
@@ -113,7 +138,7 @@ export function FolderRow(props: FolderRowProps) {
       className={cn("sapRow", "[animation:sapSlideUp_420ms_cubic-bezier(0.2,_0.7,_0.2,_1)_0ms_both] grid gap-3 min-w-0 items-center py-2.5 px-3.5 rounded-md cursor-pointer", dragOver ? "[box-shadow:inset_0_0_0_var(--sp-1)_var(--brand-forest-bright)]" : selected ? "[box-shadow:inset_0_0_0_calc(var(--sp-1)_/_2)_color-mix(in_srgb,_var(--brand-forest)_25%,_transparent)]" : "shadow-none")}
       onClick={onSelect}
       onDoubleClick={onOpen}
-      onKeyDown={e => { if (e.key === "Enter") onOpen(); }}
+      onKeyDown={e => { if (isRowEnter(e)) onOpen(); }}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
@@ -162,6 +187,10 @@ export interface DocRowProps {
   onCancel: () => void;
   onSelect: () => void;
   onOpen: () => void;
+  /** Absent where one click opens the row. */
+  onDoubleClick?: () => void;
+  /** To the document's notes; absent when it has none. */
+  onNotes?: (e: React.MouseEvent) => void;
   onCheck: (e: React.MouseEvent) => void;
   onMenu: (e: React.MouseEvent) => void;
   onRestore: (e: React.MouseEvent) => void;
@@ -172,8 +201,8 @@ export interface DocRowProps {
 export function DocRow(props: DocRowProps) {
   const {
     view, doc, columns, showCourse, isTrash, selected, checked, dimmed, menuOpen,
-    editing, draft, onDraft, onCommit, onCancel, onSelect, onOpen, onCheck, onMenu,
-    onRestore, onDragStart, onDragEnd,
+    editing, draft, onDraft, onCommit, onCancel, onSelect, onOpen, onDoubleClick,
+    onNotes, onCheck, onMenu, onRestore, onDragStart, onDragEnd,
   } = props;
 
   return (
@@ -193,8 +222,8 @@ export function DocRow(props: DocRowProps) {
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onClick={onSelect}
-      onDoubleClick={onOpen}
-      onKeyDown={e => { if (e.key === "Enter") onOpen(); }}
+      onDoubleClick={onDoubleClick}
+      onKeyDown={e => { if (isRowEnter(e)) onOpen(); }}
       style={{ animation: view.anim, animationDelay: view.delay, gridTemplateColumns: columns }}
     >
       <Cell>
@@ -222,6 +251,7 @@ export function DocRow(props: DocRowProps) {
           </div>
           <div className="text-base whitespace-nowrap overflow-hidden text-ellipsis" style={{ color: view.subColor }}>{view.sub}</div>
         </div>
+        {onNotes && <NotesMark onClick={onNotes} className="ml-auto" />}
       </div>
 
       {showCourse && (

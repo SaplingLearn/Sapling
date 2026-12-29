@@ -192,12 +192,12 @@ const DOC = {
   summary: null, concept_notes: null, created_at: "", processed_at: null,
 } as Doc;
 
-function docMenu(doc: Doc, onClose = vi.fn()) {
+function docMenu(doc: Doc, onClose = vi.fn(), workspace = false) {
   const noop = () => {};
   render(
     <DocMenu
       doc={doc} position={POSITION} closing={false} courses={[COURSE]} folders={[]}
-      sub={null} onSub={noop} onClose={onClose} onOpen={noop} onRename={noop} onDownload={noop} onMoveCourse={noop}
+      sub={null} onSub={noop} onClose={onClose} onOpen={noop} onRename={noop} onNotes={noop} workspace={workspace} onMoveCourse={noop}
       onMoveFolder={noop} onType={noop} onScan={noop} scanState="idle" onTrash={noop}
     />,
   );
@@ -205,6 +205,19 @@ function docMenu(doc: Doc, onClose = vi.fn()) {
 }
 
 describe("View original in the Library", () => {
+  it("is not in the workspace's menu, where Open is the original", () => {
+    docMenu({ ...DOC, has_original: true }, vi.fn(), true);
+    expect(screen.queryByTestId("library-doc-original")).toBeNull();
+    expect(screen.getByTestId("library-doc-notes").textContent).toBe("Create Notes");
+    cleanup();
+    docMenu({ ...DOC, has_original: true, has_notes: true }, vi.fn(), true);
+    expect(screen.getByTestId("library-doc-notes").textContent).toBe("Open Notes");
+    cleanup();
+    // A page made in Sapling has nothing to write notes from.
+    docMenu(DOC, vi.fn(), true);
+    expect(screen.queryByTestId("library-doc-notes")).toBeNull();
+  });
+
   it("is hidden when the document has no original", () => {
     docMenu(DOC);
     expect(screen.queryByTestId("library-doc-original")).toBeNull();

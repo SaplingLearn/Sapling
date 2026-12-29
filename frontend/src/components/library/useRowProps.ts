@@ -16,7 +16,7 @@ import type { DocRowProps, FolderRowProps } from "./LibraryList";
 import { rowView } from "./rowModel";
 import type { LibraryActions } from "./useLibraryActions";
 import type { LibraryUi } from "./useLibraryUi";
-import type { Loc } from "./libraryModel";
+import { fromFile, type Loc } from "./libraryModel";
 
 export type RowPropsFn = (doc: Doc, index: number)
   => Omit<DocRowProps, "columns" | "showCourse">;
@@ -41,7 +41,10 @@ export interface RowPropsInput {
   isTrash: boolean;
   /** The scroll section the "⋯" dialog is positioned inside. */
   sectionRef: React.RefObject<HTMLDivElement | null>;
-  openDoc: (docId: string) => void;
+  openDoc: (doc: Doc) => void;
+  openNotes: (doc: Doc) => void;
+  /** Flag `library_workspace`: one click opens a row, and rows show their notes. */
+  workspace: boolean;
 }
 
 export interface RowPropsBundle {
@@ -52,8 +55,10 @@ export interface RowPropsBundle {
 export function useRowProps(input: RowPropsInput): RowPropsBundle {
   const {
     ui, act, documents, folders, courseById, checkedIds, q, showCourse, isTrash,
-    sectionRef, openDoc,
+    sectionRef, openDoc, openNotes, workspace,
   } = input;
+  // One click opens a row, except in the Trash, where there is nothing to open.
+  const oneClick = workspace && !isTrash;
 
   const dropTarget = React.useCallback((
     key: string, onDrop: (ids: string[]) => void,
@@ -99,8 +104,14 @@ export function useRowProps(input: RowPropsInput): RowPropsBundle {
         ui.setSelected(doc.id);
         ui.setSelectedFolder(null);
         ui.closeAllMenus();
+        // Clicking away from a name being typed only finishes it.
+        if (oneClick && editingDoc !== doc.id) openDoc(doc);
       },
-      onOpen: () => openDoc(doc.id),
+      onOpen: () => openDoc(doc),
+      onDoubleClick: oneClick ? undefined : () => openDoc(doc),
+      onNotes: oneClick && doc.has_notes && fromFile(doc)
+        ? (e: React.MouseEvent) => { e.stopPropagation(); openNotes(doc); }
+        : undefined,
       onCheck: (e: React.MouseEvent) => {
         e.stopPropagation();
         ui.setChecked(c => ({ ...c, [doc.id]: !c[doc.id] }));
@@ -147,9 +158,10 @@ export function useRowProps(input: RowPropsInput): RowPropsBundle {
       onCommit: act.commitEdit,
       onCancel: ui.cancelEdit,
       onSelect: () => {
+        ui.closeAllMenus();
+        if (oneClick) { ui.setLoc(`f:${folder.id}` as Loc); return; }
         ui.setSelectedFolder(folder.id);
         ui.setSelected(null);
-        ui.closeAllMenus();
       },
       onOpen: () => ui.setLoc(`f:${folder.id}` as Loc),
       ...dropTarget(`f:${folder.id}`, ids => act.moveToFolder(ids, folder.id)),
