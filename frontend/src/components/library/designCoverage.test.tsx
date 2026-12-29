@@ -267,11 +267,17 @@ const LIBRARY_ONLY_DEVIATIONS = [
  * it. The tools are in the header now, which is the column's own first row, so
  * its size and insets, the skeleton's breadcrumb, where the menus and the Ask
  * Clov button hang and the page's own clearance are no longer the handoff's.
+ * What hangs under the bar is in the notes' column (2026-12-29), so it moves
+ * with it and has no slide of its own when Clov's panel opens.
+ *
+ * A finished graph has the padding it has while it is edited, so that Done does
+ * not change its height (owner, 2026-12-29).
  */
 const NOTES_ONLY_DEVIATIONS = [
   /^height: 76px$/, /^padding: 0 28px 0 32px$/, /^margin: 0 -10px 0 -8px$/, /^min-width: 36px$/,
   /^top: (46|86)px$/, /^margin-bottom: 26px$/, /^width: (96|160)px$/,
   /^transition: padding(-top)? 380ms cubic-bezier\(0\.3, 0\.7, 0\.2, 1\)(, background 120ms)?$/,
+  /^transition: right 380ms cubic-bezier\(0\.3, 0\.7, 0\.2, 1\)$/, /^padding: 7px 0$/,
 ];
 
 /** The rebuild's own source: components, hooks, and the ported stylesheet. */

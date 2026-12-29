@@ -14,6 +14,7 @@
 @import "./notes-editor.css" layer(components);
 
 /* half: a Library page with one side of the screen, another tab beside it
-   (components/workspace/Pane). The window's breakpoints cannot see that. */
+   (components/workspace/Pane sets data-half). The window's breakpoints cannot
+   see that. */
 @custom-variant half (&:where([data-half] *));
 
