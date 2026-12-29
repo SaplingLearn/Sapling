@@ -3,8 +3,6 @@
 Moved here from ``services/quiz/algebra.py`` (quiz-v2 plan Phase 2 step 0).
 Quiz v2's ``calc`` and ``steps`` graders accept an algebraically equivalent
 answer through the same grammar, and Phase 4 deletes the old package.
-``services/quiz/algebra.py`` is a sys.modules alias of this module, as the
-#118 flat shims are, so a patch on either path reaches the code that runs.
 
 Supports + - * / ^, parentheses, single-letter variables and implicit
 multiplication (``2xy`` is ``2*x*y``). Expressions are equivalent wherever both

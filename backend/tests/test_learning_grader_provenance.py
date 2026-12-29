@@ -18,7 +18,7 @@ import asyncio
 
 import pytest
 
-import tests.test_learning_check_tool as t
+from tests.support import check_tool as t
 from learning.params import GRADER_SECOND_OPINION_CONFIDENCE
 from tests import grader_fakes
 
@@ -249,7 +249,7 @@ def test_the_decision_agents_verdicts_name_its_slots_provider(monkeypatch, scrip
     """The same rule for the seam's other model answers (spec §13 A116): a
     learning_decision run names the provider its slot serves on, while the
     selection keeps the model backend's name (`gemini`)."""
-    import tests.test_learning_decisions as d
+    from tests.support import learning_decisions as d
     from agents.learning_decision import learning_decision_agent
     from services import learning_decisions as seam
 

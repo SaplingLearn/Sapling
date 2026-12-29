@@ -32,7 +32,7 @@ from services.study_guides import answers
 from services.study_guides.signals import concept_key
 from services.study_guides.errors import GuideInvalid, GuideNotFound
 from services.study_guides.store import GuideRow
-from tests.test_quiz_evidence_only import _Claims
+from tests.support.quiz_evidence import _Claims
 
 ME = "user_answers_me"
 OFFERING = "off-cs-f26"

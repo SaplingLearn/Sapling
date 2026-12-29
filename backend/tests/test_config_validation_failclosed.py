@@ -12,45 +12,12 @@ import pytest
 import config
 from routes import auth as auth_mod
 from tests.split_patches import set_auth_session_secret
+from tests.support.auth import _set_required
 
 
-#: A non-demo HS256 signing JWK (>= 32 bytes).
-FRESH_JWK = '{"kty":"oct","k":"' + "eA" * 22 + '"}'
 #: The committed local demo signing key (backend/.env.local.example).
 DEMO_JWK = ('{"kty":"oct","k":"c3VwZXItc2VjcmV0LWp3dC10b2tlbi13aXRoLWF0LWxlYXN0'
             'LTMyLWNoYXJhY3RlcnMtbG9uZw"}')
-
-
-def _set_required(monkeypatch, **overrides):
-    base = {
-        "SUPABASE_URL": "https://x.supabase.co",
-        "SUPABASE_SERVICE_KEY": "service-key",
-        "GEMINI_API_KEY": "gemini-key",
-        "ANTHROPIC_API_KEY": "anthropic-key",
-        "SESSION_SECRET": "x" * 40,  # >= 32 bytes (strong)
-        "IS_LOCAL": False,
-        "APP_ENV": "production",
-        "FRONTEND_URL": "http://localhost:3000",
-        "GOOGLE_AUTH_REDIRECT_URI": "http://localhost:5000/api/auth/google/callback",
-        "SECURE_COOKIES_EXPLICIT": False,
-    }
-    base.update(overrides)
-    # A fresh key, not conftest's committed all-zero test key (refused outside
-    # local, see TestCommittedDemoSecrets).
-    monkeypatch.setenv("ENCRYPTION_KEY", base.pop("ENCRYPTION_KEY", "ab" * 32))
-    # The user-scoped credential every request runs under (db/scope.py):
-    # required outside local (TestUserScopeKeys). A fresh key, not the demo.
-    for env, value in (("SUPABASE_JWT_SIGNING_KEY", base.pop("SUPABASE_JWT_SIGNING_KEY", FRESH_JWK)),
-                       ("SUPABASE_ANON_KEY", base.pop("SUPABASE_ANON_KEY", "anon-key"))):
-        if value is None:
-            monkeypatch.delenv(env, raising=False)
-        else:
-            monkeypatch.setenv(env, value)
-    for name in config._PLATFORM_MARKERS:
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("SAPLING_MODEL_MODE", raising=False)
-    for k, v in base.items():
-        monkeypatch.setattr(config, k, v)
 
 
 class TestValidateConfig:

@@ -23,7 +23,7 @@ import pytest
 from db import backfill_encryption_aad as bf
 from services import encryption as enc
 from services.encryption import bind, decrypt_json, encrypt
-from tests.test_backfill_encryption_aad import FakeDB
+from tests.support.encryption import FakeDB
 
 MIGRATIONS = MIGRATION_UNITS
 RESEAL = "learning_prequestion_guess_reseal"

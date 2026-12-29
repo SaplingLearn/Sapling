@@ -29,7 +29,7 @@ from learning.checks import (
     pretest_form,
     pretest_match,
 )
-from tests.test_learning_probe_planner import LOOP, NEXT, client, probe  # noqa: F401  (fixture)
+from tests.support.probe_planner import LOOP, NEXT, client, probe as probe
 from tests.split_patches import setattr_loop
 import learning.probe
 
@@ -220,7 +220,7 @@ def test_graded_strands():
 
 def _bank(node="A"):
     """The full grid bound to `node` (the route's binding)."""
-    from tests.test_learning_probe_planner import _ci
+    from tests.support.probe_planner import _ci
 
     return [_ci(f"{node}-{qh}", node, FMT[qh[0]], int(qh[1]), qh) for f in "ftm" for d in (1, 2, 3) for qh in [f"{f}{d}"]]
 

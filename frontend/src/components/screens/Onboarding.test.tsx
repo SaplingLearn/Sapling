@@ -316,6 +316,7 @@ describe("Onboarding: screens", () => {
 
   it("gates each screen: name, birthday (13+), school, year, course", async () => {
     render(<Onboarding />);
+    await settleSeedCheck();
     const name = await screen.findByTestId("onboarding-name");
     fireEvent.change(name, { target: { value: "  " } });
     expect(continueBtn().disabled).toBe(true);

@@ -1,22 +1,19 @@
 """Trov #172: retrieval says where each passage came from, and only course
 material writes keys that count.
 
-Pins three things without a database:
+Pins two things without a database:
 
 1. `services/grounding/provenance.py`, the pure rule every reader shares
    (`source_kind`, `document_is_course_material`, `key_source`).
-2. The migration that makes `match_course_chunks` return the provenance
-   (20261212234119): the same share floor as `chunk_visibility`, the reader
-   still resolved from the token, SECURITY DEFINER kept, its function
-   settings repeated verbatim from 20261203211919 (DROP + CREATE clears them)
-   and its grants restored (authenticated and service_role, never anon).
-3. That the SQL rule and the Python rule agree on what course material is.
+2. That the SQL rule in the migration that makes `match_course_chunks` return
+   the provenance (20261212234119) and the Python rule agree on what course
+   material is, down to the share floor of `chunk_visibility`.
 
-The migration was also applied to a scratch Postgres 16 with pgvector and
-exercised on fixture rows; the integration lane
-(`tests/integration/test_rls_lockdown_db.py`,
-`tests/integration/test_permission_narrowings_db.py`) pins its settings and
-grants against a migrated database.
+What the function returns, to whom, and its definer rights, settings and
+grants are checked against a migrated database in
+`tests/integration/test_permission_narrowings_db.py`,
+`tests/integration/test_rls_policies_db.py` and
+`tests/integration/test_rls_lockdown_db.py`.
 """
 from __future__ import annotations
 
@@ -30,7 +27,6 @@ from services.grounding import provenance as p
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "db" / "migrations"
 MIGRATION = MIGRATIONS / "20261212234119_match_course_chunks_provenance.sql"
-PREVIOUS = MIGRATIONS / "20261203211919_schema_hardening_permission_narrowings.sql"
 
 
 def _sql() -> str:
@@ -106,14 +102,6 @@ def test_key_source():
 # ── the migration ───────────────────────────────────────────────────────────
 
 
-def test_the_provenance_column_exists_before_the_function_reads_it():
-    """`d.source` is 20261212223706_mcp_connect.sql's column: that file must
-    sort (and so apply) before this one."""
-    mcp = MIGRATIONS / "20261212223706_mcp_connect.sql"
-    assert mcp.exists() and mcp.name < MIGRATION.name
-    assert "ALTER TABLE public.documents" in mcp.read_text(encoding="utf-8")
-
-
 def test_the_sql_uses_the_share_floor():
     floors = re.findall(r"shareability_confidence\s*>=\s*([0-9.]+)", _sql())
     assert floors and {float(f) for f in floors} == {MIN_SHARE_CONFIDENCE}
@@ -126,43 +114,3 @@ def test_the_sql_and_python_rules_name_the_same_conditions():
     assert "coalesce(btrim(d.share_block_reason), '') = ''" in sql
     assert "d.deleted_at IS NULL" in sql
     assert "WHEN p.completed_work  THEN 'completed_work'" in sql
-
-
-def test_the_access_rule_is_unchanged():
-    """Which rows come back is 20261203211919's rule word for word: only the
-    returned columns grew."""
-    def where(text: str) -> str:
-        body = text[text.index("nearest AS MATERIALIZED"):]
-        body = body[body.index("WHERE c.embedding IS NOT NULL"):body.index("LIMIT match_count")]
-        return " ".join(body.split())
-
-    assert where(_sql()) == where(PREVIOUS.read_text(encoding="utf-8"))
-
-
-def test_it_keeps_the_definer_the_reader_and_the_grants():
-    sql = _sql()
-    assert "LANGUAGE sql STABLE SECURITY DEFINER" in sql
-    assert "app_auth.effective_reader(filter_user_id)" in sql
-    assert "app_auth.is_token_session()" in sql
-    assert "SET LOCAL lock_timeout = '5s';" in sql
-    assert ("ALTER FUNCTION public.match_course_chunks(vector, integer, text, text) "
-            "SET search_path = public, pg_temp;") in sql
-    assert "REVOKE ALL ON FUNCTION public.match_course_chunks(vector, integer, text, text) FROM PUBLIC;" in sql
-    assert "FROM anon;" in sql
-    assert "ARRAY['authenticated', 'service_role']" in sql
-    for column in ("visibility", "is_own", "is_course_material", "source_shareability"):
-        assert re.search(rf"^\s+{column}\s+(TEXT|BOOLEAN),?$", sql, re.MULTILINE), column
-
-
-def test_it_repeats_the_function_settings_block_verbatim():
-    """DROP + CREATE clears hnsw.ef_search, hnsw.iterative_scan and the
-    pgvector search_path, so the block of 20261203211919 is repeated."""
-    def settings_block(text: str) -> str:
-        start = text.index("DECLARE\n    f          regprocedure;")
-        return text[start:text.index("END $$;", start)]
-
-    ours = settings_block(_sql())
-    theirs = settings_block(PREVIOUS.read_text(encoding="utf-8"))
-    # identical but for one comment's last words
-    strip = lambda s: re.sub(r"--[^\n]*", "", s)  # noqa: E731
-    assert strip(ours) == strip(theirs)

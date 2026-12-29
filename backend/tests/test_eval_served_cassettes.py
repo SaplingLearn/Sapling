@@ -15,7 +15,6 @@ change to any of them runs the evals job."""
 
 from __future__ import annotations
 
-import ast
 import importlib
 import re
 import sys
@@ -23,6 +22,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from tests.support.ast_scan import imported
 
 BACKEND = Path(__file__).resolve().parents[1]
 REPO = BACKEND.parent
@@ -147,17 +147,6 @@ def _module_file(name: str) -> Path | None:
     return None
 
 
-def _imports(path: Path) -> set[str]:
-    out: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text())):
-        if isinstance(node, ast.Import):
-            out.update(a.name for a in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            out.add(node.module)
-            out.update(f"{node.module}.{a.name}" for a in node.names)
-    return out
-
-
 def harness_closure() -> set[str]:
     """Every first-party file (backend-relative) reachable by import from
     tests/evals/*.py — top-level and function-level imports alike, so the
@@ -169,7 +158,7 @@ def harness_closure() -> set[str]:
         if path in seen:
             continue
         seen.add(path)
-        for name in _imports(path):
+        for name in imported(path):
             parts = name.split(".")
             for i in range(1, len(parts) + 1):
                 found = _module_file(".".join(parts[:i]))

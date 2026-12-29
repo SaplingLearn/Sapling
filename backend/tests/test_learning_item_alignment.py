@@ -39,7 +39,7 @@ from learning.checks import (
     question_hash,
     validate_draft,
 )
-from tests.test_learning_check_items import _ItemsTable, _cached_tables, _draft, _mc_draft
+from tests.support.check_items import _ItemsTable, _cached_tables, _draft, _mc_draft
 
 MIG_DIR = MIGRATION_UNITS
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
@@ -1038,7 +1038,7 @@ class TestRetagKeepsTheConceptRule:
 
     def test_the_backfill_retires_a_stored_item_rather_than_retag_it(self, monkeypatch):
         from services import check_item_service as svc
-        from tests.test_learning_check_items import _item
+        from tests.support.check_items import _item
 
         item = _item(
             concept_key="divide and conquer",

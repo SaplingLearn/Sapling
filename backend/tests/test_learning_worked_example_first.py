@@ -12,7 +12,7 @@ example FIRST (H4), then H5, then near-transfer (§3.3's ceiling row).
   H5 keeps the attempt + dwell gate; the next item on the concept is the
   near-transfer, attempted first.
 
-Route tests use the shared hermetic harness of tests/test_learn_loop_routes.py.
+Route tests use the shared hermetic harness of tests/loop_support.py.
 No DB, no model.
 """
 
@@ -29,7 +29,7 @@ from learning.learner_state import LearnerState
 from learning.params import BAND_DEVELOP_MAX, BKT_L0, RUNG_NO_CREDIT_MIN
 from learning.policy import CeilingReason, LearnerView, StepState
 from services.loop.learner import _prereq_proficient as REAL_PREREQ_PROFICIENT
-from tests import test_learn_loop_routes as routes
+from tests import loop_support as routes
 from tests.split_patches import patch_loop
 
 gate_on, no_rate_limit, seams = routes.gate_on, routes.no_rate_limit, routes.seams
@@ -361,7 +361,8 @@ def test_a_leaking_sibling_is_never_the_worked_example(worked):
         body = routes.client.post(
             "/api/learn/loop/action", json={"session_id": "s1", "user_id": "u1", "action_type": "hint"}
         ).json()
-    assert body["tier"] == "deep"  # §3.5: H4 with no usable sibling
+    assert worked.policy_tiers == ["deep"]  # §3.5: H4 with no usable sibling
+    assert body["tier"] == "deep"
     assert leaky.reference_answer not in body["reply"] and routes.ITEM.final_answer not in body["reply"]
     assert "revealed" not in worked.store["doc"]
     assert worked.model_tier.call_args.kwargs["deterministic_payload"] is False

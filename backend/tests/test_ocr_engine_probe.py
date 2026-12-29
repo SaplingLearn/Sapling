@@ -13,6 +13,8 @@ The two rules the probe must never break:
     (Dockerfile, tests/test_api_image_imports.py), so it reports that state
     rather than treating it as a failure.
 """
+import subprocess
+import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -20,6 +22,7 @@ from fastapi.testclient import TestClient
 
 import main
 from services import extraction_service as ex
+from services.extraction_backends import docling_backend
 
 
 @pytest.fixture(autouse=True)
@@ -48,7 +51,7 @@ def test_unknown_before_any_probe_runs():
 
 def test_an_image_without_docling_reports_absent(monkeypatch):
     monkeypatch.setattr(ex, "_docling_package_installed", lambda: False)
-    with patch.object(ex, "probe_converter") as probe:
+    with patch.object(ex, "probe_docling_in_child") as probe:
         assert ex.probe_ocr_engine()["state"] == ex.OCR_ABSENT
     # Nothing is built: there is nothing to build.
     probe.assert_not_called()
@@ -64,7 +67,7 @@ def test_absent_is_not_logged_as_an_error(monkeypatch, caplog):
 
 
 def test_a_working_engine_reports_ok(installed):
-    with patch.object(ex, "probe_converter") as probe:
+    with patch.object(ex, "probe_docling_in_child") as probe:
         status = ex.probe_ocr_engine()
     probe.assert_called_once()
     assert status["state"] == ex.OCR_OK
@@ -75,7 +78,7 @@ def test_an_installed_but_unusable_engine_reports_degraded(installed, caplog):
     """The #700 case, and the one state worth alerting on: uploads keep
     working, but every one of them silently drops to tesseract."""
     boom = RuntimeError("operator torchvision::nms does not exist")
-    with patch.object(ex, "probe_converter", side_effect=boom):
+    with patch.object(ex, "probe_docling_in_child", side_effect=boom):
         with caplog.at_level("ERROR", logger=ex.logger.name):
             status = ex.probe_ocr_engine()
     assert status["state"] == ex.OCR_DEGRADED
@@ -86,18 +89,79 @@ def test_an_installed_but_unusable_engine_reports_degraded(installed, caplog):
 def test_the_probe_never_raises(installed):
     """Not even for an error nobody anticipated: a probe that raised in the
     lifespan would stop the process serving."""
-    with patch.object(ex, "probe_converter", side_effect=BaseException("surprise")):
+    with patch.object(ex, "probe_docling_in_child", side_effect=BaseException("surprise")):
         with pytest.raises(BaseException, match="surprise"):
             ex.probe_ocr_engine()  # BaseException is deliberately not caught...
-    with patch.object(ex, "probe_converter", side_effect=MemoryError("oom")):
+    with patch.object(ex, "probe_docling_in_child", side_effect=MemoryError("oom")):
         assert ex.probe_ocr_engine()["state"] == ex.OCR_DEGRADED
+
+
+def test_a_probe_that_times_out_is_unknown_not_degraded(installed):
+    slow = docling_backend.DoclingProbeTimeout("no answer within 90s")
+    with patch.object(ex, "probe_docling_in_child", side_effect=slow):
+        status = ex.probe_ocr_engine()
+    assert status["state"] == ex.OCR_UNKNOWN
+    assert "no answer within 90s" in status["detail"]
+
+
+# ── The probe's child process ────────────────────────────────────────────────
+# In the server it kept torch and the layout models loaded for the life of the
+# process: about 0.3 GB idle became over 1 GB (2026-12-06).
+
+def _child(code: str):
+    """subprocess.run, with the probe module swapped for `code`."""
+    real = subprocess.run
+
+    def run(argv, **kwargs):
+        assert argv == [sys.executable, "-m", "services.extraction_backends.docling_probe"]
+        return real([sys.executable, "-c", code], **kwargs)
+
+    return patch.object(docling_backend.subprocess, "run", side_effect=run)
+
+
+def test_the_boot_probe_loads_nothing_in_the_server(installed):
+    with _child("pass"), \
+         patch.object(docling_backend, "probe_converter") as in_process, \
+         patch.object(docling_backend, "_get_converter") as build:
+        assert ex.probe_ocr_engine()["state"] == ex.OCR_OK
+    in_process.assert_not_called()
+    build.assert_not_called()
+
+
+def test_a_broken_child_is_degraded_with_its_own_reason(installed):
+    with _child("raise RuntimeError('operator torchvision::nms does not exist')"):
+        status = ex.probe_ocr_engine()
+    assert status["state"] == ex.OCR_DEGRADED
+    assert "torchvision::nms does not exist" in status["detail"]
+
+
+def test_a_child_killed_outright_is_degraded(installed):
+    with _child("import os, signal; os.kill(os.getpid(), signal.SIGKILL)"):
+        status = ex.probe_ocr_engine()
+    assert status["state"] == ex.OCR_DEGRADED
+    assert "probe exited -9" in status["detail"]
+
+
+def test_a_slow_child_is_stopped_at_the_timeout():
+    with _child("import time; time.sleep(30)"), \
+         pytest.raises(docling_backend.DoclingProbeTimeout):
+        docling_backend.probe_docling_in_child(timeout=0.5)
+
+
+def test_the_child_module_runs_the_real_probe():
+    """Without Docling in this environment it must say so and exit non-zero:
+    the `-m` target exists and reaches `probe_converter`."""
+    if ex._docling_package_installed():
+        pytest.skip("Docling is installed here: the child would load real models")
+    with pytest.raises(docling_backend.DoclingUnavailableError, match="Docling not installed"):
+        docling_backend.probe_docling_in_child()
 
 
 def test_tesseract_engine_is_skipped_not_degraded(installed, monkeypatch):
     """OCR_ENGINE=tesseract never touches Docling, so a broken Docling is not
     this deployment's problem."""
     monkeypatch.setenv("OCR_ENGINE", "tesseract")
-    with patch.object(ex, "probe_converter") as probe:
+    with patch.object(ex, "probe_docling_in_child") as probe:
         status = ex.probe_ocr_engine()
     probe.assert_not_called()
     assert status["state"] == ex.OCR_SKIPPED
@@ -106,14 +170,14 @@ def test_tesseract_engine_is_skipped_not_degraded(installed, monkeypatch):
 
 def test_the_kill_switch_skips_the_expensive_half(installed, monkeypatch):
     monkeypatch.setenv("OCR_BOOT_PROBE", "false")
-    with patch.object(ex, "probe_converter") as probe:
+    with patch.object(ex, "probe_docling_in_child") as probe:
         status = ex.probe_ocr_engine()
     probe.assert_not_called()
     assert status["state"] == ex.OCR_UNKNOWN
 
 
 def test_the_verdict_is_remembered_and_handed_out_as_a_copy(installed):
-    with patch.object(ex, "probe_converter"):
+    with patch.object(ex, "probe_docling_in_child"):
         ex.probe_ocr_engine()
     status = ex.ocr_engine_status()
     assert status["state"] == ex.OCR_OK
@@ -127,7 +191,7 @@ def test_the_boot_hook_builds_nothing_under_pytest(installed):
     """The probe loads real models; a lifespan must not do that in the unit
     lane (CLAUDE.md). Gated on `"pytest" in sys.modules`, the way
     `account_purge_sweeper.sweeper_enabled` says it."""
-    with patch.object(ex, "probe_converter") as probe:
+    with patch.object(ex, "probe_docling_in_child") as probe:
         assert ex.probe_ocr_engine_at_boot()["state"] == ex.OCR_UNKNOWN
     probe.assert_not_called()
 
@@ -168,7 +232,7 @@ def client():
 
 
 def test_api_health_reports_the_ocr_engine(client, installed):
-    with patch.object(ex, "probe_converter"):
+    with patch.object(ex, "probe_docling_in_child"):
         ex.probe_ocr_engine()
     body = client.get("/api/health").json()
     assert body["ocr_engine"] == ex.OCR_OK
@@ -179,7 +243,7 @@ def test_api_health_reports_the_ocr_engine(client, installed):
 def test_api_health_stays_ok_when_the_engine_is_degraded(client, installed):
     """A degraded OCR engine is not an unhealthy app: uploads still work, with
     worse text. Flipping `status` would take the deployment out of rotation."""
-    with patch.object(ex, "probe_converter", side_effect=RuntimeError("nms")):
+    with patch.object(ex, "probe_docling_in_child", side_effect=RuntimeError("nms")):
         ex.probe_ocr_engine()
     body = client.get("/api/health").json()
     assert body["status"] == "ok"
@@ -189,14 +253,14 @@ def test_api_health_stays_ok_when_the_engine_is_degraded(client, installed):
 def test_api_health_builds_nothing(client, installed):
     """The verdict comes from the boot snapshot; a health poll must never pay
     for a model init."""
-    with patch.object(ex, "probe_converter") as probe:
+    with patch.object(ex, "probe_docling_in_child") as probe:
         body = client.get("/api/health").json()
     probe.assert_not_called()
     assert body["ocr_engine"] == ex.OCR_UNKNOWN
 
 
 def test_extraction_health_reports_the_probe_state(client, installed):
-    with patch.object(ex, "probe_converter", side_effect=RuntimeError("nms")):
+    with patch.object(ex, "probe_docling_in_child", side_effect=RuntimeError("nms")):
         ex.probe_ocr_engine()
     body = client.get("/api/extract/health").json()
     assert body["ocr_engine"] == ex.OCR_DEGRADED
@@ -208,7 +272,7 @@ def test_extraction_health_reports_the_probe_state(client, installed):
 def test_extraction_health_never_leaks_the_exception_text(client, installed):
     """The route takes no session, and the detail names binaries, paths and
     library internals (routes/extract.py::OCR_UNAVAILABLE_DETAIL)."""
-    with patch.object(ex, "probe_converter", side_effect=RuntimeError("/opt/secret/path")):
+    with patch.object(ex, "probe_docling_in_child", side_effect=RuntimeError("/opt/secret/path")):
         ex.probe_ocr_engine()
     assert "/opt/secret/path" not in client.get("/api/extract/health").text
 

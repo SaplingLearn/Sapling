@@ -32,6 +32,7 @@ from learning import bkt
 from learning.params import BKT_L0
 from learning.evidence import flush_pending
 from services import course_context_service as ccs
+from tests.db_fakes import match_filters
 
 USER = "u1"
 COURSE = "c1"
@@ -39,23 +40,6 @@ OFFERINGS = ("off-a", "off-b")
 
 
 # ── an in-memory PostgREST stand-in ──────────────────────────────────────────
-
-
-def _matches(row: dict, filters: dict | None) -> bool:
-    for col, spec in (filters or {}).items():
-        op, _, val = spec.partition(".")
-        cur = row.get(col)
-        if op == "eq":
-            ok = cur is not None and str(cur) == val
-        elif op == "in":
-            ok = str(cur) in val.strip("()").split(",")
-        elif op == "is" and val == "null":
-            ok = cur is None
-        else:  # pragma: no cover - a filter this stand-in was never taught
-            raise AssertionError(f"unsupported filter {col}={spec}")
-        if not ok:
-            return False
-    return True
 
 
 def _project(row: dict, columns: str) -> dict:
@@ -73,7 +57,7 @@ class _Table:
         return self.db.rows.setdefault(self.name, [])
 
     def select(self, columns="*", filters=None, order=None, limit=None, offset=None):
-        out = [_project(r, columns) for r in self.rows if _matches(r, filters)]
+        out = [_project(r, columns) for r in self.rows if match_filters(r, filters)]
         if order:
             out.sort(key=lambda r: str(r.get(order.split(".")[0])))
         if offset:
@@ -83,7 +67,7 @@ class _Table:
         return out
 
     def select_with_count(self, columns="*", filters=None, order=None, limit=None, offset=None):
-        total = sum(1 for r in self.rows if _matches(r, filters))
+        total = sum(1 for r in self.rows if match_filters(r, filters))
         return self.select(columns, filters, order, limit, offset), total
 
     def insert(self, data):
@@ -92,7 +76,7 @@ class _Table:
         return [dict(r) for r in batch]
 
     def update(self, data, filters, *, prefer_return_minimal=False):
-        hit = [r for r in self.rows if _matches(r, filters)]
+        hit = [r for r in self.rows if match_filters(r, filters)]
         for r in hit:
             r.update(data)
         return [] if prefer_return_minimal else [dict(r) for r in hit]
@@ -111,7 +95,7 @@ class _Table:
         return out
 
     def delete(self, filters):
-        keep = [r for r in self.rows if not _matches(r, filters)]
+        keep = [r for r in self.rows if not match_filters(r, filters)]
         gone = len(self.rows) - len(keep)
         self.db.rows[self.name] = keep
         return [{}] * gone
@@ -166,7 +150,7 @@ def _agent(summary: str = "Class summary.") -> AsyncMock:
 
 @contextmanager
 def _world(db: _DB, agent_run: AsyncMock):
-    from test_learning_evidence_apply import _AtomicEvidenceRPC
+    from tests.support.evidence import _AtomicEvidenceRPC
 
     # The shared RPC emulator commits the real graph writer's prepared plan.
     # Wrap these tables rather than replacing the graph calculation: committed

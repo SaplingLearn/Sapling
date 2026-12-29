@@ -29,7 +29,7 @@ from services import encryption, tutor_activity
 from services.chat_stream import stream_structured_turn
 from services.tutor.messages import _message_row, message_activity
 from services.tutor_activity import TurnActivity
-from tests import test_learn_loop_routes as _routes
+from tests import loop_support as _routes
 from tests.agent_run_fakes import FakeRunResult
 from tests.split_patches import patch_loop
 
@@ -102,36 +102,19 @@ def test_a_failed_call_reads_as_no_results_and_an_unknown_tool_has_no_row():
     assert tutor_activity.tool_finished("c4", "some_other_tool", []) is None
 
 
-def test_the_passages_row_names_only_the_students_own_documents(monkeypatch):
-    reads: list[tuple] = []
-
-    def _table(name):
-        handle = MagicMock()
-
-        def _select(cols, filters=None, **_):
-            reads.append((name, cols, filters))
-            if name == "course_chunks":
-                return [{"id": "k1", "doc_id": "mine"}, {"id": "k2", "doc_id": "mine"},
-                        {"id": "k3", "doc_id": "classmate"}, {"id": "k4", "doc_id": None}]
-            return [{"id": "mine", "file_name": "Lecture 3.pdf"}]
-        handle.select = _select
-        return handle
-
-    monkeypatch.setattr(tutor_activity, "table", _table)
-    row = tutor_activity.passages_row([{"id": k} for k in ("k1", "k2", "k3", "k4")], "u1")
+def test_the_passages_row_names_only_the_students_own_documents():
+    mine = {"category": "slides", "doc_id": "mine", "file_name": "Lecture 3.pdf"}
+    row = tutor_activity.passages_row([mine, {"category": "slides"}, mine, {"category": None}])
     assert row["label"] == "Read your course files" and row["detail"] == "4 passages"
     assert row["items"] == [
         {"kind": "material", "id": "mine", "name": "Lecture 3.pdf", "detail": "2 passages"},
         {"kind": "source", "name": "Class material", "detail": "2 passages"},
     ]
-    documents = [f for n, _c, f in reads if n == "documents"][0]
-    assert documents["user_id"] == "eq.u1" and documents["deleted_at"] == "is.null"
 
 
-def test_no_passages_reads_no_results_and_a_failed_read_names_none(monkeypatch):
-    assert tutor_activity.passages_row([], "u1")["detail"] == "No results"
-    monkeypatch.setattr(tutor_activity, "table", MagicMock(side_effect=RuntimeError("down")))
-    row = tutor_activity.passages_row([{"id": "k1"}], "u1")
+def test_no_passages_reads_no_results_and_an_unnamed_one_is_class_material():
+    assert tutor_activity.passages_row([])["detail"] == "No results"
+    row = tutor_activity.passages_row([{"category": None}])
     assert row["items"] == [{"kind": "source", "name": "Class material", "detail": "1 passage"}]
 
 
@@ -159,7 +142,7 @@ def test_reasoning_that_would_state_an_answer_keeps_only_its_duration():
 
 def test_a_row_found_before_the_run_waits_to_be_sent_and_running_rows_are_not_kept():
     activity = TurnActivity()
-    activity.add(tutor_activity.passages_row([], "u1"))
+    activity.add(tutor_activity.passages_row([]))
     events = activity.drain()
     assert [e.type for e in events] == ["tool"] and events[0].step == "activity"
     assert activity.drain() == []
@@ -325,14 +308,13 @@ def test_the_column_is_registered_bound_to_the_message_id():
 # ── what the turn read before the model ran ────────────────────────────────
 
 
-def test_context_rows_follow_the_prompt_and_say_only_what_ran(monkeypatch):
-    monkeypatch.setattr(tutor_activity, "table", MagicMock(return_value=MagicMock(select=MagicMock(return_value=[]))))
+def test_context_rows_follow_the_prompt_and_say_only_what_ran():
     assembly = {
         "course": True,
-        "passages": [{"id": "k1"}],
+        "sources": [{"category": "slides"}],
         "concepts": [{"concept_name": "Recursion", "mastery": 0.8, "mastery_tier": "mastered"}],
     }
-    rows = tutor_activity.context_rows(assembly, "u1", plan="Recursion", mistake=True)
+    rows = tutor_activity.context_rows(assembly, plan="Recursion", mistake=True)
     assert [(r["id"], r["label"], r["detail"]) for r in rows] == [
         ("plan", "Checked today's plan", "Recursion"),
         ("mistake", "Remembered a past mix-up", None),
@@ -342,11 +324,11 @@ def test_context_rows_follow_the_prompt_and_say_only_what_ran(monkeypatch):
     ]
     assert rows[-1]["items"] == [{"kind": "concept", "name": "Recursion", "detail": "Proficient"}]
     # nothing read, nothing said
-    assert tutor_activity.context_rows({}, "u1", plan=None, mistake=False) == []
+    assert tutor_activity.context_rows({}, plan=None, mistake=False) == []
 
 
 def test_a_failed_retrieval_is_its_own_row():
-    rows = tutor_activity.context_rows({"retrieval": "failed", "passages": []}, "u1", plan=None, mistake=False)
+    rows = tutor_activity.context_rows({"retrieval": "failed", "sources": []}, plan=None, mistake=False)
     assert [(r["label"], r["detail"], r["items"]) for r in rows] == [("Couldn't reach your course files", None, [])]
 
 

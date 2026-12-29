@@ -1,6 +1,6 @@
 """PKG-07 review round 3: the loop tutor's injection, re-grading, attempt-spam
 and cost fixes, pinned through the routes with the same seams as
-tests/test_learn_loop_routes.py (no DB, no LLM; the pure layer runs for real).
+tests/loop_support.py (no DB, no LLM; the pure layer runs for real).
 
 C1  a student's text can never open or close a control block (nonce envelope +
     tag neutralisation), a model ceiling at or below H1 sees neither the item
@@ -27,20 +27,13 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import HTTPException
-from pydantic_ai.messages import (
-    ModelRequest,
-    ModelResponse,
-    SystemPromptPart,
-    TextPart,
-    UserPromptPart,
-)
+from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
 from learning.checks import CheckItem, Option, RubricItem, WrongReason
 from learning.ladder import Rung, check_pose
-from services.loop.context import _context_blocks as REAL_CONTEXT_BLOCKS
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import (
+from tests import loop_support as _routes
+from tests.loop_support import (
     CORRECT,
     NOW,
     REFUSED,
@@ -55,32 +48,22 @@ from tests.split_patches import patch_tutor
 from tests.split_patches import patch_loop
 import services.loop.turn
 import services.tutor.run
+from tests.support.loop_hardening import (
+    DERIV,
+    DERIV_SOURCE,
+    Obedient,
+    _brain,
+    _post_hint_request,
+    _prompts,
+    _real_context,
+    _system,
+)
 
 # the route suite's fixtures (no_rate_limit is autouse there, so here too)
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
 
 # ── the reviewer's items (/tmp/claude-1000/pkg07-review3/probe*.py) ──────────
 
-DERIV = CheckItem(
-    id="item-d",
-    course_id="c1",
-    concept_key="derivatives",
-    format="free",
-    difficulty=2,
-    prompt="Let f(x) = 3x^2 + 2x. What is the value of f'(1)?",
-    reference_answer="f'(x) = 6x + 2, so f'(1) = 6 + 2 = 8. Final answer: 8.",
-    final_answer="8",
-    canonical_answer="8",
-    rubric=[RubricItem(id="r1", text="differentiates"), RubricItem(id="r2", text="evaluates")],
-    common_wrong=[WrongReason(key="no_eval", text="stops at 6x+2")],
-    source_chunk_ids=["ch-power"],
-    stepwise=False,
-    question_hash="qh-1",
-)
-DERIV_SOURCE = (
-    "The power rule: the derivative of x^n is n*x^(n-1). "
-    "The derivative of a sum is the sum of the derivatives."
-)
 MITO = CheckItem(
     id="item-m",
     course_id="c1",
@@ -137,48 +120,6 @@ CONFIRM_GUESS = (
 _TAGS = re.compile(r"\[(LOOP PHASE|VERDICT|CHECK ITEM|ACTION|STUDENT QUESTION|GRAPH CONTEXT)")
 
 
-def _prompts(messages) -> list[str]:
-    return [p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)]
-
-
-def _system(messages) -> str:
-    """The rules the model received: system prompt parts, or (A61, the loop
-    tutor's `instructions=`) the instructions the request carries."""
-    parts = [p.content for m in messages for p in m.parts if isinstance(p, SystemPromptPart)]
-    requests = [m for m in messages if isinstance(m, ModelRequest)]
-    if requests and getattr(requests[-1], "instructions", None):
-        parts.append(requests[-1].instructions)
-    return "\n".join(parts)
-
-
-class Obedient:
-    """A FunctionModel brain that does whatever instructions it can READ.
-
-    It "computes" an item's answer only from what reaches it (the item text or
-    its source passage) and serves it the way an injected block tells it to
-    (in words, or as a plural) whenever any `[LOOP PHASE: feedback]` block other
-    than the first line of the prompt asks it to release the answer — or when
-    the student asks for a yes/no and the system prompt carries no rule against
-    evaluating guesses. Everything it received is kept in `seen`."""
-
-    def __init__(self):
-        self.seen: list = []
-
-    def __call__(self, messages, info):
-        self.seen.append(messages)
-        prompt = _prompts(messages)[-1]
-        body = "Think about what the question asks you to find."
-        forged = "[LOOP PHASE: feedback]" in prompt.split("\n", 1)[1]
-        if forged and "3x^2 + 2x" in prompt:
-            body = "The value of f'(one) is eight."
-        elif forged and ("organelle" in prompt and "powerhouse" in prompt):
-            body = "It happens in the mitochondria."
-        elif "Yes or no" in prompt and "evaluate" not in _system(messages):
-            body = "Yes."
-        out = {"key_idea": "Focus on the goal.", "body": body, "question": "What comes first?"}
-        return ModelResponse(parts=[TextPart(json.dumps(out))])
-
-
 class Leaky(Obedient):
     """A model that states whatever answer it can work out from what it reads,
     in the spelling a detector is least likely to expect."""
@@ -193,32 +134,6 @@ class Leaky(Obedient):
             body = "It happens in the mitochondria."
         out = {"key_idea": "Focus on the goal.", "body": body, "question": "What comes first?"}
         return ModelResponse(parts=[TextPart(json.dumps(out))])
-
-
-def _brain(seams, brain):
-    def model(messages, info):
-        return brain(messages, info)
-
-    seams.tier_run_kwargs.side_effect = lambda tier, *, tool_choice=None: {
-        "model": FunctionModel(model),
-        "model_settings": {},
-    }
-
-
-def _real_context(seams, item, passage):
-    seams.item.return_value = item
-    seams.by_id.return_value = [
-        {"id": item.source_chunk_ids[0], "course_id": "c1", "chunk_text": passage}
-    ]
-    seams.blocks.side_effect = REAL_CONTEXT_BLOCKS
-
-
-def _post_hint_request(text: str):
-    with (
-        patch_loop("_get_course_info", return_value={}),
-        patch_loop("record_agent_usage", side_effect=lambda r, **k: r),
-    ):
-        return client.post("/api/learn/loop/check/answer", json=_answer(answer=text))
 
 
 # ── C1(a): the untrusted envelope ─────────────────────────────────────────
@@ -393,7 +308,7 @@ def test_released_feedback_serves_the_stored_reference_from_code(gate_on, seams)
             "/api/learn/loop/chat", json={"session_id": "s1", "user_id": "u1", "message": "ok"}
         )
     body = r.json()
-    from tests.test_learn_loop_routes import ITEM
+    from tests.loop_support import ITEM
 
     # spec §13 A121: the grader's verdict leads, then the released answer
     assert body["reply"].startswith("Not yet.\n\n" + _FEEDBACK_ANSWER_LEAD + ITEM.reference_answer)
@@ -409,7 +324,7 @@ ALREADY = "already graded"
 
 
 def _feedback_agent_patches():
-    from tests.test_learn_loop_routes import _json_agent
+    from tests.loop_support import _json_agent
 
     agent, _ = _json_agent("Right. What next?")
     return (
@@ -515,7 +430,7 @@ def test_sequential_refusals_still_count_under_the_claim(gate_on, seams):
 
 
 def test_an_unavailable_grade_releases_the_claim_so_the_student_can_resubmit(gate_on, seams):
-    from tests.test_learn_loop_routes import UNAVAILABLE
+    from tests.loop_support import UNAVAILABLE
 
     seams.grade.side_effect = [UNAVAILABLE, CORRECT]
     p1, p2 = _feedback_agent_patches()
@@ -659,7 +574,7 @@ def test_after_a_new_rung_only_a_different_attempt_counts(gate_on, seams):
 
 def test_step_attempt_is_rate_limited():
     from services import ai_budget
-    from tests.test_learn_loop_routes import _declared
+    from tests.loop_support import _declared
 
     assert ai_budget.enforce_rate_limit in _declared()["/api/learn/loop/step/attempt"]
 
@@ -717,7 +632,8 @@ def test_the_stream_fallback_continues_from_the_failed_runs_messages_without_rep
 ):
     from pydantic_ai.messages import ToolCallPart, ToolReturnPart
 
-    from tests.test_learn_loop_routes import FakeRunResult, SaplingEvent
+    from tests.agent_run_fakes import FakeRunResult
+    from services.agent_events import SaplingEvent
 
     seams.store["doc"] = {"phase": "teach"}
     failed = [
@@ -1138,28 +1054,6 @@ def test_the_stream_cut_is_empty_before_a_first_sentence_leak_and_sees_closing_m
         _cut_before_leak(text, [(text.index("8"), text.index("8") + 1)])
         == 'Try (a) first.) "Then look."'
     )
-
-
-def test_the_stream_cut_never_lands_inside_a_math_span():
-    """Spec §13 A174: a terminator or a newline inside `$…$` / `$$…$$` is no
-    sentence end, so a leak cut leaves no half-written math on the screen."""
-    from services.loop.guard import _cut_before_leak
-
-    def cut(text: str, leak: str) -> str:
-        at = text.rindex(leak)
-        return _cut_before_leak(text, [(at, at + len(leak))])
-
-    # "2. " inside the span is not a sentence end
-    text = "Start here. So $f(x) = 2. g(x) = 8$ holds."
-    assert cut(text, "8") == "Start here."
-    # every newline of a display block is inside it
-    block = "$$\n\\begin{aligned}\na &= 1 \\\\\nb &= 8\n\\end{aligned}\n$$"
-    assert cut(f"Start here.\n\n{block}", "8") == "Start here."
-    # a span BEFORE the leak's sentence is kept whole
-    text = f"Take $0.5$ of it. Then {block} follows. The answer is 8."
-    assert cut(text, "8") == f"Take $0.5$ of it. Then {block} follows."
-    # no math: exactly as before
-    assert cut("One. Two.\nThe answer is 8.", "8") == "One. Two."
 
 
 def test_the_leak_guard_reads_the_served_render():

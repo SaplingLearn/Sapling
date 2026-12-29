@@ -15,6 +15,7 @@ import sys
 import pytest
 
 from learning import bkt, params
+from tests.support.ast_scan import import_refs
 
 
 def _disallowed_imports(src: str, package: str, allowed: set[str]) -> set[str]:
@@ -23,19 +24,11 @@ def _disallowed_imports(src: str, package: str, allowed: set[str]) -> set[str]:
     `allowed`. `from <package> import x` and `from . import x` name the
     submodule `<package>.x`, so `from learning import fsrs` is caught."""
     found: set[str] = set()
-    for node in ast.walk(ast.parse(src)):
-        if isinstance(node, ast.Import):
-            found.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            base = node.module or ""
-            if node.level:
-                parts = package.split(".")
-                parent = ".".join(parts[: len(parts) - node.level + 1])
-                base = f"{parent}.{base}" if base else parent
-            if base == package:
-                found.update(f"{base}.{alias.name}" for alias in node.names)
-            else:
-                found.add(base)
+    for ref in import_refs(src, package):
+        # `from X import y` is X, except `from <package> import x`: the submodule
+        module, *rest = ref.names
+        plain = isinstance(ref.node, ast.Import)
+        found.update(ref.names if plain else rest if module == package else [module])
     return {m for m in found if m.split(".")[0] not in sys.stdlib_module_names and m not in allowed}
 
 

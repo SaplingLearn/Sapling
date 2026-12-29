@@ -13,12 +13,12 @@ from datetime import timedelta
 import pytest
 
 from learning.params import BKT_L0, SITTING_WINDOW_HOURS, WEIGHT_SAME_SITTING
-from tests.test_learning_evidence_apply import (
+from tests.support.evidence import (
     NOW,
     _apply,
     _apply_unmeasured,
-    _event_rows,
     _ev,
+    _event_rows,
     _state_row,
     _state_writes,
 )

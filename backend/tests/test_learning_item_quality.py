@@ -22,32 +22,11 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from learning import item_lint, item_reports, params
-from learning.checks import CheckItem, Option, RubricItem, WrongReason, question_hash
-from tests.test_learning_check_items import _cached_tables, _draft, _mc_draft, _opts
+from learning.checks import Option, question_hash
+from tests.support.check_items import _cached_tables, _draft, _mc_draft, _opts
+from tests.support.check_items import _stored
 
 NOW = datetime(2026, 11, 8, 12, 0, tzinfo=timezone.utc)
-
-
-def _stored(qh="qh-1", *, options=None, correct=None, lint=None, fmt=None, prompt="Q?", **over):
-    """A decrypted CheckItem as the service returns it."""
-    return CheckItem(
-        id=over.pop("id", f"id-{qh}"),
-        course_id=over.pop("course_id", "c1"),
-        concept_key=over.pop("concept_key", "recursion"),
-        format=fmt or ("mc_reason" if options else "free"),
-        difficulty=over.pop("difficulty", 2),
-        prompt=prompt,
-        reference_answer="A reference. Final answer: the base case.",
-        final_answer=over.pop("final_answer", "the base case"),
-        rubric=[RubricItem(id="r1", text="a"), RubricItem(id="r2", text="b")],
-        common_wrong=[WrongReason(key="w", text="a wrong reason")],
-        options=options,
-        correct_option=correct,
-        source_chunk_ids=[],
-        question_hash=qh,
-        lint_flags=lint,
-        **over,
-    )
 
 
 def _letters(*texts):

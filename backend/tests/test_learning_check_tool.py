@@ -20,8 +20,7 @@ from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RequestUsage
 
 from agents import GRADER_LIMITS
-from agents.deps import SaplingDeps
-from learning.checks import CheckItem, Option, RubricItem, WrongReason
+from learning.checks import RubricItem
 from tests import grader_fakes
 from learning.params import (
     GRADER_ANSWER_MAX_CHARS,
@@ -36,83 +35,19 @@ from learning.params import (
     WEIGHT_LOW_CONFIDENCE,
     WEIGHT_SAME_SESSION_RECHECK,
 )
+from tests.support.check_tool import (
+    REFERENCE,
+    _answer,
+    _deps,
+    _good,
+    _item,
+    _mc_item,
+    _numeric_item,
+    _result,
+)
+from tests.support.ast_scan import import_refs, within
 
-REFERENCE = "The base case stops the recursion; without it the stack grows until overflow."
 NODE = "node-recursion"
-
-
-def _item(**over) -> CheckItem:
-    """A decrypted CheckItem (A2 keys, A22 columns)."""
-    base = dict(
-        id="ci-1",
-        course_id="c1",
-        concept_key="recursion",
-        format="free",
-        difficulty=1,
-        prompt="Why does every recursive function need a base case?",
-        reference_answer=REFERENCE,
-        rubric=[
-            RubricItem(id="r1", text="names the base case"),
-            RubricItem(id="r2", text="explains unbounded growth"),
-        ],
-        common_wrong=[WrongReason(key="w_loop", text="confuses recursion with a loop")],
-        options=None,
-        correct_option=None,
-        answer_kind="free",
-        canonical_answer=None,
-        tolerance=None,
-        canonical_verified=False,
-        stepwise=False,
-        source_chunk_ids=[],
-        question_hash="qh-1",
-        final_answer="the stack grows until overflow",  # A34, verbatim from REFERENCE
-    )
-    base.update(over)
-    return CheckItem(**base)
-
-
-def _mc_item(**over) -> CheckItem:
-    options = [
-        Option(letter=letter, text=text, wrong_key=key)
-        for letter, text, key in (
-            ("A", "It stops the recursion", None),
-            ("B", "It makes recursion faster", "w_speed"),
-            ("C", "Recursion is a loop that ends on its own", "w_loop"),
-        )
-    ]
-    base = dict(
-        format="mc_reason",
-        options=options,
-        correct_option="A",
-        final_answer="It stops the recursion",  # A37: the correct option's text
-        common_wrong=[
-            WrongReason(key="w_loop", text="confuses recursion with a loop"),
-            WrongReason(key="w_speed", text="says the base case is only for speed"),
-        ],
-    )
-    base.update(over)
-    return _item(**base)
-
-
-def _numeric_item(**over) -> CheckItem:
-    base = dict(
-        answer_kind="numeric", canonical_answer="9.81", tolerance=0.01, canonical_verified=True
-    )
-    base.update(over)
-    return _item(**base)
-
-
-def _deps(**over) -> SaplingDeps:
-    kw = dict(
-        user_id="u1",
-        course_id="c1",
-        supabase=None,
-        request_id="r1",
-        session_id="s1",
-        feature="tutor",
-    )
-    kw.update(over)
-    return SaplingDeps(**kw)
 
 
 _RUBRIC_LINE = re.compile(r"^RUBRIC ITEM (\S+):", re.M)
@@ -144,17 +79,6 @@ def _scripted_grader(outputs: list[dict]):
 
 
 _LABELS = {"r1": "48213", "r2": "73920"}  # what a grading call's fresh labels look like
-
-
-def _good(conf: float = 0.9) -> dict:
-    return {
-        "addresses_grader": False,
-        "contradicts_reference": False,
-        "item_results": ["r1:yes", "r2:yes"],
-        "confidence": conf,
-        "matched_wrong_key": "",
-        "feedback_hint": "Think about what stops the calls.",
-    }
 
 
 def _partial(conf: float = 0.9) -> dict:
@@ -755,28 +679,6 @@ def test_e2e_grader_handler_is_unsure_on_the_unsure_token(_clean_registry, monke
 
 
 # ── grade_answer (the route helper, A16) ──────────────────────────────────
-
-
-def _result(**over):
-    import agents.grader as g
-
-    base = dict(
-        item_results={"r1": True, "r2": True},
-        all_yes=True,
-        confidence=0.9,
-        feedback_hint="Think about what stops the calls.",
-        backend="gemini",
-    )
-    base.update(over)
-    return g.GradeResult(**base)
-
-
-def _answer(**over):
-    from agents.tools.check import CheckAnswer
-
-    kw = dict(question_hash="qh-1", answer_text="It stops the calls.")
-    kw.update(over)
-    return CheckAnswer(**kw)
 
 
 @pytest.fixture
@@ -1496,19 +1398,14 @@ def _grading_refs(source: str) -> list[tuple[int, str]]:
     import ast
 
     refs: list[tuple[int, str]] = []
+    for line, names, _ in import_refs(source, dynamic=False):
+        named = set(within(names, GRADING_MODULES)) | {
+            n for n in names if n.rpartition(".")[2] in GRADING_HELPER_CALLS
+        }
+        if named:
+            refs.append((line, f"imports {sorted(named)}"))
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            refs += [
-                (node.lineno, f"import {a.name}")
-                for a in node.names
-                if a.name in GRADING_MODULES or a.name.startswith(GRADING_MODULES[1] + ".")
-            ]
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            names = {a.name for a in node.names}
-            targets = {node.module} | {f"{node.module}.{n}" for n in names}
-            if targets & set(GRADING_MODULES) or names & GRADING_HELPER_CALLS:
-                refs.append((node.lineno, f"from {node.module} import {sorted(names)}"))
-        elif isinstance(node, ast.Constant) and node.value in GRADING_MODULES:
+        if isinstance(node, ast.Constant) and node.value in GRADING_MODULES:
             refs.append((node.lineno, f"names {node.value!r}"))
         elif isinstance(node, ast.Call):
             func = node.func
@@ -1545,7 +1442,7 @@ def test_nothing_calls_the_grading_helpers_yet():
     SANCTIONED_GRADING_CALLERS imports the grader or the check helper, or calls
     grade_answer / flush_pending, so an unsanctioned caller cannot land while
     the suite stays green."""
-    import test_learning_loop_invariants as inv
+    from tests.support import loop_invariants as inv
 
     found, scanned = [], set()
     for rel, path in inv._application_py_files():

@@ -20,12 +20,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 
-from tests.test_learning_check_items import _CHUNK, _cached_tables, _draft, _drafts_for
-
-PASSAGES = [
-    {"id": "chunk-1", "text": "A load factor is entries over buckets."},
-    {"id": None, "text": "Tables resize."},
-]
+from tests.support.check_items import _CHUNK, _cached_tables, _draft, _drafts_for
+from tests.support.check_items import PASSAGES
 
 # Captured at f9eca612 (the agents and CheckItemDraft are unchanged since: the
 # A140 refactor composes the same prompts from named fragments) by running each
@@ -357,7 +353,7 @@ def test_varied_drafts_with_the_varied_drafter_and_stores_each_descriptor(loop_o
 
 def test_a_varied_top_up_runs_the_varied_top_up(monkeypatch):
     from services import check_item_service as svc
-    from tests.test_learning_check_items import _mc_draft
+    from tests.support.check_items import _mc_draft
 
     factory, mocks = _cached_tables({"check_items": []})
 
@@ -528,8 +524,8 @@ def test_an_alignment_re_tag_carries_the_surface_descriptor():
     from learning.item_alignment import CONCEPT_RETAGGED, Alignment
     from services import check_item_service as svc
     from services.encryption import bind, decrypt_if_present, encrypt_if_present
-    from tests.test_learning_check_items import _item
-    from tests.test_learning_item_keys import _row
+    from tests.support.check_items import _item
+    from tests.support.check_items import _row
 
     assert {"surface_representation", "surface_context"} <= set(svc._ALIGN_COLUMNS.split(","))
     item = _item(concept_key="recursion")

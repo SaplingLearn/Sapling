@@ -109,6 +109,7 @@ on:
       - 'backend/services/admin_passkeys/**'
       - 'backend/services/cache.py'
       - 'backend/services/check_item_service.py'
+      - 'backend/services/chunk_origin.py'
       - 'backend/services/chunk_visibility.py'
       - 'backend/services/chunker.py'
       - 'backend/services/concept_edges.py'

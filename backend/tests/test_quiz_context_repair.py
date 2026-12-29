@@ -29,49 +29,12 @@ from fastapi.testclient import TestClient
 from main import app
 from agents._providers import UnregisteredHandlerError
 from agents.quiz_context import QuizContext
+from tests.support.quiz import _submit_factory
 
 # #117: a sync PostgREST call reached on the event loop raises here.
 pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
 
 client = TestClient(app)
-
-
-SAMPLE_QUESTIONS = [
-    {
-        "id": 1,
-        "text": "What does a for-loop do?",
-        "options": [
-            {"label": "A", "correct": True},
-            {"label": "B", "correct": False},
-        ],
-        "explanation": "A is correct.",
-    },
-]
-
-
-def _submit_factory():
-    def factory(name):
-        mock = MagicMock()
-        if name == "quiz_attempts":
-            mock.select.return_value = [{
-                "id": "quiz1",
-                "user_id": "user_andres",
-                "concept_node_id": "node1",
-                "difficulty": "medium",
-                "questions_json": SAMPLE_QUESTIONS,
-            }]
-        elif name == "graph_nodes":
-            mock.select.return_value = [{
-                "mastery_score": 0.5,
-                "concept_name": "Loops",
-                "course_id": "course1",
-            }]
-        else:
-            mock.select.return_value = []
-        mock.update.return_value = [{"id": "updated"}]
-        return mock
-
-    return factory
 
 
 def _ok_ctx_agent():

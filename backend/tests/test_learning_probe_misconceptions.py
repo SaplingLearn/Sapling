@@ -29,15 +29,14 @@ import asyncio
 import pytest
 
 from agents.grader import GradeResult
-from learning.checks import RubricItem, WrongReason
-from tests import test_learning_probe_planner as _planner
-from tests.test_learning_probe_planner import LOOP, UID, _ci, _probing, client
+from learning.checks import WrongReason
+from tests.support import probe_planner as _planner
+from tests.support.probe_planner import LOOP, UID, _probing, client
 from tests.split_patches import patch_loop
+from tests.support.misconceptions import KEY, KEY_TEXT, _pose, _probe_items
 
 probe, _no_rate_limit = _planner.probe, _planner._no_rate_limit
 
-KEY = "chains_on_collision"
-KEY_TEXT = "Believes the colliding key is kept in a chain attached to the occupied slot"
 LIVE_ANSWER = "linear probing stores the new key in a linked list hanging off that bucket"
 
 
@@ -67,7 +66,7 @@ def default_deployment(monkeypatch):
 
 
 def _hash_item(qh: str, item_id: str | None = None, difficulty: int = 2):
-    from tests.test_learning_check_tool import _item
+    from tests.support.check_tool import _item
 
     return _item(
         id=item_id or f"ci-{qh}",
@@ -312,36 +311,6 @@ def test_the_probe_never_clears_a_pending_marker(graded):
 # ── step 2 through the probe route (the real grade_answer, the grader stubbed) ─
 
 
-def _probe_items():
-    """Concept A's items, each listing KEY as a common wrong reason; h-A-0 is
-    A's post-test reserve, so A-i1..A-i3 are posed."""
-    return [
-        _ci(
-            f"A-i{k}",
-            "A",
-            "free",
-            2,
-            f"h-A-{k}",
-            rubric=[
-                RubricItem(id="r1", text="next free slot"),
-                RubricItem(id="r2", text="same table"),
-            ],
-            common_wrong=[WrongReason(key=KEY, text=KEY_TEXT)],
-        )
-        for k in range(4)
-    ]
-
-
-def _pose(probe, k: int) -> None:
-    probe.store["doc"]["probe"]["current"] = {
-        "check_item_id": f"A-i{k}",
-        "question_hash": f"h-A-{k}",
-        "node_id": "A",
-        "difficulty": 2,
-        "channel": "free_response",
-    }
-
-
 @pytest.fixture
 def real_probe(probe, graded):
     """The probe route with the REAL grade_answer; the store write is captured."""
@@ -450,7 +419,7 @@ def test_no_row_when_the_probe_flush_fails(real_probe):
 
 
 def _probe_payload(diagnosis, answer=None):
-    from tests.test_learning_grade_checkpoint import payload
+    from tests.support.grade_checkpoint import payload
 
     data = payload("probe")
     data["continuation"]["diagnosis"] = diagnosis
@@ -493,7 +462,7 @@ _ANSWER = {
 
 def test_a_probe_checkpoint_round_trips_its_diagnosis_and_answer():
     from learning import grade_checkpoint as cp
-    from tests.test_learning_grade_checkpoint import bindings
+    from tests.support.grade_checkpoint import bindings
 
     data = _probe_payload(_diagnosis(), dict(_ANSWER))
     sealed = cp.seal(cp.GradeCheckpoint.model_validate(data))
@@ -506,7 +475,7 @@ def test_a_probe_checkpoint_round_trips_its_diagnosis_and_answer():
 
 def test_a_probe_checkpoint_saved_before_a120_still_opens():
     from learning import grade_checkpoint as cp
-    from tests.test_learning_grade_checkpoint import bindings, payload
+    from tests.support.grade_checkpoint import bindings, payload
 
     data = payload("probe")
     assert "diagnosis" not in data["continuation"] and "answer" not in data["continuation"]

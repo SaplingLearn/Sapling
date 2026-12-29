@@ -9,7 +9,7 @@ time alone with the LATEST help, and novelty (a token no counted attempt on
 the item held; no paste of the stem) — never its length, never the item's key.
 
 Pure tests on learning/gates.py; route tests on the shared hermetic harness of
-tests/test_learn_loop_routes.py (no DB, no model).
+tests/loop_support.py (no DB, no model).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import pytest
 
 from learning import gates, params
 from learning.ladder import Rung, intent
-from tests import test_learn_loop_routes as routes
+from tests import loop_support as routes
 from tests.split_patches import patch_loop
 
 gate_on, no_rate_limit, seams = routes.gate_on, routes.no_rate_limit, routes.seams

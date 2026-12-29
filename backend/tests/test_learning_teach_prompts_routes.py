@@ -20,17 +20,8 @@ from learning import prequestion as pq
 from learning import self_explain as se
 from learning.checks import CheckItem, Option, RubricItem, WrongReason
 from services.prompt_safety import neutralise_control_tags
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import (
-    HARD,
-    ITEM,
-    NOW,
-    _graded,
-    _json_agent,
-    _plan_state,
-    _state,
-    client,
-)
+from tests import loop_support as _routes
+from tests.loop_support import HARD, ITEM, NOW, _graded, _json_agent, _plan_state, _state, client
 from tests.split_patches import patch_loop
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
@@ -806,3 +797,25 @@ def test_status_restores_an_open_prompt(gate_on, on):
     r = client.get("/api/learn/loop/status?user_id=u1&session_id=s1")
     assert r.json()["self_explain"] == {"prompt_id": "p1", "juncture": "first_correct",
                                         "prompt": se.FIRST_CORRECT_PROMPT}
+
+
+# ── #633: what an [ACTION: ...] turn looks its material up by ───────────────
+
+
+def test_an_action_turn_retrieves_by_the_concept_never_by_the_cue(gate_on, on):
+    """The cue is server text ("The student said they are confused. ..."), so
+    searching the course's material on it matched whatever resembles the cue.
+    The cue still reaches the model; a student's own message is still what its
+    turn searches on."""
+    on.plan_names.return_value = {"node-1": "Recursion"}
+    on.pq_flag.return_value = False
+    on.store["doc"] = _plan_state()
+    r, seen = _run(on, "/action", {**_CHAT, "action_type": "confused"})
+    assert r.status_code == 200, r.text
+    assert on.blocks.call_args.kwargs["user_message"] == "Recursion"
+    assert "[ACTION: The student said they are confused." in seen["msg"]
+
+    on.store["doc"] = _plan_state()
+    r, _ = _run(on, "/chat", {**_CHAT, "message": "why two calls?"})
+    assert r.status_code == 200, r.text
+    assert on.blocks.call_args.kwargs["user_message"] == "why two calls?"

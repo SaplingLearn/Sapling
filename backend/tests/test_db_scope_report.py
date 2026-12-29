@@ -31,7 +31,7 @@ from db import user_jwt
 from db.connection import table
 from services import auth_guard
 from tests.split_patches import ADMIN_ANALYTICS_MODULES, setattr_in
-from tests.test_db_user_scope import ANON, OCT_JWK, Wire, _app, _cookie
+from tests.support.db_scope import ANON, OCT_JWK, Wire, _app, _cookie
 
 pytestmark = pytest.mark.real_db_scope
 

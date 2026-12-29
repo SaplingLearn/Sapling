@@ -5,7 +5,6 @@ patch `learning.misconceptions.table`; the rollup test patches `.rpc`."""
 from __future__ import annotations
 
 from db.migration_units import MIGRATION_UNITS
-import pathlib
 import re
 from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
@@ -20,8 +19,8 @@ from learning.params import (
     NOVICE_FLOOR_IDK,
     NOVICE_FLOOR_MISSES,
 )
+from tests.support.misconceptions import BACKEND, _FakeJournal, _confront_eval
 
-BACKEND = pathlib.Path(__file__).resolve().parents[1]
 MIG_DIR = MIGRATION_UNITS
 
 
@@ -864,7 +863,7 @@ def graded(monkeypatch):
     seam — match_wrong_reason with the grader's result as `prior` — runs for
     real and makes no model call."""
     import agents.grader
-    from tests.test_learning_check_tool import _result
+    from tests.support.check_tool import _result
 
     state = {"result": _result(), "calls": 0}
 
@@ -881,13 +880,13 @@ def graded(monkeypatch):
 
 
 def _free(qh, qid=None):
-    from tests.test_learning_check_tool import _item
+    from tests.support.check_tool import _item
 
     return _item(id=qid or f"ci-{qh}", question_hash=qh, difficulty=2)
 
 
 def _mc(qh):
-    from tests.test_learning_check_tool import _mc_item
+    from tests.support.check_tool import _mc_item
 
     return _mc_item(id=f"ci-{qh}", question_hash=qh, difficulty=2)
 
@@ -1173,17 +1172,6 @@ def test_grade_answer_never_persists_the_misconception_store():
 # ── the confrontation eval gates what the route serves (spec §13 A75) ───────
 
 
-def _confront_eval():
-    import importlib
-    import sys
-
-    evals = BACKEND / "tests" / "evals"
-    for p in (str(evals), str(BACKEND)):
-        if p not in sys.path:
-            sys.path.insert(0, p)
-    return importlib.import_module("misconception_confront")
-
-
 def test_confront_tiers_match_the_eval_baselines():
     """routes.learn_loop.CONFRONT_TIERS is exactly the tiers whose fresh
     recordings (baselines.json `misconception_confront_routing`, one score
@@ -1369,7 +1357,7 @@ def test_hook_marks_released_and_after_release_on_the_attempt():
 def _twin_evidence(recheck: bool) -> dict:
     """The Evidence dict grade_answer builds for a correct free answer on a twin."""
     from agents.tools.check import CheckAnswer, grade_answer
-    from tests.test_learning_check_tool import _result
+    from tests.support.check_tool import _result
 
     import agents.grader
 
@@ -1395,7 +1383,7 @@ def test_a_twin_after_a_released_answer_is_neither_full_weight_nor_a_streak():
     same-session re-check it is down-weighted and the unassisted streak and the
     strong-channel count do not grow (graph_service's rule for a re-check)."""
     from learning.params import WEIGHT_SAME_SESSION_RECHECK
-    from tests.test_learning_evidence_apply import _apply, _state_writes
+    from tests.support.evidence import _apply, _state_writes
 
     twin = _twin_evidence(True)
     assert twin["same_session_recheck"] is True
@@ -1448,26 +1436,6 @@ def test_every_unreleased_eval_case_is_a_line_production_would_send():
             meta["misconception"],
             final_answer=meta["final_answer"],
         ), case.name
-
-
-class _FakeJournal:
-    """node_mastery_events + check_items as recent_evidence reads them."""
-
-    def __init__(self, rows, items):
-        self.rows, self.items, self.calls = rows, items, []
-
-    def __call__(self, name):
-        fake = MagicMock()
-        if name == "node_mastery_events":
-            fake.select.side_effect = lambda cols, **kw: (
-                self.calls.append((name, cols, kw)) or [dict(r) for r in self.rows]
-            )
-        else:
-            assert name == "check_items", name
-            fake.select.side_effect = lambda cols, **kw: (
-                self.calls.append((name, cols, kw)) or [dict(i) for i in self.items]
-            )
-        return fake
 
 
 def test_recent_evidence_reads_the_nodes_rows_and_their_isomorph_classes():

@@ -169,7 +169,10 @@ with none the prompt is the old one byte for byte. The generate path's
 
 **Tutor artifacts (done).** `generation._passages` is a sync `gather` over
 `profiles.tutor_artifact(topic)` (k=6, the course's index, the student named
-as the reader); a failed retrieval writes without passages, as before. The
+as the reader); a failed retrieval writes without passages, as before, and
+so do passages that do not cover the topic (`grounding.covers`,
+`coverage.py`: the one rule, also used to choose a topic guide's documents
+through `profiles.study_guide_topic`). The
 cheat sheet's mistakes stay `tutor_artifacts/mistakes.py::mistake_log`: it
 reads finished multiple-choice misses (`quiz_attempts` + `quiz_responses`:
 question, the student's answer, the key, the explanation), screened by the

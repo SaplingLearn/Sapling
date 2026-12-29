@@ -63,8 +63,11 @@ async def _aplan(user_id: str, request: GuideRequest, offering_id: str, material
         return None
 
 
-async def acreate_guide(user_id: str, request: GuideRequest) -> str:
-    """Insert the guide and return its id. ``GuideNotFound`` when the class or
+async def acreate_guide(user_id: str, request: GuideRequest, *, topic: str = "") -> str:
+    """Insert the guide and return its id. ``topic`` (the Tutor's, for a
+    course-scope request) makes it a guide on that one topic: titled and
+    labelled with it, and with no plan, since a plan has a section for every
+    concept its materials name; the agent outlines it inside the topic. ``GuideNotFound`` when the class or
     the exam is not the student's, ``GuideInvalid`` when the scope's kind and
     id disagree, none of the chosen materials is the class's or none of them
     has anything to read, ``GuideRateLimited`` past the hourly limit on new
@@ -72,10 +75,11 @@ async def acreate_guide(user_id: str, request: GuideRequest) -> str:
     offering_id = await scopes.aresolve_offering(user_id, request.course_id, request.semester)
     scope = await scopes.ascope_of(user_id, offering_id, request.scope_kind, request.scope_id)
     material_ids = await _aclass_material_ids(user_id, offering_id, request.material_ids)
-    title = await _atitle(scope, request.course_id)
+    topic = topic.strip()[:_LABEL_MAX] if scope.kind == "course" else ""
+    title = topic or await _atitle(scope, request.course_id)
     content = GuideContent(
-        title=title[:_TITLE_MAX], scope_label=scope.title[:_LABEL_MAX],
-        plan=await _aplan(user_id, request, offering_id, material_ids),
+        title=title[:_TITLE_MAX], scope_label=topic or scope.title[:_LABEL_MAX], topic=topic,
+        plan=None if topic else await _aplan(user_id, request, offering_id, material_ids),
     )
     charge = await limits.acharge(user_id, action="create", limit=limits.STUDY_GUIDE_CREATE_LIMIT)
     try:

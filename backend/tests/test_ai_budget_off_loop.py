@@ -32,7 +32,7 @@ from learning.session_close import build_close
 from services import ai_budget
 from services import learning_decisions as ld
 from tests import grader_fakes
-from tests.test_learning_check_tool import _deps, _good, _item
+from tests.support.check_tool import _deps, _good, _item
 
 HONEST = "The base case stops the recursive calls; without it the stack grows without bound."
 

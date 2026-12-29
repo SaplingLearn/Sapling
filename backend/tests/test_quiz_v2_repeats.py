@@ -21,7 +21,7 @@ from quiz_v2_fixtures import ITEMS
 from services import encryption
 from services.quiz_v2 import checking, planner, store, wire, writing
 from services.quiz_v2.shared import repetition
-from test_quiz_v2_variants import function_mode  # noqa: F401  (a fixture)
+from tests.support.quiz_v2 import function_mode as function_mode
 
 USER = "user_1"
 

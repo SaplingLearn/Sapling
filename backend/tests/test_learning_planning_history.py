@@ -14,7 +14,7 @@ from learning.evidence import (
     PlanningProvenance,
     planning_observation,
 )
-from test_learning_probe_planner import LOOP, PLAN_Q, client, probe as probe
+from tests.support.probe_planner import LOOP, PLAN_Q, client, probe as probe
 from tests.split_patches import patch_loop
 import learning.params
 import services.loop.planning

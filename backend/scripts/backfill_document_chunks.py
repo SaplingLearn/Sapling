@@ -35,7 +35,11 @@ Run from backend/:
 Loads .env.staging without overriding what is already set, so run it under
 `dotenv -f .env.<env> run -- ...` for any other environment, and check the
 project it prints first. It embeds, so SAPLING_MODEL_MODE must be 'real' and
-GEMINI_API_KEY valid for that environment.
+GEMINI_API_KEY valid for that environment (Anthropic has no embeddings API). It
+never classifies: the sharing decision is read off the row. ANTHROPIC_API_KEY is
+used only for the quiz's chunk profiles, scheduled after each document; without
+it the documents still index and scripts/backfill_chunk_profiles.py can write
+the profiles later. ENCRYPTION_KEY must be that environment's own.
 """
 import argparse
 import sys

@@ -17,7 +17,7 @@ import routes.admin_accounts as admin_accounts
 from services.account_ops_lock import account_op, is_busy
 from services.account_seed import seeder
 from services.account_wipe import AccountWipeIncomplete
-from tests.test_account_seeder import PACK
+from tests.support.account_seed import PACK
 
 BASE = "/api/admin/accounts"
 USER = "user_target"

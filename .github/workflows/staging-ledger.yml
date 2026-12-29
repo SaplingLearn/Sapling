@@ -1,0 +1,56 @@
+# After every merge to main, fail if staging's migration ledger does not match
+# backend/db/migrations/ (#651).
+#
+# This is not the migrate job's result. migrate-staging.yml says whether an
+# ATTEMPT to migrate worked, and it only runs when a push touches a migration.
+# This reads `schema_migrations` afterwards and checks the OUTCOME, so it is
+# also red when that job was skipped, cancelled or never started, and it stays
+# red on later merges until the file is applied.
+#
+# No `paths:` filter, for that last reason. The migrate job starts on the same
+# push, so the script waits for pending files to land before it fails.
+#
+# It gates nothing: the deploys start on the same push. See "The migration does
+# not gate the deploy" in backend/db/migrations/README.md.
+name: Staging ledger
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Read-only, so a newer merge may cancel an older check: the newer checkout
+  # holds every file the older one did. It also keeps an old checkout from
+  # reading a newer merge's migration as an orphan.
+  group: staging-ledger
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Same rule as migrate-staging.yml: the `staging` environment holds the
+    # secret and admits `main` only.
+    if: github.ref == 'refs/heads/main'
+    environment: staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the script's only dependency
+        # Same range as migrate-staging.yml and backend/requirements.txt.
+        run: pip install "psycopg[binary]>=3.2,<4"
+
+      - name: Compare the staging ledger with the repo
+        env:
+          SUPABASE_DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
+        run: |
+          cd backend
+          python scripts/check_staging_ledger.py --wait 600

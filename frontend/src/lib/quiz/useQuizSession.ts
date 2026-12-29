@@ -433,7 +433,7 @@ export function useQuizSession(userId: string, entry: EntryRequest, options: Qui
             selected_label: i.question.options[i.selectedIndex as number]?.label ?? "",
           }));
         const result = await submitQuiz(attemptId, answers, request.controller.signal);
-        const xp = await gamification.deltaAfterSubmit();
+        const xp = await gamification.deltaAfterSubmit(result.gamification);
         // Cancelled while scoring: the student is back in the quiz and asked
         // not to be moved. If the server did score it, "See results" will say
         // so (409 → already scored) rather than this landing under them.

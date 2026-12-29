@@ -306,7 +306,7 @@ const HEADINGS = {
   pick: "Where Does This Belong?",
   reading: "Reading Your Documents",
   done: "Done",
-  failed: "Nothing Was Added",
+  failed: "Upload Failed",
 } as const;
 
 export function UploadWhereModal(props: UploadWhereModalProps) {
@@ -337,7 +337,10 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
   const n = rows.length;
   const state = uploadState(rows, started, busy, finished);
   const heading = HEADINGS[state];
-  const subtitle = started
+  const failedSubtitle = n === 1
+    ? "This file wasn't added to your Library."
+    : "None of these files were added to your Library.";
+  const subtitle = state === "failed" ? failedSubtitle : started
     ? "Sapling reads each file, summarizes it, and links it to your concepts."
     : n === 1
       ? "Pick a course so Sapling can link this document to the right concepts."
