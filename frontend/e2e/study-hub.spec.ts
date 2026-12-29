@@ -200,7 +200,7 @@ test("Make Flashcards on a concept with no cards generates them and reviews; clo
   await expect(page).toHaveURL(/\/flashcards\?(?!.*\b(start|review)=)/);
 
   // A reload after closing starts nothing either: the link that is left names
-  // the concept without `start`, which opens the set builder on it.
+  // the concept without `start`, which opens the set dialog on it.
   await page.reload();
   await expect(page.getByTestId("flashcards-selection")).toContainText("1 concept", { timeout: 30_000 });
   await expect(page.getByText(/Card \d+ of \d+/)).toHaveCount(0);

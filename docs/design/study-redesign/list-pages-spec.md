@@ -78,17 +78,25 @@ changing how the Study page renders.
   somewhere visible, e.g. above the list.
 
 ### Flashcards (`/flashcards` home)
-- Green block: cards due (learner-next due / FSRS due that the home uses today); title
-  "<n> card(s) to review", meta "About <m> minutes", primary "Review cards" (starts the review the
-  home starts today), secondary "Make cards" (opens the existing "What do you want to practice?"
-  generator from `flashcards/home/Hero.tsx` in a Dialog). With nothing due: title "Nothing due",
-  primary "Practice cards".
-- Chart tile "Cards reviewed" this week by day. Use real data the app already has
-  (flashcard review timestamps if the flashcards data carries them; otherwise the daily minutes
-  from `getStudyDaily`, labelled as minutes). Never invent numbers.
-- List "Your sets": decks/sets (`Decks.tsx` / `decksModel.ts`), ring with the card count,
-  "<n> due" chip, "Practice". Dashed row "Build a set by hand" opens the existing SetBuilder.
-  Keep Import reachable (a header button on the right is fine).
+Laid out as Study guides is (below), from the same pieces, so a growing number of sets stays easy
+to look through. (Until 2026-12 the sets were rows, with a chart tile beside the green block, a
+"Make cards" prompt and a separate builder page.)
+- Green block across the row, split in two: left = "<n> card(s) to review", about how long, the
+  week's reviews in one line, primary "Review cards" (or "Practice cards" with nothing due),
+  secondary "New flashcard set". Right = up to three concepts with cards due (with none due, the
+  least ready ones), each with its mastery ring.
+- "Your sets": "All of <course>", then every saved set, as cards in the guides' grid
+  (`flashcards/home/SetCard.tsx`): when it changed, its concepts by level and the one to start
+  with, cards / concepts / due / minutes, what it is for, its class. The card practices the set;
+  its menu mixes, edits, renames and deletes. Then a dashed "New flashcard set" tile. Search (name,
+  exam or concept), sort and Due on the heading's right.
+- "Other courses": the sets of the student's other courses, same cards. Practicing one moves the
+  page to its course.
+- One dialog makes and edits every set (`flashcards/home/NewSetModal.tsx`), the twin of
+  `NewGuideModal`: Class, Studying for (an exam or the whole course, which suggests the concepts),
+  Describe it, Concepts, New cards per concept, Order, Only what's due, Set name; on the right what
+  the set holds; "Save for later" and "Make flashcards" at the foot.
+- Import stays a header button.
 
 ### Study guides (`/study/guide` home)
 - Green block spans the row and splits in two inside: left = the next exam (from the course's

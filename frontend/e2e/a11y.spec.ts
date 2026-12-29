@@ -317,14 +317,14 @@ test("study and flashcards", async ({ page }) => {
   test.setTimeout(STUDY_TIMEOUT_MS);
   await scanStudyHub(page);
   await scanStudyGuides(page);
-  // The Flashcards list page (/flashcards), and its Make cards dialog.
+  // The Flashcards list page (/flashcards), and its New flashcard set dialog.
   await page.goto("/flashcards");
   await expect(page.getByTestId("flashcards-due")).toBeVisible({ timeout: 30_000 });
   await expectAccessible(page, "study: flashcards");
   await page.getByTestId("flashcards-make-cards").click();
   const make = page.getByRole("dialog");
   await expect(make).toBeVisible();
-  await expectAccessible(page, "study: flashcards, make cards");
+  await expectAccessible(page, "study: flashcards, new set");
   await page.keyboard.press("Escape");
   await expect(make).toHaveCount(0);
 });
