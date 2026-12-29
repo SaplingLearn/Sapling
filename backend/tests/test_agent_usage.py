@@ -272,6 +272,8 @@ def test_real_claude_response_records_nonzero_tokens(sink, monkeypatch):
         38,
         237,
     ), "Claude reported 199/38 tokens; the llm_usage row must carry them (#689)"
+    # #639: the cache reads are measured; the thinking is not, which is no 0
+    assert row["cached_tokens"] == 40 and row["thinking_tokens"] is None
     assert (row["cost_usd"] or 0) > 0
 
 
