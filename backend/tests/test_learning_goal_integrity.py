@@ -4,28 +4,13 @@
 import pytest
 
 from learning import planner
-from test_learning_goals import _open_write_harness as _open_write_harness, set_goal
-from test_learning_probe_planner import LOOP, NEXT, PLAN_Q, client, probe as probe
+from tests.support.goals import _open_write_harness as _open_write_harness
+from tests.support.probe_planner import LOOP, NEXT, PLAN_Q, client, probe as probe
 from tests.split_patches import patch_loop
 import learning.params
 import services.loop.cursor
 import services.loop.state
-
-
-def proposal(probe, targets=("T",)):
-    assert set_goal(targets).status_code == 200
-    probe.store["doc"]["phase"] = "plan"
-    response = client.get(f"{LOOP}/plan", params=PLAN_Q)
-    assert response.status_code == 200
-    return response.json()
-
-
-def approve(body, ids):
-    with patch_loop("store_brief"):
-        return client.post(
-            f"{LOOP}/plan/approve",
-            json={**NEXT, "concept_ids": ids, "goal_version": body["goal_version"]},
-        )
+from tests.support.goals import approve, proposal
 
 
 @pytest.mark.parametrize(

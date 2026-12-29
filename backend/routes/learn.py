@@ -5,10 +5,9 @@ Split into ``services/tutor/`` in #118. Each handler below is a thin wrapper
 over the same-named function in that package, which holds the handler's body
 verbatim; the wrapper keeps the FastAPI signature and the docstring OpenAPI
 publishes. Every helper and constant that used to live in this file moved
-under its old name (``services/tutor/__init__.py`` has the map) and is
-re-exported here, so ``from routes.learn import _foo`` keeps working. A test
-patch must target the module that LOOKS UP the name now (``patch_tutor`` in
-``tests/split_patches.py``).
+under its old name (``services/tutor/__init__.py`` has the map); import it
+from there. A test patch must target the module that LOOKS UP the name now
+(``patch_tutor`` in ``tests/split_patches.py``).
 """
 from __future__ import annotations
 

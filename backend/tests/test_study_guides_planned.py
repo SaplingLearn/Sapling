@@ -14,19 +14,19 @@ from models.study_guide import GuideContent, PlanSection, Section
 from services.encryption import encrypt_json
 from services.study_guides import plan, prompts
 from services.study_guides.signals import QuizMistake
-from tests.test_study_guides_generation import (  # noqa: F401  (fixtures)
+from tests.support.study_guides import (
     MADE_AT,
     OFFERING,
     Script,
+    _check,
     _follow,
     _outline,
     _planned,
-    _check,
     _prose,
     _written_guide,
-    function_mode,
+    function_mode as function_mode,
     run,
-    world,
+    world as world,
 )
 
 #: The modal's plan for doc-1's three concepts at the world's skills, with

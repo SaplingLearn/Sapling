@@ -19,7 +19,7 @@ import pytest
 
 from learning import params
 from services.quiz.unmoved import mastery_unmoved
-from tests.test_quiz_evidence_only import _Claims, _farm_tables, _hashes, _submit_with
+from tests.support.quiz_evidence import _Claims, _farm_tables, _hashes, _submit_with
 
 
 def _claimed(*hashes):

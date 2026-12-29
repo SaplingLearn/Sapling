@@ -18,7 +18,7 @@ from services import chunk_visibility as cv
 from services import custom_courses as cc
 from services.encryption import bind, decrypt
 from services.share_screen import ShareScreen
-from tests.test_onboarding_routes import TERM, VALID_PAYLOAD, FakeDB
+from tests.support.onboarding import FakeDB, TERM, VALID_PAYLOAD
 
 client = TestClient(app)
 
@@ -253,7 +253,7 @@ class _Courses:
                 if db.race:
                     db.rows.append(db.race)
                     db.race = None
-                    from tests.test_onboarding_routes import _pg_error
+                    from tests.support.onboarding import _pg_error
                     raise _pg_error(409, "23505")
                 db.inserted.append(dict(data))
                 db.rows.append(dict(data))
@@ -332,7 +332,7 @@ def test_catalog_add_refuses_another_students_typed_course_as_unknown():
 
 def test_a_concurrent_add_of_the_same_course_answers_already_existed(monkeypatch):
     from services import academics, graph_service
-    from tests.test_onboarding_routes import _pg_error
+    from tests.support.onboarding import _pg_error
 
     monkeypatch.setattr(academics, "user_offering_ids_for_course", lambda u, c: [])
     monkeypatch.setattr(academics, "onboarding_term", lambda: {"id": "fall-2026"})

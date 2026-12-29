@@ -52,8 +52,8 @@ from learning.turn_shape import (
     turn_limits,
     validate_turn,
 )
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import (
+from tests import loop_support as _routes
+from tests.loop_support import (
     ITEM,
     _graded,
     _json_agent,
@@ -65,28 +65,9 @@ from tests.test_learn_loop_routes import (
 )
 from tests.split_patches import patch_loop
 import services.loop.practice
+from tests.support.tutor_turns import CHAT, OUT, _chat, _names
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
-
-OUT = {
-    "key_idea": "A hash function turns each key into a slot index.",
-    "body": "Lookups jump straight to that slot.",
-    "question": "What happens when two keys land in the same slot?",
-}
-CHAT = {"session_id": "s1", "user_id": "u1"}
-
-
-def _chat(message: str = "go on", *, out: dict | None = None):
-    """One JSON chat turn whose model returns the scripted structured `out`.
-    Returns (the response body, what the model was sent: `msg` and `kw`)."""
-    agent, seen = _json_agent(out or OUT)
-    with (
-        patch_loop("loop_tutor_agent", agent),
-        patch_loop("record_agent_usage", side_effect=lambda r, **k: r),
-    ):
-        r = client.post("/api/learn/loop/chat", json={**CHAT, "message": message})
-    assert r.status_code == 200, r.text
-    return r.json(), seen
 
 
 @pytest.fixture
@@ -776,11 +757,6 @@ def _attempt(node_id: str, *, correct: bool = False, qh: str = "qh-a") -> dict:
     """One session-log attempt (learning.misconceptions.Attempt): a wrong one with
     no stated confidence and no matched reason is `unknown` — re-ask an isomorph."""
     return {"question_hash": qh, "node_id": node_id, "correct": correct, "difficulty": 2}
-
-
-def _names(names: dict):
-    """The graph read of the plan concept's name (`_plan_node_names`)."""
-    return patch_loop("_plan_node_names", side_effect=lambda user_id, ids: {i: names[i] for i in ids if i in names})
 
 
 def test_plan_focus_reads_the_cursor_off_loop_state_alone():

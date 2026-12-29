@@ -495,7 +495,7 @@ def run_base(texts: list[str], backend_dir: Path | None = None) -> dict[str, str
 
 def main(argv: list[str]) -> int:
     from services.crisis.detection import detect
-    from tests.test_crisis_detection import expected_corpus
+    from tests.support.crisis import expected_corpus
 
     texts = list(expected_corpus())
     if "--write-base" in argv:

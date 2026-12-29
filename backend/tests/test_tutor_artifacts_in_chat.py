@@ -34,9 +34,9 @@ from services.tutor_artifacts import chat, components, guides, references, store
 from services.tutor_artifacts import kinds as artifact_kinds
 from services.tutor_artifacts.chat import Ask, ChatArtifact
 from services.tutor_artifacts.errors import TutorArtifactError
-from tests import test_learn_loop_routes as _routes
+from tests import loop_support as _routes
 from tests.split_patches import patch_loop
-from tests.test_tutor_artifacts import FakeDB, StubGuard
+from tests.support.tutor_artifacts import FakeDB, StubGuard
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
 client = _routes.client
@@ -749,7 +749,7 @@ def test_a_streamed_ask_that_is_not_made_sends_no_progress(gate_on, seams):
 def test_a_chat_that_starts_on_an_ask_makes_it_in_its_first_turn(gate_on, seams):
     """The chat's streamed start: the session first, then the artifact (made
     before the reply), and the reply's `done` carries it."""
-    from tests.test_tutor_hierarchy import _materializer, _start
+    from tests.support.tutor_turns import _materializer, _start
 
     seen: dict = {}
     with patch_loop("decide_artifact", MagicMock(return_value=ASK)), \

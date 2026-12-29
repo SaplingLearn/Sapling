@@ -115,17 +115,14 @@ class TestDoclingImagePlaceholders:
 
 
 class TestDoclingMathDetection:
-    def test_detects_unicode_math(self):
-        assert _detect_math_without_latex("x ≥ 0 and y ≠ 1") is True
-
-    def test_detects_superscript(self):
-        assert _detect_math_without_latex("E = mc^2 for c_{0}") is True
-
-    def test_latex_present_skips_fallback(self):
-        assert _detect_math_without_latex("\\frac{a}{b}") is False
-
-    def test_plain_text_no_math(self):
-        assert _detect_math_without_latex("Hello world") is False
+    @pytest.mark.parametrize("text,has_math", [
+        pytest.param("x ≥ 0 and y ≠ 1", True, id="detects_unicode_math"),
+        pytest.param("E = mc^2 for c_{0}", True, id="detects_superscript"),
+        pytest.param("\\frac{a}{b}", False, id="latex_present_skips_fallback"),
+        pytest.param("Hello world", False, id="plain_text_no_math"),
+    ])
+    def test_detects_math_without_latex(self, text, has_math):
+        assert _detect_math_without_latex(text) is has_math
 
 
 def _make_doc_mock(pages: dict, tables=None, page_markdowns: dict | None = None):

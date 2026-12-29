@@ -29,10 +29,11 @@ from learning import params
 from learning.checks import CheckItem, RubricItem, WrongReason
 from learning.ladder import Rung
 from services.chat_stream import SaplingEvent
-from tests import test_learn_loop_routes as _routes
+from tests import loop_support as _routes
 from tests import tutor_pending_fake
 from tests.split_patches import patch_loop
-from tests.test_learn_loop_routes import client
+from tests.loop_support import client
+from tests.support.teach_reveal import _drain, _stream_with, _tok, _turn
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
 from services.loop import posed as loop_posed  # noqa: E402  (spec §13 A149: the scan set's home)
@@ -429,7 +430,7 @@ def _open():
     """A MODEL opener: since spec §13 A121 only a quiz-ask session's (it teaches
     from its first turn, A99); a probe session's opener is a template with no
     model text to scan."""
-    from tests.test_quiz_ask_session import ASK, _tables
+    from tests.support.ask_sessions import ASK, _tables
 
     agent, _ = _routes._json_agent("Welcome. At n == 0 the base case returns 1. Ready?")
     topic_p, offering_p, graph_p = _routes._opener_patches()
@@ -571,40 +572,6 @@ def test_a_check_is_floored_from_when_it_was_first_shown(gate_on, seams):
 
 
 # ── M1: a stream that ends without `done` still scans what it relayed ────────
-
-
-def _turn():
-    turn = MagicMock()
-    turn.tier, turn.paused = "standard", False
-    turn.pre_events.return_value = []
-    return turn
-
-
-def _stream_with(events, *, then=None):
-    async def fake(**kwargs):
-        for ev in events:
-            yield ev
-        if then is not None:
-            raise then
-
-    return fake
-
-
-def _tok(text):
-    return SaplingEvent(type="token", step="reply", message="", data={"delta": text})
-
-
-async def _drain(gen, *, stop_after=None):
-    got = []
-    try:
-        async for chunk in gen:
-            got.append(chunk)
-            if stop_after is not None and len(got) >= stop_after:
-                await gen.aclose()  # the client disconnected
-                break
-    except (RuntimeError, asyncio.CancelledError):
-        pass
-    return got
 
 
 @pytest.mark.parametrize(

@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, patch
 
 from tests.db_fakes import with_async_twins
 from tests.split_patches import DOCUMENTS_MODULES, patch_documents, setattr_in
-from tests.test_learning_check_items import _cached_tables
+from tests.support.check_items import _cached_tables
 
 
 def _delete(monkeypatch, **retire):

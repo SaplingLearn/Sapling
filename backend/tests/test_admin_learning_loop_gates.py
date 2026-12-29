@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from learning import params
 from main import app
 from services.admin.analytics import learning_loop as analytics
-from tests.test_admin_learning_loop_kpis import RANGE, URL, _serve, _step
+from tests.support.loop_kpis import RANGE, URL, _serve, _step
 
 client = TestClient(app)
 

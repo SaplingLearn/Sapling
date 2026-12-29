@@ -6,8 +6,8 @@ from __future__ import annotations
 from unittest.mock import patch
 
 from learning.ladder import Rung
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import _answer, _feedback_agent, client
+from tests import loop_support as _routes
+from tests.loop_support import _answer, _feedback_agent, client
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
 

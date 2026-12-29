@@ -12,8 +12,8 @@ from learning import check_reason, next_probe_hint
 from learning.checks import is_servable
 from services.loop import next_probe_hint as gated
 from tests.split_patches import patch_loop
-from tests.test_learn_loop_routes import NOW, _iso, _plan_state, _step
-from tests.test_learn_loop_routes import seams as seams  # the loop routes' fixture
+from tests.loop_support import NOW, _iso, _plan_state, _step
+from tests.loop_support import seams as seams
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 

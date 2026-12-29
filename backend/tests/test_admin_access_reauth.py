@@ -22,8 +22,8 @@ import config
 import routes.admin as admin_routes
 import routes.admin_llm as admin_llm
 from services import auth_guard
-from tests.test_auth_hardening import _token_at, admin_guard  # noqa: F401  (fixture)
-from tests.test_auth_session_access_756 import _real_guard  # noqa: F401  (fixture)
+from tests.support.auth import _token_at, admin_guard as admin_guard
+from tests.support.auth import _real_guard as _real_guard
 
 WINDOW = config.ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS
 

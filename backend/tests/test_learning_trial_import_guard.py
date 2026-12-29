@@ -19,6 +19,7 @@ import subprocess
 import sys
 
 import pytest
+from tests.support.ast_scan import imported
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 PACKAGE = "learning_trial"
@@ -32,40 +33,11 @@ def _module_name(path: pathlib.Path) -> str:
     return ".".join(parts)
 
 
-def _imports(path: pathlib.Path, module: str) -> set[str]:
-    """Dotted names `path` imports anywhere in the file (functions included):
-    `from X import y` yields X and X.y; relative imports are resolved; a
-    constant importlib.import_module / __import__ name counts too."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    package = module if path.name == "__init__.py" else module.rpartition(".")[0]
-    out: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            out.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            if node.level:
-                base = package.split(".") if package else []
-                base = base[: len(base) - node.level + 1] if node.level > 1 else base
-                prefix = ".".join(base + ([node.module] if node.module else []))
-            else:
-                prefix = node.module or ""
-            if prefix:
-                out.add(prefix)
-                out.update(f"{prefix}.{alias.name}" for alias in node.names if alias.name != "*")
-        elif isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
-            func = node.func
-            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-            if name in ("import_module", "__import__") and isinstance(node.args[0].value, str):
-                out.add(node.args[0].value)
-    return out
-
-
 def test_learning_trial_imports_only_the_stdlib_and_itself():
     stdlib = set(sys.stdlib_module_names) | {"__future__"}
     offenders = []
     for path in sorted((BACKEND / PACKAGE).glob("*.py")):
-        module = _module_name(path)
-        for name in _imports(path, module):
+        for name in sorted(imported(path)):
             root = name.split(".")[0]
             if root in stdlib or root == PACKAGE:
                 continue

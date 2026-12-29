@@ -9,8 +9,6 @@ upsert resolves on.
 """
 from __future__ import annotations
 
-import csv
-import io
 import itertools
 from datetime import date, datetime, timezone
 
@@ -21,36 +19,13 @@ from models.plans import Plan
 from services import encryption
 from services.plans import store
 from services.plans.errors import PlanActive, PlanEnded, PlanInvalid, PlanNotFound, PlanSessionLocked
+from tests.db_fakes import match_filters
 
 ME, OTHER = "user_plans_me", "user_plans_other"
 BIO, CS = "course-bio", "course-cs"
 
 
 # ── A tiny PostgREST stand-in ───────────────────────────────────────────────
-
-
-def _in_values(arg: str) -> set[str]:
-    inner = arg[arg.index("(") + 1:-1]
-    return set(next(csv.reader(io.StringIO(inner), quotechar='"', escapechar="\\")))
-
-
-def _matches(row: dict, filters: dict | None) -> bool:
-    for col, cond in (filters or {}).items():
-        value = row.get(col)
-        text = None if value is None else str(value)
-        if cond == "is.null":
-            ok = value is None
-        elif cond.startswith("eq."):
-            ok = text == cond[3:]
-        elif cond.startswith("in.("):
-            ok = text in _in_values(cond)
-        elif cond.startswith("not.in.("):
-            ok = text not in _in_values(cond)
-        else:
-            raise AssertionError(f"filter {col}={cond} not modelled")
-        if not ok:
-            return False
-    return True
 
 
 def _conflict() -> httpx.HTTPStatusError:
@@ -95,7 +70,7 @@ class FakeTable:
 
     def select(self, columns="*", filters=None, order=None, limit=None, offset=None, **_):
         self.db.reads.append(self.name)
-        rows = [dict(r) for r in self.rows if _matches(r, filters)]
+        rows = [dict(r) for r in self.rows if match_filters(r, filters)]
         for part in reversed((order or "").split(",")):
             if part:
                 col, _, direction = part.partition(".")
@@ -108,7 +83,7 @@ class FakeTable:
 
     def select_with_count(self, columns="*", filters=None, order=None, limit=None, offset=None, **_):
         rows = self.select(columns, filters, order, limit, offset)
-        return rows, len([r for r in self.rows if _matches(r, filters)])
+        return rows, len([r for r in self.rows if match_filters(r, filters)])
 
     def insert(self, data):
         if self.name in self.db.fail_insert:
@@ -132,7 +107,7 @@ class FakeTable:
         return [dict(r) for r in out]
 
     def update(self, data, filters, *, prefer_return_minimal=False):
-        hit = [r for r in self.rows if _matches(r, filters)]
+        hit = [r for r in self.rows if match_filters(r, filters)]
         before = [dict(r) for r in hit]
         for r in hit:
             r.update(data)
@@ -159,7 +134,7 @@ class FakeTable:
         return out
 
     def delete(self, filters):
-        gone = [r for r in self.rows if _matches(r, filters)]
+        gone = [r for r in self.rows if match_filters(r, filters)]
         self.db.rows[self.name] = [r for r in self.rows if r not in gone]
         if self.name == "plans":  # ON DELETE CASCADE
             ids = {r["id"] for r in gone}

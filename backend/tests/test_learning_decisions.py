@@ -19,15 +19,11 @@ from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RequestUsage
 
 from agents.deps import SaplingDeps
+from tests.support.learning_decisions import QUESTION, REFERENCE, WRONG, _scripted
+from tests.support.ast_scan import import_refs, within
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
-QUESTION = "Why does every recursive function need a base case?"
-REFERENCE = "The base case stops the recursion; without it the stack grows until overflow."
 RUBRIC = {"r1": "names the base case", "r2": "explains unbounded growth"}
-WRONG = {
-    "w_loop": "confuses recursion with a loop",
-    "w_speed": "says the base case is only for speed",
-}
 
 
 def _deps(**over) -> SaplingDeps:
@@ -40,21 +36,6 @@ def _deps(**over) -> SaplingDeps:
         feature="tutor",
     )
     return SaplingDeps(**{**kw, **over})
-
-
-def _scripted(outputs: list[dict]):
-    """FunctionModel emitting each dict in turn through the run's output tool."""
-    calls = {"n": 0, "prompts": []}
-
-    def handler(messages, info):
-        calls["prompts"].append(messages[-1].parts[-1].content)
-        payload = outputs[min(calls["n"], len(outputs) - 1)]
-        calls["n"] += 1
-        return ModelResponse(
-            parts=[ToolCallPart(tool_name=info.output_tools[0].name, args=payload)]
-        )
-
-    return FunctionModel(handler), calls
 
 
 @pytest.fixture
@@ -724,7 +705,7 @@ NODE = "node-recursion"  # grade_answer's node_id (the caller resolves it from i
 def _pkg05(name: str, **over):
     """PKG-05's own helpers (_item/_answer/_deps; names per Read-before (f)) — the exact
     shapes grade_answer was built against."""
-    import tests.test_learning_check_tool as t
+    from tests.support import check_tool as t
 
     return getattr(t, name)(**over)
 
@@ -892,15 +873,6 @@ def test_grade_answer_numeric_mismatch_is_stamped_deterministic(seam, monkeypatc
 SEAM_MODULE = "services.learning_decisions"
 
 
-def _absolute(module: str | None, level: int, rel: str) -> str:
-    """The absolute module an ImportFrom names, resolving a relative one against `rel`."""
-    if not level:
-        return module or ""
-    package = rel.removesuffix(".py").split("/")[:-1]
-    base = package[: len(package) - (level - 1)] if level - 1 <= len(package) else []
-    return ".".join([*base, *([module] if module else [])])
-
-
 def _seam_refs(source: str, rel: str = "") -> list[tuple[int, str]]:
     """(line, what) for each import of services.learning_decisions in `source` (the file at
     backend-relative `rel`): any spelling — a multi-name or parenthesized
@@ -909,21 +881,14 @@ def _seam_refs(source: str, rel: str = "") -> list[tuple[int, str]]:
     (the PKG-05 `_grading_refs` shape)."""
     import ast
 
-    refs: list[tuple[int, str]] = []
+    package = ".".join(rel.split("/")[:-1])
+    refs = [
+        (ref.line, f"imports {name}")
+        for ref in import_refs(source, package, dynamic=False)
+        for name in within(ref.names, [SEAM_MODULE])[:1]
+    ]
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            refs += [
-                (node.lineno, f"import {a.name}")
-                for a in node.names
-                if a.name == SEAM_MODULE or a.name.startswith(SEAM_MODULE + ".")
-            ]
-        elif isinstance(node, ast.ImportFrom):
-            module = _absolute(node.module, node.level, rel)
-            names = {a.name for a in node.names}
-            targets = {module} | {f"{module}.{n}" for n in names}
-            if any(t == SEAM_MODULE or t.startswith(SEAM_MODULE + ".") for t in targets):
-                refs.append((node.lineno, f"from {'.' * node.level}{node.module or ''} import"))
-        elif isinstance(node, ast.Constant) and node.value == SEAM_MODULE:
+        if isinstance(node, ast.Constant) and node.value == SEAM_MODULE:
             refs.append((node.lineno, f"names {node.value!r}"))
     return refs
 
@@ -986,6 +951,7 @@ def ev():
             "decisions_eval", BACKEND / "tests" / "evals" / "decisions.py"
         )
         mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod  # its generic pydantic models look themselves up by name
         spec.loader.exec_module(mod)
     finally:
         sys.path[:] = saved  # the eval puts tests/evals on sys.path; keep the suite's clean
@@ -1030,7 +996,7 @@ def test_gold_loader_refuses_unconsented_provenance_and_fixtures_comply(ev, tmp_
     )
 
 
-def test_eval_caps_each_gold_file_not_the_whole_dataset(tmp_path):
+def test_eval_caps_each_gold_file_not_the_whole_dataset(tmp_path, monkeypatch):
     """Behaviour 11: DECISION_EVAL_MAX_CASES caps each gold FILE (load_gold). This
     session's 8-case recording budget is not a dataset invariant: a later package
     that adds a 9th case in another file must not break the eval module's import."""
@@ -1047,6 +1013,7 @@ def test_eval_caps_each_gold_file_not_the_whole_dataset(tmp_path):
         (tmp_path / f"{stem}.json").write_text(json.dumps(doc))
     mod = types.ModuleType("decisions_eval_wide")
     mod.__file__ = str(path)
+    monkeypatch.setitem(sys.modules, mod.__name__, mod)  # as in `ev` above
     saved = list(sys.path)
     try:
         # dont_inherit: this file's `from __future__ import annotations` must not leak in

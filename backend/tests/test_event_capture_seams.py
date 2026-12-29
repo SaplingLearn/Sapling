@@ -969,7 +969,7 @@ def test_quiz_started_dimensions_report_grounding_and_repetition(sink):
     """F6: the dimensions have to actually vary with the prompt, or they
     measure nothing. Same route, a grounded run with history."""
     from agents.quiz import Quiz, QuizQuestion
-    from services.quiz.repetition import RecentQuestion
+    from services.quiz_v2.shared.repetition import RecentQuestion
 
     fake_quiz = Quiz(questions=[
         QuizQuestion(
@@ -1318,7 +1318,7 @@ def test_quiz_submit_emits_quiz_completed_on_success(sink):
     assert payload["total"] == 2
     # PKG-14b: p_delta = the evidence span's p_after − p_before (0.5 -> 0.56).
     assert payload["p_delta"] == pytest.approx(0.06)
-    from test_learning_loop_invariants import LEGACY_MASTERY_SYMBOLS
+    from tests.support.loop_invariants import LEGACY_MASTERY_SYMBOLS
 
     assert LEGACY_MASTERY_SYMBOLS[0] not in payload  # the retired key (inv_21)
 

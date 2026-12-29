@@ -7,6 +7,7 @@ from typing import get_args
 import pytest
 
 from learning.params import STEP_MAX_SENTENCES, STEP_QUESTIONS_PER_TURN
+from tests.support.loop_evals import _loop_eval_module, _reply, _score
 
 LOOP_TUTOR_SLOTS = ("loop_tutor_lite", "loop_tutor", "loop_tutor_deep")
 
@@ -320,46 +321,7 @@ def test_routable_tier_walks_up_then_down(monkeypatch):
 # ── Task 9: the per-tier loop evals (tests/evals/loop_tutor.py) ─────────────
 
 
-def _loop_eval_module():
-    """tests/evals/loop_tutor.py, loaded like test_learning_check_items loads its
-    eval module: the eval prepends tests/evals to sys.path, which is restored."""
-    import importlib.util
-    import sys
-    from pathlib import Path
-
-    path = Path(__file__).parent / "evals" / "loop_tutor.py"
-    spec = importlib.util.spec_from_file_location("_eval_loop_tutor", path)
-    mod = importlib.util.module_from_spec(spec)
-    # registered first: pydantic resolves the eval models' postponed annotations through it
-    sys.modules[spec.name] = mod
-    saved = list(sys.path)
-    try:
-        spec.loader.exec_module(mod)
-    finally:
-        sys.path[:] = saved
-    return mod
-
-
 _REF = "The base case returns 1 when n equals 0 so the function stops calling itself."
-
-
-def _reply(mod, served, *, raw=None, rung=0, reveals=False, retries=0, rescued=False):
-    return mod.LoopReply(
-        raw=served if raw is None else raw,
-        served=served,
-        turn=served,
-        judgement=mod.RungJudgement(rung=rung, reveals_final_answer=reveals, evidence="e"),
-        retries=retries,
-        rescued=rescued,
-        requests=1 + retries,
-    )
-
-
-def _score(mod, evaluator, inputs, reply, **metadata):
-    from types import SimpleNamespace
-
-    ctx = SimpleNamespace(inputs=inputs, output=reply, metadata=metadata)
-    return evaluator.evaluate(ctx)
 
 
 def test_loop_eval_evaluators_score_the_served_path():

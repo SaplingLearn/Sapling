@@ -386,7 +386,9 @@ echo "  ℹ ENCRYPTION_WRITE_V2=$ENCRYPTION_WRITE_V2 for this stack (production:
 # would orphan the server.)
 (
   cd backend || exit 1
-  $DETACH "$VENV_PY" -m uvicorn main:app --host 0.0.0.0 --port "$BACKEND_PORT" \
+  # Keep-alive well past a pause in a test: uvicorn's default 5 s closes a
+  # connection just as Next's proxy reuses it, and that request answers 500.
+  $DETACH "$VENV_PY" -m uvicorn main:app --host 0.0.0.0 --port "$BACKEND_PORT" --timeout-keep-alive 75 \
     >"$E2E_DIR/backend.log" 2>&1 8>&- 9>&- &
   echo $! >"$E2E_DIR/backend.pid"
 ) || { echo "✗ could not start backend"; exit 1; }

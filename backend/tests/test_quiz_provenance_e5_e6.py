@@ -17,7 +17,7 @@ from main import app
 from services.quiz.grounding import CourseMaterial
 from services.encryption import bind, decrypt_json_column
 from services.quiz.identity import question_hash
-from services.quiz.repetition import RecentQuestion
+from services.quiz_v2.shared.repetition import RecentQuestion
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_quiz
 

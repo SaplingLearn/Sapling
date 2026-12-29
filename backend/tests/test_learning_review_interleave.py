@@ -492,7 +492,7 @@ def test_a_resolved_misconception_no_longer_pairs_concepts(queue_env, monkeypatc
     row leaves — once the student closes the shared key on one concept, the two
     concepts are no longer confusable and DASH order returns."""
     from learning import misconceptions, review
-    from tests.test_learning_confidence_resolve import UNASSISTED, FakeMisconceptions
+    from tests.support.misconceptions import FakeMisconceptions, UNASSISTED
 
     queue_env(["a", "x", "b"])
     seen = NOW.isoformat()

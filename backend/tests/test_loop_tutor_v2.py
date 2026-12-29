@@ -28,8 +28,8 @@ from agents._providers import clear_function_handlers, model_for, register_funct
 from agents.deps import SaplingDeps
 from learning.ladder import Rung
 from learning.turn_shape import LoopTurnOut, LoopTurnOutV2, turn_limits
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import _json_agent, _plan_state, client
+from tests import loop_support as _routes
+from tests.loop_support import _json_agent, _plan_state, client
 from tests.split_patches import patch_loop
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
@@ -319,8 +319,8 @@ def test_a_continuation_finishes_the_turn_in_its_variant():
 def _eval_modules():
     """tests/evals/loop_tutor.py and misconception_confront.py, loaded the way
     their own tests load them (they prepend tests/evals to sys.path)."""
-    from tests.test_learning_misconceptions import _confront_eval
-    from tests.test_loop_tutor_agent import _loop_eval_module
+    from tests.support.misconceptions import _confront_eval
+    from tests.support.loop_evals import _loop_eval_module
 
     return _loop_eval_module(), _confront_eval()
 

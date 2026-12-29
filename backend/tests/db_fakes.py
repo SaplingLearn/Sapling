@@ -144,6 +144,8 @@ def _passes(have, cond: str) -> bool:
     op, _, wanted = str(cond).partition(".")
     if op == "not":                      # PostgREST spells it `not.is.null`
         return not _passes(have, wanted)
+    if isinstance(have, bool) and op in ("eq", "neq"):  # `eq.true` and `eq.True` alike
+        return (str(have).lower() == wanted.lower()) is (op == "eq")
     if op == "eq":
         return have is not None and str(have) == wanted
     if op == "neq":

@@ -7,7 +7,7 @@ leak guards are untouched.
 
 Policy tests run the pure layer; route tests drive /check/answer (and the
 feedback turn it serves) through the shared hermetic harness of
-tests/test_learn_loop_routes.py, with the concept's evidence window and
+tests/loop_support.py, with the concept's evidence window and
 learner state patched at the route seam. No DB, no model.
 """
 
@@ -22,16 +22,14 @@ from learning import params, policy
 from learning.learner_state import LearnerState
 from learning.ladder import Rung
 from learning.policy import BandAction, CursorMove, Opportunity, Prerequisite
-from tests import test_learn_loop_routes as routes
+from tests import loop_support as routes
 from tests.split_patches import patch_loop
 import services.loop.learner
+from tests.support.loop_turns import HIT, MISS, STEADY, _answer, _learner_reads
 
 gate_on, no_rate_limit, seams = routes.gate_on, routes.no_rate_limit, routes.seams
 
-HIT = Opportunity(correct=True, assisted=False, max_rung=0, p_before=0.5, p_after=0.6)
-MISS = Opportunity(correct=False, assisted=False, max_rung=0, p_before=0.6, p_after=0.4)
 HELPED = Opportunity(correct=True, assisted=True, max_rung=2, p_before=0.5, p_after=0.55)
-STEADY = Opportunity(correct=True, assisted=False, max_rung=0, p_before=0.96, p_after=0.97)
 
 
 # ── the pure controller ──────────────────────────────────────────────────────
@@ -242,44 +240,6 @@ def test_opportunity_window_fails_soft_and_never_reads_unknown_help_as_none(monk
 
 
 # ── the route: verdict after a graded check, applied at feedback ─────────────
-
-
-def _learner_reads(seams, *, p=0.5, opps=4, streak=0, prereqs=None):
-    """read_states for node-1 (the checked concept) and its prerequisites."""
-    prereqs = prereqs or {}
-
-    def read(user_id, node_ids, **kw):
-        out = {}
-        for n in node_ids:
-            if n == "node-1":
-                out[n] = LearnerState(
-                    user_id=user_id, node_id=n, p_known=p, opps=opps,
-                    max_streak_unassisted=streak, n_strong_unassisted=1, exists=True,
-                )
-            elif n in prereqs:
-                out[n] = LearnerState(user_id=user_id, node_id=n, p_known=prereqs[n], exists=True)
-        return out
-
-    seams.read_states.side_effect = read
-
-
-def _answer(seams, window, *, correct=True, edges=()):
-    """POST /check/answer on qh-1 (graded `correct` or not) and serve its
-    feedback turn, with the concept's evidence window patched to `window`."""
-    seams.grade.return_value = routes.CORRECT if correct else routes.WRONG
-    agent, _ = routes._json_agent()
-    with (
-        patch_loop("opportunity_window", return_value=window) as read_window,
-        patch_loop("_prerequisite_edges", return_value=list(edges)),
-        patch_loop("loop_tutor_agent", agent),
-        patch_loop("record_agent_usage", side_effect=lambda r, **k: r),
-    ):
-        r = routes.client.post(
-            "/api/learn/loop/check/answer",
-            json={"session_id": "s1", "user_id": "u1", "question_hash": "qh-1", "answer": "n == 0"},
-        )
-    assert r.status_code == 200, r.text
-    return r, read_window
 
 
 @pytest.fixture
@@ -689,7 +649,7 @@ _FOCUS_NAMES = {"node-0": "Load Factor", "node-1": "Hash Tables", "node-2": "Ope
 
 def _v2_teach_message(seams) -> str:
     """The next teach turn's model message with `loop_tutor_v2` on."""
-    from tests.test_learning_turn_template import _chat, _names
+    from tests.support.tutor_turns import _chat, _names
 
     with _names(_FOCUS_NAMES):
         _, seen = _chat()

@@ -28,14 +28,7 @@ from learning.checks import (
     item_id,
     question_hash,
 )
-from tests.test_learning_check_items import (
-    _CHUNK,
-    _ItemsTable,
-    _cached_tables,
-    _draft,
-    _item,
-    _mc_draft,
-)
+from tests.support.check_items import _CHUNK, _ItemsTable, _cached_tables, _draft, _item, _mc_draft
 
 COURSE = "course-1"
 KEY = "learning rate"

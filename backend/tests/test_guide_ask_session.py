@@ -16,8 +16,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from services.guide_ask import GUIDE_ASK_ORIGIN, guide_ask_node, guide_ask_state
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import client
+from tests import loop_support as _routes
+from tests.loop_support import client
 from tests.split_patches import patch_loop
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams

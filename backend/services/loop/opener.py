@@ -247,5 +247,5 @@ class _LoopOpener(_LoopTurn):
             "tier": self.tier,
             "phase": self.phase,
             "budget": _budget_data(self.planned) if self.planned.level == "hard" else None,
-            **_materials_grounded({"materials_grounded": self.materials_grounded}),
+            **_materials_grounded({"materials_grounded": self.materials_grounded, "sources": self.sources}),
         }

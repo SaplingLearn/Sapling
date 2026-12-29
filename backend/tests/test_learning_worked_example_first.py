@@ -12,7 +12,7 @@ example FIRST (H4), then H5, then near-transfer (§3.3's ceiling row).
   H5 keeps the attempt + dwell gate; the next item on the concept is the
   near-transfer, attempted first.
 
-Route tests use the shared hermetic harness of tests/test_learn_loop_routes.py.
+Route tests use the shared hermetic harness of tests/loop_support.py.
 No DB, no model.
 """
 
@@ -29,7 +29,7 @@ from learning.learner_state import LearnerState
 from learning.params import BAND_DEVELOP_MAX, BKT_L0, RUNG_NO_CREDIT_MIN
 from learning.policy import CeilingReason, LearnerView, StepState
 from services.loop.learner import _prereq_proficient as REAL_PREREQ_PROFICIENT
-from tests import test_learn_loop_routes as routes
+from tests import loop_support as routes
 from tests.split_patches import patch_loop
 
 gate_on, no_rate_limit, seams = routes.gate_on, routes.no_rate_limit, routes.seams
