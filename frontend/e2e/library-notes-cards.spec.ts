@@ -27,6 +27,7 @@ test("flashcards are written, generated, studied and saved", async ({ page }) =>
   await page.getByRole("group", { name: "Insert" }).getByRole("button", { name: /^Flashcard/ }).click();
 
   const deck = editor.locator('[data-blk="card"]');
+  const face = (n: number) => deck.locator(".fc-face").nth(n);
   const side = (name: string) => deck.getByRole("textbox", { name, exact: true });
   const button = (name: string) => deck.getByRole("button", { name, exact: true });
   const up = deck.locator(".fc-card[data-on] .fc-face:not([aria-hidden])");
@@ -45,12 +46,16 @@ test("flashcards are written, generated, studied and saved", async ({ page }) =>
   await keys.type("perro");
   await keys.press("Enter");
   await keys.type("(m.)");
-  await expect(side("Front of card 1")).toHaveText("cat");
-  await expect(side("Back of card 1")).toHaveText("gato");
+  await expect(face(0)).toHaveText("cat");
+  await expect(face(1)).toHaveText("gato");
   await expect(side("Back of card 2").locator("br")).not.toHaveCount(0);
   await expectAccessible(page, "a deck being written");
 
-  await button("Remove card").first().click();
+  // The list opens a card, and takes one out.
+  await expect(button("2 dog")).toHaveAttribute("aria-current", "true");
+  await button("1 cat").click();
+  await expect(side("Front of card 1")).toBeFocused();
+  await button("Remove card 1").click();
   await expect(deck.locator(".fc-card")).toHaveCount(1);
   await keys.press("Control+z");
   await expect(deck.locator(".fc-card")).toHaveCount(2);
@@ -59,15 +64,27 @@ test("flashcards are written, generated, studied and saved", async ({ page }) =>
   await button("Generate from notes").click();
   await expect(deck.locator(".fc-card")).toHaveCount(5, { timeout: 30_000 });
   await expect(page.getByTestId("notes-toast")).toHaveText("Added 3 cards");
+  // A long deck scrolls in its list, and the block stays as tall as it was.
+  const tall = (await deck.boundingBox())!.height;
+  for (const word of ["one", "two", "three", "four", "five"]) {
+    await button("Add card").click();
+    await keys.type(word);
+  }
+  const list = deck.locator(".fc-list");
+  expect(await list.evaluate(e => e.scrollHeight > e.clientHeight && e.scrollTop > 0)).toBe(true);
+  await expect(button("10 five")).toBeInViewport();
+  expect(Math.abs((await deck.boundingBox())!.height - tall)).toBeLessThan(2);
+  await expectAccessible(page, "a long deck being written");
+  await button("1 cat").click();
 
   await button("Done").click();
   await expect(button("Edit")).toBeFocused();
-  await expect(deck.locator(".fc-at")).toHaveText("Card 1 of 5");
+  await expect(deck.locator(".fc-at")).toHaveText("Card 1 of 10");
   await up.click();
   await expect(up).toHaveText("gato");
   await button("Next card").click();
   await expect(up).toHaveText("dog");
-  await button("Flip").click();
+  await button("Flip Card").click();
   await expect(up).toContainText("perro");
   await expectAccessible(page, "a deck being studied");
 
@@ -79,9 +96,9 @@ test("flashcards are written, generated, studied and saved", async ({ page }) =>
   await keys.press("Control+a");
   await keys.type("un perro");
   expect((await saved).ok()).toBe(true);
-  await expect(side("Front of card 2")).toHaveText("dog");
+  await expect(face(2)).toHaveText("dog");
   await page.reload();
-  await expect(deck.locator(".fc-at")).toHaveText("Card 1 of 5", { timeout: 30_000 });
+  await expect(deck.locator(".fc-at")).toHaveText("Card 1 of 10", { timeout: 30_000 });
   await expect(up).toHaveText("cat");
 
   // A finished note is studied, not written, and says what can be done with it.

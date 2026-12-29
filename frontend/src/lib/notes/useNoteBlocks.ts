@@ -1,8 +1,7 @@
 "use client";
 /**
  * What a click inside the editor does to a block: tick a checklist item, show
- * an answer, switch a matrix between 2×2 and 3×3, and remove a
- * block. (Tables have their own: `components/notes/useTableTools.ts`.)
+ * an answer, work a flashcard deck, and remove a block. (Tables have their own: `components/notes/useTableTools.ts`.)
  *
  * The editor is a `contentEditable`, so every block is markup carrying
  * `data-act` attributes, and this is the one delegated handler that reads
@@ -13,12 +12,12 @@
  */
 import React from "react";
 
-import { BLOCKS, handleCodeShortcutInput, matrixOutput } from "./blocks";
+import { handleCodeShortcutInput } from "./blocks";
 import { handleChecklistInput, handleChecklistKeyDown } from "./checklistKeys";
 import { focusCode, handleCodeKeyDown } from "./codeEditors";
 import {
-  DECK, addCard, editDeck, finishDeck, flipCard, handleDeckInput, handleDeckKeyDown, isEditingDeck, removeCard,
-  stepCard,
+  DECK, addCard, cardOfRow, editDeck, finishDeck, flipCard, handleDeckInput, handleDeckKeyDown, isEditingDeck, pickCard,
+  removeCard, stepCard,
 } from "./decks";
 import { TOGGLE, handleToggleInput, handleToggleKeyDown, setToggleOpen } from "./toggles";
 import { useLatest } from "./useLatest";
@@ -77,15 +76,6 @@ const onDeck = (run: (blk: HTMLElement) => void): Action => (_btn, blk) => {
   return false;
 };
 
-const resizeMatrix = (n: 2 | 3): Action => (_btn, blk) => {
-  if (!blk) return false;
-  const tmp = document.createElement("div");
-  tmp.innerHTML = BLOCKS.matrix(n);
-  const replacement = tmp.firstChild;
-  if (!replacement) return false;
-  blk.replaceWith(replacement);
-};
-
 /**
  * Copy a code block's source to the clipboard, and say so on the button for
  * a beat. The label is restored from `textContent` rather than a stored flag
@@ -110,9 +100,8 @@ const ACTIONS: Record<string, Action> = {
   "fc-next": onDeck(blk => stepCard(blk, 1)),
   "fc-edit": onDeck(editDeck),
   "fc-add": onDeck(addCard),
+  "fc-pick": btn => { pickCard(cardOfRow(btn)); return false; },
   "fc-done": onDeck(finishDeck),
-  mx2: resizeMatrix(2),
-  mx3: resizeMatrix(3),
 };
 
 export function useNoteBlocks({ onChange, refresh, onCodeLang, onMakeCards, page, record }: NoteBlocksInput): NoteBlocks {
@@ -138,7 +127,7 @@ export function useNoteBlocks({ onChange, refresh, onCodeLang, onMakeCards, page
     if (act === "fc-make") { makeRef.current(btn.closest<HTMLElement>(DECK)!); return; }
     if (act === "fc-del") {
       const before = historyRef.current.page();
-      const step = removeCard(btn.closest<HTMLElement>(".fc-card")!);
+      const step = removeCard(cardOfRow(btn));
       if (step) historyRef.current.record(before, step.undo, step.redo);
       return;
     }
@@ -212,17 +201,6 @@ export function useNoteBlocks({ onChange, refresh, onCodeLang, onMakeCards, page
       // The VALUE ATTRIBUTE, not the property: only the attribute survives
       // `innerHTML` being saved and read back.
       field.setAttribute("value", field.value);
-
-      const blk = field.closest(".blk") as HTMLElement | null;
-      if (blk?.dataset.blk === "matrix") {
-        const o = matrixOutput(
-          [...blk.querySelectorAll<HTMLInputElement>(".mx-grid input")].map(i => i.value),
-        );
-        const out = blk.querySelector(".mx-out");
-        const note = blk.querySelector(".mx-note");
-        if (out) out.innerHTML = o.out;
-        if (note) note.textContent = o.note;
-      }
     }
     changeRef.current();
   }, [changeRef, refreshRef]);

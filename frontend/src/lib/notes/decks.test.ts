@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BLOCKS, cardParts } from "./blocks";
 import { notesHtml } from "./codeEditors";
 import {
-  DECK, addCard, addMadeCards, editDeck, finishDeck, flipCard, handleDeckInput, handleDeckKeyDown, loadDecks, removeCard, setDeckBusy, stepCard,
+  DECK, addCard, addMadeCards, cardOfRow, editDeck, finishDeck, flipCard, handleDeckInput, handleDeckKeyDown, loadDecks, pickCard, removeCard, setDeckBusy, stepCard,
 } from "./decks";
 import { exportHTML, exportMarkdown } from "./export";
 import { safeNotes } from "./sanitize";
@@ -120,6 +120,21 @@ describe("writing a deck", () => {
     expect(ed.querySelector('[contenteditable="true"]')).toBeNull();
     step.redo();
     expect(removeCard(ed.querySelector<HTMLElement>(".fc-card")!)).toBeNull();
+  });
+
+  it("lists the cards beside the one that is open, and only while editing", () => {
+    const deck = open(deckHTML(TWO));
+    const rows = () => [...ed.querySelectorAll(".fc-pick")].map(r => (r.hasAttribute("aria-current") ? "> " : "") + r.textContent);
+    expect(rows()).toEqual([]);
+    editDeck(deck);
+    expect(rows()).toEqual(["> 1 cat", "2 dog"]);
+    pickCard(cardOfRow(ed.querySelectorAll(".fc-pick")[1]));
+    expect(document.activeElement).toBe(face(2));
+    type(2, "hound");
+    addCard(deck);
+    expect(rows()).toEqual(["1 cat", "2 hound", "> 3 New card"]);
+    finishDeck(deck);
+    expect([rows(), up()]).toEqual([[], "hound"]);
   });
 
   it("Ctrl+A selects the side it is pressed in, not the note", () => {

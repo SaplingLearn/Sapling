@@ -40,4 +40,17 @@ describe("normalizeLegacyBlocks", () => {
     plain.innerHTML = html;
     expect(load(html).innerHTML).toBe(plain.innerHTML);
   });
+
+  it("turns a saved matrix calculator into an equation with its numbers", () => {
+    const root = document.createElement("div");
+    const saved = (out: string, cells: string[]) => `<div class="blk" data-blk="matrix"><div class="mx-grid">${
+      cells.map(c => `<input value="${c}">`).join("")}</div><div class="mx-out">det = <b>${out}</b></div></div>`;
+    root.innerHTML = saved("-2", ["1", "2", "3", "4"]) + saved("?", ["1", "", "3", "4"]);
+    normalizeLegacyBlocks(root);
+    expect(root.querySelector(".blk, input")).toBeNull();
+    expect([...root.querySelectorAll(".math")].map(m => m.getAttribute("data-tex"))).toEqual([
+      "\\det \\begin{bmatrix}1 & 2 \\\\ 3 & 4\\end{bmatrix} = -2",
+      "\\begin{bmatrix}1 &  \\\\ 3 & 4\\end{bmatrix}",
+    ]);
+  });
 });

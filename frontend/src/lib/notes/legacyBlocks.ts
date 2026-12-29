@@ -11,8 +11,23 @@ import { REMOVE_HANDLE } from "./blocks";
 import { loadDecks } from "./decks";
 import { loadToggles } from "./toggles";
 
+/** The matrix calculator is gone (owner, 2026-12-28): a saved one becomes an equation with its numbers. */
+function matrixToMath(blk: HTMLElement): void {
+  const cells = [...blk.querySelectorAll("input")].map(i => (i.getAttribute("value") ?? "").replace(/[^\w.+\-/]/g, ""));
+  const n = cells.length === 9 ? 3 : 2;
+  const rows = Array.from({ length: n }, (_, r) => cells.slice(r * n, r * n + n).join(" & "));
+  const det = /-?[\d.]+/.exec(blk.querySelector(".mx-out")?.textContent ?? "")?.[0];
+  const matrix = `\\begin{bmatrix}${rows.join(" \\\\ ")}\\end{bmatrix}`;
+  const math = document.createElement("div");
+  math.className = "math";
+  math.setAttribute("contenteditable", "false");
+  math.setAttribute("data-tex", det ? `\\det ${matrix} = ${det}` : matrix);
+  blk.replaceWith(math);
+}
+
 export function normalizeLegacyBlocks(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>(".blk-x").forEach(x => { x.outerHTML = REMOVE_HANDLE; });
+  root.querySelectorAll<HTMLElement>('.blk[data-blk="matrix"]').forEach(matrixToMath);
   loadToggles(root);
   loadDecks(root);
 

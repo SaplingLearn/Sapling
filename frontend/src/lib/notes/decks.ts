@@ -2,10 +2,9 @@
  * Flashcards: a block that holds a deck of them.
  *
  * There are two ways to see one. Studying shows a card at a time, which a click
- * turns over; editing shows every card as a row, its front beside its back, the
- * way Quizlet and Anki lay a deck out to be written. A card looks as it does in
- * Study (`components/flashcards/review`), and is generated the same way
- * (`components/notes/useDeckMaker.tsx`).
+ * turns over; editing opens a card out, its front over its back, beside a list of
+ * them all that scrolls, as a chart's numbers do beside the chart. Cards are
+ * generated the way Study's are (`components/notes/useDeckMaker.tsx`).
  *
  * Both are the same elements, drawn differently (`notes-editor.css`), so there
  * is nothing to copy across. While editing, each side is an editing host of its
@@ -35,6 +34,35 @@ export const isEditingDeck = (blk: HTMLElement) => blk.dataset.editing === "1";
 /** What only a side that can be typed in carries. */
 const TYPED_IN = ["contenteditable", "role", "aria-multiline", "aria-label"];
 
+/** What the list calls a card: how its front starts. */
+const nameOf = (card: Element) => facesOf(card)[0].textContent?.replace(/\s+/g, " ").trim().slice(0, 80) || "New card";
+
+/** The list beside the card being written; there is none while studying. */
+function listCards(blk: HTMLElement, on: number): void {
+  const list = blk.querySelector<HTMLElement>(":scope > .fc-side .fc-list");
+  if (!list) return;
+  const from = list.scrollTop;
+  list.replaceChildren(...(isEditingDeck(blk) ? cardsOf(blk) : []).map((card, i) => {
+    const row = document.createElement("div");
+    row.className = "fc-item";
+    row.innerHTML = `<button class="fc-pick" data-act="fc-pick"><b>${i + 1}</b> <span></span></button>`
+      + `<button class="fc-del" data-act="fc-del" title="Remove card" aria-label="Remove card ${i + 1}">×</button>`;
+    row.querySelector("span")!.textContent = nameOf(card);
+    if (i === on) {
+      row.setAttribute("data-on", "1");
+      row.firstElementChild!.setAttribute("aria-current", "true");
+    }
+    return row;
+  }));
+  // Where it was, moved only as far as shows the card that is open.
+  const row = list.children[on] as HTMLElement | undefined;
+  list.scrollTop = from;
+  if (!row) return;
+  const [box, at] = [list.getBoundingClientRect(), row.getBoundingClientRect()];
+  if (at.bottom > box.bottom) list.scrollTop += at.bottom - box.bottom;
+  else if (at.top < box.top) list.scrollTop -= box.top - at.top;
+}
+
 /** Make the block say which card is up, and which of its sides can be read or typed in. */
 function settle(blk: HTMLElement, at: number): void {
   const cards = cardsOf(blk);
@@ -60,6 +88,7 @@ function settle(blk: HTMLElement, at: number): void {
   });
   const count = blk.querySelector(".fc-at");
   if (count) count.textContent = `Card ${on + 1} of ${cards.length}`;
+  listCards(blk, on);
 }
 
 /** Cards are being generated for it. Said on the button, which keeps the focus. */
@@ -132,13 +161,17 @@ export function stepCard(blk: HTMLElement, by: 1 | -1): void {
 
 // ── editing ────────────────────────────────────────────────────────────────
 
+/** Put the caret at the end of a side, with its card the one that is open. */
 function typeIn(face: HTMLElement): void {
+  const card = face.closest<HTMLElement>(".fc-card")!;
+  const blk = card.closest<HTMLElement>(DECK)!;
+  if (!card.hasAttribute("data-on")) settle(blk, cardsOf(blk).indexOf(card));
   face.focus({ preventScroll: true });
   caretAtEnd(face);
-  face.closest(".fc-card")?.scrollIntoView?.({ block: "nearest" });
+  card.scrollIntoView?.({ block: "nearest" });
 }
 
-/** Lay the deck out to be written, with the caret in the side that was up. */
+/** Open the deck to be written, with the caret in the side that was up. */
 export function editDeck(blk: HTMLElement): void {
   const at = shown(blk);
   const side = blk.dataset.open === "1" ? 1 : 0;
@@ -150,12 +183,22 @@ export function editDeck(blk: HTMLElement): void {
 
 /** Back to studying, on the card that was being written. */
 export function finishDeck(blk: HTMLElement): void {
-  const at = window.getSelection()?.anchorNode ?? null;
-  const card = (at instanceof Element ? at : at?.parentElement)?.closest(".fc-card");
+  const card = cardsOf(blk)[shown(blk)];
   delete blk.dataset.editing;
   dropBlank(blk);
-  settle(blk, card ? cardsOf(blk).indexOf(card as HTMLElement) : 0);
+  settle(blk, card?.isConnected ? cardsOf(blk).indexOf(card) : cardsOf(blk).length - 1);
   blk.querySelector<HTMLElement>('[data-act="fc-edit"]')?.focus({ preventScroll: true });
+}
+
+/** The card a button in the list is for. */
+export function cardOfRow(button: Element): HTMLElement {
+  const row = button.closest(".fc-item")!;
+  return cardsOf(row.closest(DECK)!)[[...row.parentElement!.children].indexOf(row)];
+}
+
+/** Open the card that was picked in the list. */
+export function pickCard(card: HTMLElement): void {
+  typeIn(facesOf(card)[0]);
 }
 
 /** A new card at the end, or the blank one already there. */
@@ -232,10 +275,13 @@ export function addMadeCards(
   return { count: fresh.length, ...changeCards(blk, [...kept, ...cardsOf(holder)]) };
 }
 
-/** Whether the prompt shows on the side that was just typed in. */
+/** After typing in a side: whether its prompt shows, and what the list calls its card. */
 export function handleDeckInput(target: Element): void {
   const face = target.closest<HTMLElement>(".fc-face");
-  if (face) markEmpty(face, !hasContent(face));
+  if (!face) return;
+  markEmpty(face, !hasContent(face));
+  const name = face.closest(DECK)?.querySelector(".fc-item[data-on] .fc-pick span");
+  if (name) name.textContent = nameOf(face.closest(".fc-card")!);
 }
 
 function tab(blk: HTMLElement, face: HTMLElement, back: boolean): boolean {

@@ -392,13 +392,13 @@ describe("the copy is the design's, verbatim", () => {
     for (const label of [
       // Checklist is not here: it moved to the toolbar's own button, beside
       // bullets and numbers (owner, 2026-12-22).
-      "Math Equation", "Matrix Calculator", "Table",
+      "Math Equation", "Table",
       "Practice Question", "Flashcard", "Code Block", "Divider",
     ]) {
       expect(within(palette).getByRole("button", { name: new RegExp(label) })).toBeTruthy();
     }
-    // The design's "Toggle Section" is gone (owner, 2026-12-28).
-    expect(within(palette).queryByRole("button", { name: /Toggle/ })).toBeNull();
+    // The design's "Toggle Section" and "Matrix Calculator" are gone (owner, 2026-12-28).
+    expect(within(palette).queryByRole("button", { name: /Toggle|Matrix/ })).toBeNull();
     // The five graph kinds sit above them, as the design draws it.
     for (const label of ["Function", "Bar", "Line", "Scatter", "Pie"]) {
       expect(within(palette).getByRole("button", { name: label })).toBeTruthy();
@@ -662,7 +662,7 @@ describe("the notes editor's styles were ported, not reinvented", () => {
       // `qa-q` and `qa-a` are absent because a practice question is a toggle
       // now (owner, 2026-12-27) and wears that block's classes.
       "blk", "math", "imath", "mslot", "mcaret",
-      "mq-pop", "mq-syms", "mx-grid", "mx-out", "tbl-bar",
+      "mq-pop", "mq-syms", "tbl-bar",
       "check", "tg-body", "tg-arrow", "fc-face", "fc-back",
       "code-ed", "pl-svg", "ch-svg", "pl-row", "ch-row", "pl-sl", "g-kinds",
       "g-btn", "pl-zoom", "pl-legend", "ch-tip", "ch-add", "ch-grip", "pie-h",

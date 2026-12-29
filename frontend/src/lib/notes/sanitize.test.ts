@@ -43,7 +43,6 @@ describe("safeNotes: the editor's own markup survives unchanged", () => {
   const rows = (kind: keyof typeof CHART_DATA) => CHART_DATA[kind];
   it.each<[string, string]>([
     ["math", BLOCKS.math("\\frac{a}{b}")],
-    ["matrix", BLOCKS.matrix(3)],
     ["table", BLOCKS.table()],
     ["checklist", BLOCKS.check()],
     ["toggle", BLOCKS.toggle()],

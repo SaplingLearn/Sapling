@@ -17,7 +17,7 @@ import { tokenValues } from "./tokens";
 
 /** The chrome that only makes sense while editing. */
 const EDITOR_ONLY = [
-  ".code-cm", ".code-bar", ".blk-handle", ".tbl-bar", ".tg-arrow", ".fc-del", ".g-head", ".g-side",
+  ".code-cm", ".code-bar", ".blk-handle", ".tbl-bar", ".tg-arrow", ".fc-side", ".g-head", ".g-side",
   ".pl-zoom", ".ch-tip", ".mq-pop", ".ch-add", ".ch-grip", ".pie-h", ".ch-line", ".ch-empty", ".mslot-key",
 ].join(", ");
 

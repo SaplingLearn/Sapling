@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { BLOCKS, BLOCK_ICONS, BLOCK_MENU, GRAPH_KINDS, det, matrixOutput } from "./blocks";
+import { BLOCKS, BLOCK_ICONS, BLOCK_MENU, GRAPH_KINDS } from "./blocks";
 import { graphHTML } from "./useNoteGraphs";
 
 /** Parse a block's HTML the way the editor stores and restores it. */
@@ -26,7 +26,6 @@ function roundTrip(html: string): HTMLElement {
 describe("every block survives being stored as HTML", () => {
   const cases: [string, string][] = [
     ["math", BLOCKS.math("x^2")],
-    ["matrix", BLOCKS.matrix(2)],
     ["table", BLOCKS.table()],
     ["toggle", BLOCKS.toggle()],
     ["practice question", BLOCKS.qa()],
@@ -104,38 +103,6 @@ describe("the table", () => {
     const blk = roundTrip(BLOCKS.table()).querySelector('.blk[data-blk="table"]')!;
     expect(blk.querySelector(".blk-h")).toBeNull();
     expect(blk.querySelector("table")).toBeTruthy();
-  });
-});
-
-describe("the matrix calculator", () => {
-  it("computes a 2×2 and a 3×3 determinant", () => {
-    expect(det([3, 1, 2, 4])).toBe(10);
-    expect(det([2, 0, 1, 1, 3, 2, 1, 1, 1])).toBe(0);
-  });
-
-  it("says what a determinant means, in the design's words", () => {
-    expect(matrixOutput(["3", "1", "2", "4"])).toEqual({
-      out: "det = <b>10</b>",
-      note: "Invertible. Scales area by 10.",
-    });
-    expect(matrixOutput(["2", "0", "1", "1", "3", "2", "1", "1", "1"]).note)
-      .toBe("Zero determinant: not invertible, columns are dependent.");
-    expect(matrixOutput(["1", "0", "0", "-1"]).note)
-      .toBe("Invertible. Scales area by 1 and flips orientation.");
-  });
-
-  it("asks for the missing entries rather than showing NaN", () => {
-    expect(matrixOutput(["3", "", "2", "4"])).toEqual({
-      out: "det = <b>?</b>",
-      note: "Fill every entry.",
-    });
-  });
-
-  it("writes its entries as attributes, so they survive a save", () => {
-    const el = roundTrip(BLOCKS.matrix(2));
-    const inputs = [...el.querySelectorAll<HTMLInputElement>(".mx-grid input")];
-    expect(inputs).toHaveLength(4);
-    expect(inputs.map(i => i.getAttribute("value"))).toEqual(["3", "1", "2", "4"]);
   });
 });
 
@@ -246,7 +213,7 @@ describe("the Insert menu", () => {
     // The toggle left this menu (owner, 2026-12-28), and before it the checklist (owner,
     // 2026-12-22, "remove checklist as a thing from inserting") for the toolbar's own
     // checklist button, alongside bullets and numbers.
-    expect(BLOCK_MENU).toHaveLength(8);
+    expect(BLOCK_MENU).toHaveLength(7);
     expect(BLOCK_MENU.some(i => i.label === "Checklist" || i.label === "Toggle")).toBe(false);
     for (const item of BLOCK_MENU) {
       expect(item.label).toBeTruthy();

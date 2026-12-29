@@ -41,7 +41,6 @@ export const REMOVE_HANDLE = '<button class="blk-handle" contenteditable="false"
  */
 export const BLOCK_ICONS: Record<string, string> = {
   math: "M4.5 4h9l-5 5 5 5h-9",
-  matrix: "M6.5 3.5H4.5v11h2M11.5 3.5h2v11h-2M8 7h.5M10 7h.5M8 11h.5M10 11h.5",
   table: "M2.5 4.5h13v9h-13zM2.5 8h13M7 4.5v9",
   check: "M2.5 5.2l1.4 1.4L6.8 3.8M2.5 12.2l1.4 1.4 2.9-2.8M9.5 5h6M9.5 12h6",
   qa: "M7 6.6A2.2 2.2 0 0 1 9 5.2a2.1 2.1 0 0 1 .8 4.1c-.5.2-.8.6-.8 1.1M9 13h.01",
@@ -68,8 +67,9 @@ export function toggleParts(title = "", body = "", open = true): string {
 }
 
 /**
- * What is inside a flashcard block: its cards, and the buttons for studying and
- * for editing them, of which the stylesheet shows one set. At rest, on the first
+ * What is inside a flashcard block: the list of cards that editing fills, the
+ * cards, and the buttons for studying and for editing them, of which the
+ * stylesheet shows one set. At rest, on the first
  * card with its front up; `decks.ts` does the rest.
  */
 export function cardParts(cards: [front: string, back: string][]): string {
@@ -79,59 +79,25 @@ export function cardParts(cards: [front: string, back: string][]): string {
   const button = (act: string, label: string) => `<button class="sbtn" data-act="${act}">${label}</button>`;
   const step = (act: string, label: string) =>
     `<button class="sbtn fc-step" data-act="${act}" title="${label}" aria-label="${label}"></button>`;
-  return REMOVE_HANDLE + '<div class="blk-body" contenteditable="false">'
+  return REMOVE_HANDLE + '<div class="fc-side" contenteditable="false"><div class="fc-side-in">'
+    + '<div class="fc-list" role="group" aria-label="Cards"></div>'
+    + '<button class="fc-add" data-act="fc-add">Add card</button></div></div>'
+    + '<div class="blk-body" contenteditable="false">'
     + cards.map(([front, back], i) => `<div class="fc-card"${i ? "" : ' data-on="1"'}>`
-      + face("front", front) + face("back", back)
-      + '<button class="fc-del" data-act="fc-del" title="Remove card" aria-label="Remove card"></button></div>').join("")
+      + face("front", front) + face("back", back) + "</div>").join("")
     + '</div><div class="tbl-bar fc-bar" contenteditable="false">'
     + step("fc-prev", "Previous card") + `<span class="fc-at" aria-live="polite">Card 1 of ${cards.length}</span>`
-    + step("fc-next", "Next card") + button("open", "Flip") + button("fc-edit", "Edit")
-    + button("fc-add", "Add card") + button("fc-make", "Generate from notes") + button("fc-done", "Done") + "</div>";
+    + step("fc-next", "Next card") + button("open", "Flip Card") + button("fc-edit", "Edit")
+    + button("fc-make", "Generate from notes") + button("fc-done", "Done") + "</div>";
 }
 
 /** A trailing empty paragraph, so there is always somewhere to type after a block. */
 const TAIL = "<p><br></p>";
 
-/** The determinant of a flat 2×2 or 3×3 matrix. */
-export function det(m: number[]): number {
-  if (m.length === 4) return m[0] * m[3] - m[1] * m[2];
-  return m[0] * (m[4] * m[8] - m[5] * m[7])
-    - m[1] * (m[3] * m[8] - m[5] * m[6])
-    + m[2] * (m[3] * m[7] - m[4] * m[6]);
-}
-
-/** What the matrix calculator says under its grid. */
-export function matrixOutput(values: string[]): { out: string; note: string } {
-  const n = values.map(v => parseFloat(v));
-  if (n.some(Number.isNaN)) return { out: "det = <b>?</b>", note: "Fill every entry." };
-  const d = Math.round(det(n) * 1000) / 1000;
-  return {
-    out: `det = <b>${d}</b>`,
-    note: d === 0
-      ? "Zero determinant: not invertible, columns are dependent."
-      : `Invertible. Scales area by ${Math.abs(d)}${d < 0 ? " and flips orientation" : ""}.`,
-  };
-}
-
 export const BLOCKS = {
   /** A centred display equation, opened empty so the palette offers itself. */
   math: (tex = "") =>
     `<div class="math" contenteditable="false" data-tex="${esc(tex)}"></div>${TAIL}`,
-
-  matrix: (n: 2 | 3 = 2, values?: string[]) => {
-    const v = values
-      ?? (n === 2 ? ["3", "1", "2", "4"] : ["2", "0", "1", "1", "3", "2", "1", "1", "1"]);
-    const o = matrixOutput(v);
-    return `<div class="blk" contenteditable="false" data-blk="matrix" data-n="${n}">${REMOVE_HANDLE}`
-      + '<div class="blk-body"><div class="mx">'
-      + `<div class="mx-grid" style="grid-template-columns: repeat(${n}, auto);">`
-      + v.map(x => `<input type="text" inputmode="decimal" value="${esc(x)}" `
-        + 'aria-label="Matrix entry">').join("")
-      + `</div><div><div class="mx-out">${o.out}</div>`
-      + `<div class="mx-note">${esc(o.note)}</div></div></div></div>`
-      + `<div class="tbl-bar"><button class="sbtn ${n === 2 ? "on" : ""}" data-act="mx2">2 × 2</button>`
-      + `<button class="sbtn ${n === 3 ? "on" : ""}" data-act="mx3">3 × 3</button></div></div>${TAIL}`;
-  },
 
   table: (head?: string[], rows?: string[][]) => {
     const h = head ?? ["Term", "Meaning", "Example"];
@@ -253,10 +219,6 @@ export const BLOCK_MENU: BlockMenuItem[] = [
   {
     label: "Display Equation", desc: "A centred formula on its own line",
     icon: "math", tone: "neutral", html: () => BLOCKS.math(),
-  },
-  {
-    label: "Matrix Calculator", desc: "Live determinant, 2×2 or 3×3",
-    icon: "matrix", tone: "accent", html: () => BLOCKS.matrix(2),
   },
   {
     label: "Table", desc: "Rows and columns you can extend",

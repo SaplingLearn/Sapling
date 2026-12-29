@@ -82,8 +82,8 @@ function isEmptyBlock(block: HTMLElement | null): boolean {
 
 /**
  * A checklist, a question, a flashcard and a code block are what a student types into
- * immediately, with no click of their own: every other insert (a table, a
- * matrix) leaves the caret where it was because there's a specific spot to
+ * immediately, with no click of their own: every other insert (a
+ * table) leaves the caret where it was because there's a specific spot to
  * click first, but here typing can just continue (owner, 2026-12-22: "each time
  * you press enter, it should make a new check mark").
  */
