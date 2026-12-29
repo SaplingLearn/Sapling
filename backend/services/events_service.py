@@ -52,6 +52,7 @@ document.upload               usage     course_id, offering_id, char_count
 document.processed            usage     document_id, category, course_id, char_count
 document.original_attached    usage     document_id, offering_id, file_type, byte_size,
                                         page_count (a file added to an older document)
+document.rerun                usage     added, kept, not_found, text_changed
 quiz.started                  usage     quiz_id, concept_node_id, num_questions, difficulty,
                                         + prompt dimensions (F6) from the route: blocks,
                                         k_chunks, material_chars, recent_asked,
@@ -344,9 +345,7 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "auth.login",
     "auth.permission_denied",
     "promo_card.claimed",
-    "document.upload",
-    "document.processed",
-    "document.original_attached",
+    "document.upload", "document.processed", "document.original_attached", "document.rerun",
     "quiz.started",
     "quiz.completed",
     # #529/B3: the post-submit context write failed. category="error" so it

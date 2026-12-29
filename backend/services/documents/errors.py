@@ -58,6 +58,11 @@ class WrongFileType(DocumentError):
     """The file added to a document is not the format its name says (400)."""
 
 
+class RerunConflict(DocumentError):
+    """The document cannot be read again now (409): it has no saved original
+    or no course, or a run is in progress. ``detail`` says which."""
+
+
 class OriginalUnavailable(DocumentError):
     """The original could not be read right now (database, object store or
     decryption failure). 503 with a fixed message; the cause is logged by

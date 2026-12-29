@@ -27,6 +27,7 @@ backend/services/documents/ — the documents domain (#118).
 - ``blob_gc``: the daily GC of originals no document links any more.
 - ``takedown``: admin takedown of an original by hash (blocklist, objects,
   derived content).
+- ``rerun``: a student's re-run of extraction on the original (SSE).
 - ``reextract``: the admin re-index's re-extraction from the original.
 
 The upload pipeline itself is ``agents/document.py::run_document_agents``;

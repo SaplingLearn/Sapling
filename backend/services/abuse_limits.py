@@ -92,6 +92,12 @@ DOCUMENT_ATTACH = abuse_limit(
     "doc-attach", limit=30, window_sec=10 * _MINUTE,
     detail="You've added a lot of files in a short time.",
 )
+#: /doc/{id}/rerun: reading a kept original again is an upload's OCR and model
+#: calls. A student does it when a result looks thin, not in bulk.
+DOCUMENT_RERUN = abuse_limit(
+    "doc-rerun", limit=10, window_sec=_HOUR,
+    detail="You've read documents again a lot this hour.",
+)
 #: Syllabus extraction (routes/calendar.py /extract): OCR plus a model call.
 SYLLABUS_EXTRACT = abuse_limit(
     "syllabus-extract", limit=10, window_sec=10 * _MINUTE,
