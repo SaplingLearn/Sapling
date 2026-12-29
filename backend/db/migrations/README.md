@@ -99,7 +99,9 @@ applies the pending migrations to staging. So on staging:
 
 - new code can serve requests before its migration has landed, and
 - it keeps serving if the migration job fails. A red "Migrate (staging)" run
-  means staging is running code whose schema has not moved: fix it first.
+  can leave staging partly migrated: each file commits on its own, so the ones
+  before the failure have landed. Read `schema_migrations` (or run
+  `scripts/migration_drift_report.py`, read-only) before choosing a fix.
 
 (That is what happened on 2026-09-20, #651: retrieval called a SQL function
 signature staging did not have, every call 404ed, and the tutor answered with

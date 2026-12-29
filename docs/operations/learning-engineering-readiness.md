@@ -50,10 +50,11 @@ rollout, rollback and restore checks.
 - No CI job runs the browser E2E lane (the `e2e.yml` workflow was removed on
   2026-12-07). It runs locally in an E2E slot before merge (`make e2e`, function
   mode, no retries); nothing re-runs it after a merge.
-- `migrate-staging.yml` applies migrations only on main, only to staging, and
-  only when a push touches `backend/db/migrations/`. It fails when its staging
-  DB secret is absent (#651). It does not gate the Railway or Cloudflare deploy
-  (`backend/db/migrations/README.md`, "The migration does not gate the deploy").
+- `migrate-staging.yml` applies pending migrations only to staging, on a push to
+  main that touches `backend/db/migrations/` or on a manual run from main. It
+  fails when its staging DB secret is absent (#651). It does not gate the Railway
+  or Cloudflare deploy (`backend/db/migrations/README.md`, "The migration does
+  not gate the deploy").
 - `make promote` applies production migrations **before** the merge confirmation.
   It does not auto-revert code or SQL. Its `--verify-only` mode polls the
   production commit and runs general smoke checks, not a complete learning
