@@ -1,0 +1,20 @@
+@layer components {
+/* One line's highlight: drawn left to right, as a pen would (PdfPage.tsx). */
+.mark {
+  position: absolute;
+  border-radius: var(--r-xs);
+  background: var(--pdf-mark, color-mix(in srgb, var(--sap-400) 42%, transparent));
+  transform-origin: left center;
+  animation: pdf-mark-sweep var(--dur-slow) var(--ease-in-out) var(--mark-delay, 0s) both;
+}
+
+@keyframes pdf-mark-sweep {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* The global reset ends the sweep at once; the wait between lines goes too. */
+@media (prefers-reduced-motion: reduce) {
+  .mark { animation: none; }
+}
+}
