@@ -3,12 +3,18 @@
  * Dragging a tab along the row: it follows the pointer and the others step
  * aside, and the order changes only when it is let go. Escape puts it back.
  * Past the last tab the row grows with it, which takes the plus along.
- * (The tab's menu moves it without a drag.)
+ * Held over the page instead, it is lifted out of the row, and let go there it
+ * takes that side of the page.
+ * (The tab's menu does both without a drag.)
  */
 import React from "react";
 
+import type { Side } from "./workspaceModel";
+
 /** How far the pointer moves before a press is a drag and not a click. */
 const SLOP = 5;
+/** How far under the row it is out of it. */
+const OUT = 14;
 
 interface Drag {
   id: string;
@@ -18,6 +24,16 @@ interface Drag {
   width: number;
   /** How far the tab is past the end of the row. */
   past: number;
+}
+
+/** A tab held over the page. */
+export interface Lift {
+  id: string;
+  /** The side it would take. */
+  side: Side;
+  x: number;
+  y: number;
+  page: { left: number; top: number; width: number; height: number };
 }
 
 /** The empty space after the plus, which the row can grow into. */
@@ -32,7 +48,11 @@ function spaceAfter(row: HTMLElement): number {
 export function useTabDrag(
   rowRef: React.RefObject<HTMLElement | null>,
   onMove: (id: string, to: number) => void,
+  /** The page, where there is room for two side by side. */
+  pageRef: React.RefObject<HTMLElement | null> | null,
+  onPutBeside: (id: string, side: Side) => void,
 ) {
+  const [lift, setLift] = React.useState<Lift | null>(null);
   const [drag, setDrag] = React.useState<Drag | null>(null);
   /** A drag just ended, so the click that comes with it is not one. */
   const dragged = React.useRef(false);
@@ -55,10 +75,26 @@ export function useTabDrag(
     const least = Math.min(0, edge.left - boxes[from].left);
     const most = Math.max(0, edge.right + spaceAfter(row) - boxes[from].right);
     let last: Drag | null = null;
+    let held: Lift | null = null;
+    const page = pageRef?.current?.getBoundingClientRect();
 
+    /** Over the page: out of the row, and which side the pointer is on. */
+    const over = (ev: PointerEvent): Lift | null => {
+      if (!page || ev.clientY < page.top + OUT || ev.clientY > page.bottom
+        || ev.clientX < page.left || ev.clientX > page.right) return null;
+      return { id, side: ev.clientX < page.left + page.width / 2 ? "left" : "right", x: ev.clientX, y: ev.clientY, page };
+    };
     const move = (ev: PointerEvent) => {
       const moved = ev.clientX - startX;
-      if (!last && Math.abs(moved) < SLOP) return;
+      held = over(ev);
+      setLift(held);
+      if (held) {
+        dragged.current = true;
+        last = null;
+        setDrag(null);
+        return;
+      }
+      if (!last && !dragged.current && Math.abs(moved) < SLOP) return;
       const middle = boxes[from].middle + moved;
       // The tab stops at the ends of the bar; the pointer still says the place.
       const dx = Math.min(most, Math.max(least, moved));
@@ -69,7 +105,8 @@ export function useTabDrag(
     };
     const end = () => {
       stop.current?.();
-      if (last && last.to !== from) onMove(id, last.to);
+      if (held) onPutBeside(id, held.side);
+      else if (last && last.to !== from) onMove(id, last.to);
     };
     const key = (ev: KeyboardEvent) => {
       if (ev.key !== "Escape") return;
@@ -88,8 +125,9 @@ export function useTabDrag(
       window.removeEventListener("keydown", key, true);
       stop.current = null;
       setDrag(null);
+      setLift(null);
     };
-  }, [rowRef, onMove]);
+  }, [rowRef, onMove, pageRef, onPutBeside]);
 
   /** How far the tab at `index` is from its own place, in pixels. */
   const shift = (id: string, index: number): number => {
@@ -100,5 +138,5 @@ export function useTabDrag(
     return 0;
   };
 
-  return { dragging: drag?.id ?? null, past: drag?.past ?? 0, shift, onPointerDown, wasDrag: () => dragged.current };
+  return { lift, dragging: drag?.id ?? null, past: drag?.past ?? 0, shift, onPointerDown, wasDrag: () => dragged.current };
 }

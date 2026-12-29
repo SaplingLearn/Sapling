@@ -1,7 +1,7 @@
 "use client";
 /**
  * The Library as a workspace (flag `library_workspace`): a row of tabs over
- * the page of the one in front. It lives in the Library's layout, so moving
+ * the page of the one in front, or of two side by side. It lives in the Library's layout, so moving
  * between tabs never loads a page.
  */
 import React from "react";
@@ -14,12 +14,13 @@ import { OriginalSkeleton } from "../original/states";
 import { Button } from "../ui/Button";
 import Dialog from "../Dialog";
 
-import { Pane } from "./Pane";
+import { Pane, paneId } from "./Pane";
+import { SplitDivider } from "./SplitDivider";
 import { TabRow } from "./TabRow";
 import { useWorkspace } from "./useWorkspace";
 import { useWorkspaceKeys } from "./useWorkspaceKeys";
 import { ActionsContext, NotesStateContext } from "./WorkspaceContext";
-import type { Tab } from "./workspaceModel";
+import { pairOf, sideOf, type Tab } from "./workspaceModel";
 
 const loadNotes = () => import("../notes/Notes").then(m => m.Notes);
 const loadOriginal = () => import("../original/OriginalView").then(m => m.OriginalView);
@@ -59,7 +60,11 @@ function UnsavedDialog({ count, onStay, onClose }: { count: number; onStay: () =
 }
 
 export function Workspace({ userId }: { userId: string }) {
-  const { w, actions, row, phone, unsaved, notes, takeFocus, writes, panes, describe } = useWorkspace(userId);
+  const {
+    w, actions, row, phone, canSplit, beside, unsaved, notes, takeFocus, writes, panes, describe,
+  } = useWorkspace(userId);
+  const pageRef = React.useRef<HTMLDivElement>(null);
+  const share = pairOf(w, w.active)?.share ?? 0.5;
 
   React.useEffect(() => {
     const timer = setTimeout(() => { void loadNotes(); void loadOriginal(); }, WARM_MS);
@@ -83,14 +88,24 @@ export function Workspace({ userId }: { userId: string }) {
             <TabRow
               w={w} describe={describe} onGo={row.go} onClose={row.close} onMove={row.move}
               onReopen={row.reopen} onNew={row.newTab}
+              pageRef={pageRef} canSplit={canSplit} onPutBeside={row.putBeside} onSeparate={row.separate}
             />
           )}
-          <div className="relative flex-1 min-h-0">
+          <div ref={pageRef} className="relative flex-1 min-h-0">
             {panes.map(tab => (
-              <Pane key={tab.id} id={tab.id} label={describe(tab).name ?? "Document"} active={tab.id === w.active} takeFocus={takeFocus}>
+              <Pane
+                key={tab.id} id={tab.id} label={describe(tab).name ?? "Document"} active={tab.id === w.active}
+                side={beside && (tab.id === w.active || tab.id === beside.id) ? sideOf(w, tab.id) : null}
+                share={share} onFront={row.front} takeFocus={takeFocus}
+              >
                 <Page tab={tab} create={writes.has(tab.id)} />
               </Pane>
             ))}
+            {beside && (
+              <SplitDivider
+                share={share} onResize={row.resize} controls={`${paneId(w.active)} ${paneId(beside.id)}`}
+              />
+            )}
           </div>
         </FullHeightScreen>
         {unsaved.length > 0 && (

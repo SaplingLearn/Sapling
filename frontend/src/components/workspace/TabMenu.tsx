@@ -4,7 +4,7 @@ import React from "react";
 
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui/Menu";
 
-import type { Workspace } from "./workspaceModel";
+import { sideOf, type Side, type Workspace } from "./workspaceModel";
 
 interface Props {
   at: { id: string; x: number; y: number };
@@ -13,9 +13,14 @@ interface Props {
   onClose: (ids: string[]) => void;
   onMove: (id: string, to: number) => void;
   onReopen: () => void;
+  /** Whether there is room for two tabs side by side. */
+  canSplit: boolean;
+  onPutBeside: (id: string, side: Side) => void;
+  onSeparate: (id: string) => void;
 }
 
-export function TabMenu({ at, w, onDone, onClose, onMove, onReopen }: Props) {
+export function TabMenu({ at, w, onDone, onClose, onMove, onReopen, canSplit, onPutBeside, onSeparate }: Props) {
+  const side = sideOf(w, at.id);
   const index = w.tabs.findIndex(t => t.id === at.id);
   const others = w.tabs.filter(t => t.id !== at.id).map(t => t.id);
   return (
@@ -34,6 +39,22 @@ export function TabMenu({ at, w, onDone, onClose, onMove, onReopen }: Props) {
           Reopen Closed Tab
         </MenuItem>
         <MenuSeparator />
+        {canSplit && (
+          <>
+            <MenuItem disabled={side === "left"} onSelect={() => onPutBeside(at.id, "left")} data-testid="workspace-menu-side-left">
+              Show on Left Side
+            </MenuItem>
+            <MenuItem disabled={side === "right"} onSelect={() => onPutBeside(at.id, "right")} data-testid="workspace-menu-side-right">
+              Show on Right Side
+            </MenuItem>
+            {side && (
+              <MenuItem onSelect={() => onSeparate(at.id)} data-testid="workspace-menu-separate">
+                Separate Tabs
+              </MenuItem>
+            )}
+            <MenuSeparator />
+          </>
+        )}
         <MenuItem disabled={index === 0} onSelect={() => onMove(at.id, index - 1)} data-testid="workspace-menu-left">
           Move Left
         </MenuItem>

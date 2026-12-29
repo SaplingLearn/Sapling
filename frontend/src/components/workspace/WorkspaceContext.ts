@@ -54,15 +54,21 @@ export const ActionsContext = React.createContext<WorkspaceActions | null>(null)
 /** How far each document's notes are, where a tab has said so. */
 export const NotesStateContext = React.createContext<Record<string, NotesState>>({});
 
-export const PaneContext = React.createContext<{ id: string | null; active: boolean }>({
-  id: null, active: true,
-});
+export interface PaneState {
+  id: string | null;
+  /** It is in front: of two side by side, the one being worked in. */
+  active: boolean;
+  /** It has one side of the page, and another tab the other. */
+  half: boolean;
+}
+
+export const PaneContext = React.createContext<PaneState>({ id: null, active: true, half: false });
 
 /** The tab this is drawn in. `active` is true outside the workspace. */
 export function usePane() {
   const workspace = React.useContext(ActionsContext);
-  const { id, active } = React.useContext(PaneContext);
-  return { workspace, tabId: id, active };
+  const { id, active, half } = React.useContext(PaneContext);
+  return { workspace, tabId: id, active, half };
 }
 
 export const useNotesState = (docId: string): NotesState | undefined =>

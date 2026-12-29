@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  afterClose, close, hrefOf, libraryIn, mounted, move, newLibrary, open as openTab, reopen, start, swap, tabAt, tabFor, visit,
-  without, type Workspace,
+  afterClose, close, hrefOf, libraryIn, mounted, move, newLibrary, open as openTab, pairOf, partnerOf, putBeside, reopen,
+  resize, separate, sideOf, start, swap, tabAt, tabFor, visit, without, type Workspace,
 } from "./workspaceModel";
 
 const t = (docId: string) => tabFor(docId, "original");
@@ -113,6 +113,79 @@ describe("order", () => {
     expect(swap(w, t("b").id, notes)).toMatchObject({ active: notes.id });
     expect(swap(w, t("b").id, notes).tabs[1]).toEqual(notes);
     expect(swap(visit(w, notes), t("b").id, notes).tabs.filter(x => x.docId === "b")).toHaveLength(1);
+  });
+});
+
+describe("two side by side", () => {
+  /** The row, with each pair in brackets. */
+  const row = (w: Workspace) => w.tabs.map(x => {
+    const side = sideOf(w, x.id);
+    const name = x.docId || "*";
+    return side === "left" ? `[${name}` : side === "right" ? `${name}]` : name;
+  }).join("");
+  const id = (docId: string) => t(docId).id;
+  /** a, b and c open, c in front, with b on its left. */
+  const pair = () => putBeside(open("a", "b", "c"), id("b"), "left");
+
+  it("puts a tab on the side it was dropped on, beside the one in front", () => {
+    expect(row(pair())).toBe("a[bc]");
+    expect(pair().active).toBe(id("b"));
+    expect(row(putBeside(open("a", "b", "c"), id("a"), "right"))).toBe("b[ca]");
+  });
+
+  it("puts the tab in front beside the one used before it, or a Library to pick in", () => {
+    const w = visit(open("a", "b", "c"), t("a"));
+    expect(row(putBeside(w, id("a"), "right"))).toBe("b[ca]");
+    expect(row(putBeside(open("a"), id("a"), "right"))).toBe("[*a]");
+  });
+
+  it("takes the place of the tab on that side of a pair, or changes sides in its own", () => {
+    expect(row(putBeside(pair(), id("a"), "left"))).toBe("b[ac]");
+    expect(row(putBeside(pair(), id("a"), "right"))).toBe("[ba]c");
+    expect(row(putBeside(pair(), id("b"), "right"))).toBe("a[cb]");
+    expect(row(putBeside(pair(), id("b"), "left"))).toBe("a[bc]");
+    expect(row(putBeside(pair(), id("c"), "left"))).toBe("a[cb]");
+  });
+
+  it("changes sides when one is moved past the other, and parts when it is moved away", () => {
+    expect(row(move(pair(), id("b"), 2))).toBe("a[cb]");
+    expect(row(move(pair(), id("c"), 0))).toBe("cab");
+    expect(row(separate(pair(), id("c")))).toBe("abc");
+  });
+
+  it("lets nothing come between the two", () => {
+    expect(row(move(pair(), id("a"), 1))).toBe("[bc]a");
+    const w = move(pair(), id("a"), 2);
+    expect(row(move(w, id("a"), 1))).toBe("a[bc]");
+    expect(row(visit(pair(), t("z")))).toBe("a[bc]z");
+    // Closed where the pair has been made since.
+    const closed = close(open("a", "b", "c"), [id("b")]);
+    expect(row(reopen(putBeside(closed, id("a"), "left")).next)).toBe("[ac]b");
+  });
+
+  it("goes to the other when one closes, and shows it alone", () => {
+    const w = close(visit(visit(pair(), t("d")), t("c")), [id("c")]);
+    expect([row(w), w.active]).toEqual(["abd", id("b")]);
+  });
+
+  it("keeps the pair when a document is picked in a Library beside another", () => {
+    const from = visit(open("a", "b"), t("a"));
+    const w = putBeside(visit(from, newLibrary(from)), "library:1", "left");
+    expect(row(w)).toBe("[*a]b");
+    expect(row(openTab(w, t("z")))).toBe("[za]b");
+    // Open elsewhere: it comes here. Open right beside: the Library stays.
+    expect(row(openTab(w, t("b")))).toBe("[ba]");
+    const there = openTab(w, t("a"));
+    expect([row(there), there.active]).toEqual(["[*a]b", id("a")]);
+  });
+
+  it("keeps the width, and both pages", () => {
+    const w = resize(pair(), id("c"), 0.7);
+    expect(pairOf(w, id("b"))?.share).toBe(0.7);
+    expect(pairOf(putBeside(w, id("a"), "left"), id("a"))?.share).toBe(0.7);
+    const more = ["d", "e", "f", "g", "h"].reduce((x, d) => visit(x, t(d)), w);
+    expect(mounted(visit(more, t("b")), () => false).map(x => x.docId)).toContain("c");
+    expect(partnerOf(w, id("a"))).toBeNull();
   });
 });
 

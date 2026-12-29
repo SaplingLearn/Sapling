@@ -3,6 +3,9 @@
  * The row of open tabs above the page, in the order the student has put them,
  * then the plus, which brings up the Library in a new one.
  *
+ * Two tabs shown side by side are joined into one here, and come to the front
+ * together. A tab held over the page goes beside what is there.
+ *
  * It is one stop for the Tab key. The arrow keys move along it, Delete closes
  * the tab they are on, and the Menu key (or a right click) opens its menu.
  */
@@ -10,12 +13,13 @@ import React from "react";
 
 import { cn } from "@/lib/cn";
 
+import { DropSides } from "./DropSides";
 import { Glyph } from "./icons";
 import { paneId } from "./Pane";
 import { TabMenu } from "./TabMenu";
 import { useTabDrag } from "./useTabDrag";
 import type { TabInfo } from "./WorkspaceContext";
-import type { Tab, Workspace } from "./workspaceModel";
+import { partnerOf, sideOf, type Side, type Tab, type Workspace } from "./workspaceModel";
 
 export interface TabRowProps {
   w: Workspace;
@@ -26,11 +30,19 @@ export interface TabRowProps {
   onReopen: () => void;
   /** The plus. */
   onNew: () => void;
+  /** The page under the row, for a tab to be dropped on. */
+  pageRef: React.RefObject<HTMLElement | null>;
+  /** Whether there is room for two tabs side by side. */
+  canSplit: boolean;
+  onPutBeside: (id: string, side: Side) => void;
+  onSeparate: (id: string) => void;
 }
 
 const TAB = "relative h-8 box-border inline-flex items-center gap-1.5 border border-b-0 rounded-t-sm text-md select-none cursor-pointer";
 const FRONT = "border-border text-ink-800 font-semibold";
 const BEHIND = "border-transparent text-ink-600 font-medium hover:bg-bg-soft";
+/** On the page beside the one in front. */
+const BESIDE = "border-border text-ink-600 font-medium";
 /** Covers the line under the row, so the tab and its page are one surface. */
 const JOIN = "after:absolute after:inset-x-0 after:-bottom-px after:h-px after:bg-inherit";
 
@@ -54,10 +66,10 @@ function Mark({ info }: { info: TabInfo }) {
 }
 
 export function TabRow(props: TabRowProps) {
-  const { w, describe, onGo, onClose, onMove, onReopen, onNew } = props;
+  const { w, describe, onGo, onClose, onMove, onReopen, onNew, pageRef, canSplit, onPutBeside, onSeparate } = props;
   const rowRef = React.useRef<HTMLDivElement>(null);
   const [menu, setMenu] = React.useState<{ id: string; x: number; y: number } | null>(null);
-  const drag = useTabDrag(rowRef, onMove);
+  const drag = useTabDrag(rowRef, onMove, canSplit ? pageRef : null, onPutBeside);
 
   const tabEl = React.useCallback((id: string) =>
     [...(rowRef.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])]
@@ -101,11 +113,14 @@ export function TabRow(props: TabRowProps) {
     const box = e.currentTarget.getBoundingClientRect();
     setMenu({ id, x: box.left, y: box.bottom });
   };
+  const inFront = canSplit ? partnerOf(w, w.active)?.id : undefined;
+  const nameOf = (tab: Tab | null) => (tab && canSplit ? describe(tab).name : undefined);
   const tabProps = (id: string) => ({
     role: "tab",
     "data-id": id,
     "aria-selected": id === w.active,
-    "aria-controls": id === w.active ? paneId(id) : undefined,
+    "aria-controls": id === w.active || id === inFront ? paneId(id) : undefined,
+    "aria-description": nameOf(partnerOf(w, id)) && `Side by side with ${nameOf(partnerOf(w, id))}`,
     tabIndex: id === w.active ? 0 : -1,
     onKeyDown: (e: React.KeyboardEvent) => onKeyDown(e, id),
     onClick: () => { if (!drag.wasDrag()) onGo(id); },
@@ -125,6 +140,8 @@ export function TabRow(props: TabRowProps) {
         {w.tabs.map((tab, index) => {
           const info = describe(tab);
           const front = tab.id === w.active;
+          const side = canSplit ? sideOf(w, tab.id) : null;
+          const paired = side && !drag.dragging;
           const shift = drag.shift(tab.id, index);
           return (
             <div
@@ -138,7 +155,10 @@ export function TabRow(props: TabRowProps) {
               // A middle press would start the browser's scrolling.
               onMouseDown={e => { if (e.button === 1) e.preventDefault(); }}
               className={cn(
-                TAB, "group w-55 shrink min-w-30 pr-1", last && "w-auto min-w-0 pr-3", front ? [FRONT, "bg-bg-panel", JOIN] : BEHIND,
+                TAB, "group w-55 shrink min-w-30 pr-1", last && "w-auto min-w-0 pr-3", front ? [FRONT, "bg-bg-panel", JOIN] : tab.id === inFront ? [BESIDE, "bg-bg-panel", JOIN] : BEHIND,
+                paired && "border-border",
+                paired && (side === "left" ? "rounded-tr-none border-r-0" : "rounded-tl-none -ml-0.5"),
+                drag.lift?.id === tab.id && "opacity-50",
                 drag.dragging === tab.id
                   ? "z-2 bg-bg-panel border-border shadow-md"
                   : drag.dragging && "[transition:transform_var(--dur-fast)_var(--ease)] motion-reduce:transition-none",
@@ -185,9 +205,13 @@ export function TabRow(props: TabRowProps) {
         <Glyph of="plus" />
       </button>
 
+      {drag.lift && <DropSides lift={drag.lift} w={w} describe={describe} />}
       {menu && (
         <TabMenu
           at={menu}
+          canSplit={canSplit}
+          onPutBeside={onPutBeside}
+          onSeparate={onSeparate}
           w={w}
           onDone={() => { const id = menu.id; setMenu(null); (tabEl(id) ?? tabEl(w.active))?.focus(); }}
           onClose={onClose}

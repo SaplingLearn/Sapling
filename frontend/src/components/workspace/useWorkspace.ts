@@ -20,12 +20,14 @@ import { useIsMobile } from "@/lib/useIsMobile";
 
 import type { NotesState, TabHandle, TabInfo, WorkspaceActions } from "./WorkspaceContext";
 import {
-  MAX_TABS, close, documentsIn, hrefOf, libraryIn, mounted, move, newLibrary, open, reopen, start, swap, tabAt, tabFor,
-  tabOf, takesPlace, visit, without, type Tab, type Workspace,
+  MAX_TABS, close, documentsIn, hrefOf, libraryIn, mounted, move, newLibrary, open, partnerOf, putBeside, reopen, resize,
+  separate, start, swap, tabAt, tabFor, tabOf, takesPlace, visit, without, type Side, type Tab, type Workspace,
 } from "./workspaceModel";
 import { readTabs, writeTabs } from "./workspaceMemory";
 
 const SCROLL_SAVE_MS = 400;
+/** Below this much window there is no room for two tabs side by side. */
+const SPLIT_W = 1000;
 
 const same = (a: TabInfo, b: TabInfo) =>
   a.name === b.name && a.writing === b.writing && a.unsaved === b.unsaved && a.failed === b.failed;
@@ -51,11 +53,12 @@ function nameOf(tab: Tab, doc: Doc | undefined, info: TabInfo | undefined): stri
 export function useWorkspace(userId: string) {
   const pathname = usePathname();
   const phone = useIsMobile();
+  const canSplit = !useIsMobile(SPLIT_W);
   const { info: say, warn } = useToast();
 
   // ── the tabs, and the address ───────────────────────────────────────────
   const [memory] = React.useState(() => readTabs(userId));
-  const [w, setW] = React.useState(() => start(memory.tabs, tabAt(pathname)));
+  const [w, setW] = React.useState(() => start(memory.tabs, tabAt(pathname), memory.pairs));
   const [seen, setSeen] = React.useState(pathname);
   if (seen !== pathname) {
     // A link, or Back: the address moved first.
@@ -66,11 +69,12 @@ export function useWorkspace(userId: string) {
   React.useInsertionEffect(() => { now.current = w; }, [w]);
   const set = React.useCallback((next: Workspace) => { now.current = next; setW(next); }, []);
 
-  // Back from one Library tab to another, which leaves the address as it was.
+  // Back. From one Library tab to another it leaves the address as it was, and
+  // pressed quickly it is over before Next has told of the address it left.
   React.useEffect(() => {
     const onBack = () => {
       const at = window.location.pathname;
-      if (at === "/library") set(visit(now.current, addressed(now.current, at)));
+      if (at.startsWith("/library")) set(visit(now.current, addressed(now.current, at)));
     };
     window.addEventListener("popstate", onBack);
     return () => window.removeEventListener("popstate", onBack);
@@ -108,13 +112,28 @@ export function useWorkspace(userId: string) {
     else window.history.pushState(entry, "", hrefOf(tab));
   }, [set]);
 
+  /** The other of two side by side comes to the front. Both stay on the page,
+   *  so this is no step for Back. `focus`: the focus is not in it yet. */
+  const front = React.useCallback((id: string, focus: boolean) => {
+    const tab = tabOf(now.current, id);
+    if (!tab || id === now.current.active) return;
+    focusNext.current = focus;
+    set(visit(now.current, tab));
+    if (!isAt(tab)) window.history.replaceState(tab.view === "library" ? { tab: id } : null, "", hrefOf(tab));
+  }, [set]);
+
   // ── what is remembered ──────────────────────────────────────────────────
   const scrolls = React.useRef(memory.scrolls);
   const save = React.useCallback(
-    () => writeTabs(userId, now.current.tabs, scrolls.current), [userId],
+    () => writeTabs(userId, now.current, scrolls.current), [userId],
   );
   React.useEffect(save, [w.tabs, save]);
   const scrollTimer = React.useRef<ReturnType<typeof setTimeout>>(undefined);
+  const saveSoon = React.useCallback(() => {
+    clearTimeout(scrollTimer.current);
+    scrollTimer.current = setTimeout(save, SCROLL_SAVE_MS);
+  }, [save]);
+  React.useEffect(saveSoon, [w.pairs, saveSoon]);
   React.useEffect(() => {
     window.addEventListener("pagehide", save);
     return () => {
@@ -223,10 +242,9 @@ export function useWorkspace(userId: string) {
     scrollOf: tabId => scrolls.current[tabId] ?? 0,
     saveScroll: (tabId, at) => {
       scrolls.current[tabId] = at;
-      clearTimeout(scrollTimer.current);
-      scrollTimer.current = setTimeout(save, SCROLL_SAVE_MS);
+      saveSoon();
     },
-  }), [show, save, withRoom]);
+  }), [show, saveSoon, withRoom]);
 
   // ── what the tab row can ask for ────────────────────────────────────────
   const drop = React.useCallback((ids: string[], focus = true) => {
@@ -258,6 +276,10 @@ export function useWorkspace(userId: string) {
       const tab = tabOf(now.current, id);
       if (tab) show(visit(now.current, tab), { focus });
     },
+    front,
+    putBeside: (id: string, side: Side) => show(putBeside(now.current, id, side)),
+    separate: (id: string) => set(separate(now.current, id)),
+    resize: (share: number) => set(resize(now.current, now.current.active, share)),
     newTab: () => {
       const from = withRoom(now.current);
       if (from) show(visit(from, newLibrary(from)));
@@ -270,10 +292,10 @@ export function useWorkspace(userId: string) {
     },
     keepOpen: () => setUnsaved([]),
     closeAnyway: (ids: string[]) => { setUnsaved([]); drop(ids); },
-  }), [show, set, closeTabs, drop, withRoom]);
+  }), [show, set, front, closeTabs, drop, withRoom]);
 
   return {
-    w, actions, row, phone, unsaved, notes, takeFocus, writes,
+    w, actions, row, phone, canSplit, beside: canSplit ? partnerOf(w, w.active) : null, unsaved, notes, takeFocus, writes,
     panes: mounted(w, id => !!(infos[id]?.writing || infos[id]?.unsaved)),
     describe: (tab: Tab) => ({ ...infos[tab.id], name: nameOf(tab, byId.get(tab.docId), infos[tab.id]) }),
   };
