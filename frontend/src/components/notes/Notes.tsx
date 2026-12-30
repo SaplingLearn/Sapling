@@ -23,7 +23,7 @@ import { courseLabel, dedupeCourses, titleOf } from "../library/libraryModel";
 import { highlightColor } from "@/lib/notes/tokens";
 import { exportHTML, exportMarkdown, download, fileBase, printPDF } from "@/lib/notes/export";
 import { editedLabel, useDocumentNotes, type DocumentNotesState } from "@/lib/notes/useDocumentNotes";
-import { codeBlockAt, codeHistory, notesHtml } from "@/lib/notes/codeEditors";
+import { codeBlockAt, codeHistory, notesHtml, notesPage } from "@/lib/notes/codeEditors";
 import { highlightAllCode } from "@/lib/notes/codeHighlight";
 import { useCodeEditors } from "@/lib/notes/useCodeEditors";
 import { tidyRows } from "@/lib/notes/columns";
@@ -178,6 +178,7 @@ function NotesPage({ documentId, create = false }: NotesProps) {
 
   // ── notes: load, autosave, regenerate ───────────────────────────────────
   const readNotes = React.useCallback(() => (editorRef.current ? notesHtml(editorRef.current) : null), []);
+  const page = React.useCallback(() => (editorRef.current ? notesPage(editorRef.current) : ""), []);
   const writeNotes = React.useCallback((html: string) => {
     const ed = editorRef.current;
     if (!ed) return;
@@ -292,7 +293,7 @@ function NotesPage({ documentId, create = false }: NotesProps) {
     editorRef, editor, readOnly: locked, refresh: afterInsert, record: tables.record,
   });
   const { record } = tables;
-  const history = { page: () => readNotes() ?? "", record };
+  const history = { page, record };
   const blockTools = useBlockTools({ editorRef, boxRef: linkBoxRef, scrollRef, readOnly: locked, ...history });
   const decks = useDeckMaker({
     editorRef, userId, readOnly: locked, flash: toast.flash, refresh: afterInsert, ...history,
@@ -301,7 +302,7 @@ function NotesPage({ documentId, create = false }: NotesProps) {
     onChange: notes.touch, refresh: afterInsert, onCodeLang: codeLang.toggle, onMakeCards: decks.make, ...history,
   });
   const trackChart = React.useCallback(
-    (block: HTMLElement) => trackGraph(block, () => readNotes() ?? "", record), [readNotes, record],
+    (block: HTMLElement) => trackGraph(block, page, record), [page, record],
   );
   const chart = useChartCard({ readOnly: locked, onChange: notes.touch, track: trackChart });
   useNoteGraphs({

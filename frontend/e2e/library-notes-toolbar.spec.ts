@@ -61,10 +61,10 @@ test("the arrow, the tools and the actions are one row", async ({ page }) => {
   await page.getByTestId("notes-finalize").click();
   await expect(tools).toBeVisible();
 
-  // With less room than that the tools take a second line, not the title's.
+  // With less room than that the tools take a line of their own, not the title's.
   await page.setViewportSize({ width: 800, height: 900 });
   await expect.poll(async () => {
     const [bar, title, done] = await Promise.all(["notes-toolbar", "notes-title", "notes-finalize"].map(box));
-    return bar.height > 40 && title.y > bar.y + bar.height && bar.x + bar.width <= done.x;
+    return bar.y >= done.y + done.height && bar.x + bar.width <= 800 && title.y > bar.y + bar.height;
   }).toBe(true);
 });
