@@ -127,9 +127,9 @@ def test_it_needs_a_question():
 def test_it_is_refused_once_the_note_ai_budget_is_spent():
     """Ask Clov shares the notetaker's budget: a model call behind a button."""
     from services import abuse_limits
-    from tests.test_abuse_limits import _exhaust
+    from tests.support.limits import exhaust
 
-    _exhaust(abuse_limits.NOTE_AI_ACTION, "u1")
+    exhaust(abuse_limits.NOTE_AI_ACTION, "u1")
     run = AsyncMock()
     with patch.object(asking, "run_agent", run), pytest.raises(HTTPException) as refused:
         asyncio.run(asking.answer(_question(original()), "u1", "r1"))

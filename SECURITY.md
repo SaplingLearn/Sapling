@@ -227,7 +227,7 @@ Three settings control the format. They are environment variables rather than fe
 
 ### 3.3 Encrypted columns
 
-72 columns across 33 tables, as registered in `ENCRYPTED_COLUMNS` (`backend/tests/test_security_doc_encryption.py` fails when this table and the registry differ). "Row key" is what the v2 binding names; it is the primary key unless a reason is given.
+77 columns across 35 tables, as registered in `ENCRYPTED_COLUMNS` (`backend/tests/test_security_doc_encryption.py` fails when this table and the registry differ). "Row key" is what the v2 binding names; it is the primary key unless a reason is given.
 
 | Table | Encrypted column(s) | Row key | Notes |
 |---|---|---|---|
@@ -243,6 +243,8 @@ Three settings control the format. They are environment variables rather than fe
 | `sessions` | `summary_json`, `close_json`, `loop_brief` | `id` | Tutoring session summary, the learning loop's session close, and its learner brief. |
 | `documents` | `summary`, `concept_notes`, `extracted_text` | `id` | `extracted_text` is the full OCR/extraction text of an upload (migration 0030). |
 | `notes` | `title`, `body`, `last_summary` | `id` | Notetaker content. |
+| `document_notes` | `title`, `content`, `earlier_versions` | `document_id` | A Library document's notes, and the versions that a rewrite or a finalize replaced. One row per document, so the document's id is the key. |
+| `clov_chats` | `title`, `turns` | `id` | A student's chats with Clov in the Library: the title and every message. |
 | `course_chunks` | `chunk_text` | `id` | The RAG chunk store (ADR 0025 / #484), uniform across document *and* catalog rows. Ids are content hashes over the plaintext, and sealing happens after the embedding pass. |
 | `topic_checklists` | `content` | `enrollment_id` | The material-derived topic outline. |
 | `assignments` | `notes`, `points_possible`, `points_earned` | `id` | Gradebook; the points columns carry numeric semantics and are read with `decrypt_numeric`. Calendar sync writes through the same columns. |
@@ -471,7 +473,7 @@ Security-relevant packages currently in use:
 | Frontend gate         | Next.js middleware → `/api/auth/me`    | `frontend/src/middleware.ts`                           |
 | Backend gate          | `require_self` / `require_admin`       | `backend/services/auth_guard.py`                       |
 | Approval              | `users.is_approved` + `/pending`       | `backend/routes/auth.py`, `frontend/src/middleware.ts` |
-| Encryption at rest    | AES-256-GCM, random nonce, 72 columns in 33 tables; v2 envelope binds each value to its cell (`ENCRYPTION_WRITE_V2`, default off) | `backend/services/encryption.py` (`ENCRYPTED_COLUMNS`) |
+| Encryption at rest    | AES-256-GCM, random nonce, 77 columns in 35 tables; v2 envelope binds each value to its cell (`ENCRYPTION_WRITE_V2`, default off) | `backend/services/encryption.py` (`ENCRYPTED_COLUMNS`) |
 | Encryption key        | `ENCRYPTION_KEY` required at import; boot canary refuses a key the database was not written under; rotation = re-encrypt | `backend/services/encryption_canary.py`                |
 | Backfill              | Idempotent re-encrypt walker; AAD re-seal via `encryption_aad_swap` CAS | `backend/db/backfill_encryption.py`, `backend/db/backfill_encryption_aad.py` |
 | Supabase key split    | Service (backend) vs anon (frontend)   | `backend/db/connection.py`, `frontend/src/lib/supabase.ts` |

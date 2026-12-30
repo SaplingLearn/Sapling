@@ -17,42 +17,10 @@ from fastapi import HTTPException
 
 from services.documents import doc_notes, note_versions, notes_api
 from services.encryption import bind, decrypt_json
-from tests.db_fakes import match_filters
+from tests.support.note_rows import Rows
 
 MINE = "<h2>My own notes</h2><p>Hours of work.</p>"
 SOURCE = "A determinant measures signed volume. " * 40
-
-
-class Rows:
-    """One in-memory table: `updated_at` moves on every write, as the trigger
-    does, and an update answers with the rows it matched."""
-
-    def __init__(self, *rows):
-        self.rows = [dict(r) for r in rows]
-        self.clock = 0
-        self.updates = 0
-        self.before_update = None
-
-    def _tick(self):
-        self.clock += 1
-        return f"2026-12-28T00:00:{self.clock:02d}+00:00"
-
-    async def aselect(self, columns="*", filters=None, limit=None, **_):
-        return [dict(r) for r in self.rows if match_filters(r, filters)][:limit]
-
-    async def aupdate(self, data, filters):
-        if self.before_update:
-            hook, self.before_update = self.before_update, None
-            hook()
-        self.updates += 1
-        hit = [r for r in self.rows if match_filters(r, filters)]
-        for r in hit:
-            r.update(data, updated_at=self._tick())
-        return [dict(r) for r in hit]
-
-    async def ainsert(self, row):
-        self.rows.append(dict(row, updated_at=self._tick()))
-        return [dict(self.rows[-1])]
 
 
 @pytest.fixture

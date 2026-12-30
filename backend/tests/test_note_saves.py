@@ -10,7 +10,7 @@ import pytest
 from fastapi import HTTPException
 
 from services.documents import doc_notes, note_progress, note_saves, note_versions, notes_api
-from tests.test_note_writer import Notes
+from tests.support.note_rows import Notes
 
 
 @pytest.fixture

@@ -197,7 +197,7 @@ function docMenu(doc: Doc, onClose = vi.fn(), workspace = false) {
   render(
     <DocMenu
       doc={doc} position={POSITION} closing={false} courses={[COURSE]} folders={[]}
-      sub={null} onSub={noop} onClose={onClose} onOpen={noop} onRename={noop} onNotes={noop} workspace={workspace} onMoveCourse={noop}
+      sub={null} onSub={noop} onClose={onClose} onOpen={noop} onRename={noop} onNotes={noop} onReadAgain={noop} workspace={workspace} onMoveCourse={noop}
       onMoveFolder={noop} onType={noop} onScan={noop} scanState="idle" onTrash={noop}
     />,
   );

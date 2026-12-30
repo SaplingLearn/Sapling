@@ -15,7 +15,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from agents.document_notes import document_notes_agent
 from services.documents import doc_notes, note_progress, note_writer, notes_api
-from tests.test_note_versions import Rows
+from tests.support.note_rows import Notes
 
 INTRO = "<p>What this covers.</p>"
 ONE = '<h2>1. Volume</h2><p>It scales.</p>'
@@ -24,17 +24,6 @@ QA = ('<h2>2. Inverses</h2><div class="blk" data-blk="qa" data-open="0">'
       '<div class="tg-body"><h2>Not a section</h2><p>It collapses.</p></div></div>')
 REVIEW = "<h2>Questions to Review</h2><p>Go.</p>"
 SOURCE = "A determinant measures signed volume. " * 40
-
-
-class Notes(Rows):
-    async def aupdate(self, data, filters, prefer_return_minimal=False):
-        return await super().aupdate(data, filters)
-
-    async def aupsert(self, data, on_conflict="id", *, ignore_duplicates=False, columns=None):
-        assert ignore_duplicates and on_conflict == "document_id"
-        if any(r["document_id"] == data["document_id"] for r in self.rows):
-            return []
-        return await self.ainsert({"content": None, "created_at": "2026-12-29", **data})
 
 
 class Model:
