@@ -315,3 +315,54 @@ test("the same notes in two windows never write over each other", async ({ page,
   await other.getByTestId("notes-restore").click();
   await expect(editorOf(other), "the version not chosen was kept").toContainText("shared newer lost?");
 });
+
+test("one Clov over the original and its notes, out of the way while the student works", async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const id = "rich-doc-bio-studyguide";
+  await queryRaw("DELETE FROM document_notes WHERE document_id = $1", [id]);
+  await page.goto(`/library/${id}/notes`);
+  await page.getByTestId("notes-write-own").click({ timeout: 30_000 });
+  await page.keyboard.type("my own words");
+  await expect(page.getByTestId("notes-save-state")).toHaveText("Saved", { timeout: 15_000 });
+
+  // ── The original in one half, the notes in the other ──────────────────
+  await page.getByTestId("notes-original").click();
+  await page.getByTestId(`workspace-tab-original:${id}`).click({ button: "right" });
+  await page.getByTestId("workspace-menu-window-left").click();
+  await expect(page.getByTestId("workspace-tabs-2")).toBeVisible();
+  const editor = page.getByTestId("notes-editor");
+  await expect(editor).toBeVisible();
+
+  await expect(page.getByTestId("clov-button"), "one for the whole screen").toHaveCount(1);
+  await page.keyboard.press("Alt+KeyC");
+  await expect(page.getByTestId("clov-input")).toBeFocused();
+  await expect(page.getByTestId("clov-reads").getByRole("listitem")).toHaveCount(2);
+  await expectAccessible(page, "Clov, before a question");
+
+  // ── One question about both, and its answer into the notes ────────────
+  const sent = page.waitForRequest("**/api/clov/ask");
+  await page.keyboard.type("What is missing from my notes?");
+  await page.keyboard.press("Enter");
+  const { sources } = (await sent).postDataJSON() as { sources: { view: string; notes: string | null }[] };
+  expect(sources.map(s => s.view).sort()).toEqual(["notes", "original"]);
+  expect(sources.find(s => s.view === "notes")!.notes).toContain("my own words");
+  await expect(page.getByTestId("clov-answer")).toBeVisible({ timeout: 30_000 });
+  await expectAccessible(page, "Clov, with an answer");
+  await page.getByRole("button", { name: "Add to Notes" }).click();
+  await expect(editor.locator("blockquote")).toHaveCount(1);
+
+  // ── The page can be used beside the bubbles, and typing clears them ───
+  await editor.locator("p").first().click();
+  await expect(page.getByTestId("clov-thread")).toBeVisible();
+  await page.keyboard.type("more ");
+  await expect(page.getByTestId("clov-thread")).toHaveCount(0);
+  await expect(page.getByTestId("clov-peek")).toBeVisible();
+  await expectAccessible(page, "Clov, out of the way");
+  await expect(editor).toBeFocused();
+
+  // ── The conversation goes with the student to another tab ─────────────
+  await page.getByTestId("workspace-add").click();
+  await page.keyboard.press("Alt+KeyC");
+  await expect(page.getByTestId("clov-answer")).toBeVisible();
+});

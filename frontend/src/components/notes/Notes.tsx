@@ -3,8 +3,8 @@
  * The Notes page, rebuilt from `designs/Sapling Notes.dc.html`.
  *
  * A document's generated notes, editable in place: a floating toolbar over a
- * 944px column, every insertable block, equations edited without a LaTeX box,
- * and Ask Clov beside it.
+ * 944px column, every insertable block, and equations edited without a LaTeX
+ * box. Clov floats over it: the workspace's one, or its own without one.
  *
  * The editor is an UNCONTROLLED `contentEditable` — React writes its HTML once
  * when the notes load and never again, because re-rendering it would move the
@@ -23,10 +23,9 @@ import { courseLabel, dedupeCourses, titleOf } from "../library/libraryModel";
 import { highlightColor } from "@/lib/notes/tokens";
 import { exportHTML, exportMarkdown, download, fileBase, printPDF } from "@/lib/notes/export";
 import { editedLabel, useDocumentNotes, type DocumentNotesState } from "@/lib/notes/useDocumentNotes";
-import { codeBlockAt, codeHistory, notesHtml, notesText } from "@/lib/notes/codeEditors";
+import { codeBlockAt, codeHistory, notesHtml } from "@/lib/notes/codeEditors";
 import { highlightAllCode } from "@/lib/notes/codeHighlight";
 import { useCodeEditors } from "@/lib/notes/useCodeEditors";
-import { useClovChat, type ClovMessage } from "@/lib/notes/useClovChat";
 import { tidyRows } from "@/lib/notes/columns";
 import { normalizeLegacyBlocks } from "@/lib/notes/legacyBlocks";
 import { safeNotes } from "@/lib/notes/sanitize";
@@ -40,7 +39,9 @@ import { posAt, useNoteMath } from "@/lib/notes/useNoteMath";
 import { ChartCard, useChartCard } from "./ChartCard";
 import { CodeLangMenu, useCodeLangMenu } from "./CodeLangMenu";
 import { usePane } from "../workspace/WorkspaceContext";
-import { ClovButton, ClovPanel } from "./ClovPanel";
+import { Clov } from "../clov/Clov";
+import { ClovDesk } from "../clov/clovDesk";
+import type { ClovMessage } from "../clov/useClovThread";
 import { MathPalette } from "./MathPalette";
 import { NotesConflict } from "./NotesConflict";
 import { NotesLoadError, NotesTitle } from "./NotesDocHead";
@@ -51,11 +52,11 @@ import { LinkPopover } from "./LinkPopover";
 import { SelectionBubble } from "./SelectionBubble";
 import { NotesToolbar, useNarrowBar, type ToolbarMenu } from "./NotesToolbar";
 import { useCleanPaste } from "./useCleanPaste";
-import { useClovOpen } from "./useClovOpen";
 import { BlockTools } from "./BlockTools";
 import { TableTools } from "./TableTools";
 import { useDeckMaker } from "./useDeckMaker";
 import { useBlockTools } from "./useBlockTools";
+import { useNotesClov } from "./useNotesClov";
 import { useNotesTab } from "./useNotesTab";
 import { useNotesWriting } from "./useNotesWriting";
 import { useTableTools } from "./useTableTools";
@@ -123,7 +124,12 @@ export interface NotesProps {
   create?: boolean;
 }
 
-export function Notes({ documentId, create = false }: NotesProps) {
+export function Notes(props: NotesProps) {
+  const { workspace } = usePane();
+  return workspace ? <NotesPage {...props} /> : <ClovDesk><NotesPage {...props} /></ClovDesk>;
+}
+
+function NotesPage({ documentId, create = false }: NotesProps) {
   const router = useRouter();
   const toast = useNotesToast();
   const { userId, userReady } = useUser();
@@ -141,8 +147,7 @@ export function Notes({ documentId, create = false }: NotesProps) {
     return () => clearTimeout(t);
   }, []);
 
-  const { open: clovOpen, setOpen: setClovOpen, toggle: toggleClov } = useClovOpen("notes");
-  const narrowBar = useNarrowBar(clovOpen);
+  const narrowBar = useNarrowBar();
 
   const menus = useNotesMenus<ToolbarMenu, HeaderMenu>();
   const { closing: menuClosing, close: closeMenus } = menus;
@@ -239,14 +244,7 @@ export function Notes({ documentId, create = false }: NotesProps) {
     if (!notes.loading && !notes.error) afterInsert();
   }, [notes.loading, notes.error, writing.sections, afterInsert]);
 
-  // ── Ask Clov ────────────────────────────────────────────────────────────
-  const clov = useClovChat({
-    documentId,
-    userId,
-    readNotes: () => (editorRef.current ? notesText(editorRef.current) : ""),
-    openPanel: () => setClovOpen(true),
-  });
-
+  // ── Clov ────────────────────────────────────────────────────────────────
   /** Where a "Replace Selection" reply should go. */
   const rewriteRange = React.useRef<Range | null>(null);
 
@@ -255,7 +253,7 @@ export function Notes({ documentId, create = false }: NotesProps) {
     const ed = editorRef.current;
     if (!ed || beingWritten) return;
 
-    if (m.forRewrite && rewriteRange.current) {
+    if (m.rewriteOn && rewriteRange.current) {
       ed.focus();
       const sel = window.getSelection();
       sel?.removeAllRanges();
@@ -284,16 +282,21 @@ export function Notes({ documentId, create = false }: NotesProps) {
     toast.flash(anchor ? "Added below your cursor" : "Added to the end of your notes");
   }, [editor.lastRange, notes, toast, beingWritten]);
 
+  const docTitle = notes.title || (doc ? titleOf(doc) : "Notes");
+  const askClov = useNotesClov({
+    documentId, name: docTitle, notes, editorRef, insert: locked ? undefined : insertReply,
+  });
+
   // ── the selection bubble ────────────────────────────────────────────────
   const selection = useNotesSelection({
     editorRef,
     sectionRef,
     enabled: !locked,
-    onAsk: text => { clov.setQuote(text); setClovOpen(true); },
-    onExplain: text => clov.ask("Explain this in simpler terms.", text),
-    onImprove: (text, range) => {
+    onAsk: quote => askClov({ quote }),
+    onExplain: quote => askClov({ quote, message: "Explain this in simpler terms." }),
+    onImprove: (quote, range) => {
       rewriteRange.current = range;
-      clov.ask("Improve the wording of this passage. Rewrite it.", text, true);
+      askClov({ quote, message: "Improve the wording of this passage. Rewrite it.", rewrite: true });
     },
     onHighlight: range => {
       const ed = editorRef.current;
@@ -347,21 +350,7 @@ export function Notes({ documentId, create = false }: NotesProps) {
     if (!runList(cmd)) runCommand(cmd, value);
   }, [tableHistory, runList, runCommand, lastRange]);
 
-  // The header row used to measure itself here — the header's width against
-  // a table of hardcoded bar widths — and pick one of four sizes from it,
-  // the last of which moved the toolbar out of the row onto an absolutely
-  // positioned line of its own. That line landed on the document title
-  // (owner, 2026-12-13), and the measurement had to be fenced about with
-  // delayed re-reads because it ran while Clov's 380ms slide was still
-  // moving the very things it was measuring.
-  //
-  // None of it is needed. The row is one line because each cell can give:
-  // the breadcrumb truncates, the toolbar hands its lower-priority tools to
-  // an overflow menu when Clov is open, and the actions are a fixed-width
-  // pair. `clovOpen` is the only input, and it is state we already have.
-
   // ── header actions ──────────────────────────────────────────────────────
-  const docTitle = notes.title || (doc ? titleOf(doc) : "Notes");
   const courseName = course ? courseLabel(course) : "No Course";
   const metaLine = `${courseName} · ${editedLabel(notes.editedAt, "today")}`;
 
@@ -468,12 +457,11 @@ export function Notes({ documentId, create = false }: NotesProps) {
         // container, so this element's main axis is vertical and its default
         // `min-height: auto` refuses to shrink below its content. Without it
         // the page grew to its content height (~2500px in an 810px shell),
-        // pushing Clov's composer far below the fold instead of letting the
-        // editor column scroll inside a fixed-height page. `overflow-hidden`
+        // instead of letting the editor column scroll inside a fixed-height page. `overflow-hidden`
         // keeps anything else from reintroducing a whole-page scroll.
         className="relative flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col bg-ink-0 text-ink-800 text-base leading-[1.45] [-webkit-font-smoothing:antialiased]"
       >
-        <NotesCover clovOpen={clovOpen} loading={notes.loading} booted={booted} />
+        <NotesCover loading={notes.loading} booted={booted} />
 
         <div className="flex-1 min-h-0 flex">
           <section
@@ -534,7 +522,6 @@ export function Notes({ documentId, create = false }: NotesProps) {
                   Click Regenerate again to confirm.
                 </div>
               )}
-              <ClovButton open={clovOpen} onToggle={toggleClov} />
             </div>
 
             <div
@@ -676,16 +663,8 @@ export function Notes({ documentId, create = false }: NotesProps) {
               />
             )}
           </section>
-
-          <ClovPanel
-            about="notes"
-            open={clovOpen}
-            onToggle={toggleClov}
-            docTitle={docTitle}
-            chat={clov}
-            onInsert={insertReply}
-          />
         </div>
+        {!workspace && <Clov />}
         {toast.message && <NotesToast message={toast.message} onUndo={toast.undo} />}
       </main>
     </FullHeightScreen>

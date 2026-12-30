@@ -11,7 +11,7 @@ const COMPONENTS = join(process.cwd(), "src/components");
 const TAKEN = /(?<![\w:\-[])h-(5|10|15|20|30|40)(?![\w.\-/])/;
 
 it("no height in the Library goes by a name the extension takes", () => {
-  const files = ["library", "notes", "original", "workspace"].flatMap(dir => readdirSync(join(COMPONENTS, dir))
+  const files = ["library", "clov", "notes", "original", "workspace"].flatMap(dir => readdirSync(join(COMPONENTS, dir))
     .filter(name => name.endsWith(".tsx") && !name.includes(".test."))
     .map(name => join(dir, name)));
   const found = files.flatMap(file => readFileSync(join(COMPONENTS, file), "utf8")

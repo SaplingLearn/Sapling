@@ -1,0 +1,95 @@
+"use client";
+/**
+ * How the Library's pages and Clov meet. Clov is one for the whole screen and
+ * belongs to no page: a page says here what it is, how its text is read and
+ * how something is put into it, and can hand Clov a passage.
+ */
+import React from "react";
+
+import { useLatest } from "@/lib/notes/useLatest";
+import type { ClovMessage } from "./useClovThread";
+
+export interface ClovPage {
+  /** Its tab's id. */
+  id: string;
+  docId: string;
+  view: "notes" | "original";
+  name: string;
+  /** Its text as shown. */
+  text?: () => string;
+  /** Put a reply into it; absent where nothing can be. */
+  insert?: (m: ClovMessage) => void;
+}
+
+/** What a page asks Clov about a passage. */
+export interface ClovAsk {
+  quote: string;
+  /** Asked at once. Without it the passage waits for the student's question. */
+  message?: string;
+  /** The answer is to go in place of the passage. */
+  rewrite?: boolean;
+}
+
+type Pages = ReadonlyMap<string, ClovPage>;
+type OnAsk = (ask: ClovAsk, page: string) => void;
+
+function createDesk() {
+  let pages: Pages = new Map();
+  let onAsk: OnAsk | null = null;
+  const listeners = new Set<() => void>();
+  const set = (next: Map<string, ClovPage>) => { pages = next; listeners.forEach(run => run()); };
+  return {
+    pages: () => pages,
+    subscribe: (run: () => void) => { listeners.add(run); return () => { listeners.delete(run); }; },
+    add: (page: ClovPage) => {
+      set(new Map(pages).set(page.id, page));
+      return () => {
+        if (pages.get(page.id) !== page) return;
+        const rest = new Map(pages);
+        rest.delete(page.id);
+        set(rest);
+      };
+    },
+    ask: (ask: ClovAsk, page: string) => onAsk?.(ask, page),
+    answerWith: (run: OnAsk) => {
+      onAsk = run;
+      return () => { if (onAsk === run) onAsk = null; };
+    },
+  };
+}
+
+type Desk = ReturnType<typeof createDesk>;
+const DeskContext = React.createContext<Desk | null>(null);
+
+export function ClovDesk({ children }: { children: React.ReactNode }) {
+  const [desk] = React.useState(createDesk);
+  return <DeskContext.Provider value={desk}>{children}</DeskContext.Provider>;
+}
+
+const NONE: Pages = new Map();
+const never = () => () => {};
+
+/** The pages that have said what they are, and a way to answer them. */
+export function useClovDesk(): { pages: Pages; answerWith: Desk["answerWith"] | null } {
+  const desk = React.useContext(DeskContext);
+  const pages = React.useSyncExternalStore(desk?.subscribe ?? never, desk?.pages ?? (() => NONE), () => NONE);
+  return { pages, answerWith: desk?.answerWith ?? null };
+}
+
+/** Tell Clov of this page while it is here (null: not ready yet). Returns how
+ *  it asks Clov about a passage. */
+export function useClovPage(page: ClovPage | null): (ask: ClovAsk) => void {
+  const desk = React.useContext(DeskContext);
+  const latest = useLatest(page);
+  const { id, docId, view, name } = page ?? {};
+  const takes = !!page?.insert;
+  React.useEffect(() => {
+    if (!desk || !id || !docId || !view) return;
+    return desk.add({
+      id, docId, view, name: name ?? "",
+      text: () => latest.current?.text?.() ?? "",
+      insert: takes ? m => latest.current?.insert?.(m) : undefined,
+    });
+  }, [desk, id, docId, view, name, takes, latest]);
+  return React.useCallback(ask => { if (id) desk?.ask(ask, id); }, [desk, id]);
+}

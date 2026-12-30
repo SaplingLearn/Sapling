@@ -25,14 +25,14 @@ export function ImageDocument({ view }: { view: DocumentView }) {
   }, [measure]);
 
   return (
-    <DocumentScreen view={view} bar={<OriginalBar view={view} tools={failed ? undefined : <ZoomTools zoom={zoom} />} />}>
+    <DocumentScreen bar={<OriginalBar view={view} tools={failed ? undefined : <ZoomTools zoom={zoom} />} />}>
       <div
         ref={boxRef}
         data-testid="original-viewer"
         tabIndex={0}
         role="region"
         aria-label={view.file_name}
-        className="flex-1 min-w-0 min-h-0 overflow-auto p-4 max-md:p-2 flex"
+        className="flex-1 min-w-0 min-h-0 overflow-auto p-4 pb-24 max-md:p-2 max-md:pb-24 flex"
       >
         {failed ? (
           <Message text="This image could not be opened." downloadUrl={view.has_file ? url : undefined} fileName={view.file_name} />

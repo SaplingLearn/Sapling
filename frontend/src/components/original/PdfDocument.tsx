@@ -76,7 +76,6 @@ export function PdfDocument({ view }: { view: DocumentView }) {
 
   return (
     <DocumentScreen
-      view={view}
       bar={<OriginalBar view={view} tools={tools} />}
       onFindShortcut={canFind ? find.show : undefined}
     >
@@ -90,7 +89,7 @@ export function PdfDocument({ view }: { view: DocumentView }) {
           tabIndex={0}
           aria-label={view.file_name}
           role="region"
-          className={cn("absolute inset-0 overflow-auto py-4 px-3 max-md:px-1 [&_.page]:shadow-md", FOUND)}
+          className={cn("absolute inset-0 overflow-auto pt-4 pb-24 px-3 max-md:px-1 [&_.page]:shadow-md", FOUND)}
         >
           <div ref={pagesRef} className="pdfViewer" />
         </div>

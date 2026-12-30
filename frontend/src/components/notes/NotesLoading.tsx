@@ -18,7 +18,7 @@ export function NotesLoading() {
         aria-busy="true"
         aria-label="Loading your notes"
       >
-        <NotesSkeleton clovOpen={false} hold />
+        <NotesSkeleton hold />
       </div>
     </FullHeightScreen>
   );

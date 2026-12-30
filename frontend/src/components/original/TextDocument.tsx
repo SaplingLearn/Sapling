@@ -20,14 +20,14 @@ export function TextDocument({ view }: { view: DocumentView }) {
   const ref = useRef<HTMLDivElement>(null);
   useTabScroll(ref, true);
   return (
-    <DocumentScreen view={view} bar={<OriginalBar view={view} />}>
+    <DocumentScreen bar={<OriginalBar view={view} />}>
       <div
         ref={ref}
         data-testid="original-viewer"
         tabIndex={0}
         role="region"
         aria-label={view.file_name}
-        className="flex-1 min-w-0 min-h-0 overflow-auto px-6 py-8 max-md:px-4"
+        className="flex-1 min-w-0 min-h-0 overflow-auto px-6 pt-8 pb-24 max-md:px-4"
       >
         <div data-testid="original-text" className="max-w-180 mx-auto">
           {text ? (

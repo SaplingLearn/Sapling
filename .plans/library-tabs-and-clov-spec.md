@@ -377,6 +377,20 @@ Built as commits on PR 1's branch.
 - More than one window needs 1000px of width, and one on top of another 560px of height. Without that all the tabs are in one row, and the windows are back when there is room.
 - The browser remembers the windows and their sizes. A Library is remembered only on the page of one of several windows.
 
+### PR 5 as built
+
+Built before PR 4, as commits on PR 1's branch (owner, 2026-12-29: one Clov for the whole screen, for an original in one half and its notes in the other).
+
+- One Clov, in the bottom right corner of the workspace. The panel beside each document is gone. The conversation stays while the student changes tabs and windows; it is not saved yet (PR 6).
+- **Added to section 5:** a question reads everything that is on the screen, the window in use first. So with the original and its notes side by side, "What's missing from my notes?" compares them. Labels over the box name what is read. Each can be left out, and another open document can be added, up to four. With only the Library on the screen, Clov gets the list of documents.
+- Notes are sent as they are on the page, with edits that are not saved. The server reads the originals.
+- Add to Notes goes into the notes on the page, also when the original is the window in use. Without notes on the page only Copy is offered.
+- Clov makes room when the student types in the page or scrolls it by hand: the latest answer stays, in two lines. It does not when a question is half written, or when a support card is the last answer.
+- A new answer that comes while Clov is out of the way shows up to six lines for 6 seconds, then two.
+- Alt+C opens Clov, and goes back to the page from it. Escape does the second.
+- Below 768px Clov is a sheet. Without the flag it is on the notes page only.
+- `POST /api/clov/ask` replaces the question endpoint of one document.
+
 ## 8. Checks
 
 - **Unit:** the workspace model, note store (views, undo, save order, version conflict), page ranking, link checking and suggestion conflicts.

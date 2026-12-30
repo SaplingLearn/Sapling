@@ -53,9 +53,9 @@
 [data-notes][contenteditable="false"] .blk-handle, [data-notes][contenteditable="false"] .g-edit, [data-notes][contenteditable="false"] .ch-add, [data-notes][contenteditable="false"] .tbl-bar:not(:has(.sbtn[data-act="open"])) { display: none !important; }
 [data-notes][contenteditable="false"] .math, [data-notes][contenteditable="false"] .imath { cursor: default; } [data-notes][contenteditable="false"] .math:hover, [data-notes][contenteditable="false"] .imath:hover { background: transparent; }
 [data-notes] .meta { font-family: var(--font-sans); font-size: var(--fs-base); color: var(--text-muted); margin: 0 0 var(--sp-9); }
-[data-chatlist]::-webkit-scrollbar, [data-edscroll]::-webkit-scrollbar { width: 10px; }
-[data-chatlist]::-webkit-scrollbar-thumb, [data-edscroll]::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--brand-forest) 30%, transparent); border-radius: var(--r-sm); border: 2px solid transparent; background-clip: padding-box; }
-[data-chatlist]::-webkit-scrollbar-button, [data-edscroll]::-webkit-scrollbar-button { display: none; }
+[data-edscroll]::-webkit-scrollbar { width: 10px; }
+[data-edscroll]::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--brand-forest) 30%, transparent); border-radius: var(--r-sm); border: 2px solid transparent; background-clip: padding-box; }
+[data-edscroll]::-webkit-scrollbar-button { display: none; }
 /* A block's lists: the page's own scrollbar. The browser's can be dark on this page. */
 [data-notes] :is(.fc-list, .ch-rows)::-webkit-scrollbar { width: 10px; }
 [data-notes] :is(.fc-list, .ch-rows)::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--brand-forest) 30%, transparent); border-radius: var(--r-sm); border: 2px solid transparent; background-clip: padding-box; }
@@ -387,14 +387,9 @@ textarea::placeholder { color: var(--ink-400); }
 
 /* The design pairs this one with an ink shift, not a background alone. */
 .sapHoverWarmerInk:hover   { background: var(--bg-soft) !important; color: var(--ink-800) !important; }
-.sapHoverAsh:hover         { background: var(--bg-soft) !important; }
 .sapHoverMint:hover        { background: var(--sap-50) !important; }
 .sapHoverTintStrong:hover  { background: var(--sap-100) !important; }
 .sapHoverForestLight:hover { background: var(--brand-forest-bright) !important; border-color: var(--brand-forest-bright) !important; }
-/* the Clov close button tints its icon too */
-.sapHoverClov:hover        { background: var(--sap-50) !important; color: var(--brand-forest) !important; }
-/* the Clov empty-state suggestions */
-.sapHoverSuggest:hover     { border-color: var(--brand-forest-bright) !important; background: var(--moss-25) !important; }
 /* the selection bubble's buttons, on the dark pill */
 .sapHoverOnDark:hover      { background: color-mix(in srgb, var(--text-on-fill) 12%, transparent) !important; }
 

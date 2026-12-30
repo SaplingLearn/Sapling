@@ -9,7 +9,7 @@
  * "⋯". Finished notes have no tools, and sharing, printing and downloading are
  * what is left to do with them, so those are buttons that say so.
  *
- * It is the editor column's first row, in normal flow: Ask Clov narrows it
+ * It is the editor column's first row, in normal flow: a small window narrows it
  * with the column, and it cannot cover the document.
  */
 import React from "react";

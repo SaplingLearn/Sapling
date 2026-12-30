@@ -1,13 +1,12 @@
 /**
  * The per-document Notes page's client (routes/documents.py,
  * `/api/documents/doc/{id}/notes`): read (generated on the first read outside
- * the Library workspace), create, save, regenerate, go back, and Ask Clov. Kept out of lib/api.ts, which is at its size
- * ceiling, so the page owns its calls.
+ * the Library workspace), create, save, regenerate and go back. Kept out of
+ * lib/api.ts, which is at its size ceiling, so the page owns its calls.
  */
 import { API_URL, fetchJSON } from "@/lib/api";
-import type { WithCrisisSupport } from "@/lib/crisisSupport";
 import { streamSSE } from "@/lib/sse";
-import type { DocumentNotes, NotesChatTurn } from "@/lib/types";
+import type { DocumentNotes } from "@/lib/types";
 
 // The per-document notes page (/library/[docId]/notes).
 export const getDocumentNotes = (documentId: string, userId: string) =>
@@ -102,22 +101,4 @@ export const restoreDocumentNotes = (documentId: string, userId: string) =>
   fetchJSON<DocumentNotes>(`/api/documents/doc/${documentId}/notes/restore`, {
     method: "POST",
     body: JSON.stringify({ user_id: userId }),
-  });
-
-/**
- * What Clov answers. `integrity` is set when the reply is Sapling's own notice
- * about an open learning check: the question quoted one, or the answer gave
- * one away (spec §13 A125).
- */
-export type ClovReply =
-  { reply: string; integrity?: "refused" | "withheld" } & WithCrisisSupport;
-
-export const askDocumentNotes = (
-  documentId: string,
-  userId: string,
-  body: { message: string; about: "notes" | "original"; notes: string; quote?: string | null; history?: NotesChatTurn[] },
-) =>
-  fetchJSON<ClovReply>(`/api/documents/doc/${documentId}/notes/ask`, {
-    method: "POST",
-    body: JSON.stringify({ user_id: userId, ...body }),
   });

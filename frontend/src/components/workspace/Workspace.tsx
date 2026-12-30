@@ -7,6 +7,9 @@
 import React from "react";
 import dynamic from "next/dynamic";
 
+import { Clov } from "../clov/Clov";
+import { ClovDesk } from "../clov/clovDesk";
+import type { ClovTab } from "../clov/useClovSources";
 import { FullHeightScreen } from "../FullHeightScreen";
 import { Library } from "../library/Library";
 import { NotesLoading } from "../notes/NotesLoading";
@@ -95,8 +98,15 @@ export function Workspace({ userId }: { userId: string }) {
     closeFront: () => row.close([w.active]),
   });
 
+  /** For Clov: every open document, and the pages in sight, the one in front first. */
+  const documents = w.tabs.flatMap((tab): ClovTab[] => (
+    tab.view === "library" ? [] : [{ id: tab.id, docId: tab.docId, view: tab.view, name: describe(tab).name ?? "Document" }]
+  ));
+  const inSight = [w.active, ...(many ? w.windows.map(win => win.active) : [])];
+
   return (
     <ActionsContext.Provider value={actions}>
+      <ClovDesk>
       <NotesStateContext.Provider value={notes}>
         <FullHeightScreen>
           <div ref={rootRef} className="relative flex-1 min-h-0">
@@ -138,6 +148,7 @@ export function Workspace({ userId }: { userId: string }) {
                 />
               );
             })}
+            <Clov tabs={documents} screen={[...new Set(inSight)]} />
             {drag.lift && <DropPreview lift={drag.lift} w={w} describe={describe} />}
           </div>
         </FullHeightScreen>
@@ -145,6 +156,7 @@ export function Workspace({ userId }: { userId: string }) {
           <UnsavedDialog count={unsaved.length} onStay={row.keepOpen} onClose={() => row.closeAnyway(unsaved)} />
         )}
       </NotesStateContext.Provider>
+      </ClovDesk>
     </ActionsContext.Provider>
   );
 }

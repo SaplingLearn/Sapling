@@ -4,15 +4,14 @@
  * lists, alignment, the equation button and the Insert menu.
  *
  * They are the middle of the page's top bar (NotesHeader), so they have no box
- * of their own. Beside Ask Clov or in a small window they narrow, on the same
- * curve as the panel; nothing is hidden.
+ * of their own. In a small window they narrow; nothing is hidden.
  */
 import React from "react";
 
 import { BLOCK_ICONS, BLOCK_MENU, GRAPH_KINDS } from "@/lib/notes/blocks";
 import { usePane } from "../workspace/WorkspaceContext";
 import {
-  CLOV_WIDTH, METRICS, NARROW_W, currentStyle, isSeparator, leadingTools,
+  METRICS, NARROW_W, currentStyle, isSeparator, leadingTools,
   mainTools, styleLabel, TEXT_STYLES, type Formats, type Tool,
   type ToolOrSeparator,
 } from "./toolbarModel";
@@ -79,21 +78,19 @@ function renderTools(tools: ToolOrSeparator[], metrics: typeof METRICS.wide) {
     : <ToolButton key={t.key} tool={t} metrics={metrics} />));
 }
 
-/** Whether the bar should wear its smaller sizes: what the window leaves the
- *  column beside Clov's panel is under `NARROW_W`, or another tab has the other half
- *  of the page. Starts as Clov does, so the
+/** Whether the bar should wear its smaller sizes: the browser's window is under
+ *  `NARROW_W`, or another tab has the other half of the page. Starts wide, so the
  *  server and the first client paint agree, then corrects on the effect. */
-export function useNarrowBar(clovOpen: boolean): boolean {
+export function useNarrowBar(): boolean {
   const { half } = usePane();
-  const [narrow, setNarrow] = React.useState(clovOpen);
+  const [narrow, setNarrow] = React.useState(false);
   React.useEffect(() => {
-    const room = NARROW_W + (clovOpen ? CLOV_WIDTH : 0);
-    const q = window.matchMedia(`(max-width: ${room - 1}px)`);
+    const q = window.matchMedia(`(max-width: ${NARROW_W - 1}px)`);
     const read = () => setNarrow(q.matches);
     read();
     q.addEventListener("change", read);
     return () => q.removeEventListener("change", read);
-  }, [clovOpen]);
+  }, []);
   return narrow || half;
 }
 

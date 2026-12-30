@@ -15,7 +15,6 @@ const state = vi.hoisted(() => ({
   flag: "on",
   getView: vi.fn(),
   load: vi.fn(),
-  ask: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: state.replace }) }));
@@ -24,7 +23,6 @@ vi.mock("@/context/FlagsContext", () => ({
 }));
 vi.mock("@/lib/api/documentView", () => ({ getDocumentView: (id: string) => state.getView(id) }));
 vi.mock("@/lib/api", () => ({ documentOriginalUrl: (id: string) => `/api/documents/doc/${id}/original` }));
-vi.mock("@/lib/notesApi", () => ({ askDocumentNotes: (...sent: unknown[]) => state.ask(...sent) }));
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1" }) }));
 vi.mock("@/lib/original/pdfjs", async (original) => ({
   ...(await original<typeof import("@/lib/original/pdfjs")>()),
@@ -61,42 +59,6 @@ beforeEach(() => {
   state.load.mockReset();
 });
 afterEach(cleanup);
-
-describe("OriginalView: Ask Clov", () => {
-  beforeEach(() => localStorage.clear());
-
-  it.each([
-    ["a PDF", {}],
-    ["an image", { media_type: "image/png" }],
-    ["a text", { kind: "text" as const, media_type: null, text: "Some words" }],
-  ])("starts as a button beside %s, and answers from the document", async (_, over) => {
-    state.ask.mockResolvedValue({ reply: "It is about graphs." });
-    open(over);
-    const button = await screen.findByTestId("notes-clov-open");
-    expect(button.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(button);
-    expect(button.getAttribute("aria-expanded")).toBe("true");
-
-    fireEvent.click(screen.getByText("Summarize the main points"));
-    expect(await screen.findByText("It is about graphs.")).toBeTruthy();
-    expect(state.ask).toHaveBeenLastCalledWith("d1", "u1", expect.objectContaining({
-      message: "Summarize the main points", about: "original", notes: "",
-    }));
-    expect(screen.getByText("Copy")).toBeTruthy();
-    expect(screen.queryByText("Add to Notes")).toBeNull();
-  });
-
-  it("is remembered apart from the one beside notes", async () => {
-    localStorage.setItem("sapling:clovClosedNotes", "0");
-    open();
-    const button = await screen.findByTestId("notes-clov-open");
-    expect(button.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(button);
-    cleanup();
-    open();
-    expect((await screen.findByTestId("notes-clov-open")).getAttribute("aria-expanded")).toBe("true");
-  });
-});
 
 describe("OriginalView: where it sends you", () => {
   it("waits for the flags before deciding", () => {

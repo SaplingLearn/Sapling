@@ -62,7 +62,7 @@ export const TEXT_STYLES: TextStyle[] = [
   },
 ];
 
-/** The short label a style takes while Clov is open. */
+/** The short label a style takes in a narrow bar. */
 const SHORT: Record<string, string> = {
   "Normal text": "Normal",
   "Heading 1": "H1",
@@ -87,11 +87,8 @@ export interface ToolbarMetrics {
   insertPad: string;
 }
 
-/** The width Ask Clov takes from the column when it is open. */
-export const CLOV_WIDTH = 440;
-
 /**
- * Below this much window, less Clov's panel, the bar wears its narrow sizes.
+ * Below this much window the bar wears its narrow sizes.
  * The wide row, with the arrow and the actions, needs about 1110px of column,
  * and the app's menu takes 72px of the window.
  *
@@ -101,8 +98,7 @@ export const CLOV_WIDTH = 440;
 export const NARROW_W = 1200;
 
 /**
- * `narrow` is sized for 1280, the narrowest common laptop, with Clov open:
- * 768px for the whole row beside the app's menu, on one line. In less than that the tools wrap onto
+ * `narrow` is on one line in 768px, the least a wide window leaves it. In less than that the tools wrap onto
  * a second line and the row grows, so they never leave the bar or cover the
  * title.
  */
@@ -115,7 +111,7 @@ export const METRICS: Record<"wide" | "narrow", ToolbarMetrics> = {
   },
 };
 
-/** The design's shared transition for everything the panel squeezes. */
+/** The design's shared transition for everything a narrow bar squeezes. */
 export const SQUEEZE = "var(--dur-slow) var(--ease)";
 
 /** Which formatting commands are on right now. */

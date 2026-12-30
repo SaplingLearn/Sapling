@@ -1320,7 +1320,6 @@ under its Saved toggle).
 | `original-find-previous` / `original-find-next` / `original-find-close` | find's buttons |
 | `original-download` | the bar's Download link, only when the file was kept |
 | `original-notes` | the primary button: Create Notes, Continue Notes or Open Notes |
-| `notes-clov-open` / `notes-clov` / `notes-clov-input` / `notes-clov-send` | Ask Clov beside the original (every kind): its button, the panel, the box and Send, the same as beside notes |
 | `original-viewer` | the scrolling region under the bar (every kind) |
 | `original-image` | the image |
 | `original-text` | the extracted text column |
@@ -1347,6 +1346,18 @@ page, so a page's own testids can match more than once: scope them to the pane.
 | `workspace-pane-{tab}` | the tab's page; `inert` while it is not shown. `data-half` when its window has half of the width |
 | `workspace-keep-open` / `workspace-close-anyway` | the question asked before closing notes that could not be saved |
 | `notes-conflict` / `notes-conflict-mine` / `notes-conflict-newer` | the notes were changed in another window; the two ways to end it |
+
+Clov, one for the whole screen (`components/clov/`); without the flag, on the notes page only.
+
+| testid | element |
+| --- | --- |
+| `clov` | its layer over the page, which lets clicks through everywhere but on its own parts |
+| `clov-button` | the button in the bottom right corner (`aria-expanded`); Alt+C does the same |
+| `clov-thread` | the conversation, only while it is open; `clov-sheet` instead of it below 768px |
+| `clov-answer` | one answer |
+| `clov-peek` | the latest answer cut short, while the student works in the page |
+| `clov-reads` / `clov-add` | what a question will read, and the menu that adds another open document |
+| `clov-input` / `clov-send` | the box and Send |
 
 ### `guide`
 
