@@ -56,6 +56,23 @@ describe("opening", () => {
     expect(w.active).toBe(t("a").id);
   });
 
+  it("never has the same notes in two windows", () => {
+    const notes = tabFor("a", "notes");
+    const library = newLibrary(start([]));
+    // The notes in the left window, on its page or behind "b"; a Library in the right one.
+    for (const active of [notes.id, t("b").id]) {
+      const two = start([
+        { id: 1, col: 0, tabs: [notes, t("b")], active },
+        { id: 2, col: 1, tabs: [library], active: library.id },
+      ]);
+      const right = visit(two, library);
+      for (const w of [openTab(right, notes), visit(right, notes), swap(right, library.id, notes)]) {
+        expect(w.tabs.filter(x => x.id === notes.id)).toHaveLength(1);
+        expect(w.active).toBe(notes.id);
+      }
+    }
+  });
+
   it("opens a link beside the tabs from last time", () => {
     const before = start([{ id: 1, col: 0, tabs: [t("a"), t("b")], active: t("a").id }]);
     expect(ids(visit(before, t("z")))).toBe("azb");

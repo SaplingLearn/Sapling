@@ -9,7 +9,7 @@ The Library becomes a workspace with tabs.
 
 - A click on a document opens its **original file** in a tab.
 - A **Create Notes** button writes AI notes for that document in a new tab.
-- Several documents can be open at once. The same document can be open twice.
+- Several documents can be open at once, each of them once.
 - Two tabs can sit side by side.
 - The Clov sidebar is removed. A round Clov icon opens a conversation that floats over the page.
 
@@ -39,7 +39,7 @@ The Library becomes a workspace with tabs.
 | Office files | Converted to PDF on the server | Owner |
 | Reading tools | Ask Clov about a selection, send a passage to notes, find, zoom, page list | Owner |
 | Saved highlights on originals | Not included | Owner |
-| Same document twice | Two live views of one document | Owner |
+| Same document twice | Not possible: opening it again goes to its open tab (changed 2026-12-29; was two live views) | Owner |
 | Split | Included, by dragging a tab to an edge | Owner |
 | Tab position | A slim row above the tools | Owner |
 | Library | A fixed first tab, which replaces the back arrow | Owner |
@@ -87,8 +87,7 @@ rule changes.
 - Tabs shrink to 120px, and then the row scrolls sideways. The active tab is always visible.
 - `+` opens a quick search over the student's documents.
 - Drag a tab to reorder it.
-- The tab menu has Duplicate, Open Beside, Close, Close Others and Reopen Closed Tab.
-- The Library row menu gains **Open in New Tab**, which always makes a second view.
+- The tab menu has Open Beside, Close, Close Others and Reopen Closed Tab.
 - A tab shows a small dot while Clov writes its notes, and a warning mark if its save failed.
 - The most tabs that can be open is 20. Beyond that, Sapling asks the student to close one.
 
@@ -144,13 +143,10 @@ Other cases:
 - If the model is unavailable, the tab says so and offers Try Again and Write My Own. The original keeps working.
 - Notes that already exist are never replaced by this button. Regenerate stays in the "⋯" menu.
 
-### Two views of the same document
+### The same document again
 
-- Both views show the same notes. An edit in one appears in the other.
-- Each view has its own scroll position and caret.
-- Undo and Redo belong to the document, so they work the same from either view.
-- There is one save queue per document, so the views cannot overwrite each other.
-- Two browser windows, or two computers, are a different case. A save now says which version it started from. If a newer version exists, the server refuses the save, and the page offers **Load Newer Notes** or **Keep Mine**. The version that is not chosen is kept as an earlier version.
+- **Changed (owner, 2026-12-29):** the same notes cannot be open in two windows. A document has at most one tab for its original and one for its notes, and opening either again goes to that tab.
+- Two browser windows, or two computers, cannot be stopped from opening the same notes. A save says which version it started from. If a newer version exists, the server refuses the save, and the page offers **Load Newer Notes** or **Keep Mine**. The version that is not chosen is kept as an earlier version.
 
 ### Tab memory
 
@@ -258,7 +254,7 @@ AI writing.
 | `workspace/workspaceModel.ts` | Pure functions for tabs, order, active tab and split. No React |
 | `workspace/useWorkspace.ts` | Holds that state, saves it in the browser and matches it to the URL |
 | `workspace/TabRow`, `SplitView` | Drawing, dragging and keyboard use |
-| `notes/noteStore.ts` | One per open document: body, version, save queue, undo history and list of views |
+| `notes/noteStore.ts` | One per open document: body, version and save queue |
 | `original/OriginalView` | The PDF viewer, with a text layer for selection and find |
 | `clov/clovStore.ts` | The thread, its context chips and its requests |
 | `clov/ClovThread`, `ClovButton` | The floating view |
@@ -266,8 +262,6 @@ AI writing.
 - The workspace lives in a layout for `/library`, so changing tabs does not reload the page.
 - The active tab, its split partner and the 4 most recent tabs stay in the page. Older ones are removed and rebuilt from their store when opened, which limits memory use.
 - `Notes.tsx` splits in two. The document state moves to `noteStore`, and the view keeps only the caret, scroll position and menus. Listeners on `document` act only for the focused view.
-- **Live views:** the focused view is the source. After an edit, the store compares top-level blocks and updates only the changed blocks in the other visible view. A hidden view updates when it is shown.
-- **Undo:** the browser's own undo history belongs to one editor element, and changes made by code break it. The store therefore keeps its own history of block changes, extending the existing `record` helper, for every edit.
 - **PDF viewer:** `pdfjs-dist`, a new dependency, loaded only when an original opens. An embedded frame is not possible, because Sapling's security policy sets `object-src 'none'` and `frame-ancestors 'none'`. Only pages near the visible area are drawn.
 
 ### Backend
@@ -330,15 +324,11 @@ Each PR works alone and includes its tests, its design-system update and its doc
 |---|---|---|
 | 1 | Originals and Create Notes | A click opens the PDF at once. Notes are written on request, live |
 | 2 | Tabs | Library tab, document tabs, memory, search, shortcuts, version check on save |
-| 3 | Split and live views | Side by side, and the same document twice |
+| 3 | Windows | Up to four side by side, each with its own tabs |
 | 4 | Office files | Word, PowerPoint and Excel open as they look |
 | 5 | Floating Clov | The sidebar is gone. One thread follows the tabs |
 | 6 | Clov memory and sources | Saved chats, answers from the right pages, Show me where |
 | 7 | Clov on the page | Edit with preview, drag into notes, answers as blocks |
-
-PR 3 begins with a small test build of live views and document undo, because that is the
-riskiest part. If it is not reliable, the fallback is that the second view is read only and
-offers "Edit here".
 
 PR 4 depends only on PR 1, so it can be built at any time after it.
 
@@ -360,7 +350,7 @@ Everything is behind the flag `library_workspace`, which is off until it is turn
 Built as commits on PR 1's branch, behind the same flag.
 
 - **Changed by the owner on 2026-12-29:** there is no fixed Library tab and no quick search. The plus, or Alt+T, opens a Library tab, and any number can be open. A document picked in one takes its place. If the document is already open, its tab comes to the front and the Library tab closes. One Library tab is left when everything is closed. This replaces what sections 3 and 4 say about the Library tab, `+` and Alt+T.
-- One tab for each view of a document. Duplicate, Open Beside and Open in New Tab come with PR 3.
+- One tab for each view of a document. Windows come with PR 3.
 - A tab dragged past the end of the row takes the plus with it.
 - Back from a document opened in a Library tab opens the Library again beside it. The document stays open, so nothing being written is lost.
 - The tab menu also has Move Left and Move Right, so that reordering does not need a drag.
@@ -371,9 +361,9 @@ Built as commits on PR 1's branch, behind the same flag.
 - The version a save names is the row's `updated_at`, so there is no migration. Saves without it behave as before.
 - On a phone the oldest tab closes by itself at the limit of 20, because there is no row to close one in.
 
-### PR 3 as built, so far
+### PR 3 as built
 
-The first half is built as commits on PR 1's branch. The same document twice is not started.
+Built as commits on PR 1's branch.
 
 - **Changed from section 3 (owner, 2026-12-29):** the sides are real windows. Each has its own row of tabs, its own plus and its own tab on the page. There can be up to four: one or two columns, with one or two windows in each. A thin line is between them, with a grip to resize them, and the whole stays one panel.
 - A tab dropped at an edge of a window splits it there: left or right makes the second column, top or bottom splits that column. Where it will go is shown before it is let go. Escape, or back into the row, cancels it. A tab that is alone leaves a Library in the other half, to pick a document in.
@@ -390,17 +380,16 @@ The first half is built as commits on PR 1's branch. The same document twice is 
 ## 8. Checks
 
 - **Unit:** the workspace model, note store (views, undo, save order, version conflict), page ranking, link checking and suggestion conflicts.
-- **Browser tests:** open, switch, reload and return; split and resize; type in one view and undo in the other; Create Notes with stop, tab switch and model failure; Clov fade, links across tabs, and accept or reject.
+- **Browser tests:** open, switch, reload and return; split and resize; Create Notes with stop, tab switch and model failure; Clov fade, links across tabs, and accept or reject.
 - **Existing notes tests:** all must pass. Tests that expect a click to open notes, notes to be written on first open, or the Clov sidebar are changed on purpose, and each change is named in its PR.
 - **Accessibility (WCAG AA):** the tab row works by keyboard and screen reader. New Clov replies are announced once. Bubbles meet contrast rules over any page.
-- **Targets, to be measured:** a tab switch in under 100ms, the first PDF page in under 1.5 seconds on a local 5MB file, and no typing delay with a split of the same document.
+- **Targets, to be measured:** a tab switch in under 100ms, the first PDF page in under 1.5 seconds on a local 5MB file.
 
 ## 9. Risks
 
 | Risk | What limits it |
 |---|---|
-| Live views and undo in a hand-built editor | Test build first, with a read-only fallback |
-| The two views use many page-wide listeners | Listeners check for the focused view. Tests run with two views open |
+| Two documents open side by side use many page-wide listeners | Listeners check for the focused view |
 | Floating Clov covers text being read | It fades back on typing and scrolling. The page keeps space at the end so the last lines can scroll clear |
 | LibreOffice makes the server image larger and handles untrusted files | Limits above. Image size and memory are measured before merging PR 4 |
 | Excel files make poor PDFs | Sheets are scaled to page width. Download is always offered |
