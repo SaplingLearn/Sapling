@@ -39,7 +39,7 @@ export function NotesSkeleton({ clovOpen, hold = false }: { clovOpen: boolean; h
     <div aria-hidden="true" data-testid="notes-skeleton" className={cn("absolute inset-0 z-40 bg-ink-0 flex flex-col pointer-events-none", !hold && "[animation:sapSkelOut_var(--dur)_ease_var(--notes-reveal)_both]")}>
       <div className="flex-1 min-h-0 flex">
         <div className="flex-1 min-w-0">
-          <div className="h-15 box-border flex items-center justify-between gap-2 px-3 bg-bg-panel border-b border-b-border">
+          <div className="h-[60px] box-border flex items-center justify-between gap-2 px-3 bg-bg-panel border-b border-b-border">
             <Bar width={34} height={34} radius={10} />
             <Bar width={520} height={28} radius={8} />
             <Bar width={100} height={34} radius={10} />

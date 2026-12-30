@@ -12,7 +12,7 @@ import { OriginalBar } from "./OriginalBar";
 // The markdown stack is heavy, and only this kind of document needs it.
 const MarkdownChat = dynamic(
   () => import("@/components/chat/MarkdownChat").then((m) => m.MarkdownChat),
-  { ssr: false, loading: () => <div className="skeleton h-40" /> },
+  { ssr: false, loading: () => <div className="skeleton h-[160px]" /> },
 );
 
 export function TextDocument({ view }: { view: DocumentView }) {

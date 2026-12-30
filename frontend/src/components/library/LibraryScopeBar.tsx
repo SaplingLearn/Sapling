@@ -92,7 +92,7 @@ function ScopeSwitcher({
     <div className="relative shrink-0">
       <button
         data-testid="library-course-switcher"
-        className="sapHoverWarmer inline-flex items-center gap-3 h-10 -ml-3 py-0 px-3 border-0 rounded-md [background:transparent] font-serif text-2xl font-semibold tracking-[-0.01em] text-ink-800 whitespace-nowrap cursor-pointer"
+        className="sapHoverWarmer inline-flex items-center gap-3 h-[40px] -ml-3 py-0 px-3 border-0 rounded-md [background:transparent] font-serif text-2xl font-semibold tracking-[-0.01em] text-ink-800 whitespace-nowrap cursor-pointer"
         onClick={() => onOpen(!open)}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -212,7 +212,7 @@ function TrashButton({ active, over, onPick, onOver, onLeave, onDrop }: {
     <button
       type="button"
       data-testid="library-trash"
-      className={cn("sapHoverWarmer", "inline-flex items-center gap-1.5 h-10 py-0 px-3.5 border-0 rounded-md text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base whitespace-nowrap shrink-0 cursor-pointer", over ? "[box-shadow:inset_0_0_0_var(--sp-1)_var(--brand-forest-bright)]" : "shadow-none", active ? "font-bold" : "font-normal")}
+      className={cn("sapHoverWarmer", "inline-flex items-center gap-1.5 h-[40px] py-0 px-3.5 border-0 rounded-md text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base whitespace-nowrap shrink-0 cursor-pointer", over ? "[box-shadow:inset_0_0_0_var(--sp-1)_var(--brand-forest-bright)]" : "shadow-none", active ? "font-bold" : "font-normal")}
       onClick={onPick}
       onDragOver={onOver}
       onDragLeave={onLeave}

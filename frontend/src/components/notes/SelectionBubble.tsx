@@ -42,7 +42,7 @@ export function SelectionBubble(props: SelectionBubbleProps) {
       {!inCode && (
         <>
           <button className="sapHoverOnDark h-8.5 py-0 px-3 border-0 rounded-md [background:transparent] text-sidenav-fg [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold cursor-pointer" onClick={onImprove}>Improve Wording</button>
-          <span className="w-px h-5 my-0 mx-0.5 bg-[color-mix(in_srgb,_var(--text-on-fill)_20%,_transparent)]" />
+          <span className="w-px h-[20px] my-0 mx-0.5 bg-[color-mix(in_srgb,_var(--text-on-fill)_20%,_transparent)]" />
           <button
             className="sapHoverOnDark w-8.5 h-8.5 grid place-items-center border-0 rounded-md [background:transparent] cursor-pointer"
             onClick={onHighlight}

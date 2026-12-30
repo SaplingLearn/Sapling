@@ -88,7 +88,7 @@ export function SplitDivider({ axis, share, onResize, within, label, controls }:
         aria-hidden="true"
         className={cn(
           "relative rounded-full bg-border-strong transition-colors group-hover:bg-text-muted group-focus-visible:bg-accent group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-accent",
-          axis === "x" ? "h-10 w-1" : "w-10 h-1", dragging && "bg-accent",
+          axis === "x" ? "h-[40px] w-1" : "w-10 h-1", dragging && "bg-accent",
         )}
       />
     </div>

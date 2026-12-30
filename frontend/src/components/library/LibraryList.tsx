@@ -256,7 +256,7 @@ export function DocRow(props: DocRowProps) {
 
       {showCourse && (
         <span role="gridcell" className="flex items-center min-w-0 text-base">
-          <span className={cn("inline-flex items-center gap-2 min-w-0 max-w-full h-5 leading-5", view.courseColor ? "text-ink-800" : "text-text-muted")}>
+          <span className={cn("inline-flex items-center gap-2 min-w-0 max-w-full h-[20px] leading-5", view.courseColor ? "text-ink-800" : "text-text-muted")}>
             <span className={cn("w-2 h-2 rounded-[50%] box-border shrink-0", view.courseColor ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: view.courseColor || "transparent" }} />
             <span className="whitespace-nowrap overflow-hidden text-ellipsis">
               {view.courseLabel}

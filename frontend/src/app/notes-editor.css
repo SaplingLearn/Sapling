@@ -56,6 +56,9 @@
 [data-chatlist]::-webkit-scrollbar, [data-edscroll]::-webkit-scrollbar { width: 10px; }
 [data-chatlist]::-webkit-scrollbar-thumb, [data-edscroll]::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--brand-forest) 30%, transparent); border-radius: var(--r-sm); border: 2px solid transparent; background-clip: padding-box; }
 [data-chatlist]::-webkit-scrollbar-button, [data-edscroll]::-webkit-scrollbar-button { display: none; }
+/* A block's lists: the page's own scrollbar. The browser's can be dark on this page. */
+[data-notes] :is(.fc-list, .ch-rows)::-webkit-scrollbar { width: 10px; }
+[data-notes] :is(.fc-list, .ch-rows)::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--brand-forest) 30%, transparent); border-radius: var(--r-sm); border: 2px solid transparent; background-clip: padding-box; }
 textarea::placeholder { color: var(--ink-400); }
 /* A block sits directly in the document now, with no card around it: no
    product studied (Notion, Linear, Craft) draws a border, a panel fill, a
@@ -253,7 +256,7 @@ textarea::placeholder { color: var(--ink-400); }
 [data-notes] .fc-side { display: none; }
 [data-notes] .blk[data-blk="card"][data-editing="1"] { max-width: none; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--sp-5) var(--sp-6); } [data-notes] .blk[data-editing="1"] > .blk-body:has(> .fc-card) { padding: 0; }
 [data-notes] .blk[data-editing="1"] > .fc-side { display: block; position: relative; } [data-notes] .fc-side-in { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
-[data-notes] .fc-list { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; padding: var(--sp-1); margin: calc(-1 * var(--sp-1)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+[data-notes] .fc-list { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; padding: var(--sp-1); margin: calc(-1 * var(--sp-1)); overflow-y: auto; overscroll-behavior: contain; }
 [data-notes] .fc-item { flex-shrink: 0; display: flex; align-items: center; border-radius: var(--r-sm); background: var(--bg-soft); } [data-notes] .fc-item:hover { background: var(--bg-subtle); } [data-notes] .fc-item[data-on] { background: var(--sap-100); }
 [data-notes] .fc-pick { flex: 1; min-width: 0; height: 36px; padding: 0 var(--sp-2) 0 var(--sp-5); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-800); font: inherit; font-size: var(--fs-md); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; } [data-notes] .fc-item[data-on] .fc-pick { font-weight: 600; color: var(--leaf-800); }
 [data-notes] .fc-pick b { display: inline-block; min-width: 20px; font-weight: 400; color: var(--text-dim); }
@@ -321,7 +324,7 @@ textarea::placeholder { color: var(--ink-400); }
 [data-notes] .gx:not([data-kind="fn"]) .fn-side, [data-notes] .gx:not([data-kind="fn"]) .pl-svg, [data-notes] .gx:not([data-kind="fn"]) .pl-zoom, [data-notes] .gx:not([data-kind="fn"]) .pl-legend { display: none; }
 [data-notes] .g-side, [data-notes] .fn-side, [data-notes] .ch-side { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 [data-notes] .pl-list { display: flex; flex-direction: column; gap: var(--sp-3); }
-[data-notes] .ch-rows { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; padding: var(--sp-1); margin: calc(-1 * var(--sp-1)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+[data-notes] .ch-rows { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; padding: var(--sp-1); margin: calc(-1 * var(--sp-1)); overflow-y: auto; overscroll-behavior: contain; }
 [data-notes] .pl-row, [data-notes] .ch-row { display: flex; align-items: center; gap: var(--sp-3); }
 [data-notes] .ch-title { flex: none; height: 36px; padding: 0 var(--sp-5); border: 1px solid transparent; border-radius: var(--r-sm); background: var(--bg-subtle); font-family: var(--font-sans); font-size: var(--fs-base); font-weight: 700; color: var(--ink-800); outline: none; box-sizing: border-box; }
 [data-notes] .ch-row { flex-shrink: 0; gap: 0; padding: 0 var(--sp-2); border-radius: var(--r-sm); background: var(--bg-subtle); }
