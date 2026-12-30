@@ -911,7 +911,7 @@ def test_every_encrypted_learning_column_of_a_bundled_table_is_listed():
     against the bundle's: a bundled table's encrypted loop column that
     ENCRYPTED does not name would fail every export that has one."""
     from tests.test_account_wipe import _loop_rls_tables
-    from tests.test_learning_loop_invariants import ENCRYPTED_LEARNING_COLUMNS
+    from tests.support.loop_invariants import ENCRYPTED_LEARNING_COLUMNS
 
     # The loop's tables, and the existing tables its migrations add columns to.
     loop = set(_loop_rls_tables()) | {"sessions", "node_mastery_events", "flashcards"}

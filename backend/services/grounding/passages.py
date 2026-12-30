@@ -64,7 +64,9 @@ def _catalog(bu_code: str) -> str:
 
 
 @runs_as_service  # a COUNT filtered on uploader_id, which a student's token cannot read (audit L2); never text
-def course_chunk_coverage(bu_code: str, user_id: str | None) -> int | None:
+def course_chunk_coverage(
+    bu_code: str, user_id: str | None, *, include_catalog: bool = True
+) -> int | None:
     """How many chunks THIS reader could retrieve for the course, or None if
     unknown: the quiz's E8 counter (``coverage=True``), the difference
     between "this course has no material at all" and "it has material, none
@@ -80,7 +82,10 @@ def course_chunk_coverage(bu_code: str, user_id: str | None) -> int | None:
     own uploads. An unscoped count would call a course covered on the
     strength of rows the reader may not see. ``uploader_id`` rather than the
     contributor ledger: undercounting a diagnostic is the acceptable
-    direction; a join per quiz is not.
+    direction; a join per quiz is not. ``include_catalog=False`` leaves the
+    course's BU catalog rows out (the tutor's #636 event): they describe the
+    course and nearly every BU course has one, so with them counted "no
+    material at all" could not be told from "none of it matched".
 
     A count of 0 is reported only when it is trustworthy: `select_with_count`
     returns 0 both for an empty result and for a missing or unparseable
@@ -94,6 +99,9 @@ def course_chunk_coverage(bu_code: str, user_id: str | None) -> int | None:
         filters["or"] = f"(visibility.eq.shared,uploader_id.eq.{pg_quote_value(user_id)})"
     else:
         filters["visibility"] = "eq.shared"
+    if not include_catalog:
+        # `category` is nullable, and a bare neq drops the NULL rows
+        filters["and"] = "(or(category.is.null,category.neq.catalog))"
     try:
         rows, total = table("course_chunks").select_with_count("id", filters=filters, limit=1)
     except Exception:  # noqa: BLE001 — a diagnostic: unknown, never a failure

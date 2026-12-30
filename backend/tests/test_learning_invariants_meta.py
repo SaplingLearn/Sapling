@@ -11,7 +11,7 @@ went with learning/gate.py and the LEARNING_LOOP_ENABLED kill switch,
 from __future__ import annotations
 
 
-import test_learning_loop_invariants as inv
+from tests.support import loop_invariants as inv
 
 
 def _learning_pkg(tmp_path, **files):

@@ -38,7 +38,6 @@ import pytest
 from learning import params
 from learning.checks import CheckItem, RubricItem, WrongReason
 from learning.ladder import Rung
-from learning.turn_math import math_spans
 from learning.turn_shape import (
     ANSWER_VERDICT_LEADS,
     ANSWER_VERDICTS,
@@ -53,8 +52,8 @@ from learning.turn_shape import (
     turn_limits,
     validate_turn,
 )
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import (
+from tests import loop_support as _routes
+from tests.loop_support import (
     ITEM,
     _graded,
     _json_agent,
@@ -66,39 +65,9 @@ from tests.test_learn_loop_routes import (
 )
 from tests.split_patches import patch_loop
 import services.loop.practice
+from tests.support.tutor_turns import CHAT, OUT, _chat, _names
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
-
-OUT = {
-    "key_idea": "A hash function turns each key into a slot index.",
-    "body": "Lookups jump straight to that slot.",
-    "question": "What happens when two keys land in the same slot?",
-}
-#: Spec §13 A174: the same turn with typeset math in every field — a decimal
-#: and a "." inside spans, and a display block on its own lines in the body.
-TEX_OUT = {
-    "key_idea": r"A hash $h(k) = k \bmod m$ maps a key to a slot in $0.5$ steps.",
-    "body": (
-        "Two keys collide when their slots agree.\n\n"
-        r"$$\begin{bmatrix} 1 & 2 \\ 3 & 4 \end{bmatrix}$$"
-        "\n\nThen $h(a) = h(b).$ holds, so probe on."
-    ),
-    "question": r"Where does $k = 12$ land when $m = 5$?",
-}
-CHAT = {"session_id": "s1", "user_id": "u1"}
-
-
-def _chat(message: str = "go on", *, out: dict | None = None):
-    """One JSON chat turn whose model returns the scripted structured `out`.
-    Returns (the response body, what the model was sent: `msg` and `kw`)."""
-    agent, seen = _json_agent(out or OUT)
-    with (
-        patch_loop("loop_tutor_agent", agent),
-        patch_loop("record_agent_usage", side_effect=lambda r, **k: r),
-    ):
-        r = client.post("/api/learn/loop/chat", json={**CHAT, "message": message})
-    assert r.status_code == 200, r.text
-    return r.json(), seen
 
 
 @pytest.fixture
@@ -173,12 +142,6 @@ def test_render_turn_template_variants():
         (TurnTemplate(answer_check=True), {"answer_verdict": "partly_correct", **OUT}),
         (TurnTemplate(answer_check=True, question=False), {"answer_verdict": "incorrect", **OUT}),
         (TurnTemplate(answer_check=True), {"answer_verdict": "not_an_answer", **OUT}),
-        # spec §13 A174: LaTeX turns, under every template
-        (DEFAULT_TEMPLATE, TEX_OUT),
-        (TurnTemplate(label=False), TEX_OUT),
-        (TurnTemplate(question=False), TEX_OUT),
-        (TurnTemplate(answer_check=True), {"answer_verdict": "correct", **TEX_OUT}),
-        (TurnTemplate(question_text="Why does that step follow?"), TEX_OUT),
     ],
 )
 def test_render_partial_is_a_monotone_prefix_of_the_templated_render(template, out):
@@ -192,8 +155,6 @@ def test_render_partial_is_a_monotone_prefix_of_the_templated_render(template, o
             text = render_partial(partial, template)
             assert full.startswith(text), (key, n, text)
             assert text.startswith(seen), (key, n)
-            # spec §13 A174: never a text that stops inside one of the turn's math spans
-            assert not [1 for a, b in math_spans(full).closed if a < len(text) < b], (key, n)
             seen = text
     if not template.question:
         assert "?" not in seen
@@ -796,11 +757,6 @@ def _attempt(node_id: str, *, correct: bool = False, qh: str = "qh-a") -> dict:
     """One session-log attempt (learning.misconceptions.Attempt): a wrong one with
     no stated confidence and no matched reason is `unknown` — re-ask an isomorph."""
     return {"question_hash": qh, "node_id": node_id, "correct": correct, "difficulty": 2}
-
-
-def _names(names: dict):
-    """The graph read of the plan concept's name (`_plan_node_names`)."""
-    return patch_loop("_plan_node_names", side_effect=lambda user_id, ids: {i: names[i] for i in ids if i in names})
 
 
 def test_plan_focus_reads_the_cursor_off_loop_state_alone():

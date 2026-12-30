@@ -9,88 +9,20 @@ the new row) only inside the uploader's school.
 from __future__ import annotations
 
 import asyncio
-from collections import defaultdict
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from db.scope import in_service_scope
 from services import blob_store
 from services.blob_store import MemoryBlobStore
 from services.documents import intake, originals
 from services.documents.errors import OriginalBlocked
 from services.encryption import BindingMismatch, bind, decrypt_bytes, encrypt, object_binding
-from tests.db_fakes import match_filters
+from tests.support.documents import FakeDB, OFFERINGS, SCHOOLS
 
 DATA = b"%PDF-1.4 the same lecture slides"
 SHA = originals.sha256_hex(DATA)
 TEXT = "Lecture 3: gradient descent and the chain rule. " * 4
-
-
-class FakeDB:
-    """documents, document_blobs, document_blob_blocks and courses, as the
-    originals code uses them. Records whether each call ran as the service."""
-
-    KEYS = {"document_blobs": ("school_scope", "sha256"), "document_blob_blocks": ("sha256",)}
-
-    def __init__(self):
-        self.rows: dict[str, list[dict]] = defaultdict(list)
-        self.calls: list[tuple[str, str, bool]] = []
-        self.fail: set[tuple[str, str]] = set()
-
-    def __call__(self, name):
-        return _Handle(self, name)
-
-    def _note(self, name, verb):
-        self.calls.append((name, verb, in_service_scope()))
-        if (name, verb) in self.fail:
-            raise RuntimeError(f"{name}.{verb} failed (test)")
-
-
-class _Handle:
-    def __init__(self, db: FakeDB, name: str):
-        self.db, self.name = db, name
-
-    def select(self, columns="*", filters=None, order=None, limit=None, **_):
-        self.db._note(self.name, "select")
-        hits = [dict(r) for r in self.db.rows[self.name] if match_filters(r, filters)]
-        if order:
-            col, _, direction = order.partition(".")
-            hits.sort(key=lambda r: r.get(col) or "", reverse=direction == "desc")
-        return hits[:limit] if limit else hits
-
-    def insert(self, row):
-        self.db._note(self.name, "insert")
-        self.db.rows[self.name].append(dict(row))
-        return [dict(row)]
-
-    def insert_ignore_duplicates(self, row, on_conflict="id"):
-        self.db._note(self.name, "insert_ignore_duplicates")
-        cols = on_conflict.split(",")
-        if any(all(r.get(c) == row.get(c) for c in cols) for r in self.db.rows[self.name]):
-            return []
-        self.db.rows[self.name].append(dict(row))
-        return [dict(row)]
-
-    def update(self, data, filters=None, **_):
-        self.db._note(self.name, "update")
-        hits = [r for r in self.db.rows[self.name] if match_filters(r, filters)]
-        for r in hits:
-            r.update(data)
-        return [dict(r) for r in hits]
-
-    def delete(self, filters):
-        self.db._note(self.name, "delete")
-        gone = [r for r in self.db.rows[self.name] if match_filters(r, filters)]
-        self.db.rows[self.name] = [r for r in self.db.rows[self.name] if r not in gone]
-        return gone
-
-
-#: offering -> course; course -> school (None = a schoolless course).
-OFFERINGS = {"off-a": "course-1", "off-b": "course-2", "off-other": "course-9",
-             "off-none": "course-x", "off-none-2": "course-y"}
-SCHOOLS = {"course-1": "school-1", "course-2": "school-1", "course-9": "school-2",
-           "course-x": None, "course-y": None}
 
 
 @pytest.fixture
@@ -302,5 +234,3 @@ def test_intake_without_a_store_links_nothing(db):
 def test_take_original_skips_a_replay(db, store):
     out = asyncio.run(intake.take_original("u1", "off-a", DATA, "application/pdf", skip=True))
     assert out is intake.NOTHING and store.objects == {}
-
-

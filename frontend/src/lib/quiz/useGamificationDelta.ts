@@ -4,25 +4,26 @@
  * The XP/streak line on the results screen (R-9).
  *
  * `POST /api/quiz/submit` pays XP through `award_xp_safe` and bumps the streak
- * inside `apply_graph_update`. It used to return neither (gap G8), so the only
- * way to show "+30 XP · 4-day streak" was to read `GET /api/gamification/me`
- * before the session and again after the submit and subtract — which is what
- * this hook does.
+ * inside `apply_graph_update`. The line is the student's whole XP change over
+ * the quiz, a badge's own XP included, so it is a subtraction of two totals:
  *
- * G8 is now closed on the server: the submit response carries a `gamification`
- * block (`xp_awarded` + the same `/me` snapshot, `SubmitGamification` in
- * `./types`). Migrating this hook away to that single value is a follow-up
- * (R-9a); until then the two reads stand.
+ *  - before: `GET /api/gamification/me`, read at session start;
+ *  - after: the same `/me` snapshot the submit reply already carries in its
+ *    `gamification` block (G8, `SubmitGamification` in `./types`). `/me` is
+ *    read again only when the reply has no snapshot (its read failed, or the
+ *    backend predates the block).
  *
- * Both reads are best-effort. If either fails the whole line is omitted rather
- * than showing a delta we'd have had to invent — the same rule the inline
- * block's nulls carry.
+ * Not `xp_awarded`: that is the quiz's own award and leaves a badge's XP out
+ * (R-9a).
+ *
+ * Both halves are best-effort. If either is missing the whole line is omitted
+ * rather than showing a delta we'd have had to invent.
  */
 
 import { useCallback, useRef, useState } from "react";
 import { fetchGamificationMe } from "@/lib/api";
 import type { GamificationMe } from "@/lib/types";
-import type { QuizSession } from "./types";
+import type { QuizSession, SubmitGamification } from "./types";
 
 export interface GamificationDelta {
   /** The pre-quiz snapshot, for anything that wants to render it live. */
@@ -31,9 +32,10 @@ export interface GamificationDelta {
   snapshotBefore(): Promise<void>;
   /** Take the "after" reading. Call once the submit has landed; never throws. */
   readAfter(): Promise<{ xp: number; streak: number } | null>;
-  /** The two composed into the session's `xp` field — `null` if either read
-   *  failed, or if no snapshot was taken. */
-  deltaAfterSubmit(): Promise<QuizSession["xp"]>;
+  /** The two composed into the session's `xp` field: `null` if either half is
+   *  missing. `card` is the submit reply's `gamification` block; with a
+   *  snapshot in it, nothing is read. */
+  deltaAfterSubmit(card?: SubmitGamification): Promise<QuizSession["xp"]>;
 }
 
 export function useGamificationDelta(userId: string): GamificationDelta {
@@ -64,9 +66,11 @@ export function useGamificationDelta(userId: string): GamificationDelta {
     }
   }, [userId]);
 
-  const deltaAfterSubmit = useCallback(async () => {
+  const deltaAfterSubmit = useCallback(async (card?: SubmitGamification) => {
     const start = beforeRef.current;
-    const end = await readAfter();
+    const end = card?.total_xp !== undefined
+      ? { xp: card.total_xp, streak: card.streak }
+      : await readAfter();
     if (!start || !end) return null;
     return { before: start.total_xp, after: end.xp, streak: end.streak };
   }, [readAfter]);

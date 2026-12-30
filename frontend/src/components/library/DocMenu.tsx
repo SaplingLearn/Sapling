@@ -1,7 +1,9 @@
 "use client";
 /**
- * The dialog a row's "⋯" opens: Open, View original, Rename, Download Notes, Move, Add to
- * Folder, Type, Scan to Knowledge Graph, Move to Trash.
+ * The dialog a row's "⋯" opens: Open, Notes, View original, Read again, Rename,
+ * Download Notes, Move, Add to Folder, Type, Scan to Knowledge Graph, Move to Trash.
+ *
+ * **Open** goes to the document's own page, **Read again** goes there and asks.
  *
  * Three things are not in the prototype's menu and are here deliberately:
  *
@@ -23,14 +25,13 @@
  *    panel, and it already holds the panel's other controls.
  */
 import React from "react";
+import Link from "next/link";
 
 import type { DocFolder, Document as Doc } from "@/lib/types";
 import { documentOriginalUrl, type EnrolledCourse } from "@/lib/api";
 import { LibraryDocNext } from "./LibraryDocNext";
-import { TYPE_ORDER, TYPES, courseLabelWithName } from "./libraryModel";
-import {
-  ChevronRight, FolderIcon, Glyph, MENU_IN, MENU_OUT, MenuDivider, MenuScrim,
-} from "./primitives";
+import { TYPE_ORDER, TYPES, courseLabelWithName, documentHref, fromFile, notesHref, openHref, originalStateOf } from "./libraryModel";
+import { FolderIcon, Glyph, MENU_IN, MENU_OUT, MenuDivider, MenuScrim } from "./primitives";
 import { cn } from "@/lib/cn";
 
 /** Where the dialog sits, in the scroll section's own coordinates. */
@@ -88,7 +89,6 @@ export interface DocMenuProps {
   sub: DocMenuSub;
   onSub: (s: DocMenuSub) => void;
   onClose: () => void;
-  onOpen: () => void;
   onRename: () => void;
   onDownload: () => void;
   onMoveCourse: (courseId: string | null) => void;
@@ -141,7 +141,7 @@ function DocumentFacts({ doc }: { doc: Doc }) {
 
 export function DocMenu(props: DocMenuProps) {
   const {
-    doc, position, closing, courses, folders, sub, onSub, onClose, onOpen, onRename,
+    doc, position, closing, courses, folders, sub, onSub, onClose, onRename,
     onDownload, onMoveCourse, onMoveFolder, onType, onScan, scanState, onTrash,
   } = props;
 
@@ -204,15 +204,26 @@ export function DocMenu(props: DocMenuProps) {
               between them are not menu items), so every menuitem has the
               parent ARIA requires. `display: contents` keeps the layout. */}
           <div role="menu" aria-label="Document actions" className="contents">
-          {/* Open leads: it is the row's own double-click, named. */}
-          <button
+          <Link
             role="menuitem"
-            className="sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer text-brand-forest"
-            onClick={onOpen}
+            data-testid="library-doc-open"
+            href={openHref(doc)}
+            className={cn(ACTION_ITEM, "no-underline")}
+            onClick={onClose}
           >
-            <span className="flex-1">Open</span>
-            <ChevronRight size={12} />
-          </button>
+            Open
+          </Link>
+          {fromFile(doc) && (
+            <Link
+              role="menuitem"
+              data-testid="library-doc-notes"
+              href={notesHref(doc.id)}
+              className={cn(ACTION_ITEM, "no-underline")}
+              onClick={onClose}
+            >
+              Notes
+            </Link>
+          )}
           {originalShown && (
             <a
               role="menuitem"
@@ -225,6 +236,17 @@ export function DocMenu(props: DocMenuProps) {
             >
               View original<span className="sr-only"> (opens in a new tab)</span>
             </a>
+          )}
+          {originalStateOf(doc) === "stored" && (
+            <Link
+              role="menuitem"
+              data-testid="library-doc-again"
+              href={documentHref(doc.id, { again: true })}
+              className={cn(ACTION_ITEM, "no-underline")}
+              onClick={onClose}
+            >
+              Read again
+            </Link>
           )}
           <button role="menuitem" className={ACTION_ITEM} onClick={onRename}>
             Rename

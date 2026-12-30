@@ -203,8 +203,11 @@ async def _areplan(
     the new lectures among them. An Update also keeps every concept a written
     section teaches, with room for the new lectures, so it never drops a
     section the student has read. None when it names no section, or cannot be
-    read: the agent then outlines the guide, as it did before plans."""
+    read: the agent then outlines the guide, as it did before plans. None for
+    a guide on one topic, which is never planned (`create`)."""
     content = guide.content
+    if content.topic:
+        return None
     keep = [
         name for section, name in zip(content.sections, outline.taught(content), strict=True)
         if section.status == "written"

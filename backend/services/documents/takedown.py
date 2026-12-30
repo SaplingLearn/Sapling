@@ -11,9 +11,10 @@ document an upload in flight linked after the first run) finishes the job:
 1. Blocklist the hash (``document_blob_blocks``, ``created_by`` = the admin,
    ``reason`` as given; a hash already blocked keeps its first record). From
    here no upload in any school stores or extracts these bytes (451).
-2. Delete the object and its ``document_blobs`` row in EVERY school scope
-   that holds the hash (originals.delete_original_sync: object first, so a
-   row never outlives its object).
+2. Delete the object, its preview and its ``document_blobs`` row in EVERY school scope
+   that holds the hash (originals.delete_original_sync: object before row, so
+   an object is never left without one). Then its preview in every scope there
+   is, so a re-run also removes one whose blob row is already gone.
 3. Every document linking the hash, any user, live or already in the Trash:
    - its derived content is cleared: ``extracted_text`` and
      ``concept_notes`` become NULL and ``summary`` becomes ``TAKEDOWN_SUMMARY``
@@ -42,6 +43,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 
 from db.connection import page_all, table
+from services import blob_store
 from services.chunk_visibility import withdraw_document_chunks
 from services.check_item_service import report_withdrawal_failure, retire_items_for_documents
 from services.documents import originals
@@ -116,6 +118,20 @@ def _delete_blobs(sha256: str, result: TakedownResult) -> None:
             logger.error("takedown: could not delete an original (%s)", type(exc).__name__)
 
 
+def _delete_previews(sha256: str, result: TakedownResult) -> None:
+    """The hash's preview in EVERY scope, held or not: once a blob's row is
+    gone nothing else names its preview, so this is what lets a re-run remove
+    one that a failed delete left behind."""
+    try:
+        asked = blob_store.delete([originals.thumbnail_key(scope, sha256)
+                                   for scope in originals.known_scopes()])
+        if asked is None and not result.blobs_remaining:
+            result.blobs_remaining += 1  # no object store configured here
+    except Exception as exc:  # noqa: BLE001  (counted; the admin re-runs the takedown)
+        result.blobs_remaining += 1
+        logger.error("takedown: could not delete every preview (%s)", type(exc).__name__)
+
+
 def _clear(doc: dict, now: str) -> bool:
     """Clear one document's derived content (and Trash it if live). True
     when it was live."""
@@ -156,6 +172,7 @@ def take_down(sha256: str, *, reason: str, admin_id: str) -> TakedownResult:
         raise ValueError("a takedown needs a reason")
     result = TakedownResult(already_blocked=_block(sha256, reason, admin_id))
     _delete_blobs(sha256, result)
+    _delete_previews(sha256, result)
     docs = list(page_all(
         table("documents"), "id,user_id,deleted_at",
         filters={"blob_sha256": f"eq.{sha256}"}, order="id"))

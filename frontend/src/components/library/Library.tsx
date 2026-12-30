@@ -28,7 +28,7 @@ import { LibraryBody } from "./LibraryBody";
 import { LibraryHeader } from "./LibraryHeader";
 import { LibraryScopeBar } from "./LibraryScopeBar";
 import { LibrarySkeleton } from "./LibrarySkeleton";
-import { courseLabel, dedupeCourses, titleOf } from "./libraryModel";
+import { courseLabel, dedupeCourses, notesHref, openHref, titleOf } from "./libraryModel";
 import { scopeLabels, scopeOptions } from "./scopeText";
 import { UploadWhereModal } from "./UploadWhereModal";
 import { useLibraryActions } from "./useLibraryActions";
@@ -60,9 +60,11 @@ export function Library() {
     ui, data.documents, data.trash, data.folders, courses, courseById,
   );
 
-  const openDoc = React.useCallback(
-    (docId: string) => router.push(`/library/${docId}/notes`), [router],
-  );
+  // Opening a document (double-click, or Enter on a focused row) goes to its
+  // page. A row in the Trash opens nothing: Restore is its only action.
+  const openDoc = React.useCallback((doc: Doc) => {
+    if (!scope.isTrash) router.push(openHref(doc));
+  }, [scope.isTrash, router]);
 
   // Checking rows takes over from the single current row: it clears, so it
   // does not come back when the checks are cleared.
@@ -332,13 +334,12 @@ export function Library() {
               sub={ui.docMenu.sub}
               onSub={ui.setDocMenuSub}
               onClose={ui.closeAllMenus}
-              onOpen={() => { ui.closeAllMenus(); openDoc(menuDoc.id); }}
               onRename={() => {
                 ui.closeAllMenus();
                 ui.startEdit(menuDoc.id, "doc", titleOf(menuDoc));
               }}
               // The exports live on the notes page, so this opens it.
-              onDownload={() => { ui.closeAllMenus(); openDoc(menuDoc.id); }}
+              onDownload={() => { ui.closeAllMenus(); router.push(notesHref(menuDoc.id)); }}
               onMoveCourse={id => { ui.closeAllMenus(); act.moveToCourse([menuDoc.id], id); }}
               onMoveFolder={id => { ui.closeAllMenus(); act.moveToFolder([menuDoc.id], id); }}
               onType={c => { ui.closeAllMenus(); void data.setCategory(menuDoc.id, c); }}
@@ -374,3 +375,4 @@ export function Library() {
     </FullHeightScreen>
   );
 }
+import type { Document as Doc } from "@/lib/types";

@@ -36,6 +36,12 @@ zero-row learner reads, and a gather's whole-course documents read, report
 through `tool_signals.report_empty_result`; async readers never call a sync
 DB verb on the loop (``a*`` verbs, or the threadpool).
 
+Does the material cover the topic?
+----------------------------------
+Retrieval returns the course's best chunks, not chunks about the topic. A
+generator that may write without the course asks `covers(topic, [(text,
+similarity), ...])` (``coverage.py``, pure) before it hands any over.
+
 Adding a profile
 ----------------
 1. In ``profiles.py``, write ``def <feature>(<per-call values>) ->
@@ -71,6 +77,7 @@ from services.grounding.bundle import (
     Passages,
     SourceDoc,
 )
+from services.grounding.coverage import covers, names_class
 from services.grounding.documents import (
     MAX_ID_CHARS,
     aconcept_names,
@@ -96,7 +103,7 @@ from services.grounding.offerings import (
     enrolled_course_by_name,
     offering_ids_for,
 )
-from services.grounding.passages import aread_passages, read_passages
+from services.grounding.passages import aread_passages, course_chunk_coverage, read_passages
 from services.grounding.spec import DocumentRead, GroundingSpec, LearnerRead, PassageRead
 
 __all__ = [
@@ -123,10 +130,13 @@ __all__ = [
     "aoffering_ids_for",
     "aread_passages",
     "askills",
+    "course_chunk_coverage",
     "course_for",
+    "covers",
     "enrolled_course_by_name",
     "gather",
     "mistakes",
+    "names_class",
     "offering_ids_for",
     "profiles",
     "provenance",

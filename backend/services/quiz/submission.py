@@ -777,11 +777,9 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
             request_id=current_request_id(),
         )
 
-    node2_rows = table("graph_nodes").select(
-        "concept_name",
-        filters={"id": f"eq.{concept_node_id}", "user_id": f"eq.{user_id}"},
-    )
-    concept_name = node2_rows[0]["concept_name"] if node2_rows else "Unknown"
+    # Off the node read before the claim (#598): graded evidence moves a node's
+    # mastery, never its name.
+    concept_name = node["concept_name"]
     # Display name lives on user_profiles (0024); resolve + decrypt via helper.
     student_name = get_display_name(user_id) or "Student"
 

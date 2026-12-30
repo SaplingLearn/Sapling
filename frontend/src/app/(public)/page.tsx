@@ -11,8 +11,8 @@ import { softwareApplicationJsonLd } from '@/lib/seo';
  * database's, not a list baked into the bundle. With no articles (or no API)
  * the journal section is left out and the rest of the page is unchanged.
  *
- * Freshness is lib/journal/server.ts's comment: 300 s where Next has a
- * cache, every request on the Cloudflare deploy (it has none).
+ * Freshness is lib/journal/server.ts's comment: 300 s wherever Next has a
+ * cache (R2 on Cloudflare), every request on a Worker preview (it has none).
  */
 export const revalidate = 300;
 

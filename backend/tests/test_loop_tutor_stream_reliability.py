@@ -22,7 +22,7 @@ from agents import LOOP_LIMITS
 from learning.turn_shape import render_partial, render_turn
 from services.chat_stream import stream_structured_turn
 from services.tutor_activity import TurnActivity
-from tests.test_chat_stream import (
+from tests.support.tutor_turns import (
     _TURN,
     _loop_agent,
     _loop_deps,

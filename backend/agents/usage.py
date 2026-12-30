@@ -31,7 +31,7 @@ import logging
 from typing import Any
 
 from agents._providers import AgentTask, model_for
-from services import events_service
+from services import events_service, llm_pricing
 
 logger = logging.getLogger("sapling.agents.usage")
 
@@ -127,13 +127,17 @@ def _log_recovered_retries(result: Any, task: AgentTask | None, feature: str) ->
         )
 
 
-def _cache_and_thinking(usage: Any) -> tuple[int | None, int | None]:
+def _cache_and_thinking(usage: Any, model: str = "") -> tuple[int | None, int | None]:
     """(cached_tokens, thinking_tokens) for the llm_usage row (spec §13 A21), as pydantic-ai
     1.107 carries Gemini's counts (models/google.py::_metadata_as_usage). Gemini omits zero
-    counts, so a RunUsage without the key means 0; a shape with no such fields means None."""
+    counts, so a RunUsage without the key means 0; a shape with no such fields means None.
+    A Claude run's thinking is None too: it is billed inside the output tokens, and
+    pydantic-ai drops the API's breakdown of them, so 0 would claim a measurement (#639)."""
     details = getattr(usage, "details", None)
     details = details if isinstance(details, dict) else None
     thinking = int(details.get("thoughts_tokens") or 0) if details is not None else None
+    if not thinking and llm_pricing.usage_provider(model) == "anthropic":
+        thinking = None
     if details is None and not hasattr(usage, "cache_read_tokens"):
         return None, thinking
     cached = max(
@@ -191,9 +195,10 @@ def record_agent_usage(
     """
     try:
         usage = _run_usage(result)
-        cached_tokens, thinking_tokens = _cache_and_thinking(usage)
+        model = served_model_name(result, task)
+        cached_tokens, thinking_tokens = _cache_and_thinking(usage, model)
         events_service.log_llm_usage(
-            feature=feature, task=task, model=served_model_name(result, task), usage=usage,
+            feature=feature, task=task, model=model, usage=usage,
             user_id=user_id, cached_tokens=cached_tokens, thinking_tokens=thinking_tokens,
             session_id=session_id, request_id=request_id, course_id=course_id,
         )
@@ -215,8 +220,6 @@ def consumed_usage(usage: Any) -> bool:
     catch broken usage extraction. "Nothing measured" and "measured nothing"
     must not look alike in the ledger.
     """
-    from services import llm_pricing
-
     try:
         if llm_pricing.normalize_usage(usage)["total_tokens"] > 0:
             return True

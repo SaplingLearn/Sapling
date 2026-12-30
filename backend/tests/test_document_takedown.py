@@ -185,6 +185,13 @@ def test_without_an_object_store_it_answers_503_and_is_re_runnable(admin, world,
     assert effects["audit"][0]["payload"]["blobs_remaining"] == 2
 
 
+def test_without_an_object_store_a_preview_no_row_names_is_not_called_gone(
+        admin, world, effects):
+    assert _post(sha256=SHA).status_code == 200  # the rows are gone
+    blob_store.use(None)
+    assert _post(sha256=SHA).status_code == 503
+
+
 def test_a_failed_check_item_retirement_is_reported(admin, world, effects, monkeypatch):
     def boom(ids):
         raise RuntimeError("down")

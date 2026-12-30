@@ -33,7 +33,7 @@ import services.promo_cards.cards as cards_module
 import services.promo_cards.claims as claims_module
 from services import promo_cards
 from tests.split_patches import set_auth_session_secret
-from tests.test_auth_waitlist_approval import APPROVED_AT, FRONTEND, _tables
+from tests.support.waitlist import APPROVED_AT, FRONTEND, _tables
 
 CODE = "Lc7mQ2vXk9TzR4bN"
 CODE_HASH = hashlib.sha256(CODE.encode()).hexdigest()
@@ -409,4 +409,3 @@ class TestCardRoutes:
 
     def test_body_is_bounded(self, card_client):
         assert card_client.post("/api/card/preview", json={"code": "x" * 500}).status_code == 422
-

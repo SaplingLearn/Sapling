@@ -50,6 +50,8 @@ promo_card.claimed            audit     premium (bool), tier (/card launch cards
 auth.permission_denied        audit     reason, route
 document.upload               usage     course_id, offering_id, char_count
 document.processed            usage     document_id, category, course_id, char_count
+document.original_attached    usage     document_id, offering_id, file_type, byte_size, page_count
+document.rerun                usage     added, kept, not_found, text_changed
 quiz.started                  usage     quiz_id, concept_node_id, num_questions, difficulty,
                                         + prompt dimensions (F6) from the route: blocks,
                                         k_chunks, material_chars, recent_asked,
@@ -111,7 +113,12 @@ study_guide.saved             usage     guide_id (a guide became saved to the Li
                                         saving a saved guide again emits nothing)
 session.started               usage     session_id, mode, offering_id (+ content=topic -> fingerprint)
 session.ended                 usage     session_id, time_spent_minutes, concepts_covered
-rag.retrieval_failed          error     course_id, error_type
+rag.retrieval_failed          error     course_id (the chunk partition), error_type, feature
+learn.turn_grounding          system    course_id, outcome (grounded | ungrounded | failed), reason
+                                        (retrieval_failed | retrieval_off | course_unresolved |
+                                        no_chunks_for_course | no_match_for_concept |
+                                        coverage_unknown), k_chunks, course_chunks,
+                                        course_description — one per tutor turn that searched (#636)
 rag.chunks_dropped            error     doc_id, dropped, total
 rag.index_failed              error     doc_id, status (failed | partial), error_type
                                         (an error CLASS or code, never a message),
@@ -342,10 +349,8 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "auth.login",
     "auth.permission_denied",
     "promo_card.claimed",
-    "document.upload",
-    "document.processed",
-    "quiz.started",
-    "quiz.completed",
+    "document.upload", "document.processed", "document.original_attached", "document.rerun",
+    "quiz.started", "quiz.completed",
     # #529/B3: the post-submit context write failed. category="error" so it
     # surfaces in admin analytics — this failure was invisible for months
     # precisely because nothing emitted when the background task died.
@@ -382,12 +387,6 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # it used to be indistinguishable from a retrieval that quietly failed.
     # category="usage" for that reason — see the emit site in routes/quiz.py.
     "quiz.rag_uncovered",
-    # `quiz.answer_key_served` and `quiz.answer_key_flag_omitted` stood here
-    # (#546) to count the `include_answer_key` caller populations while that
-    # parameter was being retired. The parameter is deleted, so nothing emits
-    # them and they are out of the taxonomy. Historical rows are untouched:
-    # the by_event_type rollup aggregates the `events` table, not this set, so
-    # the counts that justified the deletion stay readable.
     # Learning-loop spec §13 A132: a quiz answer kept out of mastery evidence
     # because its item carries an excluding item-flaw code
     # (learning/quiz_evidence.py::EVIDENCE_EXCLUDING_FLAGS) — one per such item
@@ -439,6 +438,7 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "session.started",
     "session.ended",
     "rag.retrieval_failed",
+    "learn.turn_grounding",
     "rag.chunks_dropped",
     "rag.relevance_scored",
     # #482: a document that did not finish indexing, and one that later did.

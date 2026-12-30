@@ -130,6 +130,8 @@ Wave 3 (2026-11-09) split every route file over 600 lines and brought every func
 
 **Deviation from "keep no re-export shims".** Open teammate PRs (#673, #735, #752, #801) still import the old paths, so the splits kept them working. Each route re-imports every moved name (public and private) that other code or tests import from it (`# noqa: F401  (re-export, #118)`). Each flat module that moved into a package (`gradebook_service.py`, `flashcard_import_service.py`, `gradescope_service.py`, `gradescope_jobs.py`, the ten `quiz_*.py`) is a shim at its old path that aliases the new module, so a patch through either name reaches the code that runs. New code imports the package. Drop the shims once those PRs land.
 
+*Update, 2026-12-29:* the flat-module aliases and every route's re-exports are gone, except `routes/documents.py`, which waits on #995 (`services/document_jobs.py` reads names through it).
+
 Where each route's logic lives now (route file lines in brackets):
 
 - gradebook [466]: `services/gradebook/` (`enrollments`, `grades` (was `gradebook_service.py`), `syllabus`, `errors`).

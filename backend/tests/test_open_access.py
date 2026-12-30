@@ -22,8 +22,8 @@ from fastapi import HTTPException
 import services.auth.signin as signin_module
 from services import auth_guard, open_access
 from services.auth import accounts
-from tests.test_auth_session_access_756 import _real_guard, _request, _row, _token  # noqa: F401
-from tests.test_auth_waitlist_approval import APPROVED_AT, _tables, callback  # noqa: F401
+from tests.support.auth import _real_guard as _real_guard, _request, _row, _token
+from tests.support.waitlist import APPROVED_AT, _tables, callback as callback
 
 OPENED_AT = "2026-11-16T12:00:00+00:00"
 

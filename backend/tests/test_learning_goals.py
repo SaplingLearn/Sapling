@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
-from test_learning_probe_planner import (  # reuse the real CAS/evidence route harness
+from tests.support.probe_planner import (
     LOOP,
     NEXT,
     PLAN_Q,
@@ -15,9 +15,7 @@ from test_learning_probe_planner import (  # reuse the real CAS/evidence route h
     _node_items,
     client,
 )
-from test_learning_probe_planner import (
-    probe as probe,
-)
+from tests.support.probe_planner import probe as probe
 
 import services.loop.planning
 import services.loop.state
@@ -28,29 +26,7 @@ from learning.params import PROBE_SESSION_CAP
 from models import LoopGoal
 from tests import tutor_pending_fake
 from tests.split_patches import patch_loop
-
-
-@pytest.fixture(autouse=True)
-def _open_write_harness(probe):
-    original = probe.save.side_effect
-
-    def save(sid, state, *, expected_rev, require_open=False):
-        return original(sid, state, expected_rev=expected_rev)
-
-    probe.save.side_effect = save
-
-
-def set_goal(targets=("B",), text="Prepare for my private internship"):
-    return client.post(
-        f"{LOOP}/goal",
-        json={
-            **NEXT,
-            "goal": {
-                "text": text,
-                "target_node_ids": list(targets),
-            },
-        },
-    )
+from tests.support.goals import _open_write_harness as _open_write_harness, set_goal
 
 
 def test_goal_is_encrypted_and_roundtrips_without_logging_text(probe):

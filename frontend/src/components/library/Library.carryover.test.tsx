@@ -168,10 +168,31 @@ describe("the old page's actions all still work", () => {
     expect(within(toast).getByTestId("library-toast-undo")).toBeTruthy();
   });
 
-  it("double-clicking a row opens its notes, as the design specifies", async () => {
+  it("double-clicking a row opens the document's page", async () => {
     await renderLibrary();
     fireEvent.doubleClick(screen.getByTestId("library-doc-d1"));
-    expect(push).toHaveBeenCalledWith("/library/d1/notes");
+    expect(push).toHaveBeenCalledWith("/library/d1");
+    expect(screen.queryByTestId("library-doc-menu")).toBeNull();
+  });
+
+  it("Enter on a focused row opens the same page", async () => {
+    await renderLibrary();
+    fireEvent.keyDown(screen.getByTestId("library-doc-d1"), { key: "Enter" });
+    expect(push).toHaveBeenCalledWith("/library/d1");
+  });
+
+  it("the row's menu opens the page too, and offers Read again only with a saved file", async () => {
+    vi.mocked(getDocuments).mockResolvedValue({
+      documents: [{ ...DOC, original_state: "stored" }, { ...DOC, id: "d2", original_state: "missing" }],
+    } as never);
+    await renderLibrary();
+    await openRowMenu("d1");
+    expect(screen.getByTestId("library-doc-open").getAttribute("href")).toBe("/library/d1");
+    expect(screen.getByTestId("library-doc-notes").getAttribute("href")).toBe("/library/d1/notes");
+    expect(screen.getByTestId("library-doc-again").getAttribute("href")).toBe("/library/d1?again=1");
+    fireEvent.click(screen.getByTestId("library-doc-open"));
+    await openRowMenu("d2");
+    await waitFor(() => expect(screen.queryByTestId("library-doc-again")).toBeNull());
   });
 
   it("the search still reaches the summary and the concepts", async () => {

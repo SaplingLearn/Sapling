@@ -7,7 +7,7 @@ import pytest
 
 from services.account_seed import seeder
 from services.account_seed.stages import STAGE_KEYS, STAGES, StageReporter
-from tests.test_account_seeder import PACK, TODAY, USER, db  # noqa: F401 — the fixture
+from tests.support.account_seed import PACK, TODAY, USER, db as db
 
 EXPECTED = [
     ("prepare", "Checking the account"),

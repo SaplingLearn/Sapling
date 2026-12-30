@@ -55,7 +55,7 @@ Two known costs of that remedy, unfixed here rather than unnoticed:
   never assumed. Re-sharing one of those needs a fresh classification.
 """
 import logging
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 
 from db.connection import page_all, pg_quote_value, table
 from db.scope import runs_as_service
@@ -399,12 +399,8 @@ def withdraw_moved_document_chunks(doc_id: str, user_id: str, partition: str | N
     return _withdraw_document_chunks(doc_id, user_id, moved=True, partition=partition)
 
 
-def _withdraw_document_chunks(
-    doc_id: str, user_id: str, *, moved: bool = False, partition: str | None = None,
-) -> dict:
-    """`withdraw_document_chunks` without the error boundary; ``moved``: the
-    document stays live (`withdraw_moved_document_chunks`); ``partition``:
-    only that partition's chunks."""
+def _chunks_of(doc_id: str) -> list[str]:
+    """The ids of every chunk a document produced."""
     # Where to look: the source ledger, plus `doc_id` on the chunk row itself —
     # the only attribution for rows written before the ledger existed, and the
     # fallback when a ledger write was lost. Catalog rows are never a
@@ -422,7 +418,42 @@ def _withdraw_document_chunks(
             order="id",
         )
     ))
-    ids = [c for c in candidates if c]
+    return [c for c in candidates if c]
+
+
+@runs_as_service  # #115: rewrites shared course_chunks + both ledgers
+def withdraw_stale_chunks(row: dict, partition: str, keep: Collection[str]) -> bool:
+    """After a complete index of ``row`` (the ``documents`` row it read) into
+    ``partition``: take out what an EARLIER text of the document left there,
+    every chunk but ``keep``, the ones just written. False when that failed
+    (logged): the index is then unfinished, so the sweeper retries it. Nothing
+    is touched once the document's text is no longer ``row``'s: a newer index
+    owns its chunks. The ids are listed BEFORE that check, so what a newer text
+    saved after it writes is never among them."""
+    doc_id = row["id"]
+    try:
+        stale = [c for c in _chunks_of(doc_id) if c not in set(keep)]
+        if not keep or not stale:
+            return True
+        now = table("documents").select(
+            "extracted_text", filters={"id": f"eq.{doc_id}"}, limit=1)
+        if now and now[0].get("extracted_text") == row.get("extracted_text"):
+            _withdraw_document_chunks(
+                doc_id, row["user_id"], moved=True, partition=partition, only=stale)
+        return True
+    except Exception:
+        logger.error("[RAG] withdrawing the earlier chunks of doc %s FAILED", doc_id, exc_info=True)
+        return False
+
+
+def _withdraw_document_chunks(
+    doc_id: str, user_id: str, *, moved: bool = False, partition: str | None = None,
+    only: Collection[str] | None = None,
+) -> dict:
+    """`withdraw_document_chunks` without the error boundary; ``moved``: the
+    document stays live (`withdraw_moved_document_chunks`); ``partition``:
+    only that partition's chunks; ``only``: these chunk ids of its, not all."""
+    ids = _chunks_of(doc_id) if only is None else list(only)
     counts = {"considered": 0, "chunks_deleted": 0, "contributors_removed": 0,
               "to_private": 0}
     if not ids:

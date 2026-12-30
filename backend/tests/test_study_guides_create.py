@@ -179,6 +179,23 @@ def test_a_whole_course_guide_is_titled_with_the_course_name(world):
     assert (row["content"].title, row["content"].scope_label) == ("Intro to CS", "Whole course")
 
 
+def test_a_guide_on_a_topic_is_named_for_it_and_left_to_the_agent_to_outline(world):
+    """A plan has a section for every concept the materials name, so a guide on
+    one topic (the Tutor's, #1032) stores none."""
+    seen, state = world
+    state["scope"] = WHOLE_COURSE
+    request = _request(scope_kind="course", scope_id=None)
+    asyncio.run(create.acreate_guide(ME, request, topic=" Recursion "))
+    (row,) = seen["inserted"]
+    content = row["content"]
+    assert (row["scope_kind"], row["exam_id"], row["material_ids"]) == ("course", None, ["doc-1", "doc-2"])
+    assert (content.title, content.scope_label, content.topic, content.plan) == ("Recursion", "Recursion", "Recursion", None)
+    # an exam's guide is the exam's, whatever topic came with it
+    state["scope"] = MIDTERM
+    asyncio.run(create.acreate_guide(ME, _request(), topic="Recursion"))
+    assert (seen["inserted"][1]["content"].scope_label, seen["inserted"][1]["content"].topic) == ("Midterm 1", "")
+
+
 def test_materials_from_elsewhere_are_dropped_and_the_rest_kept_oldest_first(world):
     seen, _ = world
     request = _request(material_ids=["doc-2", "someone-elses", "doc-2", "doc-syllabus"])

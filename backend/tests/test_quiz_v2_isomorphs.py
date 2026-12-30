@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from learning.surface import surface
 from services.quiz_v2.isomorphs import Missed, Spare, assign, is_isomorph, pick, spares_wanted
+from tests.support.ast_scan import imported, within
 
 
 def missed(**kw) -> Missed:
@@ -208,13 +209,4 @@ def test_a_miss_with_no_isomorph_is_left_to_the_review_queue():
 
 
 def test_the_picker_is_pure():
-    import ast
-    import pathlib
-
-    source = (pathlib.Path(__file__).resolve().parents[1] / "services" / "quiz_v2"
-              / "isomorphs.py").read_text(encoding="utf-8")
-    modules = {
-        node.module for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.ImportFrom) and node.module
-    }
-    assert not any(m.startswith(("db.", "agents")) for m in modules)
+    assert within(imported("services/quiz_v2/isomorphs.py"), ("db", "agents")) == []

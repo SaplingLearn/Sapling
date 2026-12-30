@@ -28,7 +28,7 @@ from learning.item_lint import (
     LINT_FLAGS,
     NEGATIVE_STEM,
 )
-from tests.test_quiz_answers_c import (
+from tests.support.quiz_answers import (
     _ResponsesTable,
     _fake_quiz,
     _generate_factory,
@@ -161,7 +161,7 @@ def test_the_e2e_quiz_fixtures_lint_clean():
 
 def _answer(body, questions=None):
     factory, responses = _tables()
-    with patch("tests.test_quiz_answers_c.QUESTIONS", questions or _two_mc()), patch_quiz(
+    with patch("tests.support.quiz_answers.QUESTIONS", questions or _two_mc()), patch_quiz(
         "table", side_effect=with_async_twins(factory)
     ):
         r = client.post("/api/quiz/attempts/quiz1/answer", json=body)
@@ -253,7 +253,7 @@ def test_resume_reads_the_stored_value_back_as_its_label():
         })
     questions = [_flagged(None, qid=i + 1) for i in range(5)]
     factory, _ = _tables(responses=responses)
-    with patch("tests.test_quiz_answers_c.QUESTIONS", questions), patch_quiz(
+    with patch("tests.support.quiz_answers.QUESTIONS", questions), patch_quiz(
         "table", side_effect=with_async_twins(factory)
     ):
         r = client.get("/api/quiz/attempts/quiz1")
@@ -312,7 +312,7 @@ def _submit(questions, recorded=(), answers=()):
 
     apply_mock = MagicMock(return_value=[])
     with (
-        patch("tests.test_quiz_answers_c.QUESTIONS", questions),
+        patch("tests.support.quiz_answers.QUESTIONS", questions),
         patch_quiz("table", side_effect=with_async_twins(factory)),
         patch_quiz("apply_graph_update", new=apply_mock),
         patch_quiz("max_help_many", return_value={}),

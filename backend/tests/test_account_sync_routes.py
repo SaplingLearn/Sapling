@@ -407,17 +407,16 @@ def test_push_peer_unknown_account_maps_to_404(client, from_prod, monkeypatch, a
     assert audits[0][1] == "account.copy_push" and audits[0][4]["outcome"] == "failed"
 
 
-def test_bare_peer_404_is_a_peer_error_not_unknown_account(client, from_prod, monkeypatch):
+@pytest.mark.parametrize("peer_answer,status", [
     # A peer with its inbound token unset (or an old deploy) 404s every path.
-    Peer(monkeypatch, env="staging", post=(404, {"detail": "Not Found"}))
+    pytest.param((404, {"detail": "Not Found"}), 502, id="bare_404_is_a_peer_error_not_unknown_account"),
+    pytest.param((500, {"detail": "boom"}), 502, id="500_is_502"),
+    pytest.param((409, {"detail": "operation already running for this account"}), 409, id="busy_is_409"),
+])
+def test_a_push_the_peer_refuses(client, from_prod, monkeypatch, peer_answer, status):
+    Peer(monkeypatch, env="staging", post=peer_answer)
     monkeypatch.setattr(account_bundle, "export_account", lambda uid: {})
-    assert _copy(client, "push").status_code == 502
-
-
-def test_peer_500_is_502(client, from_prod, monkeypatch):
-    Peer(monkeypatch, env="staging", post=(500, {"detail": "boom"}))
-    monkeypatch.setattr(account_bundle, "export_account", lambda uid: {})
-    assert _copy(client, "push").status_code == 502
+    assert _copy(client, "push").status_code == status
 
 
 def test_peer_bundle_error_400_surfaces_as_400_with_detail(client, from_prod, monkeypatch,
@@ -456,12 +455,6 @@ def test_copy_unexpected_error_is_audited_and_reraised(client, configured, monke
     assert events[0][1]["payload"]["outcome"] == "failed"
     from services.account_ops_lock import is_busy
     assert not is_busy(UID)
-
-
-def test_peer_busy_is_409(client, from_prod, monkeypatch):
-    Peer(monkeypatch, env="staging", post=(409, {"detail": "operation already running for this account"}))
-    monkeypatch.setattr(account_bundle, "export_account", lambda uid: {})
-    assert _copy(client, "push").status_code == 409
 
 
 def test_pull_success_imports_locally(client, configured, monkeypatch, audits):

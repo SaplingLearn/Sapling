@@ -10,7 +10,6 @@ unassisted grade in session B."""
 from __future__ import annotations
 
 from collections import defaultdict
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -18,16 +17,17 @@ import pytest
 from learning import params
 from learning.checks import CheckItem, RubricItem
 from learning.ladder import Rung
-from tests import test_learn_loop_routes as _routes
-from tests import test_learning_probe_planner as _probe
-from tests import test_learning_posttest as _post
-from tests.test_learn_loop_routes import client
+from tests import loop_support as _routes
+from tests.support import probe_planner as _probe
+from tests.support import posttest as _post
+from tests.loop_support import client
 from tests.split_patches import patch_loop, setattr_loop
 import services.loop.practice
 import services.loop.reveals
 import services.loop.reviews
 import services.loop.runner
 import services.loop.turn
+from tests.support.loop_turns import _grade_appends
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
 probe, _no_rate_limit = _probe.probe, _probe._no_rate_limit
@@ -268,25 +268,6 @@ def test_the_hint_route_records_the_granted_rung(gate_on, seams):
     assert rec.call_args.kwargs == {"source": "loop", "session_id": "s1"}
 
 
-def _grade_appends(seams, rung_seen: list):
-    async def grade(item, answer, *, deps, node_id, max_rung=0, **kw):
-        rung_seen.append(max_rung)
-        from learning.evidence import Evidence
-
-        row = Evidence(
-            node_id=node_id, channel="free_response", correct=True,
-            question_hash=answer.question_hash, check_item_id=item.id,
-            session_id=deps.session_id, max_rung=max_rung,
-            same_session_recheck=kw.get("same_session_recheck", False),
-            confidence=_routes.CORRECT.confidence, grader_backend=_routes.CORRECT.grader_backend,
-        ).model_dump(mode="json")
-        deps.pending_evidence.append(row)
-        # Match grade_answer: its outcome and pending batch share this final row.
-        return SimpleNamespace(**{**vars(_routes.CORRECT), "evidence": row})
-
-    seams.grade.side_effect = grade
-
-
 def test_the_check_route_rereads_the_floor_inside_the_claim_before_the_write(gate_on, seams):
     """A93 (M3): help recorded WHILE the grade ran (a hint in another session, a
     reveal streaming meanwhile) is seen: the floor is read again right before the
@@ -377,7 +358,7 @@ def test_a_retracted_attempt_is_scanned_too():
     """A93 (M4): a retract no longer forgets what the student already saw."""
     import asyncio
 
-    from tests import test_learning_teach_reveal as _tr
+    from tests.support import teach_reveal as _tr
 
     turn = _tr._turn()
     events = [_tr._tok("old text"), _tr.SaplingEvent(type="retract", step="reply", message=""), _tr._tok("new")]
@@ -390,7 +371,7 @@ def test_a_retracted_attempt_is_scanned_too():
     assert "old text" in scanned and scanned[-1] == "new"
 
 
-from tests import test_learning_review as _rv  # noqa: E402
+from tests.support import review as _rv  # noqa: E402
 
 store = _rv.store
 

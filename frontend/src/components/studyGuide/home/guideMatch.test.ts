@@ -29,6 +29,9 @@ describe("isGuideFor", () => {
     const course = guide({ scope_kind: "course", scope_label: "Whole course", scope_id: null });
     expect(isGuideFor(course, "c1", { id: null, title: "" })).toBe(true);
     expect(isGuideFor(guide(), "c1", { id: null, title: "" })).toBe(false);
+    // a guide on one topic (the Tutor's) is not the whole course's
+    const topic = guide({ scope_kind: "course", scope_label: "Recursion", scope_id: null });
+    expect(isGuideFor(topic, "c1", { id: null, title: "" })).toBe(false);
     expect(isGuideFor(course, "c1", { id: "e1", title: "Whole course" })).toBe(false);
   });
 });

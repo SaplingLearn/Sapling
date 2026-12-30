@@ -38,7 +38,7 @@ import { cn } from "@/lib/cn";
 import styles from "./ConceptSprout.module.css";
 
 /** A course with no colour of its own. */
-const FALLBACK_COLOR = "var(--brand-forest-bright)";
+export const FALLBACK_COLOR = "var(--brand-forest-bright)";
 /** The gap between one concept starting to grow and the next. */
 const STAGGER_MS = 130;
 /** A leaf's caption has more room than a label in the tree (18). */
@@ -57,6 +57,8 @@ export interface ConceptSproutProps {
   concepts: SproutConcept[];
   /** A file is still being read. */
   active: boolean;
+  /** A concept already here was met again: its mark answers, once per `times`. */
+  answer?: { key: string; times: number } | null;
   testid?: string;
 }
 
@@ -85,7 +87,7 @@ function caption(count: number, total: number, courseLabel: string, active: bool
 }
 
 export function ConceptSprout({
-  courseLabel, courseId, courseColor, concepts, active, testid,
+  courseLabel, courseId, courseColor, concepts, active, answer, testid,
 }: ConceptSproutProps) {
   const reducedMotion = usePrefersReducedMotion();
   const color = courseColor || FALLBACK_COLOR;
@@ -143,6 +145,9 @@ export function ConceptSprout({
                 pathLength={1}
                 stroke={color}
               />
+              {answer?.key === concept.key && (
+                <circle key={answer.times} className={styles.answer} cx={slot.x} cy={slot.y} r={r} stroke={color} />
+              )}
               <path
                 className={styles.mark}
                 d={nodeBlobPathAt(concept.key, r, wobbleFor(r), slot.x, slot.y)}

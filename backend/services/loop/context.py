@@ -14,12 +14,14 @@ from agents.loop_tutor import (
 )
 from services.tutor import _get_catalog_chunk, _get_course_info
 from services.graph_context import build_graph_context_block
+from services.passage_sources import passage_sources
 from services.prompt_safety import wrap_untrusted
 from services.rag_service import chunks_for_ids, format_rag_context, retrieve_chunks_detailed
 
 from services.loop.constants import (
     _CATALOG_HEADER, _OWN_DESCRIPTION_HEADER, _OWN_DESCRIPTION_LABEL, _SOURCE_HEADER, _SOURCE_LABEL,
 )
+from services.loop.turn_grounding import log_turn_grounding
 
 
 # ── Context and run assembly ───────────────────────────────────────────────
@@ -60,9 +62,10 @@ def _context_blocks(
     receives what the activity trail shows of the context: `course` (the
     catalog text), `passages`, `concepts` (the graph block's)."""
     blocks, bu_code = _course_blocks(course_id, context, out)
+    described, got = bool(blocks), None
     if context.rag_k and bu_code:
         got = retrieve_chunks_detailed(
-            user_message, course_id=bu_code, k=context.rag_k, user_id=user_id
+            user_message, course_id=bu_code, k=context.rag_k, user_id=user_id, feature="tutor"
         )
         if got.failed and out is not None:
             out["retrieval"] = "failed"
@@ -76,6 +79,8 @@ def _context_blocks(
             # (never invents cites; present only when true).
             if out is not None:
                 out["materials_grounded"] = True
+    if context.rag_k:
+        log_turn_grounding(got, user_id=user_id, course_id=course_id, bu_code=bu_code, described=described)
     if context.source_chunks and item is not None:
         ids = list(item.source_chunk_ids or [])[: context.source_chunks]
         rows = chunks_for_ids(ids, user_id=user_id) if ids else []
@@ -124,9 +129,13 @@ def _note_retrieval_failure(state: dict, concept_node: str | None) -> None:
 def _materials_grounded(out: dict) -> dict:
     """W4.3: `materials_grounded: true` when this turn's prompt included
     retrieved course passages (RAG or check-item source chunks). Present only
-    when true — the UI's calm 'Grounded in your materials' chrome; never a
-    cite list and never claimed without a block."""
-    return {"materials_grounded": True} if out.get("materials_grounded") else {}
+    when true — the UI's calm 'Grounded in your materials' chrome; never
+    claimed without a block. With it, `sources` (#635): where each passage
+    came from (services/passage_sources.py). What the prompt carried, not what
+    the reply used; no screen shows it yet."""
+    if not out.get("materials_grounded"):
+        return {}
+    return {"materials_grounded": True, **({"sources": out["sources"]} if out.get("sources") else {})}
 
 
 def _take_retrieval_mark(state: dict, concept_node: str) -> bool:
@@ -163,10 +172,12 @@ def _prepare_loop_run(
     nonce: str | None = None,
     focus_block: str | None = None,
     extra_blocks: list[str] | None = None,
+    query: str | None = None,
     out: dict | None = None,
 ) -> tuple:
     """One loop run's agent, user message, run kwargs and deps. `user_message`
-    is the retrieval query and — unless `trusted` (server text: an [ACTION: ...]
+    is the retrieval query (unless `query` gives another: a server cue's turn
+    looks its material up by the concept, #633) and — unless `trusted` (server text: an [ACTION: ...]
     line) — the student's words, which reach the model only inside the nonce
     envelope (review round 3, C1(a)); `instruction` is server text placed
     verbatim before it. The history's user rows are the student's words too
@@ -190,11 +201,13 @@ def _prepare_loop_run(
     blocks = _context_blocks(
         user_id=user_id,
         course_id=course_id,
-        user_message=user_message,
+        user_message=query or user_message,
         context=context,
         item=item,
         out=out,
     )
+    if out is not None and "passages" in out:
+        out["sources"] = passage_sources(out["passages"], user_id)  # #635
     if focus_block:
         blocks = [focus_block, *blocks]
     if extra_blocks:

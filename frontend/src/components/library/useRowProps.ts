@@ -41,7 +41,7 @@ export interface RowPropsInput {
   isTrash: boolean;
   /** The scroll section the "⋯" dialog is positioned inside. */
   sectionRef: React.RefObject<HTMLDivElement | null>;
-  openDoc: (docId: string) => void;
+  openDoc: (doc: Doc) => void;
 }
 
 export interface RowPropsBundle {
@@ -100,7 +100,7 @@ export function useRowProps(input: RowPropsInput): RowPropsBundle {
         ui.setSelectedFolder(null);
         ui.closeAllMenus();
       },
-      onOpen: () => openDoc(doc.id),
+      onOpen: () => openDoc(doc),
       onCheck: (e: React.MouseEvent) => {
         e.stopPropagation();
         ui.setChecked(c => ({ ...c, [doc.id]: !c[doc.id] }));

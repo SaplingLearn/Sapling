@@ -20,6 +20,7 @@ from learning.format_profile import (
     planner_preferences,
     profile,
 )
+from tests.support.ast_scan import imported, within
 
 
 def row(surface: str, correct: bool, **kw) -> dict:
@@ -235,13 +236,4 @@ def test_the_profile_never_reaches_the_grader():
 
 def test_the_profile_is_pure():
     """Listed in the invariant suite's PURE_MODULES: rows in, numbers out."""
-    import ast
-    import pathlib
-
-    source = (pathlib.Path(__file__).resolve().parents[1]
-              / "learning" / "format_profile.py").read_text(encoding="utf-8")
-    modules = {
-        node.module for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.ImportFrom) and node.module
-    }
-    assert not any(m.startswith(("db.", "services.", "agents")) for m in modules)
+    assert within(imported("learning/format_profile.py"), ("db", "services", "agents")) == []

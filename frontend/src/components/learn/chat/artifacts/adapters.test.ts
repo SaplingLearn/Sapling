@@ -216,7 +216,8 @@ describe("the backend's artifacts (§13 A154)", () => {
   it("reads where a sheet's traps came from, a diagram's table title and which end each track numbers from", () => {
     const base = { id: "a3", course_id: "cs", session_id: null, title: "T", topic: "t", created_at: "" };
     expect(lessonOf({ ...base, kind: "sheet", content: { takeaways: [], traps_source: "mistakes" } })).toMatchObject({ trapsSource: "mistakes" });
-    expect(lessonOf({ ...base, kind: "sheet", content: { takeaways: [] } })).toMatchObject({ trapsSource: null });
+    expect(lessonOf({ ...base, kind: "sheet", content: { takeaways: [] } })).toMatchObject({ trapsSource: null, general: false });
+    expect(lessonOf({ ...base, kind: "sheet", content: { takeaways: [], source: "general" } })).toMatchObject({ general: true });
     const steps = [{ cells: [{ label: "1", on: false }], caption: "c" }];
     const dg = lessonOf({ ...base, kind: "diagram", content: { table_title: "Three ways", tracks: [
       { label: "Bits", steps, index_from: "right" }, { label: "Array", steps, index_direction: "left-to-right" }, { label: "X", steps }] } });

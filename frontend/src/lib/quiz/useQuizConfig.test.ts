@@ -23,7 +23,7 @@ const CONFIG = {
 
 function me(total_xp: number, streak: number) {
   return {
-    level: 3, next_level: 4, stage: "sprout", total_xp, xp_into_level: 10, xp_for_level: 100,
+    level: 3, next_level: 4, stage: { slug: "sprout", name: "Sprout", blurb: "" }, total_xp, xp_into_level: 10, xp_for_level: 100,
     level_pct: 10, streak, longest_streak: streak, daily_goal_xp: 50, today_xp: 10,
     earned_count: 1, total_count: 10,
   };
@@ -91,6 +91,30 @@ describe("useGamificationDelta", () => {
     const { result } = renderHook(() => useGamificationDelta("u1"));
     await result.current.snapshotBefore();
     await expect(result.current.deltaAfterSubmit()).resolves.toBeNull();
+  });
+
+  it("takes the after half off the submit reply without a second read (#598)", async () => {
+    gamification.fetchGamificationMe.mockResolvedValueOnce(me(100, 3));
+
+    const { result } = renderHook(() => useGamificationDelta("u1"));
+    await result.current.snapshotBefore();
+    // 45, not xp_awarded's 30: a badge earned by the quiz paid the rest.
+    await expect(result.current.deltaAfterSubmit({
+      xp_awarded: 30, leveled_up: false, duplicate: false, ...me(145, 4),
+    })).resolves.toEqual({ before: 100, after: 145, streak: 4 });
+    expect(gamification.fetchGamificationMe).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads /me when the reply carries the award alone", async () => {
+    gamification.fetchGamificationMe
+      .mockResolvedValueOnce(me(100, 3))
+      .mockResolvedValueOnce(me(130, 4));
+
+    const { result } = renderHook(() => useGamificationDelta("u1"));
+    await result.current.snapshotBefore();
+    await expect(result.current.deltaAfterSubmit({
+      xp_awarded: 30, leveled_up: false, duplicate: false,
+    })).resolves.toEqual({ before: 100, after: 130, streak: 4 });
   });
 
   it("does nothing without a user id", async () => {

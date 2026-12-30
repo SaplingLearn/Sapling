@@ -12,7 +12,7 @@ from learning import grade_checkpoint
 from learning.evidence import PlanningPersistenceUnavailable
 from learning.evidence_transaction import EvidenceObservationSuperseded
 from models import ChatBody, LoopCheckAnswerBody
-from tests import test_learn_loop_routes as routes
+from tests import loop_support as routes
 from tests.split_patches import patch_loop
 import services.loop.checkpoint
 import services.loop.closing

@@ -11,7 +11,7 @@ from uuid import uuid4
 import pytest
 
 from learning.evidence import PlanningPersistenceUnavailable
-from test_learning_evidence_apply import NODES, _apply, _evidence_factory
+from tests.support.evidence import NODES, _apply, _evidence_factory
 
 
 def grade(key="q1", **extra):
@@ -31,7 +31,7 @@ def writer():
     factory, mocks = _evidence_factory(NODES, [], [])
     journal = factory("node_mastery_events")
     transport = factory.rpc
-    with patch("test_learning_evidence_apply._evidence_factory", return_value=(factory, mocks)):
+    with patch("tests.support.evidence._evidence_factory", return_value=(factory, mocks)):
         yield journal, mocks, transport, lambda rows: _apply({"evidence": rows}, edges=[]), factory
 
 

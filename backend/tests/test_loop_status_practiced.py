@@ -10,8 +10,8 @@ import json
 
 import pytest
 
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import NOW, _graded, _state, _step, client
+from tests import loop_support as _routes
+from tests.loop_support import NOW, _graded, _state, _step, client
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
 

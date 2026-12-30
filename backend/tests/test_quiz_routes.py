@@ -541,8 +541,11 @@ class TestGenerateQuizNumQuestionsBound:
     prevents the bug where num_questions > 10 silently returned ≤10
     questions instead of erroring."""
 
-    def test_num_questions_over_cap_rejected(self):
-        """POST with num_questions=15 should return 422, not silently truncate."""
+    @pytest.mark.parametrize("num_questions", [
+        pytest.param(15, id="over_cap"),  # 422, not silently truncated to 10
+        pytest.param(0, id="below_min"),
+    ])
+    def test_num_questions_out_of_range_rejected(self, num_questions):
         agent_run = AsyncMock()
         with (
             patch_quiz("table", side_effect=with_async_twins(_generate_table_factory())),
@@ -551,12 +554,12 @@ class TestGenerateQuizNumQuestionsBound:
             r = client.post("/api/quiz/generate", json={
                 "user_id": "user_andres",
                 "concept_node_id": "node1",
-                "num_questions": 15,  # exceeds max_length=10
+                "num_questions": num_questions,
                 "difficulty": "medium",
                 "use_shared_context": False,
             })
         assert r.status_code == 422
-        # The agent must not run for an over-cap num_questions.
+        # The agent must not run for an out-of-range num_questions.
         agent_run.assert_not_called()
 
     def test_num_questions_at_cap_accepted(self):
@@ -585,23 +588,6 @@ class TestGenerateQuizNumQuestionsBound:
                 "use_shared_context": False,
             })
         assert r.status_code == 200
-
-    def test_num_questions_below_min_rejected(self):
-        """POST with num_questions=0 should return 422."""
-        agent_run = AsyncMock()
-        with (
-            patch_quiz("table", side_effect=with_async_twins(_generate_table_factory())),
-            patch("services.quiz.generation.quiz_agent.run", new=agent_run),
-        ):
-            r = client.post("/api/quiz/generate", json={
-                "user_id": "user_andres",
-                "concept_node_id": "node1",
-                "num_questions": 0,  # below min=1
-                "difficulty": "medium",
-                "use_shared_context": False,
-            })
-        assert r.status_code == 422
-        agent_run.assert_not_called()
 
 
 # ── POST /api/quiz/submit — mastery routes through apply_graph_update ────────

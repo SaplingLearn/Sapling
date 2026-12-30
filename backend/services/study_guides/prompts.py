@@ -61,6 +61,8 @@ class Brief:
     #: The quiz mistakes there are to cite. Empty without history.
     mistakes: list[QuizMistake]
     due_date: str | None = None
+    #: The one topic the guide is on ("" for a guide on its whole scope).
+    topic: str = ""
 
     def labels(self) -> dict[str, str]:
         """Source label (`S1`) to source id, as `markup` reads citations."""
@@ -99,6 +101,9 @@ def _quoted(text: str) -> str:
 
 
 def _scope(brief: Brief) -> str:
+    if brief.topic:
+        return (f"one topic of the course, {_line(brief.topic)}. Every section teaches part of this topic; "
+                "leave out whatever else SOURCES cover")
     if brief.scope_kind == "course":
         return "the whole course"
     scope = f"{_line(brief.scope_label)} ({_SCOPES[brief.scope_kind]})"

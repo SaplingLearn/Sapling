@@ -29,9 +29,9 @@ from google.genai import errors as genai_errors
 
 from learning.checks import CheckItem, select_item
 from services import rag_service
-from tests import test_document_indexing as _indexing
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import (
+from tests.support import document_indexing as _indexing
+from tests import loop_support as _routes
+from tests.loop_support import (
     ITEM,
     PLAN_STATE,
     _fake_stream,
@@ -726,18 +726,19 @@ def test_a_grounded_retrieval_serves_materials_grounded_on_the_turn(gate_on, sea
     seams.store["doc"] = {"phase": "teach", "concept": "node-1"}
 
     def _grounded(**kw):
-        kw["out"]["materials_grounded"] = True
+        kw["out"].update(materials_grounded=True, passages=[{"category": "slides", "chunk_text": "r"}])
         return ["CTX"]
 
     seams.blocks.side_effect = _grounded
     r = _teach_json_turn()
     assert r.status_code == 200 and r.json()["materials_grounded"] is True
+    assert r.json()["sources"] == [{"category": "slides"}]  # #635
     assert "materials_unavailable" not in r.json()
 
     seams.blocks.side_effect = None  # clean: seams' default reports nothing
     seams.blocks.return_value = ["CTX"]
     clean = _teach_json_turn("and then?")
-    assert clean.status_code == 200 and "materials_grounded" not in clean.json()
+    assert clean.status_code == 200 and not {"materials_grounded", "sources"} & clean.json().keys()
 
 
 def test_source_chunks_mark_materials_grounded():
@@ -894,7 +895,7 @@ def test_the_opener_carries_the_mark_into_the_lazy_session(gate_on, seams):
     lazy session. A121's probe-phase opener is a template: it runs no model
     and assembles no context, so it never retrieves."""
     from tests.tutor_pending_fake import PENDING_SESSIONS
-    from tests.test_quiz_ask_session import _opener
+    from tests.support.ask_sessions import _opener
 
     seams.blocks.side_effect = _failing_retrieval
     agent, _ = _json_agent("Welcome. Ready?")

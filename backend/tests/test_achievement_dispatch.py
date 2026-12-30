@@ -19,6 +19,7 @@ a call site, so this cannot silently regress again.
 """
 import re
 from pathlib import Path
+import pytest
 from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
@@ -151,7 +152,9 @@ class TestAwardXpDispatch:
 # ── services/graph_service.py::apply_graph_update ────────────────────────────
 
 class TestGraphDispatch:
-    def test_fires_the_graph_trigger_types(self):
+    @pytest.mark.parametrize("quiet", [False, True])
+    def test_fires_the_graph_trigger_types(self, quiet):
+        """Except for a caller that asks for none (a document read again)."""
         handles = {"graph_nodes": MagicMock(), "node_mastery_events": MagicMock(),
                    "graph_edges": MagicMock()}
         handles["graph_nodes"].select.return_value = []
@@ -166,9 +169,10 @@ class TestGraphDispatch:
             apply_graph_update("u1", {
                 "new_nodes": [{"concept_name": "Gradient Descent",
                                "mastery_score": 0.1}],
-            }, course_id="c1")
-        assert _fired(check) >= {"concepts_mastered", "graph_nodes_count",
-                                 "courses_with_mastery"}
+            }, course_id="c1", **({"achievements": False} if quiet else {}))
+        assert handles["graph_nodes"].insert.called or handles["graph_nodes"].upsert.called
+        assert _fired(check) & {"concepts_mastered", "graph_nodes_count", "courses_with_mastery"} == (
+            set() if quiet else {"concepts_mastered", "graph_nodes_count", "courses_with_mastery"})
 
     def test_a_broken_dispatch_does_not_fail_the_graph_write(self):
         handles = {"graph_nodes": MagicMock()}

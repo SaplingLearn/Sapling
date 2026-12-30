@@ -166,14 +166,14 @@ async def read_owned_document(document_id: str, user_id: str, columns: str = "id
 
 async def list_user_documents(user_id: str) -> list[dict]:
     """The user's live documents, newest first, decrypted, each with the
-    abstract ``course_id`` its offering belongs to and ``has_original``
-    (`original_access.attach_has_original`, #1087)."""
+    abstract ``course_id`` its offering belongs to and what is known of its
+    original (`original_access.attach_original_fields`, #1087)."""
     docs = await _read_documents(
         {"user_id": f"eq.{user_id}", "deleted_at": "is.null"}, "created_at.desc")
     docs = await _hydrate(docs)
-    from services.documents.original_access import attach_has_original
+    from services.documents.original_access import attach_original_fields
 
-    await attach_has_original(user_id, docs)
+    await attach_original_fields(user_id, docs)
     # W8.1c: stamp concept_notes with graph node ids when names match, so
     # Library can pass conceptIds into libraryNext. One graph_nodes read for
     # the whole list; not persisted on the documents row. Live rows only: the

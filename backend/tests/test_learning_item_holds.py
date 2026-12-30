@@ -26,8 +26,8 @@ from learning.checks import (
     key_held,
     states_final_answer,
 )
-from tests.test_learning_check_items import _cached_tables, _item
-from tests.test_learning_item_keys import _row
+from tests.support.check_items import _cached_tables, _item
+from tests.support.check_items import _row
 
 
 class TestThePredicate:

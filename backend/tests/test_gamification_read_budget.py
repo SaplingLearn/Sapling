@@ -17,7 +17,7 @@ import collections
 import pytest
 
 from services import gamification_service
-from tests import test_quiz_gamification_g8 as g8
+from tests.support import quiz_gamification as g8
 
 pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
 
@@ -92,3 +92,27 @@ class TestSubmitReadBudget:
         second = counter.submit()["gamification"]
         assert first["total_count"] == second["total_count"] == 3
         assert first["earned_count"] == second["earned_count"] == 1
+
+
+def test_a_submit_reads_its_concept_node_once(monkeypatch):
+    """The name for the quiz-context prompt comes off the node the submit
+    already loaded, not from a second read of the same row (#598)."""
+    selects: list[str] = []
+    inner = g8._quiz_tables
+
+    def tables(name):
+        mock = inner(name)
+        if name == "graph_nodes":
+            rows = mock.select.return_value
+
+            def select(columns="*", **_):
+                selects.append(columns)
+                return rows
+            mock.select.side_effect = select
+        return mock
+
+    monkeypatch.setattr(g8, "_quiz_tables", tables)
+    r = g8._submit()
+
+    assert r.status_code == 200, r.text
+    assert selects == ["concept_name,mastery_score,course_id"]

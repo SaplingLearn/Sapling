@@ -1101,7 +1101,7 @@ def test_e2e_grader_wrong_reason_token_matches_the_first_listed_key(e2e_seam):
         E2E_GRADER_CORRECT_TOKEN,
         E2E_GRADER_WRONG_REASON_TOKEN,
     )
-    from tests.test_learning_check_tool import _item
+    from tests.support.check_tool import _item
     from learning.checks import WrongReason
 
     wrong = [WrongReason(key="w_loop", text="loops"), WrongReason(key="w_speed", text="speed")]
