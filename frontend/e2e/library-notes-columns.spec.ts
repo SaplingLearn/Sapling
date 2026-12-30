@@ -12,18 +12,14 @@ import type { Locator } from "@playwright/test";
 
 import { expectAccessible } from "./support/a11y";
 import { expect, test } from "./support/fixtures";
+import { openNotes } from "./support/notes";
 
 test("blocks go side by side, resize, and come apart", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/library");
-  const doc = page
-    .locator('[data-testid^="library-doc-"]:not([data-testid="library-doc-menu"])')
-    .first();
-  await expect(doc).toBeVisible({ timeout: 30_000 });
-  await doc.dblclick();
+  await openNotes(page);
 
   const editor = page.getByTestId("notes-editor");
-  await expect(editor.locator(":scope > p").first()).toBeVisible({ timeout: 30_000 });
   await editor.locator(":scope > p").last().click();
   await page.keyboard.press("Control+End");
   await page.keyboard.press("Enter");

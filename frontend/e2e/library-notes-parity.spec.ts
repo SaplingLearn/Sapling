@@ -36,6 +36,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { expect, test } from "./support/fixtures";
+import { openNotes } from "./support/notes";
 
 const SRC = path.join(__dirname, "..", "src");
 const LIBRARY_DESIGN = fs.readFileSync(
@@ -130,9 +131,9 @@ test.describe("Library + Notes match the design handoff in a browser", () => {
     //    declares has to exist as a `.sapHover*` rule in the source.
     const declared = new Set(
       hoverRules().flatMap(r => r.decls.map(([p, v]) => `${p}:${v}`)));
-    const wanted = new Set([
-      ...designHovers(LIBRARY_DESIGN), ...designHovers(NOTES_DESIGN),
-    ]);
+    // The Library's only: the Notes page is on the design system's tokens
+    // now, so its hovers are no longer the handoff's literals.
+    const wanted = designHovers(LIBRARY_DESIGN);
     // Hovers the handoff declares that now come from a shared component
     // rather than a `.sapHover*` rule (the same deviation
     // designCoverage.test.tsx records): the Sort and Type triggers are
@@ -179,9 +180,9 @@ test.describe("Library + Notes match the design handoff in a browser", () => {
         // The CSSOM normalises colours to rgb() and keeps !important.
         expect(text, `.${cls}:hover still sets ${prop}`).toContain(prop);
         expect(
-          text.replace(/\s+/g, " "),
+          text.replace(/\s+/g, ""),
           `.${cls}:hover still sets ${prop}: ${value}`,
-        ).toContain(rgb(value));
+        ).toContain(rgb(value).replace(/\s+/g, ""));
       }
     }
 
@@ -201,17 +202,7 @@ test.describe("Library + Notes match the design handoff in a browser", () => {
     await page.goto("/library");
     await expect(page.getByTestId("library-search")).toBeVisible({ timeout: 30_000 });
 
-    // Open the seeded document's notes. Double-click is the row's open
-    // gesture, the same one the design gives it.
-    // `library-doc-menu` shares the prefix, so exclude it: a row is
-    // `library-doc-{id}`.
-    const row = page
-      .locator('[data-testid^="library-doc-"]:not([data-testid="library-doc-menu"])')
-      .first();
-    await expect(row).toBeVisible();
-    await row.dblclick();
-
-    await expect(page.getByTestId("notes-editor")).toBeVisible({ timeout: 30_000 });
+    await openNotes(page);
     await expect(page).toHaveURL(/\/library\/[^/]+\/notes$/);
 
     // The editor column's measure is the handoff's, and it is the one value a

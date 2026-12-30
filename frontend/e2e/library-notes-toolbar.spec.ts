@@ -3,19 +3,15 @@
  * the document's actions share a line, above the title and never over it.
  */
 import { test, expect } from "./support/fixtures";
+import { openNotes } from "./support/notes";
 import { expectAccessible } from "./support/a11y";
 
 test("the arrow, the tools and the actions are one row", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/library");
-  const row = page
-    .locator('[data-testid^="library-doc-"]:not([data-testid="library-doc-menu"])')
-    .first();
-  await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.dblclick();
+  await openNotes(page);
 
   const editor = page.getByTestId("notes-editor");
-  await expect(editor.locator(":scope > p").first()).toBeVisible({ timeout: 30_000 });
   const tools = page.getByTestId("notes-toolbar");
   const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
 

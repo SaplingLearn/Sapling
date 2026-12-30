@@ -17,6 +17,7 @@ import type { Page } from "@playwright/test";
 
 import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
+import { openNotes } from "./support/notes";
 import { BACKEND_URL } from "./support/stack";
 
 const SOURCE = "notes-source.pdf";
@@ -54,9 +55,8 @@ async function menu(page: Page, item: string) {
 /** Open a document's notes, then regenerate them with words typed between the
  * two presses, so nothing has saved those words when the second one lands. */
 async function typeAndRegenerate(page: Page, documentId: string) {
-  await page.getByTestId(`library-doc-${documentId}`).dblclick();
+  await openNotes(page, documentId);
   const first = page.getByTestId("notes-editor").locator(":scope > p").first();
-  await expect(first).toBeVisible({ timeout: 30_000 });
   await menu(page, "notes-regenerate");
   await expect(page.getByTestId("notes-regenerate-confirm")).toBeVisible();
   await first.click();
