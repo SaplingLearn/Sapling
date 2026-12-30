@@ -145,6 +145,7 @@
   --color-moss-75: var(--moss-75);
   --color-moss-50: var(--moss-50);
   --color-moss-25: var(--moss-25);
+  --color-highlight: var(--highlight);
   --color-leaf-800: var(--leaf-800);
   --color-leaf-500: var(--leaf-500);
   --color-leaf-100: var(--leaf-100);
@@ -152,6 +153,8 @@
   --color-paper-100: var(--paper-100);
   --color-paper-200: var(--paper-200);
   --color-paper-300: var(--paper-300);
+  --color-code-bg: var(--code-bg);
+  --color-code-fg: var(--code-fg);
 
   --text-2xs: var(--fs-2xs);
   --text-xs: var(--fs-xs);

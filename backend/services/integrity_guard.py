@@ -5,8 +5,8 @@ The loop scans every tutor turn it serves against the student's posed items
 could paste an open check into the notes chat, get its answer there, then
 submit it for full unassisted credit. Every student-facing surface that hands a
 model text the student typed or pasted at request time now runs this guard —
-the notes chat, summary and concept extraction (routes/notes.py) and the
-flashcard generators (routes/flashcards.py) and the Tutor's lesson artifacts
+the notes chat, summary and concept extraction (routes/notes.py), Ask Clov on a
+document's notes page (routes/document_notes.py) and the flashcard generators (routes/flashcards.py) and the Tutor's lesson artifacts
 and mistake log (routes/tutor_artifacts.py, A154):
 
 1. ONE bounded read per request of the student's posed-and-ungraded items: the
@@ -64,7 +64,9 @@ logger = logging.getLogger(__name__)
 #: the help ledger's `source` for the guard's rows (learning.help_ledger.SOURCES)
 SOURCE = "outside"
 #: the surfaces the guard runs on (learn.outside_leak's `surface`)
-SURFACES = ("note_chat", "note_summary", "note_concepts", "flashcards", "tutor_artifacts")
+SURFACES = (
+    "note_chat", "note_summary", "note_concepts", "document_notes_chat", "flashcards", "tutor_artifacts",
+)
 
 # In-band replies (the notes chat answers in its own panel).
 REFUSED_REPLY = (

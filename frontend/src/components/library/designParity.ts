@@ -8,6 +8,8 @@
  * which is what `designParity.test.tsx` asserts the rebuilt components carry.
  */
 
+import { twStyle } from "@/test-utils/twStyle";
+
 /** One `style="…"` declaration: `padding: 0 14px` → `["padding", "0 14px"]`. */
 export type Declaration = [property: string, value: string];
 
@@ -116,15 +118,17 @@ export function declares(html: string, text: string): boolean {
 export function renderedDeclarations(root: HTMLElement): Declaration[] {
   const out: Declaration[] = [];
   const walk = (el: Element) => {
-    const style = el.getAttribute("style");
-    if (style) {
-      for (const part of style.split(";")) {
-        const i = part.indexOf(":");
-        if (i < 0) continue;
-        const property = tidy(part.slice(0, i));
-        const value = tidy(part.slice(i + 1));
-        if (property && value) out.push([property, value]);
-      }
+    // Both halves of what the element is styled with. Before the Tailwind
+    // migration every ported declaration was in `style="…"`; now most of
+    // them are classes, and a check that read only the attribute would see
+    // an empty page and pass vacuously. `twStyle` resolves the classes
+    // against the real stylesheet and layers the inline style on top, the
+    // same order the browser would.
+    const style = twStyle(el);
+    for (let i = 0; i < style.length; i++) {
+      const property = tidy(style[i]);
+      const value = tidy(style.getPropertyValue(style[i]));
+      if (property && value) out.push([property, value]);
     }
     for (const child of el.children) walk(child);
   };

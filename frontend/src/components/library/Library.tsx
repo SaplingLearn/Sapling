@@ -28,7 +28,7 @@ import { LibraryBody } from "./LibraryBody";
 import { LibraryHeader } from "./LibraryHeader";
 import { LibraryScopeBar } from "./LibraryScopeBar";
 import { LibrarySkeleton } from "./LibrarySkeleton";
-import { courseLabel, dedupeCourses, documentHref, titleOf } from "./libraryModel";
+import { courseLabel, dedupeCourses, notesHref, openHref, titleOf } from "./libraryModel";
 import { scopeLabels, scopeOptions } from "./scopeText";
 import { UploadWhereModal } from "./UploadWhereModal";
 import { useLibraryActions } from "./useLibraryActions";
@@ -41,6 +41,7 @@ import { filesFromDrop } from "@/lib/upload/folderFiles";
 import { useRowProps } from "./useRowProps";
 
 export function Library() {
+  const router = useRouter();
   const toast = useToast();
   const { userId, userReady } = useUser();
   const data = useLibraryData(userId, userReady);
@@ -61,16 +62,14 @@ export function Library() {
 
   // Opening a document (double-click, or Enter on a focused row) goes to its
   // page. A row in the Trash opens nothing: Restore is its only action.
-  const { setSelected } = ui;
-  const router = useRouter();
-  const openDoc = React.useCallback((docId: string) => {
-    if (!scope.isTrash) router.push(documentHref(docId));
+  const openDoc = React.useCallback((doc: Doc) => {
+    if (!scope.isTrash) router.push(openHref(doc));
   }, [scope.isTrash, router]);
 
   // Checking rows takes over from the single current row: it clears, so it
   // does not come back when the checks are cleared.
   const anyChecked = scope.checkedIds.length > 0;
-  const { setSelectedFolder } = ui;
+  const { setSelected, setSelectedFolder } = ui;
   React.useEffect(() => {
     if (!anyChecked) return;
     setSelected(null);
@@ -123,8 +122,29 @@ export function Library() {
   });
   const options = React.useMemo(() => scopeOptions({
     documents: data.documents, courses, loc: ui.loc,
-    scopeCourseId: scope.scopeCourseId, trashCount: data.trash.length, go: ui.setLoc,
-  }), [data.documents, courses, ui.loc, scope.scopeCourseId, data.trash.length, ui.setLoc]);
+    scopeCourseId: scope.scopeCourseId, go: ui.setLoc,
+  }), [data.documents, courses, ui.loc, scope.scopeCourseId, ui.setLoc]);
+
+  // The Trash chip's own drag-over state. The row being dragged already named
+  // itself in `ui.dragIds`, so the drop only has to act on it.
+  const [trashOver, setTrashOver] = React.useState(false);
+  const onTrashDragOver = React.useCallback((e: React.DragEvent) => {
+    // Files are the page's own drop target (a new upload), never the Trash.
+    if (e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    setTrashOver(true);
+  }, []);
+  // No useCallback: the React Compiler memoizes this itself, and could not
+  // preserve a hand-written one here (it reads `ui.dragIds.current`, whose
+  // identity it cannot follow through the deps array).
+  const { trashDocs } = act;
+  const onTrashDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setTrashOver(false);
+    const ids = ui.dragIds.current;
+    if (ids?.length) trashDocs(ids);
+  };
 
   // Not "empty" before the first read settles: the list is still on its way.
   // A signed-out visitor has no read to wait for.
@@ -177,6 +197,7 @@ export function Library() {
             searchRef={searchRef}
             fileRef={fileRef}
             onFiles={upload.pickFiles}
+            onNewDocument={act.newDocument}
             onNewFolder={act.newFolder}
             sort={ui.sortKey}
             onSort={ui.setSortKey}
@@ -188,6 +209,7 @@ export function Library() {
             onMenu={ui.openHeaderMenu}
             menuClosing={ui.closing}
             canUpload={courses.length > 0}
+            canNewDocument={scope.scopeCourseId !== null}
           />
             <LibraryScopeBar
               isTrash={scope.isTrash}
@@ -209,6 +231,11 @@ export function Library() {
               onFolderRenameCommit={act.commitEdit}
               onFolderRenameCancel={ui.cancelEdit}
               onFolderDelete={act.deleteOpenFolder}
+              onTrash={() => ui.setLoc("trash")}
+              trashDragOver={trashOver}
+              onTrashDragOver={onTrashDragOver}
+              onTrashDragLeave={() => setTrashOver(false)}
+              onTrashDrop={onTrashDrop}
               trashHasItems={scope.isTrash && data.trash.length > 0}
               emptyConfirm={ui.emptyConfirm}
               onEmptyTrash={() => {
@@ -311,6 +338,8 @@ export function Library() {
                 ui.closeAllMenus();
                 ui.startEdit(menuDoc.id, "doc", titleOf(menuDoc));
               }}
+              // The exports live on the notes page, so this opens it.
+              onDownload={() => { ui.closeAllMenus(); router.push(notesHref(menuDoc.id)); }}
               onMoveCourse={id => { ui.closeAllMenus(); act.moveToCourse([menuDoc.id], id); }}
               onMoveFolder={id => { ui.closeAllMenus(); act.moveToFolder([menuDoc.id], id); }}
               onType={c => { ui.closeAllMenus(); void data.setCategory(menuDoc.id, c); }}
@@ -346,3 +375,4 @@ export function Library() {
     </FullHeightScreen>
   );
 }
+import type { Document as Doc } from "@/lib/types";

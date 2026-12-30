@@ -214,6 +214,35 @@ export interface DocFolder {
   updated_at: string;
 }
 
+/** The editable notes document for one library document. */
+export interface DocumentNotes {
+  document_id: string;
+  user_id: string;
+  title: string;
+  /** The editor's HTML body. */
+  content: string;
+  /** Finalized notes are read-only until the student presses Edit. */
+  final: boolean;
+  /**
+   * The opening draft could not be written — the model was unavailable — so
+   * the editor opened empty rather than the page failing. Nothing was stored,
+   * so Regenerate will try again. Absent on a normal read.
+   */
+  draft_failed?: boolean;
+  /** Notes a Regenerate replaced are kept, and can be gone back to. */
+  has_earlier?: boolean;
+  /** False for a New Document, which has nothing to draft notes from. */
+  can_regenerate?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One turn of the Ask Clov conversation, as the ask endpoint wants it. */
+export interface NotesChatTurn {
+  role: 'user' | 'ai';
+  text: string;
+}
+
 export type RarityTier = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 export type CosmeticType = 'avatar_frame' | 'banner' | 'name_color' | 'title';
 /** The six parts of the app a badge rewards (20261211110536_achievements_redesign.sql). */

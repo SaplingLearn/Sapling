@@ -475,10 +475,10 @@ async def hard_delete_document(document_id: str, user_id: str) -> None:
     30-day grace the Trash gives.
 
     ``enrollments.syllabus_doc_id`` is ``ON DELETE SET NULL`` and
-    ``course_chunks`` cascade, so the row can go. Its check items went with
-    the soft delete (A23); withdrawing again is idempotent and covers one that
-    failed then. Only for a row this call removed: one restored meanwhile is
-    live, and keeps its items.
+    ``document_notes`` / ``course_chunks`` cascade, so the row can go. Its
+    check items went with the soft delete (A23); withdrawing again is
+    idempotent and covers one that failed then. Only for a row this call
+    removed: one restored meanwhile is live, and keeps its items.
     """
     purged = await table("documents").adelete(
         filters={

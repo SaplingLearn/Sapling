@@ -47,6 +47,7 @@ from pydantic_ai.providers.google import GoogleProvider
 from config import ANTHROPIC_API_KEY, GEMINI_API_KEY
 
 from agents import _resilience
+from agents._slot_timeouts import _DEFAULT_TIMEOUT_S, _SLOT_TIMEOUT_S
 
 if TYPE_CHECKING:  # keep pydantic-ai's function-model imports out of the prod path
     from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
@@ -57,6 +58,7 @@ if TYPE_CHECKING:  # keep pydantic-ai's function-model imports out of the prod p
 AgentTask = Literal[
     "classifier", "summary", "concepts", "syllabus", "quiz", "chat_tutor",
     "note_summary", "note_concepts", "note_chat",
+    "document_notes", "document_notes_chat",
     "study_guide", "social_summary",
     "flashcard",
     # The Tutor's lesson artifacts: worked example, step-through, diagram, cheat sheet (§13 A154).
@@ -127,6 +129,8 @@ _DEFAULTS: dict[AgentTask, str] = {
     "note_summary": "claude-haiku-5-5",
     "note_concepts": "claude-haiku-5-5",
     "note_chat": "claude-haiku-5-5",
+    "document_notes": "claude-haiku-5-5",
+    "document_notes_chat": "claude-haiku-5-5",
     "study_guide": "claude-haiku-5-5",
     "social_summary": "claude-haiku-5-5",
     "flashcard": "claude-haiku-5-5",
@@ -264,6 +268,8 @@ _GEMINI_FALLBACKS: dict[AgentTask, str | None] = {
     "note_summary": "gemini-2.5-flash-lite",
     "note_concepts": "gemini-2.5-flash-lite",
     "note_chat": "gemini-2.5-flash",
+    "document_notes": "gemini-2.5-flash-lite",
+    "document_notes_chat": "gemini-2.5-flash",
     "study_guide": "gemini-2.5-flash",
     "social_summary": "gemini-2.5-flash-lite",
     "flashcard": "gemini-2.5-flash",
@@ -294,47 +300,6 @@ _GEMINI_FALLBACKS: dict[AgentTask, str | None] = {
     "quiz_check": None,
 }
 
-# Per-request timeout, seconds. On a plain request it is the TOTAL deadline
-# (plus `_DEADLINE_SLACK_S`, so the SDK's own read timeout normally fires
-# first) and the HTTP read timeout; on a STREAMED request it is only the
-# read timeout — the longest silence between two chunks, which also bounds
-# time-to-first-chunk — so a long tutor answer is never cut mid-stream by a
-# total meant for short calls. Before #119 every call had the SDK default:
-# 600 s read, no total. Generous on purpose: a timeout that fires on a slow
-# but healthy call turns into a retry that costs a second generation.
-_DEFAULT_TIMEOUT_S = 120.0
-_SLOT_TIMEOUT_S: dict[AgentTask, float] = {
-    # Long structured outputs (up to `_ANTHROPIC_MAX_TOKENS` after a think).
-    "quiz": 240.0,
-    # Quiz v2: a session runs four batches concurrently inside the
-    # generation's own 90 s wall clock, so one batch gets well under it;
-    # the profiler and the reranker are single cheap calls.
-    "quiz_v2_write": 60.0,
-    "quiz_v2_relevance": 20.0,
-    "quiz_v2_profile": 30.0,
-    "quiz_v2_diagram": 45.0,
-    "quiz_v2_blueprint": 45.0,
-    # A line of conversation, awaited by a student looking at typing dots.
-    "quiz_v2_dialogue": 20.0,
-    # A few words, written while the session builds; a slow one leaves
-    # the title empty rather than holding anything up.
-    "quiz_v2_title": 15.0,
-    "study_guide": 240.0,
-    "syllabus": 240.0,
-    "concepts": 180.0,
-    "topic_checklist": 180.0,
-    "flashcard": 180.0,
-    "tutor_artifact": 180.0,
-    "concept_edges": 180.0,
-    "concept_prune": 180.0,
-    "note_chat": 180.0,
-    # Streamed in the SSE routes: the read (inter-chunk) bound.
-    "chat_tutor": 180.0,
-    # Latency-sensitive, short output.
-    "decision": 60.0,
-    # Read before a chat turn's reply: a short choice, never a long wait.
-    "artifact_request": 60.0,
-}
 # The health probe (no task) only needs a round-trip.
 _PROBE_TIMEOUT_S = 30.0
 _CONNECT_TIMEOUT_S = 5.0  # the SDKs' own default, unchanged
@@ -429,6 +394,8 @@ _ANTHROPIC_EFFORT: dict[AgentTask, Literal["low", "medium", "high"]] = {
     "note_summary": "low",
     "note_concepts": "low",
     "note_chat": "medium",
+    "document_notes": "low",
+    "document_notes_chat": "medium",
     "study_guide": "medium",
     "social_summary": "low",
     # Flashcards ran on Flash with thinking disabled for parity with the
@@ -558,7 +525,7 @@ _independence_warned: set[tuple[str, str, str]] = set()
 # read ~99% of its input from cache at 0.1x the input rate. Single-shot
 # structured workers are left uncached: a 5-minute cache write costs 1.25x
 # and they rarely repeat a prefix in time to read it back.
-_ANTHROPIC_CACHED_TASKS: frozenset[AgentTask] = frozenset({"chat_tutor", "quiz", "note_chat"})
+_ANTHROPIC_CACHED_TASKS: frozenset[AgentTask] = frozenset({"chat_tutor", "quiz", "note_chat", "document_notes_chat"})
 
 #: Learning-loop slots whose STATIC prefix (tool definitions + system prompt,
 #: identical for every student and every run of the slot's agents) is long

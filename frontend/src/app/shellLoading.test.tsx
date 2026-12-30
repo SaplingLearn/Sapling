@@ -34,7 +34,8 @@ function pageDirs(dir: string): string[] {
   return out;
 }
 
-const PAGES = pageDirs(SHELL).map((d) => path.relative(SHELL, d));
+// Joined with "/" on every platform: LOADERS is keyed by Vite's glob paths.
+const PAGES = pageDirs(SHELL).map((d) => path.relative(SHELL, d).split(path.sep).join("/"));
 
 /** Every (shell) loading.tsx, keyed by its directory relative to (shell).
  *  (The pattern can't name "(shell)": parentheses are glob syntax.) */

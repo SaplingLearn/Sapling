@@ -1,5 +1,6 @@
 "use client";
 import React from "react";
+import Link from "next/link";
 
 import { BackLink } from "@/components/BackLink";
 import { TopBar } from "@/components/TopBar";
@@ -7,7 +8,7 @@ import { Button } from "@/components/ui";
 import { documentOriginalUrl, type EnrolledCourse } from "@/lib/api";
 import type { Document as Doc } from "@/lib/types";
 
-import { TYPES, addedLabel, courseLabel, originalStateOf, titleOf } from "../libraryModel";
+import { TYPES, addedLabel, courseLabel, notesHref, originalStateOf, titleOf } from "../libraryModel";
 
 /** A phone's screen is short: there the header scrolls away with the page. */
 export const DOCUMENT_BAR = "px-6 max-md:static";
@@ -57,6 +58,7 @@ export function DocumentHeader({ doc, course, busy, office, onReadAgain, readAga
               </Button>
             </>
           )}
+          <Link className="btn btn--primary" data-testid="library-document-notes" href={notesHref(doc.id)}>Notes</Link>
           {LIBRARY_BACK}
         </>
       }

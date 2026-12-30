@@ -120,8 +120,8 @@ Surface = Literal[
     # /api/notes/*
     "note_chat",
     "note_send_to_tutor",
-    "note_summarize",
-    "note_extract_concepts",
+    "note_summarize", "note_extract_concepts",
+    "document_notes_chat",  # /api/documents/doc/{id}/notes/ask (Ask Clov)
     # /api/flashcards/*
     "flashcard_set_suggest",
     "flashcard_import_paste",

@@ -7,7 +7,9 @@
 @import "../styles/theme.css";
 @import "../styles/base.css";
 @import "../styles/components.css";
-/* Library: the design handoff's own stylesheet, kept in its own file so a
-   future drop can be re-ported by replacing it. See its header. */
+/* Library + Notes: the design handoff's own stylesheets, kept in their own
+   files so a future drop can be re-ported by replacing them. See their
+   headers. */
 @import "./library-notes.css" layer(components);
+@import "./notes-editor.css" layer(components);
 

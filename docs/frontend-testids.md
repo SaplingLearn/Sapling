@@ -1288,6 +1288,7 @@ under its Saved toggle).
 | `library-detail-scan` / `library-detail-delete` | that menu's concept scan and delete |
 | `library-doc-original` | that menu's "View original" link: the uploaded file, `GET /api/documents/doc/{id}/original`, in a new tab (#1087). Only while flag `document_originals` is on and the document has `has_original` |
 | `library-doc-open` / `library-doc-again` | that menu's "Open" (a link to `/library/{id}`) and "Read again" (`/library/{id}?again=1`, which asks first; only while the file is saved, `original_state` = `stored`) |
+| `library-doc-notes` | the row menu's Notes, for a document that came from a file |
 | `library-preview-{docId}` | the document's first page on its row or card (`library/PagePreview.tsx`), only with `has_preview`; `data-phase` = `waiting` / `shown`. Gone when it fails to load |
 | `library-bulk-reveal` / `library-bulk-bar` / `library-bulk-menu` | the selection bar for checked rows and its menu |
 | `library-empty` / `library-empty-trash` | the empty state / "Empty Trash" |
@@ -1312,6 +1313,7 @@ by a double-click or Enter on its row and by the row menu's Open.
 | `library-document-failed` / `library-document-trashed` / `library-document-unknown` | there is no document to show: the Library did not load, it is in the Trash, or it is not this student's. `library-document-failed` is also the pages' own "did not load" |
 | `library-document-facts` | under the title: course, type, pages, date |
 | `library-document-original` / `library-document-read-again` | the header's View original link and Read again button (both only while the file is saved; the button is `aria-disabled` during a reading) |
+| `library-document-notes` | the document page's button to its notes |
 | `library-document-pane` | the pages' side; `data-pages` = `loading` / `ready` / `ask` / `failed` / `office` / `missing` / `removed` / `unavailable` |
 | `library-document-pages` / `library-document-page` | the scrolling column of pages, and the page number field above it |
 | `library-document-ask` / `library-document-office` / `library-document-removed` / `library-document-unavailable` | why the pages are not shown: over 25 MB (asks first), an Office file, taken down, or no file kept |

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import React from "react";
-import { Menu, MenuTrigger, MenuContent, MenuItem, MenuSeparator, MenuRadioGroup, MenuRadioItem, MenuCheckboxItem } from "./Menu";
+import { Menu, MenuTrigger, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuRadioGroup, MenuRadioItem, MenuCheckboxItem } from "./Menu";
 import { Button } from "./Button";
 import { Icon } from "../Icon";
 
@@ -16,6 +16,26 @@ function ActionsMenu({ open }: { open?: boolean }) {
         <MenuItem disabled><Icon name="star" size={14} />Pin (coming soon)</MenuItem>
         <MenuSeparator />
         <MenuItem className="text-err"><Icon name="x" size={14} />Remove course</MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+/** A group of rows whose own labels do not say what choosing one DOES:
+ *  "Web page / Markdown / PDF" need the word "Download" over them. */
+function LabelledGroupMenu() {
+  return (
+    <Menu defaultOpen>
+      <MenuTrigger asChild>
+        <Button>Document actions</Button>
+      </MenuTrigger>
+      <MenuContent label="Document actions" width="w-60">
+        <MenuItem><Icon name="up" size={14} />Share</MenuItem>
+        <MenuSeparator />
+        <MenuLabel>Download</MenuLabel>
+        <MenuItem className="justify-between"><span>Web page</span><span className="font-code text-sm text-ink-400">.html</span></MenuItem>
+        <MenuItem className="justify-between"><span>Markdown</span><span className="font-code text-sm text-ink-400">.md</span></MenuItem>
+        <MenuItem className="justify-between"><span>PDF</span><span className="font-code text-sm text-ink-400">.pdf</span></MenuItem>
       </MenuContent>
     </Menu>
   );
@@ -83,3 +103,4 @@ export const Actions: Story = { args: { open: true } };
 export const Closed: Story = { args: { open: false } };
 export const RadioChoice: Story = { render: () => <SortMenu /> };
 export const CheckboxChoices: Story = { render: () => <FilterMenu /> };
+export const LabelledGroup: Story = { render: () => <LabelledGroupMenu /> };

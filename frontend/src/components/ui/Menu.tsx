@@ -140,6 +140,20 @@ export function CheckBox({ checked }: { checked: boolean }) {
   );
 }
 
+/** A heading over a group of rows, for when the rows alone do not say what
+ *  choosing one of them does ("Web page / Markdown / PDF" needs the word
+ *  "Download" over it). Not focusable and skipped by type-ahead, so it costs
+ *  the keyboard nothing. */
+export function MenuLabel({ className, children }: { className?: string; children: React.ReactNode }) {
+  return (
+    <DropdownMenu.Label
+      className={cn("py-1.5 px-3 text-sm font-semibold tracking-wide uppercase text-ink-400", className)}
+    >
+      {children}
+    </DropdownMenu.Label>
+  );
+}
+
 export function MenuSeparator({ className }: { className?: string }) {
   return <DropdownMenu.Separator className={cn("h-px my-1 mx-1.5 bg-border", className)} />;
 }

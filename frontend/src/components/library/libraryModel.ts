@@ -229,6 +229,21 @@ export function documentHref(id: string, opts?: { again?: boolean }): string {
   return `/library/${encodeURIComponent(id)}${opts?.again ? "?again=1" : ""}`;
 }
 
+/** A document's notes. */
+export function notesHref(id: string): string {
+  return `/library/${encodeURIComponent(id)}/notes`;
+}
+
+/**
+ * Whether a document came from a file. A page the student made in Sapling has
+ * none, and nothing was read out of it: it is only its notes.
+ */
+export const fromFile = (doc: Doc): boolean =>
+  !!(doc.has_original || doc.summary || doc.concept_notes?.length);
+
+/** What opening a document goes to: its own page, or a written page's notes. */
+export const openHref = (doc: Doc): string => (fromFile(doc) ? documentHref(doc.id) : notesHref(doc.id));
+
 /** Where the uploaded file is, for a row from before the server said. */
 export function originalStateOf(doc: Doc): OriginalState {
   return doc.original_state ?? (doc.has_original ? "stored" : "unavailable");
