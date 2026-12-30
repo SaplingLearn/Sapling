@@ -401,44 +401,6 @@ class TestDocumentNotes:
         assert old.json()["content"] == "<h2>Overview</h2>"
         assert "has_earlier" in new.json() and "has_earlier" in old.json()
 
-    def test_ask_needs_a_question(self):
-        with _validated(), patch_documents("table", return_value=fake_table()) as t:
-            _owned(t)
-            r = client.post("/api/documents/doc/d1/notes/ask", json={"user_id": "u1", "message": " "})
-        assert r.status_code == 400
-
-    def test_ask_answers_with_the_reply(self):
-        with _validated(), patch_documents("table", return_value=fake_table()) as t, \
-                patch_documents("doc_notes") as notes, \
-                patch_documents("run_agent", new=AsyncMock(return_value="  Try this.  ")):
-            _owned(t)
-            notes.MAX_SOURCE_CHARS = 24_000
-            notes.source_text = AsyncMock(return_value=("text", {"file_name": "a.pdf"}))
-            r = client.post(
-                "/api/documents/doc/d1/notes/ask",
-                json={"user_id": "u1", "message": "What is a determinant?",
-                      "notes": "Some notes", "history": [{"role": "user", "text": "hi"}]},
-            )
-
-        assert r.status_code == 200
-        assert r.json() == {"reply": "Try this."}
-
-    def test_ask_is_refused_once_the_note_ai_budget_is_spent(self):
-        """Ask Clov shares the notetaker's budget: a model call behind a button."""
-        from services import abuse_limits
-        from tests.test_abuse_limits import _exhaust
-
-        _exhaust(abuse_limits.NOTE_AI_ACTION, "u1")
-        with _validated(), patch_documents("table", return_value=fake_table()) as t, \
-                patch_documents("doc_notes") as notes, \
-                patch_documents("run_agent", new=AsyncMock()) as agent:
-            _owned(t)
-            notes.MAX_SOURCE_CHARS = 24_000
-            notes.source_text = AsyncMock(return_value=("text", {"file_name": "a.pdf"}))
-            r = client.post("/api/documents/doc/d1/notes/ask", json={"user_id": "u1", "message": "Hi"})
-        assert r.status_code == 429
-        agent.assert_not_awaited()
-
     def test_notes_for_a_document_that_is_not_yours_is_a_404(self):
         with _validated(), patch_documents("table", return_value=fake_table()) as t:
             _owned(t, [])

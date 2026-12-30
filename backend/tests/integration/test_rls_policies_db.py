@@ -43,6 +43,7 @@ BUCKETS: dict[str, frozenset[str]] = {
         "flashcard_sets",  # 20261112060028_flashcard_sets.sql
         "document_folders",  # 20261125062932_library_folders.sql
         "document_notes",  # 20261125065039_document_notes.sql
+        "clov_chats",  # *_clov_chats.sql
         "tutor_artifacts",  # 20261130225430_tutor_artifacts.sql
         "course_concept_exclusions",  # 20261126060659_course_concept_exclusions.sql
     }),
@@ -158,6 +159,7 @@ _SEED = [
     f"('rlsp-doc-b', '{B}', 'rlsp-off-1', 'b.pdf', 'other')",
     f"INSERT INTO document_notes (document_id, user_id, title, content) "
     f"VALUES ('rlsp-doc-a', '{A}', 't', 'c')",
+    f"INSERT INTO clov_chats (id, user_id, title, turns) VALUES ('rlsp-chat-a', '{A}', 't', 'c')",
     f"INSERT INTO rooms (id, name, invite_code, created_by, owner_id, is_public) VALUES "
     f"('rlsp-room-priv', 'private', 'RLSP-X1', '{A}', '{A}', false), "
     f"('rlsp-room-pub', 'public', 'RLSP-X2', '{A}', '{A}', true)",
@@ -265,6 +267,7 @@ A_ROWS = {
     "flashcard_sets": "id = 'rlsp-fset-a'",
     "document_folders": "id = 'rlsp-folder-a'",
     "document_notes": "document_id = 'rlsp-doc-a'",
+    "clov_chats": "id = 'rlsp-chat-a'",
     "tutor_artifacts": "id = 'rlsp-art-a'",
     "course_concept_exclusions": "id = 'rlsp-cx-a'",
     "graph_nodes": "id = 'rlsp-node-a'",

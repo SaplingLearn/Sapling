@@ -7,6 +7,7 @@ any of this (docs/safety/crisis-support.md).
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,11 +16,13 @@ from fastapi import HTTPException
 from agents.deps import SaplingDeps
 from agents.document_notes import document_notes_chat_agent
 from services import abuse_limits, integrity_guard
-from services.clov import sources
+from services.clov import chats, links, sources
 from services.clov.sources import Source
 from services.documents import run_agent
 from services.note_guard import open_note_guard
 from services.request_limits import aenforce_abuse_limit
+
+logger = logging.getLogger(__name__)
 
 #: The crisis screen's and the integrity guard's name for Clov.
 SURFACE = "document_notes_chat"
@@ -46,6 +49,8 @@ class Question:
     sources: list[Source]
     quote: str
     history: list[dict]
+    #: The chat it belongs to; None for a new one.
+    chat_id: str | None = None
 
     def document_ids(self) -> tuple[str, ...]:
         return tuple(sorted({s.document_id for s in self.sources if s.document_id}))
@@ -81,7 +86,8 @@ class Question:
         )
         return (
             opened
-            + "\n".join(s.block() for s in self.sources)
+            + "\n".join(s.block(n) for n, s in enumerate(self.sources, 1))
+            + (links.INSTRUCTIONS if any(s.view == "original" for s in self.sources) else "")
             + (f"\nEarlier in this chat:\n{turns}\n" if turns else "")
             + (f'\nThe student selected this passage:\n"{self.quote}"\n' if self.quote else "")
             + f"\nStudent: {self.message}"
@@ -93,21 +99,40 @@ async def question(user_id: str, body: dict[str, Any]) -> Question:
     message = (body.get("message") or "").strip()
     if not message:
         raise HTTPException(status_code=400, detail="Ask Clov a question first.")
+    await chats.check(body.get("chat_id"), user_id)
+    quote = (body.get("quote") or "")[:_MAX_QUOTE]
+    history = [
+        {**h, "text": h["text"][:_MAX_HISTORY]}
+        for h in (body.get("history") or [])[-_HISTORY_TURNS:]
+    ]
+    # "Explain that more" is about what was asked just before it.
+    before = [h["text"] for h in history if h["role"] == "user"][-1:]
     return Question(
-        message=message,
-        sources=await sources.read(body.get("sources") or [], user_id),
-        quote=(body.get("quote") or "")[:_MAX_QUOTE],
-        history=[
-            {**h, "text": h["text"][:_MAX_HISTORY]}
-            for h in (body.get("history") or [])[-_HISTORY_TURNS:]
-        ],
+        message=message, quote=quote, history=history, chat_id=body.get("chat_id"),
+        sources=await sources.read(
+            body.get("sources") or [], user_id, "\n".join([message, quote, *before]),
+        ),
     )
 
 
-async def answer(asked: Question, user_id: str, request_id: str) -> dict:
+async def _keep(asked: Question, user_id: str, reply: str, found: list[dict]) -> str | None:
+    """Save the turn. An answer is never lost because saving it failed."""
+    about = [{"document_id": s.document_id, "view": s.view, "name": s.name} for s in asked.sources]
+    try:
+        return await chats.add(asked.chat_id, user_id, [
+            {"role": "user", "text": asked.message, "quote": asked.quote or None, "about": about},
+            {"role": "ai", "text": reply, "links": found},
+        ])
+    except Exception:  # noqa: BLE001  (the student has their answer either way)
+        logger.exception("clov: the chat could not be saved")
+        return asked.chat_id
+
+
+async def answer(asked: Question, user_id: str, request_id: str, *, keep: bool = True) -> dict:
     """Clov's answer, behind the notes' AI limit and the integrity guard (spec
     §13 A125): text quoting one of the student's open checks never reaches the
-    model, and a reply stating one's answer is never served."""
+    model, and a reply stating one's answer is never served. ``keep`` saves the
+    turn; a notice, or a turn that drew a crisis card, is never saved."""
     await aenforce_abuse_limit(abuse_limits.NOTE_AI_ACTION, user_id)
     guard = await open_note_guard(user_id, SURFACE, asked.guarded_texts())
     if guard.refused:
@@ -123,4 +148,6 @@ async def answer(asked: Question, user_id: str, request_id: str) -> dict:
     )).strip()
     if not await asyncio.to_thread(guard.screen, reply):
         return {"reply": integrity_guard.WITHHELD_REPLY, "integrity": "withheld"}
-    return {"reply": reply}
+    reply, found = links.take(reply, asked.sources)
+    chat_id = await _keep(asked, user_id, reply, found) if keep else asked.chat_id
+    return {"reply": reply, "links": found, "chat_id": chat_id}

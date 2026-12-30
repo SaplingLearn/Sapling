@@ -108,6 +108,8 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     # Library folders. documents.folder_id is ON DELETE SET NULL, so these can
     # go before or after documents; they go here with the other owned labels.
     ("document_folders", "id"),
+    # Chats with Clov in the Library: study data, wiped and bundled.
+    ("clov_chats", "id"),
     # Concepts the student took out of a course in the Tutor's course setup
     # (plaintext normalized names): account data, wiped here AND copied by
     # the bundle.

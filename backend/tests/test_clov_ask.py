@@ -115,4 +115,23 @@ def test_a_file_without_text_is_answered_without_the_model(text):
     # With notes beside it there is something to answer from.
     asked = _question(original(), notes("My own words"), docs=docs)
     assert "no text could be read" in asked.prompt()
-    assert _answer(asked, run) == {"reply": "Your notes say so."}
+    assert _answer(asked, run)["reply"] == "Your notes say so."
+
+
+def test_it_needs_a_question():
+    with pytest.raises(HTTPException) as refused:
+        _question(original(), message=" ")
+    assert refused.value.status_code == 400
+
+
+def test_it_is_refused_once_the_note_ai_budget_is_spent():
+    """Ask Clov shares the notetaker's budget: a model call behind a button."""
+    from services import abuse_limits
+    from tests.test_abuse_limits import _exhaust
+
+    _exhaust(abuse_limits.NOTE_AI_ACTION, "u1")
+    run = AsyncMock()
+    with patch.object(asking, "run_agent", run), pytest.raises(HTTPException) as refused:
+        asyncio.run(asking.answer(_question(original()), "u1", "r1"))
+    assert refused.value.status_code == 429
+    run.assert_not_awaited()

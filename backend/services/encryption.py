@@ -236,6 +236,8 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     # document, which is the row's identity: one notes row per document.
     *_cols("document_notes", {"title": TEXT, "content": TEXT, "earlier_versions": JSON},
            key=("document_id",), pk=("document_id",)),
+    # A student's saved chats with Clov in the Library.
+    *_cols("clov_chats", {"title": TEXT, "turns": JSON}),
     # Content-addressed id (a hash of the plaintext), known before encryption
     # and stable across the shared dedupe upsert.
     ColumnSpec("course_chunks", "chunk_text"),

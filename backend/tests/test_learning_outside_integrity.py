@@ -503,7 +503,7 @@ def test_ask_clov_withholds_a_reply_stating_an_open_key(posed, records):
 
 def test_ask_clov_answers_an_unrelated_question(posed, records):
     r, _run = _ask_clov("How do I study for the midterm?", notes="Hash tables.")
-    assert r.json() == {"reply": "Here is a quick answer."}
+    assert r.json()["reply"] == "Here is a quick answer."
     records.help.assert_not_called()
 
 

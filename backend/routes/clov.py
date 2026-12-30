@@ -45,6 +45,13 @@ class AskBody(BaseModel):
     sources: list[OpenDocument] = Field(default=[], max_length=clov.MAX_SOURCES)
     quote: str | None = None
     history: list[Turn] = []
+    #: The saved chat it goes on with; None starts one.
+    chat_id: Id | None = None
+
+
+class RenameBody(BaseModel):
+    user_id: Id
+    title: str = Field(max_length=clov.MAX_TITLE)
 
 
 @router.post("/ask")
@@ -64,5 +71,30 @@ async def ask_clov(request: Request, body: AskBody):
         once_a_day=question.document_ids(),
     )
     return await crisis_support.alongside(
-        screen, clov.answer(question, user_id, _upload_request_id(request)),
+        screen,
+        clov.answer(
+            question, user_id, _upload_request_id(request), keep=screen.support is None,
+        ),
     )
+
+
+@router.get("/chats")
+async def list_clov_chats(request: Request, user_id: str):
+    """The student's saved chats, the latest first."""
+    return {"chats": await clov.list_chats(await _session_or_self(user_id, request))}
+
+
+@router.get("/chats/{chat_id}")
+async def read_clov_chat(request: Request, chat_id: str, user_id: str):
+    return await clov.read_chat(chat_id, await _session_or_self(user_id, request))
+
+
+@router.patch("/chats/{chat_id}")
+async def rename_clov_chat(request: Request, chat_id: str, body: RenameBody):
+    return await clov.rename_chat(chat_id, await _session_or_self(body.user_id, request), body.title)
+
+
+@router.delete("/chats/{chat_id}")
+async def delete_clov_chat(request: Request, chat_id: str, user_id: str):
+    await clov.delete_chat(chat_id, await _session_or_self(user_id, request))
+    return {"deleted": True}

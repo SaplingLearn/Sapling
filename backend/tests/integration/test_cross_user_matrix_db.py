@@ -135,6 +135,17 @@ def matrix_world(_reset_between_tests, db_conn, seeded_user):
         ),
     })
 
+    # A saved chat with Clov of A's (the seed has none): what `chat_id` probes.
+    def _chat_bind(column: str):
+        return encryption.bind("clov_chats", column, m.CLOV_CHAT_ID)
+
+    table("clov_chats").insert({
+        "id": m.CLOV_CHAT_ID, "user_id": m.USER_A,
+        "title": encryption.encrypt_if_present(m.CLOV_CHAT_TITLE, bind=_chat_bind("title")),
+        "turns": encryption.encrypt_json(
+            [{"role": "user", "text": m.CLOV_CHAT_TITLE}], bind=_chat_bind("turns")),
+    })
+
     codes = {cid: code for cid, code, *_ in seed._COURSES}
     table("course_chunks").insert({
         "id": m.PRIVATE_CHUNK_ID,
@@ -179,6 +190,7 @@ _A_ROWS: dict[str, str] = {
     "flashcard_sets": _OWN.format(table="flashcard_sets", col="user_id"),
     "document_folders": _OWN.format(table="document_folders", col="user_id"),
     "tutor_artifacts": _OWN.format(table="tutor_artifacts", col="user_id"),
+    "clov_chats": _OWN.format(table="clov_chats", col="user_id"),
     "study_guides": _OWN.format(table="study_guides", col="user_id"),
     "graph_nodes": _OWN.format(table="graph_nodes", col="user_id"),
     "graph_edges": _OWN.format(table="graph_edges", col="user_id"),

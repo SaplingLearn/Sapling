@@ -19,7 +19,7 @@ from services import chunk_visibility as cv
 U, OTHER = "user_wipe", "user_keep"
 
 WIPED = (
-    "enrollments", "documents", "document_folders", "notes", "flashcards", "flashcard_sets",
+    "enrollments", "documents", "document_folders", "clov_chats", "notes", "flashcards", "flashcard_sets",
     "course_concept_exclusions", "tutor_artifacts", "plans", "sessions", "study_guides", "quiz_attempts", "quiz_context", "graph_nodes", "xp_events",
     # quiz v2 (docs/design/quiz-v2.md §3)
     "quiz_v2_sessions", "quiz_v2_source_sets",
@@ -196,6 +196,7 @@ def _seed_user(db, uid, *, n=1):
         db.add("documents", id=f"{p}-doc{i}", user_id=uid, deleted_at=None,
                folder_id=f"{p}-fold{i}")
         db.add("document_notes", document_id=f"{p}-doc{i}", user_id=uid)
+        db.add("clov_chats", id=f"{p}-chat{i}", user_id=uid)
         db.add("notes", id=f"{p}-note{i}", user_id=uid)
         db.add("flashcards", id=f"{p}-fc{i}", user_id=uid)
         db.add("flashcard_sets", id=f"{p}-fs{i}", user_id=uid, exam_id=f"{p}-asg{i}")
@@ -281,7 +282,7 @@ def test_wipes_the_scope_and_keeps_everything_else(db):
         assert db.of(name, user_id=U) or db.of(name, id=U), name
 
     assert counts == {
-        "assignments": 2, "enrollments": 2, "documents": 2, "document_folders": 2, "course_chunks": 2,
+        "assignments": 2, "enrollments": 2, "documents": 2, "document_folders": 2, "clov_chats": 2, "course_chunks": 2,
         "course_chunk_contributors": 0, "notes": 2, "flashcards": 2, "flashcard_sets": 2,
         "course_concept_exclusions": 2, "tutor_artifacts": 2, "plans": 2,
         "sessions": 2,

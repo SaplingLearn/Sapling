@@ -134,7 +134,7 @@ JSON = "json"
 _ENCRYPTED_TABLES = (
     "user_profiles", "assignments", "topic_checklists", "documents", "notes", "flashcards",
     "sessions", "messages", "study_guides", "quiz_attempts", "quiz_responses", "quiz_context",
-    "document_notes",
+    "document_notes", "clov_chats",
     "misconceptions", "learning_prequestions", "learning_self_explanations",
     "tutor_artifacts", "plans",
     # Quiz v2 (docs/design/quiz-v2.md §3).
@@ -319,6 +319,9 @@ SPECS: tuple[_Spec, ...] = (
     # The editable notes page for a document; keyed BY the document, so it
     # follows it. Row ids are preserved, so document_id travels unchanged.
     _Spec("document_notes", order="document_id"),
+    # Chats with Clov. The documents they name are inside the sealed turns, and
+    # keep their ids.
+    _Spec("clov_chats"),
     _Spec("enrollments"),
     _Spec("gradebook_categories", key="enrollment_id", parent="enrollments"),
     _Spec("assignments", key="enrollment_id", parent="enrollments"),

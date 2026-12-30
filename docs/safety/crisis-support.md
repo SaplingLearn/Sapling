@@ -189,7 +189,8 @@ inline, the reply under the card when the note matched; Summarize, Extract
 concepts and Send to tutor as a dialog over their result, or over the error
 toast when the answer was a 429 carrying the card), Clov in the
 Library (`components/clov/`, inline; the card above the reply when the notes
-matched, and a turn the card answered is not sent as history), and the
+matched, and a turn the card answered is not sent as history
+or saved: `services/clov/chats.py` stores no turn that drew a card), and the
 flashcards hero ("What do you want to study?"), AI-generate tab, cloze tab
 and the review start that generates cards (dialogs; a concept's cards that
 come back with the card beside them show it once per Start and the review

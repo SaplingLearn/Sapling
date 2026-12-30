@@ -98,6 +98,7 @@ AUTHENTICATED_TABLE_GRANTS: dict[str, frozenset[str]] = {
         "flashcard_sets",  # 20261112060028_flashcard_sets.sql
         "document_folders",  # 20261125062932_library_folders.sql
         "document_notes",  # 20261125065039_document_notes.sql
+        "clov_chats",  # *_clov_chats.sql
         "tutor_artifacts",  # 20261130225430_tutor_artifacts.sql
         "course_concept_exclusions",  # 20261126060659_course_concept_exclusions.sql
         "quiz_context", "study_guides", "graph_nodes",
