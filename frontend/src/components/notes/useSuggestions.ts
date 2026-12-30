@@ -11,6 +11,8 @@ import React from "react";
 import { lineWith, makeEdit, rangeOf, type NoteEdit, type Step } from "@/lib/notes/suggestions";
 import { useLatest } from "@/lib/notes/useLatest";
 
+import { caretAtEnd } from "./caretAtEnd";
+
 export interface Suggestion {
   id: number;
   edit: NoteEdit;
@@ -155,9 +157,13 @@ export function useSuggestions(input: {
    *  the notes, where Ctrl+Z takes an accepted change back. */
   const drop = React.useCallback((ids: number[]) => {
     const rest = itemsRef.current.filter(item => !ids.includes(item.id));
+    const last = itemsRef.current.findLast(item => ids.includes(item.id))?.line;
     setItems(rest);
     const next = rest[0] && boxes.current.get(rest[0].id)?.querySelector<HTMLElement>("button");
-    (next ?? editorRef.current)?.focus({ preventScroll: true });
+    const ed = editorRef.current;
+    if (next) next.focus({ preventScroll: true });
+    else if (ed && last && ed.contains(last)) caretAtEnd(ed, last);
+    else ed?.focus({ preventScroll: true });
   }, [editorRef, itemsRef]);
 
   const accept = React.useCallback((id: number) => {

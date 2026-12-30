@@ -11,6 +11,7 @@ import { clovBlockHTML } from "@/lib/notes/clovBlocks";
 import { arrangement, blockAt, dropAt, placeBlock, tidyRows } from "@/lib/notes/columns";
 import { useLatest } from "@/lib/notes/useLatest";
 
+import { caretAtEnd } from "./caretAtEnd";
 import type { Point } from "../clov/clovDesk";
 import type { ClovMessage } from "../clov/useClovThread";
 import { lineFor, type Box } from "./useBlockTools";
@@ -37,6 +38,13 @@ function nodesOf(html: string): HTMLElement[] {
   const holder = document.createElement("div");
   holder.innerHTML = html;
   return [...holder.children] as HTMLElement[];
+}
+
+/** Put the caret in the line that came with a block, or at the end of what was
+ *  added. A block with no line has nowhere to type: the caret stays. */
+function caretAfter(ed: HTMLElement, nodes: HTMLElement[]) {
+  const line = nodes.findLast(n => n.isConnected && n.contentEditable !== "false" && !n.dataset.blk);
+  if (line) caretAtEnd(ed, line); else ed.focus({ preventScroll: true });
 }
 
 export function useNotesInto(input: Input) {
@@ -73,8 +81,9 @@ export function useNotesInto(input: Input) {
     else ed.append(...nodes);
     tidyRows(ed);
     refresh();
-    // So that Ctrl+Z straight after reaches the editor.
-    ed.focus({ preventScroll: true });
+    // After it, so that the next thing added follows this one; and in the
+    // editor, so that Ctrl+Z straight after reaches it.
+    caretAfter(ed, nodes);
     record(before, undo, arrangement(ed));
     const scroll = scrollRef.current;
     if (!to && scroll) scroll.scrollTop += first.getBoundingClientRect().top - scroll.getBoundingClientRect().top - ABOVE;

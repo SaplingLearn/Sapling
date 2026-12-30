@@ -99,7 +99,8 @@ export function ClovBubble({ m, about, into, carry, waiting = 0, onSettle, onSho
   about?: string;
   /** The notes the reply can go into; absent when none are on the screen. */
   into?: ClovPage;
-  carry: Carry;
+  /** Null: it cannot be dragged there. */
+  carry: Carry | null;
   /** How many of its changes the student has still to decide on. */
   waiting?: number;
   onSettle: (accept: boolean) => void;

@@ -2,11 +2,12 @@
 /**
  * Carrying something of Clov's into notes on the screen. A press that does not
  * travel is a click, which adds it below the caret; so the keyboard has the
- * same button. Escape puts it back.
+ * same button. Escape puts it back. Not on a phone, where Clov covers the notes.
  */
 import React from "react";
 
 import { useLatest } from "@/lib/notes/useLatest";
+import { useIsMobile } from "@/lib/useIsMobile";
 
 import type { ClovPage, Point } from "./clovDesk";
 
@@ -15,7 +16,8 @@ const DRAG_PX = 4;
 
 export type Carry = (e: React.PointerEvent, put: (page: ClovPage, at: Point) => void) => void;
 
-export function useCarry(targets: ClovPage[]): { at: Point | null; over: boolean; carry: Carry } {
+export function useCarry(targets: ClovPage[]): { at: Point | null; over: boolean; carry: Carry | null } {
+  const phone = useIsMobile();
   const latest = useLatest(targets);
   const [held, setHeld] = React.useState<{ at: Point; over: boolean } | null>(null);
   const stop = React.useRef<(() => void) | null>(null);
@@ -70,5 +72,5 @@ export function useCarry(targets: ClovPage[]): { at: Point | null; over: boolean
     document.addEventListener("keydown", key, true);
   }, [latest]);
 
-  return { at: held?.at ?? null, over: !!held?.over, carry };
+  return { at: held?.at ?? null, over: !!held?.over, carry: phone ? null : carry };
 }

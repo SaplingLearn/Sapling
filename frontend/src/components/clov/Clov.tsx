@@ -110,7 +110,7 @@ function undecidedIn(pages: ReadonlyMap<string, ClovPage>, messages: ClovMessage
 /** What is being carried, at the pointer. */
 function Carried({ at, over }: { at: Point | null; over: boolean }) {
   return at && (
-    <div data-testid="clov-carried" className="fixed z-40 pointer-events-none py-1.5 px-3 border border-border-strong rounded-md bg-bg-panel shadow-lg text-md font-semibold text-ink-800" style={{ left: at.x + 12, top: at.y + 12 }}>
+    <div data-testid="clov-carried" data-carried="" className="peer fixed z-40 pointer-events-none py-1.5 px-3 border border-border-strong rounded-md bg-bg-panel shadow-lg text-md font-semibold text-ink-800" style={{ left: at.x + 12, top: at.y + 12 }}>
       {over ? "Let go to add it here" : "Drag it onto your notes"}
     </div>
   );
@@ -277,7 +277,7 @@ export function Clov({ tabs, screen }: ClovProps) {
       {isOpen && !phone && (
         <div
           ref={listRef} role="region" aria-label="Conversation with Clov" tabIndex={0} data-testid="clov-thread"
-          className="w-100 max-w-full max-h-[60%] pt-6 overflow-y-auto overscroll-contain [scrollbar-width:none] [mask-image:linear-gradient(transparent,black_calc(var(--spacing)*6))] outline-none focus-visible:[mask-image:none] flex flex-col gap-2.5 *:shrink-0"
+          className="peer-data-carried:opacity-30 w-100 max-w-full max-h-[60%] pt-6 overflow-y-auto overscroll-contain [scrollbar-width:none] [mask-image:linear-gradient(transparent,black_calc(var(--spacing)*6))] outline-none focus-visible:[mask-image:none] flex flex-col gap-2.5 *:shrink-0"
         >{turns}</div>
       )}
       <div className={cn("max-w-full flex items-end gap-2.5", isOpen && !phone && "w-114")}>
