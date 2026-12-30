@@ -135,3 +135,13 @@ def test_it_is_refused_once_the_note_ai_budget_is_spent():
         asyncio.run(asking.answer(_question(original()), "u1", "r1"))
     assert refused.value.status_code == 429
     run.assert_not_awaited()
+
+
+def test_only_notes_that_are_open_and_can_be_changed_get_suggestions():
+    can = _question({**notes("My own words"), "editable": True})
+    assert can.sources[0].editable and "<<<change" in can.prompt()
+    rewrite = _question({**notes("My own words"), "editable": True}, quote="words", rewrite=True)
+    assert "<<<" not in rewrite.prompt()
+    for asked in (notes("My own words"), {**original(), "editable": True},
+                  {**notes(None), "editable": True}):
+        assert not _question(asked, saved={"content": "<p>Saved</p>"}).sources[0].editable

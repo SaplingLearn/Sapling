@@ -106,7 +106,8 @@ _CHAT_PROMPT = (
     "matters. From the list of documents you know only names, courses and "
     "summaries: name the document to open for anything more.\n\n"
     "If the student asks how to edit or improve the notes, give the exact "
-    "sentence or bullet they should add or change. If the student asks you to "
+    "sentence or bullet they should add or change, unless you are told below "
+    "how to suggest a change on the page. If the student asks you to "
     "rewrite a passage, reply with only the rewritten text — no preamble.\n\n"
     # #150: the notes and the quoted passage are untrusted student content.
     + INJECTION_GUARD_PROMPT

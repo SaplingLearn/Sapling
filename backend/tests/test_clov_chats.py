@@ -153,7 +153,7 @@ def test_a_turn_beside_a_crisis_card_and_a_withheld_one_are_not_saved(db):
 
 def test_an_answer_is_given_even_when_it_cannot_be_saved(db):
     with patch.object(chats, "add", AsyncMock(side_effect=RuntimeError("down"))):
-        assert _answer() == {"reply": "You lose a tenth.", "chat_id": None, "links": [
+        assert _answer() == {"reply": "You lose a tenth.", "chat_id": None, "edits": [], "blocks": [], "links": [
             {"document_id": "d1", "name": "Lab 2.pdf", "quote": "Late work loses 10 percent a day"}]}
 
 
@@ -162,3 +162,15 @@ def test_the_model_is_asked_for_the_words_only_when_there_is_a_document():
     notes = asking.Question(message="?", quote="", history=[], sources=[
         Source(view="notes", name="Lab 2.pdf", document_id="d1", text="mine")])
     assert "[[number" not in notes.prompt()
+
+
+def test_a_block_is_saved_with_the_chat_and_a_suggested_change_is_not(db):
+    notes = asking.Question(message="Fix it and quiz me", quote="", history=[], sources=[
+        Source(view="notes", name="Lab 2.pdf", document_id="d1", text="Trees", whole="Trees", editable=True)])
+    reply = "Done.\n<<<change\nTrees\n===\nBinary trees\n>>>\n<<<question\nq\n===\na\n>>>"
+    with patch(f"{__name__}.ASKED", notes):
+        said = _answer(reply)
+    assert said["edits"] == [{"document_id": "d1", "old": "Trees", "new": "Binary trees", "add": False}]
+    assert said["blocks"] == [{"kind": "question", "question": "q", "answer": "a"}]
+    kept = run(chats.read_chat(said["chat_id"], "u1"))["turns"][1]
+    assert kept == {"role": "ai", "text": "Done.", "links": [], "blocks": said["blocks"]}

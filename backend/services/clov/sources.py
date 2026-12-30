@@ -52,6 +52,8 @@ class Source:
     cut: Literal["", "first", "parts"] = ""
     #: All of it, to check a quote against. Never given to the model.
     whole: str = field(default="", repr=False)
+    #: Notes that are open on the page and can be changed there.
+    editable: bool = False
 
     def is_students(self) -> bool:
         """Notes are the student's writing: screened and guarded. An original
@@ -112,6 +114,7 @@ async def _one(asked: dict[str, Any], user_id: str, question: str, limit: int) -
     return Source(
         view=view, name=doc.get("file_name") or "Untitled", text=given,
         document_id=document_id, course_id=doc.get("course_id"), cut=cut, whole=text,
+        editable=view == "notes" and bool(asked.get("editable")) and asked.get("notes") is not None,
     )
 
 

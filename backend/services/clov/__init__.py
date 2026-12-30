@@ -9,6 +9,7 @@
   limit and the integrity guard.
 - ``passages``: the parts of a long document that the question is about.
 - ``links``: the quotes an answer rests on, checked against the document.
+- ``offers``: suggested changes to the notes, and blocks to put in them.
 - ``chats``: the student's saved chats, encrypted.
 """
 from services.clov.asking import Question, answer, question

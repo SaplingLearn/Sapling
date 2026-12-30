@@ -33,6 +33,8 @@ class OpenDocument(BaseModel):
     #: The notes as they are on the page, with edits that are not saved yet.
     #: None: read the saved ones. Never used for an original.
     notes: str | None = None
+    #: Those notes can be changed there, so Clov may suggest changes to them.
+    editable: bool = False
 
 
 class AskBody(BaseModel):
@@ -47,6 +49,8 @@ class AskBody(BaseModel):
     history: list[Turn] = []
     #: The saved chat it goes on with; None starts one.
     chat_id: Id | None = None
+    #: The answer is to go in place of ``quote``.
+    rewrite: bool = False
 
 
 class RenameBody(BaseModel):

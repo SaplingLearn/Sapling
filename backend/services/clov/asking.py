@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from agents.deps import SaplingDeps
 from agents.document_notes import document_notes_chat_agent
 from services import abuse_limits, integrity_guard
-from services.clov import chats, links, sources
+from services.clov import chats, links, offers, sources
 from services.clov.sources import Source
 from services.documents import run_agent
 from services.note_guard import open_note_guard
@@ -51,6 +51,8 @@ class Question:
     history: list[dict]
     #: The chat it belongs to; None for a new one.
     chat_id: str | None = None
+    #: The answer goes in place of the passage as it is, so it is only text.
+    rewrite: bool = False
 
     def document_ids(self) -> tuple[str, ...]:
         return tuple(sorted({s.document_id for s in self.sources if s.document_id}))
@@ -88,6 +90,7 @@ class Question:
             opened
             + "\n".join(s.block(n) for n, s in enumerate(self.sources, 1))
             + (links.INSTRUCTIONS if any(s.view == "original" for s in self.sources) else "")
+            + offers.instructions(self.sources, rewrite=self.rewrite)
             + (f"\nEarlier in this chat:\n{turns}\n" if turns else "")
             + (f'\nThe student selected this passage:\n"{self.quote}"\n' if self.quote else "")
             + f"\nStudent: {self.message}"
@@ -109,19 +112,20 @@ async def question(user_id: str, body: dict[str, Any]) -> Question:
     before = [h["text"] for h in history if h["role"] == "user"][-1:]
     return Question(
         message=message, quote=quote, history=history, chat_id=body.get("chat_id"),
+        rewrite=bool(body.get("rewrite")),
         sources=await sources.read(
             body.get("sources") or [], user_id, "\n".join([message, quote, *before]),
         ),
     )
 
 
-async def _keep(asked: Question, user_id: str, reply: str, found: list[dict]) -> str | None:
+async def _keep(asked: Question, user_id: str, answered: dict) -> str | None:
     """Save the turn. An answer is never lost because saving it failed."""
     about = [{"document_id": s.document_id, "view": s.view, "name": s.name} for s in asked.sources]
     try:
         return await chats.add(asked.chat_id, user_id, [
             {"role": "user", "text": asked.message, "quote": asked.quote or None, "about": about},
-            {"role": "ai", "text": reply, "links": found},
+            {"role": "ai", **answered},
         ])
     except Exception:  # noqa: BLE001  (the student has their answer either way)
         logger.exception("clov: the chat could not be saved")
@@ -148,6 +152,9 @@ async def answer(asked: Question, user_id: str, request_id: str, *, keep: bool =
     )).strip()
     if not await asyncio.to_thread(guard.screen, reply):
         return {"reply": integrity_guard.WITHHELD_REPLY, "integrity": "withheld"}
+    reply, edits, blocks = offers.take(reply, asked.sources)
     reply, found = links.take(reply, asked.sources)
-    chat_id = await _keep(asked, user_id, reply, found) if keep else asked.chat_id
-    return {"reply": reply, "links": found, "chat_id": chat_id}
+    # The changes are not kept: they are about the notes as they were.
+    answered = {"text": reply, "links": found, **({"blocks": blocks} if blocks else {})}
+    chat_id = await _keep(asked, user_id, answered) if keep else asked.chat_id
+    return {"reply": reply, "links": found, "edits": edits, "blocks": blocks, "chat_id": chat_id}

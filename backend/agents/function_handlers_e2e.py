@@ -86,6 +86,8 @@ from agents.e2e_handlers.quiz import (
 )
 from agents.e2e_handlers.document_notes import (
     E2E_DOCUMENT_NOTES,
+    E2E_DOCUMENT_NOTES_EDIT,
+    E2E_DOCUMENT_NOTES_QUIZ,
     E2E_DOCUMENT_NOTES_REPLY,
 )
 from agents.e2e_handlers.documents import (
