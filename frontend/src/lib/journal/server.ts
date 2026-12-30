@@ -6,17 +6,19 @@
  * `server-only` package, so nothing enforces that at build time: do not
  * import this from a `'use client'` file.)
  *
- * Never throws. A network error, a timeout, a 5xx or a body that is not the
- * expected shape yields an empty list (or null for one article) and one log
- * line per outage, so a page renders its empty state instead of failing, and
- * `next build` passes with no backend reachable.
+ * The list read never throws. A network error, a timeout, a 5xx or a body that is not the
+ * expected shape yields the last list that was read (an empty one if none is
+ * cached) and one log line per outage, so a page keeps its articles, or
+ * renders its empty state, instead of failing, and `next build` passes with no
+ * backend reachable. One article is different: see JournalUnavailableError.
  *
  * Freshness. Each fetch asks for `revalidate: 300` and the `journal` tag, and
  * the journal routes export `revalidate = 300` to match. On Cloudflare the
  * pages and these reads are stored in R2 (open-next.config.ts), so an article
- * published, edited or withdrawn shows within about 300 s: the first request
- * after that still gets the old page and starts the re-render. An empty list
- * rendered during an API outage is stored for the same 300 s.
+ * published, edited or withdrawn shows within about 600 s: a page can be
+ * rendered from a read that is already up to 300 s old, and is then kept 300 s
+ * itself. The first request after that still gets the old page and starts the
+ * re-render.
  * `revalidateTag('journal')` would flush it at once, but does nothing until a
  * tag cache is configured there too. A Worker preview has no bucket and
  * renders every request.
@@ -51,7 +53,7 @@ let failing = false;
 function reportFailure(path: string, reason: string): void {
   if (failing) return;
   failing = true;
-  console.warn(`[journal] GET ${path} failed (${reason}); serving no articles until it recovers`);
+  console.warn(`[journal] GET ${path} failed (${reason}); serving the last articles read, if any, until it recovers`);
 }
 
 type Outcome = { ok: true; body: unknown } | { ok: false; notFound: boolean };
@@ -87,11 +89,40 @@ async function getJson(path: string): Promise<Outcome> {
   }
 }
 
-/** Every published article, newest first; [] when the API cannot answer. */
+/** How long the last good list may stand in for an API that is down. */
+const LAST_GOOD_SECONDS = 30 * 24 * 60 * 60;
+
+/**
+ * The last list the API answered with, from the fetch cache, or null.
+ *
+ * Without it, a page re-rendered while the API is down is stored with no
+ * articles, over a good copy. The signal is already aborted, so this can only
+ * read the cache: a miss rejects instead of asking the API again. The list
+ * only: on a single article it could bring back a withdrawn one.
+ */
+async function lastGoodList(path: string): Promise<JournalArticle[] | null> {
+  const origin = backendOrigin();
+  if (!origin) return null;
+  try {
+    const res = await fetch(`${origin}${path}`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.abort(),
+      next: { revalidate: LAST_GOOD_SECONDS, tags: [JOURNAL_CACHE_TAG] },
+    });
+    return res.ok ? parseArticleList(await res.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Every published article, newest first. When the API cannot answer: the last
+ * list it did answer with, else [].
+ */
 export const getJournalArticles = cache(async (): Promise<JournalArticle[]> => {
   const path = '/api/journal';
   const res = await getJson(path);
-  if (!res.ok) return [];
+  if (!res.ok) return (await lastGoodList(path)) ?? [];
   const articles = parseArticleList(res.body);
   if (!articles) {
     reportFailure(path, 'unexpected response shape');

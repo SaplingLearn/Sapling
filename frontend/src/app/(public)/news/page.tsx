@@ -7,8 +7,8 @@ import { NewsIndex } from './NewsIndex';
  * client index (search and the category menu) as cards. Metadata lives on
  * the segment layout.
  *
- * Freshness is lib/journal/server.ts's comment: 300 s where Next has a
- * cache, every request on the Cloudflare deploy (it has none).
+ * Freshness is lib/journal/server.ts's comment: 300 s wherever Next has a
+ * cache (R2 on Cloudflare), every request on a Worker preview (it has none).
  */
 export const revalidate = 300;
 
