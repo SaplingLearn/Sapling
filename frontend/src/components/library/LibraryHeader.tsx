@@ -159,9 +159,11 @@ export function LibraryHeader(props: LibraryHeaderProps) {
           </>
         }
       />
-        <div className="flex items-center gap-2.5 shrink-0 ml-auto max-md:flex-wrap max-md:max-w-full half:flex-wrap half:max-w-full">
+        <div className="flex items-center gap-2.5 shrink-0 ml-auto max-md:relative max-md:flex-wrap max-md:max-w-full half:flex-wrap half:max-w-full">
           <GuidesButton />
-          <div className="relative shrink-0 flex">
+          {/* Below md the menu opens from the row's left edge, not the button's:
+              beside Study Guide the button starts too far right for it to fit. */}
+          <div className="relative max-md:static shrink-0 flex">
             <button
               data-testid="library-upload"
               className={cn(canUpload && "sapHoverForest", "inline-flex items-center gap-2 pt-0 pr-3.5 pb-0 pl-4 border-0 [background:#445D22] text-accent-fg rounded-sm [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-bold", canUpload ? "cursor-pointer" : "cursor-not-allowed [background:var(--bg-subtle)] text-ink-400")}
@@ -205,7 +207,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
             {menu === "upload" && (
               <>
                 <MenuScrim onClick={() => onMenu(null)} />
-                <div role="menu" className="absolute right-0 z-31 w-59 [transform-origin:top_right] max-md:right-auto max-md:left-0 max-md:[transform-origin:top_left] bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] p-1.5 flex flex-col gap-px" style={{ top: CONTROL_H + 6, animation: menuAnim }}>
+                <div role="menu" className="absolute top-[calc(100%+6px)] right-0 z-31 w-59 [transform-origin:top_right] max-md:right-auto max-md:left-0 max-md:[transform-origin:top_left] bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] p-1.5 flex flex-col gap-px" style={{ animation: menuAnim }}>
                   <button
                     role="menuitem" data-testid="library-upload-documents"
                     className={MENU_ITEM}

@@ -1,6 +1,5 @@
-import { OriginalSkeleton } from "@/components/original/states";
+import { DocumentSkeleton } from "@/components/library/document/DocumentSkeleton";
 
-// The page's own skeleton: without it the Library's would be shown.
-export default function Loading() {
-  return <OriginalSkeleton />;
+export default function LibraryDocumentLoading() {
+  return <DocumentSkeleton />;
 }

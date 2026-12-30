@@ -97,7 +97,7 @@ def test_every_row_carries_the_key_even_without_a_session(sink):
 def test_close_usage_reaches_the_real_writer_with_optional_session(sink, monkeypatch, failed, session_id):
     """Mock only the provider/budget; use real capture, pricing and event rows."""
     import agents.session_close as sc
-    from tests.test_learning_close_brief import _draft
+    from tests.support.close_brief import _draft
 
     seen = []
 

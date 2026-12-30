@@ -665,7 +665,7 @@ inner controls are keyed by index or by the payload's own ids:
 | `graph-node-activate` | the activation `<button>` inside an a11y entry (when the graph is clickable) |
 | `graph-node` | 2D SVG node group (`<g>`); carries `data-node-id={node.id}` |
 | `graph-node-circle` | the main mark inside a 2D node group — the shape that encodes the mastery tier as `opacity`. A hand-drawn outline (`<path>`, its radius on `data-r`) in the default variant; a `<circle>` in the thin-line variants. The name is kept so existing selectors hold |
-| `graph-node-highlight` | the pulsing ring round the highlighted node (`highlightId`); it holds the `<animate>` the capture recipes wait on |
+| `graph-node-highlight` | the ring round the highlighted node (`highlightId`), which the capture recipes wait on; it pulses, except with reduced motion or in a test build |
 | `graph-course-label` | the course code drawn under a course root's mark in the 2D graph (`CS 101`); it keeps a readable size however far the graph is zoomed out, unlike concept captions, which fade out below 0.55× on the legible graph |
 | `graph-edge` | one 2D SVG edge `<line>` |
 | `graph-zoom-in` / `graph-zoom-out` / `graph-zoom-reset` | 2D zoom controls |
@@ -1287,9 +1287,11 @@ under its Saved toggle).
 | `library-doc-{docId}` | one document row (list view) / tile (panel view); its subtitle is the summary |
 | `library-doc-menu` | a document's menu (summary, key concepts, actions) |
 | `library-notes-mark` | the "Notes" button on a row or card whose file has notes (flag `library_workspace`): opens them, where a click elsewhere on the row opens the original |
-| `library-doc-notes` | that menu's notes item: Download Notes, or with flag `library_workspace` Open Notes / Create Notes; absent there for a page made in Sapling |
+| `library-doc-notes` | that menu's notes item, for a document that came from a file: Notes, or with flag `library_workspace` Open Notes / Create Notes |
 | `library-detail-scan` / `library-detail-delete` | that menu's concept scan and delete |
 | `library-doc-original` | that menu's "View original" link: the uploaded file, `GET /api/documents/doc/{id}/original`, in a new tab (#1087). Only while the document has `has_original`, and never with flag `library_workspace`, where Open is the original |
+| `library-doc-open` / `library-doc-again` | that menu's "Open" (a link to `/library/{id}`) and "Read again" (`/library/{id}?again=1`, which asks first; only while the file is saved, `original_state` = `stored`) |
+| `library-preview-{docId}` | the document's first page on its row or card (`library/PagePreview.tsx`), only with `has_preview`; `data-phase` = `waiting` / `shown`. Gone when it fails to load |
 | `library-bulk-reveal` / `library-bulk-bar` / `library-bulk-menu` | the selection bar for checked rows and its menu |
 | `library-empty` / `library-empty-trash` | the empty state / "Empty Trash" |
 | `library-skeleton` | the first-load skeleton |
@@ -1302,28 +1304,29 @@ under its Saved toggle).
 | `library-load-error` | load-failure notice (#769): the full error state when nothing has loaded, or an inline banner over the last-loaded list |
 | `library-load-retry` | that notice's "Try again" / "Retry" button |
 
-### `original`
+### `library-document`
+
+A document's own page (`/library/{id}`, `components/library/document/`), reached
+by a double-click or Enter on its row and by the row menu's Open.
 
 | testid | element |
 | --- | --- |
-| `original-back` | the bar's back arrow to `/library`; in the workspace only below 768px |
-| `original-name` | the file name |
-| `original-pages-toggle` | opens and closes the page list (PDF only) |
-| `original-pages` | the page list panel; its buttons are `original-pages-page-{n}` |
-| `original-page-input` | the current page number, editable (Enter or blur goes there) |
-| `original-page-count` | "/ N" |
-| `original-zoom-out` / `original-zoom-in` | the next zoom step down or up |
-| `original-zoom` | the percentage button and its menu (Fit Width, Fit Page, 50 to 200) |
-| `original-find` | opens find; `aria-disabled` for a scan |
-| `original-find-input` | the find box |
-| `original-find-count` | "3 of 12", "Searching" or "No matches" |
-| `original-find-previous` / `original-find-next` / `original-find-close` | find's buttons |
-| `original-download` | the bar's Download link, only when the file was kept |
-| `original-notes` | the primary button: Create Notes, Continue Notes or Open Notes |
-| `original-viewer` | the scrolling region under the bar (every kind) |
-| `original-image` | the image |
-| `original-text` | the extracted text column |
-| `original-error` | why there is nothing to show; with it `original-retry`, `original-error-download` or `original-error-back` |
+| `library-document-loading` | the page in outline while the list loads |
+| `library-document-failed` / `library-document-trashed` / `library-document-unknown` | there is no document to show: the Library did not load, it is in the Trash, or it is not this student's. `library-document-failed` is also the pages' own "did not load" |
+| `library-document-facts` | under the title: course, type, pages, date |
+| `library-document-original` / `library-document-read-again` | the header's View original link and Read again button (both only while the file is saved; the button is `aria-disabled` during a reading) |
+| `library-document-notes` | the document page's button to its notes: Notes, or in the workspace Create Notes, Continue Notes or Open Notes |
+| `original-words` | the words of one page, unseen over its picture so they can be selected; in the workspace only |
+| `library-document-pane` | the pages' side; `data-pages` = `loading` / `ready` / `ask` / `failed` / `office` / `missing` / `removed` / `unavailable` |
+| `library-document-pages` / `library-document-page` | the scrolling column of pages, and the page number field above it |
+| `library-document-ask` / `library-document-office` / `library-document-removed` / `library-document-unavailable` | why the pages are not shown: over 25 MB (asks first), an Office file, taken down, or no file kept |
+| `library-document-add` | the document has no file yet: the drop area. Inside: `library-document-add-pick` (the button), `library-document-add-input` (use `setInputFiles`), `library-document-add-status` (progress and refusals), `library-document-rights` / `library-document-rights-confirm` (the upload rights notice, `upload/UploadRightsNotice.tsx`) |
+| `library-document-found` | the summary, the key concepts and the next steps (`library-next`) |
+| `library-document-concept` | one key concept; a button inside it only when the file names it. After a reading its chip carries `data-change` = `added` / `kept` / `not_found` |
+| `library-document-no-words` | the note over the concepts when none of them is in the file's text (a scan) |
+| `library-document-confirm` / `library-document-confirm-go` | the "Read this file again?" dialog and its Read it again button |
+| `library-document-run` | the reading in the pages' place. Inside: `library-document-run-stage` (the stage's words), `library-document-run-bar` (`UploadStageBar`), `library-document-scene` (`ReadingScene`), `library-document-run-stop` (Cancel, then See what changed) |
+| `library-document-notice` | the strip under the header (a `StatusSlot`), showing one of `library-document-changed`, `library-document-run-failed`, `library-document-stopped`, `library-document-added` |
 
 ### `workspace`
 

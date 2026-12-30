@@ -35,12 +35,12 @@ test("one click opens the file; notes are written on request, stopped and finish
   await row.click();
   await expect(page).toHaveURL(new RegExp(`/library/${id}$`));
   await expect(page.locator(".textLayer").first()).toContainText(/\w/, { timeout: 30_000 });
-  await expect(page.getByTestId("original-notes")).toHaveText(/Create Notes/);
+  await expect(page.getByTestId("library-document-notes")).toHaveText(/Create Notes/);
   expect(await notesRows(id), "looking at a file writes nothing").toHaveLength(0);
   await expectAccessible(page, "original");
 
   // ── Written while the student watches, and stopped ────────────────────
-  await page.getByTestId("original-notes").click();
+  await page.getByTestId("library-document-notes").click();
   const editor = page.getByTestId("notes-editor");
   await expect(page.getByTestId("notes-writing")).toBeVisible({ timeout: 30_000 });
   await expect(editor.getByText("signed volume").first()).toBeVisible({ timeout: 30_000 });
@@ -65,8 +65,8 @@ test("one click opens the file; notes are written on request, stopped and finish
 
   // ── Between the two, and the Library's mark ───────────────────────────
   await page.getByTestId("notes-original").click();
-  await expect(page.getByTestId("original-notes")).toHaveText(/Open Notes/, { timeout: 30_000 });
-  await expect(page.getByTestId("original-back"), "the plus brings up the Library").toBeHidden();
+  await expect(page.getByTestId("library-document-notes")).toHaveText(/Open Notes/, { timeout: 30_000 });
+  await expect(page.getByTestId("back-link"), "the plus brings up the Library").toBeHidden();
   await page.getByTestId("workspace-add").click();
   await row.getByTestId("library-notes-mark").click();
   await expect(page).toHaveURL(new RegExp(`/library/${id}/notes$`));
@@ -96,7 +96,7 @@ test("tabs keep their place, their caret and Clov's writing, and come back after
   const tabs = page.getByTestId("workspace-tabs").getByRole("tab");
   const [original, notes] = [page.getByTestId(`workspace-tab-original:${id}`), page.getByTestId(`workspace-tab-notes:${id}`)];
   await page.getByTestId(`library-doc-${id}`).click();
-  await page.getByTestId("original-notes").click();
+  await page.getByTestId("library-document-notes").click();
 
   // ── Clov goes on writing behind another tab ───────────────────────────
   await expect(page.getByTestId("notes-writing")).toBeVisible({ timeout: 30_000 });
@@ -105,7 +105,7 @@ test("tabs keep their place, their caret and Clov's writing, and come back after
   await expect(notes.getByTestId("workspace-tab-writing")).toBeVisible();
   await expectAccessible(page, "workspace, a tab being written");
   await expect(notes.getByTestId("workspace-tab-writing")).toHaveCount(0, { timeout: 90_000 });
-  await expect(page.getByTestId("original-notes")).toHaveText(/Open Notes/);
+  await expect(page.getByTestId("library-document-notes")).toHaveText(/Open Notes/);
   expect((await notesRows(id))[0].draft_part, "nothing was cut off").toBeNull();
 
   // ── The caret and the scroll are where they were left ─────────────────

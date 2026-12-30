@@ -1,7 +1,9 @@
 "use client";
 /**
- * The dialog a row's "⋯" opens: Open, View original, Rename, Download Notes, Move, Add to
- * Folder, Type, Scan to Knowledge Graph, Move to Trash.
+ * The dialog a row's "⋯" opens: Open, Notes, View original, Read again, Rename,
+ * Download Notes, Move, Add to Folder, Type, Scan to Knowledge Graph, Move to Trash.
+ *
+ * **Open** goes to the document's own page, **Read again** goes there and asks.
  *
  * Three things are not in the prototype's menu and are here deliberately:
  *
@@ -25,14 +27,15 @@
  *    panel, and it already holds the panel's other controls.
  */
 import React from "react";
+import Link from "next/link";
 
 import type { DocFolder, Document as Doc } from "@/lib/types";
 import { documentOriginalUrl, type EnrolledCourse } from "@/lib/api";
+import { usePane } from "@/components/workspace/WorkspaceContext";
 import { LibraryDocNext } from "./LibraryDocNext";
-import { TYPE_ORDER, TYPES, courseLabelWithName, fromFile } from "./libraryModel";
-import {
-  ChevronRight, FolderIcon, Glyph, MENU_IN, MENU_OUT, MenuDivider, MenuScrim,
-} from "./primitives";
+import { notesHref } from "@/lib/original/notesAction";
+import { TYPE_ORDER, TYPES, courseLabelWithName, documentHref, fromFile, openHref, originalStateOf } from "./libraryModel";
+import { FolderIcon, Glyph, MENU_IN, MENU_OUT, MenuDivider, MenuScrim } from "./primitives";
 import { cn } from "@/lib/cn";
 
 /** Where the dialog sits, in the scroll section's own coordinates. */
@@ -78,6 +81,7 @@ export function menuPositionFor(button: HTMLElement, section: HTMLElement): Menu
 
 /** A plain action row (Rename, View original). */
 const ACTION_ITEM = "sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer";
+const LINK_ITEM = cn(ACTION_ITEM, "no-underline");
 
 export type DocMenuSub = "course" | "folder" | "type" | null;
 
@@ -91,6 +95,7 @@ export interface DocMenuProps {
   onSub: (s: DocMenuSub) => void;
   onClose: () => void;
   onOpen: () => void;
+  onReadAgain: () => void;
   onRename: () => void;
   /** To the notes, writing them first in the workspace when there are none. */
   onNotes: () => void;
@@ -147,15 +152,20 @@ function DocumentFacts({ doc }: { doc: Doc }) {
 export function DocMenu(props: DocMenuProps) {
   const {
     doc, position, closing, courses, folders, sub, onSub, onClose, onOpen, onRename,
-    onNotes, workspace, onMoveCourse, onMoveFolder, onType, onScan, scanState, onTrash,
+    onNotes, onReadAgain, workspace, onMoveCourse, onMoveFolder, onType, onScan, scanState, onTrash,
   } = props;
 
   const anim = closing ? MENU_OUT : MENU_IN;
   // In the workspace Open is the original.
   const originalShown = doc.has_original === true && !workspace;
-  const notesItem = !workspace
-    ? { label: "Download Notes", title: "Opens the notes, where you can download them" }
-    : doc.has_notes ? { label: "Open Notes" } : { label: "Create Notes" };
+  const notesLabel = !workspace ? "Notes" : doc.has_notes ? "Open Notes" : "Create Notes";
+  const { workspace: tabs } = usePane();
+  /** In the workspace a plain click goes to a tab; a new browser tab still can. */
+  const follow = (go: () => void, always = false) => (e: React.MouseEvent) => {
+    if ((!tabs && !always) || e.ctrlKey || e.metaKey || e.shiftKey) { onClose(); return; }
+    e.preventDefault();
+    go();
+  };
   // A folder lives inside a course, so only this document's course offers any.
   const ownFolders = folders.filter(f => (f.course_id || null) === (doc.course_id || null));
 
@@ -213,15 +223,14 @@ export function DocMenu(props: DocMenuProps) {
               between them are not menu items), so every menuitem has the
               parent ARIA requires. `display: contents` keeps the layout. */}
           <div role="menu" aria-label="Document actions" className="contents">
-          {/* Open leads: it is the row's own double-click, named. */}
-          <button
-            role="menuitem"
-            className="sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer text-brand-forest"
-            onClick={onOpen}
-          >
-            <span className="flex-1">Open</span>
-            <ChevronRight size={12} />
-          </button>
+          <Link role="menuitem" data-testid="library-doc-open" href={openHref(doc)} className={LINK_ITEM} onClick={follow(onOpen)}>
+            Open
+          </Link>
+          {fromFile(doc) && (
+            <Link role="menuitem" data-testid="library-doc-notes" href={notesHref(doc.id)} className={LINK_ITEM} onClick={follow(onNotes, workspace)}>
+              {notesLabel}
+            </Link>
+          )}
           {originalShown && (
             <a
               role="menuitem"
@@ -229,24 +238,23 @@ export function DocMenu(props: DocMenuProps) {
               href={documentOriginalUrl(doc.id)}
               target="_blank"
               rel="noopener noreferrer"
-              className={cn(ACTION_ITEM, "no-underline")}
+              className={LINK_ITEM}
               onClick={onClose}
             >
               View original<span className="sr-only"> (opens in a new tab)</span>
             </a>
           )}
+          {originalStateOf(doc) === "stored" && (
+            <Link role="menuitem" data-testid="library-doc-again" href={documentHref(doc.id, { again: true })} className={LINK_ITEM} onClick={follow(onReadAgain)}>
+              Read again
+            </Link>
+          )}
           <button role="menuitem" className={ACTION_ITEM} onClick={onRename}>
             Rename
           </button>
-          {(!workspace || fromFile(doc)) && (
-            <button
-              role="menuitem"
-              className={ACTION_ITEM}
-              onClick={onNotes}
-              title={notesItem.title}
-              data-testid="library-doc-notes"
-            >
-              {notesItem.label}
+          {!workspace && (
+            <button role="menuitem" className={ACTION_ITEM} onClick={onNotes} title="Opens the notes, where you can download them">
+              Download Notes
             </button>
           )}
 

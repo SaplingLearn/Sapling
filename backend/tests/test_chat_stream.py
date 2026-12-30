@@ -10,6 +10,13 @@ import pytest
 
 from agents.deps import SaplingDeps
 from services.chat_stream import merge_graph_updates
+from tests.support.tutor_turns import (
+    _TURN,
+    _loop_agent,
+    _loop_deps,
+    _streamed_model,
+    collect_structured,
+)
 
 #: #117 wave 3: a sync PostgREST call on the event loop raises here.
 pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
@@ -108,13 +115,6 @@ class FakeAgent:
             yield ev
 
 
-def make_deps():
-    return SaplingDeps(
-        user_id="u1", course_id="c1", supabase=None,
-        request_id="r1", session_id="s1",
-    )
-
-
 # ── merge ─────────────────────────────────────────────────────────────────
 
 def test_merge_concatenates_and_never_clobbers():
@@ -168,17 +168,11 @@ import json  # noqa: E402
 
 import pytest  # noqa: E402
 from pydantic_ai import Agent, PromptedOutput  # noqa: E402
-from pydantic_ai.models.function import DeltaToolCall, FunctionModel  # noqa: E402
+from pydantic_ai.models.function import FunctionModel  # noqa: E402
 
-from learning.ladder import Rung  # noqa: E402
-from learning.turn_shape import LoopTurnOut, render_turn, turn_limits  # noqa: E402
+from learning.turn_shape import LoopTurnOut, render_turn  # noqa: E402
 from services.chat_stream import stream_structured_turn  # noqa: E402
 
-_TURN = {
-    "key_idea": "A base case is where a recursive function stops.",
-    "body": "Without one, every call makes another call and the stack overflows.",
-    "question": "Which input should make factorial stop?",
-}
 _BAD_TURN = {  # two questions: the loop tutor's output validator retries it
     "key_idea": "A base case is where a recursive function stops.",
     "body": "Without one, every call makes another call and the stack overflows.",
@@ -186,76 +180,8 @@ _BAD_TURN = {  # two questions: the loop tutor's output validator retries it
 }
 
 
-def _streamed_model(turns, *, fail_at=None, chunk=6, tool_first=None):
-    """One FunctionModel request per entry of `turns` (a dict → its JSON), each
-    streamed in `chunk`-char deltas. fail_at=(request, delta) raises there;
-    tool_first=<name> makes the FIRST request a call to that tool."""
-    calls = {"n": 0}
-
-    async def stream_fn(messages, info):
-        i = calls["n"]
-        calls["n"] += 1
-        if tool_first and i == 0:
-            yield {0: DeltaToolCall(name=tool_first, json_args="{}", tool_call_id="t1")}
-            return
-        body = turns[i - (1 if tool_first else 0)]
-        text = body if isinstance(body, str) else json.dumps(body)
-        for j in range(0, len(text), chunk):
-            if fail_at is not None and (i, j // chunk) == fail_at:
-                raise RuntimeError("model blew up")
-            yield text[j : j + chunk]
-
-    def fn(messages, info):  # the non-stream path is never used here
-        raise AssertionError("stream_structured_turn must stream")
-
-    return FunctionModel(fn, stream_function=stream_fn), calls
-
-
-def _loop_deps(limits=None):
-    deps = make_deps()
-    deps.loop_turn = limits or turn_limits("teach", Rung.H3, False)
-    return deps
-
-
-async def collect_structured(
-    agent,
-    deps,
-    model,
-    on_complete,
-    *,
-    nonstream_fallback=None,
-    on_usage=None,
-    on_incomplete_usage=None,
-    run_kwargs=None,
-    transform=None,
-    transform_final=None,
-):
-    events = []
-    async for ev in stream_structured_turn(
-        agent=agent,
-        user_message="hi",
-        run_kwargs={"deps": deps, "model": model, **(run_kwargs or {})},
-        deps=deps,
-        on_complete=on_complete,
-        nonstream_fallback=nonstream_fallback,
-        on_usage=on_usage,
-        on_incomplete_usage=on_incomplete_usage,
-        request_id="r1",
-        transform=transform,
-        transform_final=transform_final,
-    ):
-        events.append(ev)
-    return events
-
-
 def _tokens(events):
     return "".join(e.data["delta"] for e in events if e.type == "token")
-
-
-def _loop_agent():
-    from agents.loop_tutor import loop_tutor_agent
-
-    return loop_tutor_agent
 
 
 def test_structured_stream_emits_rendered_sentences_not_json():
@@ -304,161 +230,6 @@ def test_structured_stream_retract_on_retry():
     assert after == render_turn(_TURN)
     assert types[-1] == "done" and events[-1].data["reply"] == render_turn(_TURN)
     assert persisted == [render_turn(_TURN)]
-
-
-# ── spec §13 A174: LaTeX turns on the wire ───────────────────────────────────
-
-_TEX_TURN = {
-    "key_idea": r"Half of $\beta$ is $\frac{\beta}{2}$.",
-    "body": (
-        r"So $x \neq 0$ here. Stack it."
-        "\n\n"
-        r"$$\frac{1}{2} \times \theta \neq \frac{\theta}{3}$$"
-        "\n\n"
-        r"Then $2 \times 3 \to 6$ follows."
-    ),
-    "question": r"What is $\theta \times \rho$ when $\theta \neq 0$?",
-}
-
-
-def _shown_texts(events) -> list[str]:
-    """The text on the student's screen after each token (a retract clears it)."""
-    shown, out = "", []
-    for e in events:
-        if e.type == "retract":
-            shown = ""
-        elif e.type == "token":
-            shown += e.data["delta"]
-            out.append(shown)
-    return out
-
-
-@pytest.mark.parametrize("doubled", [True, False])
-@pytest.mark.parametrize("chunk", [1, 3, 7])
-def test_structured_stream_serves_typeset_math_whichever_way_the_backslashes_came(doubled, chunk):
-    """A model that doubles its LaTeX backslashes in the JSON and one that
-    writes each ONCE (JSON then reads `\\frac` as FORM FEED + "rac") stream and
-    save the same text: the repair sits at the one seam every parsed turn —
-    partial or final — passes (agents.loop_tutor._validate_loop_turn)."""
-    from learning.turn_math import math_spans
-
-    wire = json.dumps(_TEX_TURN)
-    if not doubled:
-        wire = wire.replace("\\\\", "\\")
-        assert set("".join(json.loads(wire).values())) & set("\x08\x0c\t"), "JSON really ate them"
-    model, calls = _streamed_model([wire], chunk=chunk)
-    persisted, usage = [], []
-    deps = _loop_deps(turn_limits("teach", Rung.H5, False))
-    events = asyncio.run(
-        collect_structured(
-            _loop_agent(), deps, model, lambda r, g, m: persisted.append(r) or {},
-            on_usage=usage.append,
-        )
-    )
-    want = render_turn(_TEX_TURN)
-    types = [e.type for e in events]
-    assert calls["n"] == 1 and "retract" not in types and "error" not in types
-    assert _tokens(events) == want
-    assert events[-1].type == "done" and events[-1].data["reply"] == want
-    assert persisted == [want], "the saved message is the repaired text"
-    assert usage[0].output == _TEX_TURN, "result.output is the repaired turn"
-    spans = math_spans(want).closed
-    shown = _shown_texts(events)
-    assert len(shown) >= 3, "sentence by sentence, not one blob"
-    for text in shown:
-        assert want.startswith(text)  # a prefix of the served text, growing
-        assert not set(text) & set("\x08\x0c\t\r"), text
-        # never a text that stops inside a math span (raw `$\frac{1}{`)
-        assert not [1 for a, b in spans if a < len(text) < b], text
-
-
-@pytest.mark.parametrize("chunk", [1, 4])
-def test_structured_stream_serves_dollars_for_a_turn_written_with_paren_delimiters(chunk):
-    """Spec §13 A174: `\\(…\\)` / `\\[…\\]` from the model are rewritten to dollar
-    delimiters at the repair seam, so the stream, `done.reply` and the saved
-    message hold `$…$` / `$$…$$` only, and no token stops inside a span."""
-    from learning.turn_math import math_spans, unrendered_math
-
-    written = {
-        "key_idea": r"Half of \(\beta\) is \(\frac{\beta}{2}\).",
-        "body": r"So \(x \neq 0\) here. Stack it: \[\frac{1}{2} \times \theta\] is a block.",
-        "question": r"What is \(\theta \times \rho\) when \(\theta \neq 0\)?",
-    }
-    served = {
-        "key_idea": r"Half of $\beta$ is $\frac{\beta}{2}$.",
-        "body": r"So $x \neq 0$ here. Stack it: $$\frac{1}{2} \times \theta$$ is a block.",
-        "question": r"What is $\theta \times \rho$ when $\theta \neq 0$?",
-    }
-    want = render_turn(served)
-    model, calls = _streamed_model([written], chunk=chunk)
-    persisted, usage = [], []
-    deps = _loop_deps(turn_limits("teach", Rung.H5, False))
-    events = asyncio.run(
-        collect_structured(
-            _loop_agent(), deps, model, lambda r, g, m: persisted.append(r) or {},
-            on_usage=usage.append,
-        )
-    )
-    types = [e.type for e in events]
-    assert calls["n"] == 1 and "retract" not in types and "error" not in types
-    assert _tokens(events) == want == events[-1].data["reply"]
-    assert persisted == [want] and usage[0].output == served
-    assert unrendered_math(want) == []
-    spans = math_spans(want).closed
-    for text in _shown_texts(events):
-        assert want.startswith(text) and "\\(" not in text and "\\[" not in text
-        assert not [1 for a, b in spans if a < len(text) < b], text
-
-
-def test_structured_stream_never_shows_a_macro_definition_and_retries_the_turn():
-    """Spec §13 A174: a turn that defines a macro is retried (`tex_command`),
-    and no token of the rejected attempt reaches the browser from the
-    definition on — a `\\gdef` it typeset would outlive the retract."""
-    bad = {
-        "key_idea": "A base case is where a recursive function stops.",
-        "body": r"It stops here. Then $\gdef\a{6x}\a^{2}$ is the slope. And more.",
-        "question": "Which input should make factorial stop?",
-    }
-    model, calls = _streamed_model([bad, _TURN], chunk=3)
-    persisted = []
-    deps = _loop_deps(turn_limits("teach", Rung.H5, False))
-    events = asyncio.run(
-        collect_structured(_loop_agent(), deps, model, lambda r, g, m: persisted.append(r) or {})
-    )
-    types = [e.type for e in events]
-    assert calls["n"] == 2 and types.count("retract") == 1 and "error" not in types
-    before = _shown_texts(events[: types.index("retract")])
-    assert before[-1] == "Key idea: A base case is where a recursive function stops.\n\nIt stops here."
-    assert not [t for t in _shown_texts(events) if "\\gdef" in t or "6x" in t]
-    assert events[-1].data["reply"] == render_turn(_TURN) and persisted == [render_turn(_TURN)]
-
-
-def test_structured_stream_an_escape_json_does_not_have_takes_one_output_retry():
-    """`\\pi` written with one backslash is not valid JSON at all. Measured on
-    pydantic-ai 1.107 (the turn is prompted TEXT, not constrained JSON, on
-    every Claude slot): the parse fails, the model gets a retry prompt naming
-    the invalid escape, and the corrected turn is served — one output retry,
-    exactly what a broken turn cost before A174. Text shown before the bad
-    escape is retracted like any superseded attempt."""
-    bad = '{"key_idea": "A circle has area.", "body": "It is $\\pi r^2$ here.", "question": "Why?"}'
-    with pytest.raises(json.JSONDecodeError):
-        json.loads(bad)
-    good = {"key_idea": "A circle has area.", "body": r"It is $\pi r^2$ here.", "question": "Why?"}
-    model, calls = _streamed_model([bad, good])
-    persisted = []
-    deps = _loop_deps(turn_limits("teach", Rung.H5, False))  # H4+: an example of its own is allowed
-    events = asyncio.run(
-        collect_structured(_loop_agent(), deps, model, lambda r, g, m: persisted.append(r) or {})
-    )
-    types = [e.type for e in events]
-    assert calls["n"] == 2, "one retry, not a failed turn"
-    assert types.count("retract") == 1 and "error" not in types
-    assert events[types.index("retract")].data["reason"] == "retry"
-    # nothing of the unparseable attempt past its key idea was ever shown
-    before = _shown_texts(events[: types.index("retract")])
-    assert before and all(t == "Key idea: A circle has area." for t in before)
-    assert events[-1].type == "done" and events[-1].data["reply"] == render_turn(good)
-    assert persisted == [render_turn(good)]
 
 
 def test_structured_stream_fallback_before_first_token():

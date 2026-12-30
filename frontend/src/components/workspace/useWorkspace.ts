@@ -3,7 +3,7 @@
  * The Library's open tabs: the model (`workspaceModel`), kept in step with
  * the address and with what this browser remembers.
  *
- * The address names the tab in front. Changing tabs writes the address with
+ * The address names the tab in front. Changing tabs starts the address with
  * the History API, which Next follows without asking the server for a page,
  * so the switch is immediate and Back goes to the tab before. All Library tabs
  * have one address, so a history entry of theirs also carries the tab's id.
@@ -20,7 +20,8 @@ import { useIsMobile } from "@/lib/useIsMobile";
 
 import { inColumn } from "./layout";
 import { useRoom } from "./useRoom";
-import type { NotesState, TabHandle, TabInfo, WorkspaceActions } from "./WorkspaceContext";
+import type { NotesState } from "@/lib/original/notesAction";
+import type { TabHandle, TabInfo, WorkspaceActions } from "./WorkspaceContext";
 import {
   MAX_TABS, close, documentsIn, hrefOf, libraryIn, merge, mounted, move, moveInOne, newLibrary, onPage, open, reopen, split,
   start, swap, tabAt, tabFor, tabOf, takesPlace, visit, without, type Edge, type Tab, type Workspace,
@@ -42,7 +43,7 @@ function addressed(w: Workspace, pathname: string): Tab {
 const isAt = (tab: Tab) => window.location.pathname === hrefOf(tab)
   && (tab.view !== "library" || window.history.state?.tab === tab.id);
 
-/** An open document's name for its tab, as the Library writes it; undefined
+/** An open document's name for its tab, as the Library starts it; undefined
  *  until it is known. Notes have a title of their own once it is changed. */
 function nameOf(tab: Tab, doc: Doc | undefined, info: TabInfo | undefined): string | undefined {
   if (tab.view === "library") return "Library";
@@ -152,9 +153,9 @@ export function useWorkspace(userId: string) {
   React.useInsertionEffect(() => { infosNow.current = infos; }, [infos]);
   const [notes, setNotes] = React.useState<Record<string, NotesState>>({});
   const handles = React.useRef(new Map<string, TabHandle>());
-  /** Tabs opened by a Create Notes button. */
-  const [writes, setWrites] = React.useState<ReadonlySet<string>>(() => new Set(
-    new URLSearchParams(window.location.search).get("create") === "1" ? [w.active] : [],
+  /** Tabs opened to do something: write notes, or read a file again. */
+  const [starts, setStarts] = React.useState<ReadonlySet<string>>(() => new Set(
+    ["create", "again"].some(ask => new URLSearchParams(window.location.search).get(ask) === "1") ? [w.active] : [],
   ));
 
   // The browser asks before a window with writing that could not be saved closes.
@@ -209,15 +210,15 @@ export function useWorkspace(userId: string) {
   }, [warn]);
 
   const actions = React.useMemo<WorkspaceActions>(() => ({
-    open: (docId, view, { write = false } = {}) => {
+    open: (docId, view, { write = false, again = false } = {}) => {
       const tab = tabFor(docId, view);
       const adds = !tabOf(now.current, tab.id) && !takesPlace(now.current);
       const from = adds ? withRoom(now.current) : now.current;
       if (!from) return;
-      if (write) {
+      if (write || again) {
         const page = handles.current.get(tab.id);
-        if (page) page.write();
-        else setWrites(prev => new Set(prev).add(tab.id));
+        if (page) page.start();
+        else setStarts(prev => new Set(prev).add(tab.id));
       }
       show(open(from, tab));
     },
@@ -235,7 +236,7 @@ export function useWorkspace(userId: string) {
       if (prev[docId] !== undefined) void reloadNow.current();
       return { ...prev, [docId]: state };
     }),
-    wrote: tabId => setWrites(prev => (
+    started: tabId => setStarts(prev => (
       prev.has(tabId) ? new Set([...prev].filter(id => id !== tabId)) : prev
     )),
     handle: (tabId, handle) => {
@@ -256,7 +257,7 @@ export function useWorkspace(userId: string) {
     const next = close(from, ids);
     // A tab opened again starts over: nothing it said still holds.
     setInfos(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.includes(id))));
-    setWrites(prev => new Set([...prev].filter(id => !ids.includes(id))));
+    setStarts(prev => new Set([...prev].filter(id => !ids.includes(id))));
     show(next, { focus, replace: ids.includes(from.active) });
   }, [show]);
 
@@ -318,7 +319,7 @@ export function useWorkspace(userId: string) {
   return {
     w, actions, row, phone, many,
     // Tabs drawn in one row for want of room are not split any further.
-    canSplit: room.beside && (many || w.windows.length === 1) ? canSplit : null, unsaved, notes, takeFocus, writes,
+    canSplit: room.beside && (many || w.windows.length === 1) ? canSplit : null, unsaved, notes, takeFocus, starts,
     panes: mounted(w, id => !!(infos[id]?.writing || infos[id]?.unsaved)),
     describe: (tab: Tab) => ({ ...infos[tab.id], name: nameOf(tab, byId.get(tab.docId), infos[tab.id]) }),
   };

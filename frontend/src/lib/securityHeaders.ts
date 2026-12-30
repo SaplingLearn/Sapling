@@ -56,6 +56,8 @@
  *   fonts.googleapis.com / fonts.gstatic.com   the admin email preview's
  *                 template stylesheet (backend services/mail/templates.py)
  *   www.geogebra.org   tutor-embedded applets (iframe)
+ *   pdf.js        its worker and image decoders (lib/pdf/pdfAssets.ts) are
+ *                 bundled files on our own origin: worker-src/connect-src 'self'
  *   blob:/data:   upload previews, avatar crop, mermaid/plot SVG, cosmetics
  */
 
@@ -135,7 +137,9 @@ export function reportOnlyCspDirectives(env: SecurityHeaderEnv): Directives {
   return [
     ["default-src", ["'self'"]],
     // 'unsafe-eval' in dev only: React's dev build and HMR evaluate code.
-    ["script-src", ["'self'", "'unsafe-inline'", ...(dev ? ["'unsafe-eval'"] : [])]],
+    // 'wasm-unsafe-eval' lets pdf.js compile its image decoders (lib/pdf); it
+    // does not allow eval.
+    ["script-src", ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", ...(dev ? ["'unsafe-eval'"] : [])]],
     // React style attributes, the injected Gummi faces and mermaid's SVG
     // <style> are inline; the email preview pulls the template's font CSS.
     ["style-src", ["'self'", "'unsafe-inline'", GOOGLE_FONTS_CSS_ORIGIN]],

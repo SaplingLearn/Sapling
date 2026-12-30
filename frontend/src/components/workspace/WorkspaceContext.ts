@@ -6,11 +6,9 @@
  */
 import React from "react";
 
-import type { DocumentView } from "@/lib/api/documentView";
+import type { NotesState } from "@/lib/original/notesAction";
 
 import type { View } from "./workspaceModel";
-
-export type NotesState = DocumentView["notes"];
 
 /** What a page says about itself for its tab to show. */
 export interface TabInfo {
@@ -27,22 +25,24 @@ export interface TabInfo {
 export interface TabHandle {
   /** Save any unsaved edit; false when the server still does not have it. */
   saved: () => Promise<boolean>;
-  /** Write the notes, if there are none. */
-  write: () => void;
+  /** What the tab was opened to do: write the notes, or ask to read the file
+   *  again. */
+  start: () => void;
 }
 
 export interface WorkspaceActions {
   /** Bring a view of a document to the front. If it is not open, it takes the
    *  Library's tab when asked for there, and a new one beside this otherwise.
-   *  `write`: have Clov write the notes, if there are none. */
-  open: (docId: string, view: View, options?: { write?: boolean }) => void;
+   *  `write`: have Clov write the notes, if there are none. `again`: ask, on
+   *  the original, whether to read the file again. */
+  open: (docId: string, view: View, options?: { write?: boolean; again?: boolean }) => void;
   toLibrary: () => void;
   /** This tab shows the wrong view: show the other in its place. */
   showInstead: (tabId: string, docId: string, view: View) => void;
   report: (tabId: string, info: TabInfo) => void;
   reportNotes: (docId: string, notes: NotesState) => void;
-  /** The page has seen to being asked to write, so must not be asked again. */
-  wrote: (tabId: string) => void;
+  /** The page has started what it was opened to do, so must not be asked again. */
+  started: (tabId: string) => void;
   handle: (tabId: string, handle: TabHandle) => () => void;
   scrollOf: (tabId: string) => number;
   saveScroll: (tabId: string, at: number) => void;

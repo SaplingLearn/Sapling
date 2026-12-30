@@ -24,6 +24,3 @@ e2e/results/
 storybook-static
 *storybook.log
 design-system-previews
-
-# pdf.js run-time files, copied from node_modules by scripts/copy-pdf-assets.mjs
-/public/pdfjs/

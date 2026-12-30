@@ -255,6 +255,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/academics.py", "school_peer_user_ids", "runs_as_service"): "reads other students' enrollments",
     ("services/graph_service.py", "_catalog_course_ids", "service_scope"):
         "reads past RLS which course ids are typed courses, to leave them OUT of a graph others see",
+    ("services/chunk_visibility.py", "withdraw_stale_chunks", "runs_as_service"):
+        "shared course_chunks + both ledgers; called by the indexer for the row it holds",
     ("services/chunk_visibility.py", "withdraw_moved_document_chunks", "runs_as_service"):
         "a course move rewrites shared course_chunks + both ledgers, like a deletion's withdrawal",
     ("services/documents/library.py", "_write_move", "runs_as_service"):
@@ -322,6 +324,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "the upload's documents insert carries the server's share decision (shareability, its "
         "confidence, share_block_reason), the index_* queue columns and the kept original's "
         "blob_sha256 (#1087); routes passed require_self",
+    ("services/documents/rerun.py", "_update", "service_scope"):
+        "a student's re-run saves the server's columns with the summary and concepts "
+        "(extracted_text, the index_* claim, share_block_reason); open_rerun checked ownership "
+        "and the update is filtered to the student's own live row",
     ("services/documents/originals.py", "_svc", "service_scope"):
         "#1087 uploaded originals: document_blobs / document_blob_blocks are service-only, and the "
         "upload's text reuse reads classmates' documents rows by blob_sha256 in the uploader's "
@@ -430,6 +436,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "course_chunk_sources is service-only: chunk ids of documents the caller proved are the reader's own",
     ("services/rag_service.py", "_chunk_embeddings", "runs_as_service"):
         "embedding is not the student's column: vectors of those chunks, ranked in code, never text",
+    ("services/passage_sources.py", "_producers", "runs_as_service"):
+        "document ids of passages already served; only the reader's own leave the module (#635)",
     ("services/rag_service.py", "chunks_for_ids", "runs_as_service"):
         "the #629 visibility rule for the ONE named reader, applied in code (shared, uploaded or contributed)",
     ("services/social_cache_service.py", "get_cached_summary", "runs_as_service"): "room_summaries cache",

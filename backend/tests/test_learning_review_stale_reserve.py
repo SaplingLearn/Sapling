@@ -10,9 +10,9 @@ and the late write share one identity and journal ONE observation.
 from datetime import timedelta
 
 from learning import params
-from tests import test_learning_review as base
-from tests.test_learning_review import NOW, _check_item, _checked, _grade_check, _serve_check
-from tests.test_learning_review_evidence_identity import _committing_journal
+from tests.support import review as base
+from tests.support.review import NOW, _check_item, _checked, _grade_check, _serve_check
+from tests.support.review import _committing_journal
 
 store, _no_review_history = base.store, base._no_review_history
 

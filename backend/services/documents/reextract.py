@@ -38,6 +38,7 @@ from services.document_indexing import INDEX_LEASE_SECONDS, INDEXING, REQUEUE_CO
 from services.documents import originals
 from services.documents.upload import _has_usable_text
 from services.encryption import bind, encrypt_if_present
+from services.upload_validation import name_for_type
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +84,8 @@ def _extract(doc: dict) -> str:
         raise OriginalMissing(OriginalMissing.GONE)
     from services.extraction_service import extract_text_from_file
 
-    text = extract_text_from_file(found.data, doc.get("file_name") or "", found.mime_type)
+    text = extract_text_from_file(
+        found.data, name_for_type(doc.get("file_name") or "", found.mime_type), found.mime_type)
     if not _has_usable_text(text):
         raise ReextractUnreadable(doc["id"])
     return text
@@ -113,7 +115,7 @@ def reextract_document(document_id: str) -> int:
         raise ReextractBusy(document_id)
     try:
         withdraw_moved_document_chunks(document_id, doc.get("user_id") or "")
-    except Exception:  # noqa: BLE001  (the new text is saved; the old chunks linger, logged)
+    except Exception:  # noqa: BLE001  (logged; the requeued index takes them out)
         logger.error("re-extract: withdrawing the old chunks of doc %s failed", document_id,
                      exc_info=True)
     return len(text)

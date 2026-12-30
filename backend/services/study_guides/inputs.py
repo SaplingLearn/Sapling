@@ -84,6 +84,7 @@ async def aload_inputs(guide: GuideRow, material_ids: list[str]) -> Inputs:
         due_date=due_date,
         scope_kind=guide.scope_kind,
         scope_label=guide.content.scope_label,
+        topic=guide.content.topic,
         goal=guide.goal,
         depth=guide.depth,
         sources=sources,

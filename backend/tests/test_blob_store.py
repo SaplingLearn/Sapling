@@ -215,3 +215,23 @@ def test_a_key_cannot_leave_the_local_folder(local_dir):
     for key in ("../x", "originals/../../x", "/etc/x", "C:/x"):
         with pytest.raises(ValueError):
             blob_store.put(key, b"x")
+def _configure(monkeypatch, endpoint):
+    for name in blob_store._ENV_NAMES:
+        monkeypatch.setenv(name, "x")
+    monkeypatch.setenv(blob_store.ENV_ENDPOINT, endpoint)
+    blob_store.reset_for_tests()
+
+
+def test_an_endpoint_replaces_the_accounts_address(monkeypatch):
+    _configure(monkeypatch, "http://127.0.0.1:5301")
+    store = blob_store.backend()
+    assert isinstance(store, blob_store.R2BlobStore)
+    assert store.host == "127.0.0.1:5301"
+
+
+@pytest.mark.parametrize("endpoint", [
+    "http://files.example.com", "ftp://127.0.0.1", "files.example.com", "https://files.example.com/path"])
+def test_an_unsafe_endpoint_is_refused(monkeypatch, endpoint):
+    _configure(monkeypatch, endpoint)
+    with pytest.raises(ValueError, match="ORIGINALS_R2_ENDPOINT"):
+        blob_store.backend()

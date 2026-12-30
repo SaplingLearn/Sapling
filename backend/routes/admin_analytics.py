@@ -27,6 +27,7 @@ from services.admin.analytics import db_scope as admin_db_scope
 from services.admin.analytics import learning_loop as _learning_loop
 from services.admin.analytics.learning_models import LearningLoopKpis
 from services.admin.analytics import scan as _scan
+from services.admin.analytics.tutor_grounding import TutorGrounding, tutor_grounding_report
 from services.admin.errors import Unprocessable
 from services.auth_guard import require_admin
 from services.llm_pricing import COST_SCALE
@@ -346,6 +347,25 @@ def learning_loop_kpis(
     response.headers["Cache-Control"] = "private"
     from_iso, to_iso = _resolve_range(from_, to)
     return _learning_loop.learning_loop_report(from_iso, to_iso)
+
+
+@router.get("/tutor-grounding", response_model=TutorGrounding)
+def tutor_grounding(
+    request: Request,
+    response: Response,
+    from_: str | None = Query(None, alias="from"),
+    to: str | None = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> TutorGrounding:
+    """Per course (#636): the tutor turns that searched its material, how many
+    ran without any and why, and the chunks it has indexed now. Counts start
+    when `learn.turn_grounding` shipped; `truncated: true` means the scan cap
+    cut them short."""
+    require_admin(request)
+    response.headers["Cache-Control"] = "private"
+    from_iso, to_iso = _resolve_range(from_, to)
+    return tutor_grounding_report(from_iso, to_iso, limit=limit, offset=offset)
 
 
 # ── RLS refusal report (#115) ────────────────────────────────────────────────

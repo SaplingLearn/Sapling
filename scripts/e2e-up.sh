@@ -74,8 +74,8 @@ else
 fi
 
 # Two more Git Bash adjustments, both no-ops elsewhere (local-common.sh):
-#   • npm would run package.json's build:test / start:test through cmd.exe,
-#     which cannot read their POSIX `VAR=value` prefixes (#532 blocker 2);
+#   • npm runs package.json scripts through this bash instead of cmd.exe
+#     (#532 blocker 2);
 #   • the harness and the oracles need the venv interpreter in a form node can
 #     spawn, and in the Windows venv layout (#532 blocker 3). Set BEFORE
 #     write_e2e_slot_manifest, which copies it into .e2e/env.sh.
@@ -259,7 +259,7 @@ echo "▶ E2E slot $E2E_SLOT: frontend :$FRONTEND_PORT, backend :$BACKEND_PORT, 
 # With our own tracked servers gone, the ports must be free — anything still
 # listening is someone else's dev server and uvicorn/next would fail to bind.
 if command -v ss >/dev/null 2>&1; then
-  for port in "$BACKEND_PORT" "$FRONTEND_PORT"; do
+  for port in "$BACKEND_PORT" "$FRONTEND_PORT" "$OBJECT_STORE_PORT"; do
     if ss -ltn 2>/dev/null | grep -q ":$port "; then
       echo "✗ port $port is already in use by an untracked process — a server left over from an earlier run on this slot, or someone else's:"
       ss -ltnp 2>/dev/null | grep ":$port " | sed 's/^/    /'
@@ -296,6 +296,20 @@ if [ "${SEED_SEC_PERSONAS:-0}" = "1" ]; then
   ( cd backend && SUPABASE_DB_URL="$LOCAL_DB_URL" "$VENV_PY" -m db.seed_sec_personas ) \
     || { echo "✗ persona seed failed"; exit 1; }
 fi
+
+# ── Object store (document originals) ────────────────────────────────────────
+# Uploads keep their original file only where a store is configured
+# (backend/services/blob_store.py). A small local one, never the bucket
+# backend/.env may name: exported, so each beats that file.
+echo "▶ Starting object store (:$OBJECT_STORE_PORT, log: $E2E_DIR_SHOWN/objects.log)…"
+rm -rf "$E2E_DIR/objects"
+$DETACH "$VENV_PY" "$REPO_ROOT/scripts/lib/e2e_object_store.py" "$OBJECT_STORE_PORT" "$E2E_DIR/objects" \
+  >"$E2E_DIR/objects.log" 2>&1 8>&- 9>&- &
+echo $! >"$E2E_DIR/objects.pid"
+wait_for_http "object store (:$OBJECT_STORE_PORT)" "http://127.0.0.1:$OBJECT_STORE_PORT/" 15 "$E2E_DIR/objects.log"
+export ORIGINALS_R2_ENDPOINT="http://127.0.0.1:$OBJECT_STORE_PORT"
+export ORIGINALS_R2_ACCOUNT_ID=e2e ORIGINALS_R2_ACCESS_KEY_ID=e2e
+export ORIGINALS_R2_SECRET_ACCESS_KEY=e2e ORIGINALS_R2_BUCKET=e2e-originals
 
 # ── Backend (uvicorn) ────────────────────────────────────────────────────────
 # Same app entry as `python main.py` but without --reload: a file-watcher
@@ -393,7 +407,9 @@ echo "  ℹ ENCRYPTION_WRITE_V2=$ENCRYPTION_WRITE_V2 for this stack (production:
 # would orphan the server.)
 (
   cd backend || exit 1
-  $DETACH "$VENV_PY" -m uvicorn main:app --host 0.0.0.0 --port "$BACKEND_PORT" \
+  # Keep-alive well past a pause in a test: uvicorn's default 5 s closes a
+  # connection just as Next's proxy reuses it, and that request answers 500.
+  $DETACH "$VENV_PY" -m uvicorn main:app --host 0.0.0.0 --port "$BACKEND_PORT" --timeout-keep-alive 75 \
     >"$E2E_DIR/backend.log" 2>&1 8>&- 9>&- &
   echo $! >"$E2E_DIR/backend.pid"
 ) || { echo "✗ could not start backend"; exit 1; }
@@ -481,9 +497,10 @@ wait_for_http "frontend (:$FRONTEND_PORT)" \
 # The server is healthy by this line, so the process listening on the port is
 # unambiguously ours: record THAT pid instead. Only on the no-setsid path —
 # under setsid the recorded pid leads the process group and is already right.
-if [ -z "$DETACH" ] && command -v netstat >/dev/null 2>&1; then
-  owner="$(netstat -ano -p tcp 2>/dev/null \
-    | awk -v p=":$FRONTEND_PORT" '$2 ~ p"$" && $4 == "LISTENING" {print $5; exit}')"
+# It is a WINDOWS pid, which bash's own `kill` cannot see; e2e-down.sh stops it
+# by asking the port again.
+if [ -z "$DETACH" ]; then
+  owner="$(windows_port_owner "$FRONTEND_PORT")"
   if [ -n "$owner" ]; then
     echo "$owner" >"$E2E_DIR/frontend.pid"
     echo "  ↳ tracking frontend by port owner (pid $owner); npm wrapper has exited"

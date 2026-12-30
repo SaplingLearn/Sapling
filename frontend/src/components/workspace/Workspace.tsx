@@ -13,7 +13,7 @@ import type { ClovTab } from "../clov/useClovSources";
 import { FullHeightScreen } from "../FullHeightScreen";
 import { Library } from "../library/Library";
 import { NotesLoading } from "../notes/NotesLoading";
-import { OriginalSkeleton } from "../original/states";
+import { DocumentSkeleton } from "../library/document/DocumentSkeleton";
 import { Button } from "../ui/Button";
 import Dialog from "../Dialog";
 
@@ -29,9 +29,9 @@ import { ActionsContext, NotesStateContext } from "./WorkspaceContext";
 import { onPage, windowOf, type Edge, type Tab, type Window } from "./workspaceModel";
 
 const loadNotes = () => import("../notes/Notes").then(m => m.Notes);
-const loadOriginal = () => import("../original/OriginalView").then(m => m.OriginalView);
+const loadOriginal = () => import("../library/document/DocumentScreen").then(m => m.DocumentScreen);
 const Notes = dynamic(loadNotes, { ssr: false, loading: () => <NotesLoading /> });
-const OriginalView = dynamic(loadOriginal, { ssr: false, loading: () => <OriginalSkeleton /> });
+const Original = dynamic(loadOriginal, { ssr: false, loading: () => <DocumentSkeleton /> });
 
 const EDGES: Edge[] = ["left", "right", "top", "bottom"];
 
@@ -39,11 +39,11 @@ const EDGES: Edge[] = ["left", "right", "top", "bottom"];
 const WARM_MS = 1500;
 
 /** Drawn again only for its own document, never for a change in the row. */
-const Page = React.memo(function Page({ tab, create }: { tab: Tab; create: boolean }) {
+const Page = React.memo(function Page({ tab, start }: { tab: Tab; start: boolean }) {
   if (tab.view === "library") return <Library />;
   return tab.view === "notes"
-    ? <Notes documentId={tab.docId} create={create} />
-    : <OriginalView documentId={tab.docId} />;
+    ? <Notes documentId={tab.docId} create={start} />
+    : <Original docId={tab.docId} again={start} />;
 });
 
 function UnsavedDialog({ count, onStay, onClose }: { count: number; onStay: () => void; onClose: () => void }) {
@@ -69,7 +69,7 @@ function UnsavedDialog({ count, onStay, onClose }: { count: number; onStay: () =
 
 export function Workspace({ userId }: { userId: string }) {
   const {
-    w, actions, row, phone, canSplit, many, unsaved, notes, takeFocus, writes, panes, describe,
+    w, actions, row, phone, canSplit, many, unsaved, notes, takeFocus, starts, panes, describe,
   } = useWorkspace(userId);
   const rootRef = React.useRef<HTMLDivElement>(null);
   /** The rows. Without the room for windows, all the tabs are in one. */
@@ -129,7 +129,7 @@ export function Workspace({ userId }: { userId: string }) {
                 active={tab.id === w.active} shown={many ? onPage(w, tab.id) : tab.id === w.active}
                 place={placeAt(windowOf(w, tab.id))} onFront={row.front} takeFocus={takeFocus}
               >
-                <Page tab={tab} create={writes.has(tab.id)} />
+                <Page tab={tab} start={starts.has(tab.id)} />
               </Pane>
             ))}
             {two && (

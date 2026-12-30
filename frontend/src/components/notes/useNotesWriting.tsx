@@ -68,7 +68,7 @@ export function useNotesWriting(input: NotesWritingInput) {
     asked.current = false;
     // Used up: a reload, or a shared link, must not ask for it again.
     window.history.replaceState(null, "", window.location.pathname);
-    if (tabId) tabs?.wrote(tabId);
+    if (tabId) tabs?.started(tabId);
     if (absent) start(false);
   }, [absent, settled, start, tabs, tabId]);
   /** Asked for by a Create Notes button while the page was already open. */

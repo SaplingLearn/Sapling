@@ -10,6 +10,7 @@ import React from "react";
 
 import type { DocFolder, Document as Doc } from "@/lib/types";
 import { CheckBox, ChevronRight, DotsIcon, FolderIcon } from "./primitives";
+import { FormatTile, onRowItself } from "./PagePreview";
 import type { RowView } from "./rowModel";
 import { cn } from "@/lib/cn";
 
@@ -222,8 +223,8 @@ export function DocRow(props: DocRowProps) {
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onClick={onSelect}
-      onDoubleClick={onDoubleClick}
-      onKeyDown={e => { if (isRowEnter(e)) onOpen(); }}
+      onDoubleClick={e => { if (onRowItself(e)) onDoubleClick?.(); }}
+      onKeyDown={e => { if (e.key === "Enter" && onRowItself(e)) onOpen(); }}
       style={{ animation: view.anim, animationDelay: view.delay, gridTemplateColumns: columns }}
     >
       <Cell>
@@ -236,10 +237,7 @@ export function DocRow(props: DocRowProps) {
       </Cell>
 
       <div role="gridcell" className="flex items-center gap-3.5 min-w-0">
-        <span
-          title={`${view.typeLabel} · ${view.fmt}`}
-          className="w-7.5 h-9.5 rounded-[5px] text-sidenav-fg grid place-items-center box-border font-sans text-[8px] font-semibold leading-none tracking-[0] text-center shrink-0" style={{ background: view.fmtColor }}
-        >{view.fmt}</span>
+        <FormatTile doc={doc} view={view} className="w-7.5 h-9.5 rounded-[5px] text-sidenav-fg grid box-border font-sans text-[8px] font-semibold leading-none tracking-[0] text-center shrink-0 overflow-hidden" />
         <div className="min-w-0">
           {editing && (
             <RenameInput value={draft} onChange={onDraft} onCommit={onCommit} onCancel={onCancel} />

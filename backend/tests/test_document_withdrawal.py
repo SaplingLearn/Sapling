@@ -6,7 +6,7 @@ private ones included — kept grounding the tutor. These drive
 `withdraw_document_chunks` against an in-memory PostgREST that honours the
 filters the module sends, so the joint-ownership rules are exercised rather
 than mocked away. The retrieval-side half (the RPC refusing a chunk whose every
-source is deleted) is SQL; its text is pinned at the bottom.
+source is deleted) is SQL: tests/integration/test_document_withdrawal_db.py.
 """
 import pathlib
 import re
@@ -302,39 +302,6 @@ def _migration() -> str:
     return hits[0].read_text(encoding="utf-8")
 
 
-def _latest_match_course_chunks() -> str:
-    """The body of the LAST migration that defines match_course_chunks."""
-    for path in sorted(MIG_DIR.glob("*.sql"), reverse=True):
-        sql = path.read_text(encoding="utf-8")
-        if "FUNCTION match_course_chunks(" in sql:
-            return sql
-    raise AssertionError("no match_course_chunks definition")
-
-
-def test_retrieval_refuses_a_chunk_whose_every_source_is_deleted():
-    sql = _latest_match_course_chunks()
-    assert "course_chunk_sources" in sql
-    # Since 20261203060408 the check lives in a SECURITY DEFINER helper (so it
-    # holds under db_user_scope=enforce), which names the schema.
-    assert re.search(r"JOIN (?:public\.)?documents d ON d\.id = s\.doc_id", sql)
-    assert "d.deleted_at IS NULL" in sql
-    assert "app_auth.chunk_has_live_source(c.id)" in sql
-    # …and keeps the #629 reader filter it replaced.
-    assert "c.visibility = 'shared'" in sql
-    assert "course_chunk_contributors k" in sql
-
-
-def test_retrieval_keeps_its_signature_so_no_overload_appears():
-    sql = _migration()
-    assert "CREATE OR REPLACE FUNCTION match_course_chunks(" in sql
-    assert re.search(
-        r"query_embedding\s+VECTOR\(768\),\s*match_count\s+INTEGER DEFAULT 5,\s*"
-        r"filter_course_id\s+TEXT DEFAULT NULL,\s*filter_user_id\s+TEXT DEFAULT NULL",
-        sql,
-    )
-    assert "DROP FUNCTION" not in sql
-
-
 def test_sources_cascade_with_the_chunk_but_survive_the_document():
     sql = _migration()
     assert re.search(r"chunk_id\s+TEXT NOT NULL REFERENCES course_chunks\(id\) ON DELETE CASCADE", sql)
@@ -370,3 +337,68 @@ def test_indexing_reports_the_ids_it_upserted_private_ones_included():
         chunk_id("CAS CS 330", c, visibility="private", uploader_id="u1")
         for c in ("alpha", "beta")
     )
+
+
+# ── a document read again: the earlier text's chunks ────────────────────────
+
+
+@pytest.fixture
+def reread(db):
+    """doc-1 now produces `new`; `old` and `shared` are its earlier text's, and
+    a classmate's live doc-2 produces `shared` too. `moved` is in another course."""
+    db.add("documents", id="doc-1", user_id="u1", deleted_at=None, extracted_text="sealed-2")
+    db.add("documents", id="doc-2", user_id="u2", deleted_at=None, extracted_text="theirs")
+    for cid, course in (("new", "CS 1"), ("old", "CS 1"), ("shared", "CS 1"), ("moved", "CS 2")):
+        db.add("course_chunks", id=cid, doc_id="doc-1", course_id=course, category="reading",
+               visibility="shared", uploader_id="u1")
+        db.add("course_chunk_sources", chunk_id=cid, doc_id="doc-1")
+        db.add("course_chunk_contributors", chunk_id=cid, user_id="u1")
+    db.add("course_chunk_sources", chunk_id="shared", doc_id="doc-2")
+    db.add("course_chunk_contributors", chunk_id="shared", user_id="u2")
+    return db
+
+
+ROW = {"id": "doc-1", "user_id": "u1", "extracted_text": "sealed-2"}
+
+
+def test_stale_chunks_go_and_the_new_ones_stay(reread):
+    assert cv.withdraw_stale_chunks(ROW, "CS 1", ("new",)) is True
+    assert reread.ids("course_chunks") == ["moved", "new", "shared"]
+    held = {(r["chunk_id"], r["user_id"]) for r in reread.rows["course_chunk_contributors"]}
+    assert held == {("new", "u1"), ("moved", "u1"), ("shared", "u2")}  # a classmate's stays theirs
+
+
+def test_a_newer_texts_chunks_are_not_a_slower_indexs_to_remove(reread):
+    before = reread.ids("course_chunks")
+    assert cv.withdraw_stale_chunks({**ROW, "extracted_text": "sealed-1"}, "CS 1", ("old",)) is True
+    assert reread.ids("course_chunks") == before
+
+
+def test_a_newer_index_that_lands_after_the_check_keeps_its_chunks(reread, monkeypatch):
+    """An index that outlived its lease passes the text check, then the newer
+    text is saved and indexed before the withdrawal runs."""
+    real = cv._withdraw_document_chunks
+
+    def newer_first(*a, **k):
+        reread.rows["documents"][0]["extracted_text"] = "sealed-3"
+        reread.add("course_chunks", id="newest", doc_id="doc-1", course_id="CS 1",
+                   category="reading", visibility="shared", uploader_id="u1")
+        reread.add("course_chunk_sources", chunk_id="newest", doc_id="doc-1")
+        reread.add("course_chunk_contributors", chunk_id="newest", user_id="u1")
+        return real(*a, **k)
+    monkeypatch.setattr(cv, "_withdraw_document_chunks", newer_first)
+    assert cv.withdraw_stale_chunks(ROW, "CS 1", ("new",)) is True
+    assert reread.ids("course_chunks") == ["moved", "new", "newest", "shared"]
+
+
+def test_without_the_written_ids_nothing_is_called_stale(reread):
+    before = reread.ids("course_chunks")
+    assert cv.withdraw_stale_chunks(ROW, "CS 1", ()) is True
+    assert reread.ids("course_chunks") == before
+
+
+def test_a_failure_is_reported_not_raised(reread, monkeypatch):
+    def boom(*_a, **_k):
+        raise RuntimeError("chunks down (test)")
+    monkeypatch.setattr(cv, "_withdraw_document_chunks", boom)
+    assert cv.withdraw_stale_chunks(ROW, "CS 1", ("new",)) is False

@@ -13,7 +13,7 @@ import pytest
 from pydantic_ai.models.function import FunctionModel
 
 from agents.loop_tutor import loop_tutor_agent
-from tests import test_learn_loop_routes as routes
+from tests import loop_support as routes
 from tests.split_patches import patch_loop
 
 gate_on, no_rate_limit, seams = routes.gate_on, routes.no_rate_limit, routes.seams

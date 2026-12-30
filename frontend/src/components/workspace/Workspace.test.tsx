@@ -52,10 +52,10 @@ vi.mock("../library/Library", async () => {
     },
   };
 });
-vi.mock("../original/OriginalView", async () => {
+vi.mock("../library/document/DocumentScreen", async () => {
   const usePane = await usePanes();
   return {
-    OriginalView: function Original({ documentId }: { documentId: string }) {
+    DocumentScreen: function Original({ docId: documentId }: { docId: string }) {
       const { workspace } = usePane();
       const [n, setN] = React.useState(0);
       React.useEffect(() => { env.mounts += 1; }, []);
@@ -75,7 +75,7 @@ vi.mock("../notes/Notes", async () => {
       const { workspace, tabId } = usePane();
       React.useEffect(() => {
         workspace?.report(tabId!, { name: `Notes ${documentId}`, unsaved: !env.saved, failed: !env.saved });
-        return workspace?.handle(tabId!, { saved: async () => env.saved, write: () => {} });
+        return workspace?.handle(tabId!, { saved: async () => env.saved, start: () => {} });
       }, [workspace, tabId, documentId]);
       return <textarea aria-label={`editor ${documentId} ${create ? "write" : ""}`} />;
     },

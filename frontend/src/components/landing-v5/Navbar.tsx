@@ -58,9 +58,7 @@ const HELD = 'fixed z-50 top-5 right-[max(4.2vw,22px)] h-10 max-sm:top-3.5 max-s
 const FOLD = '[transition-duration:420ms] [transition-timing-function:var(--ease-out)]';
 
 export function Navbar({
-  navRef,
   heroMounted,
-  exploring,
   theme,
   onLogoClick,
   onSignIn,
@@ -71,9 +69,7 @@ export function Navbar({
   signInLabel = 'Sign In',
   condensed = false,
 }: {
-  navRef: React.RefObject<HTMLElement | null>;
   heroMounted: boolean;
-  exploring: boolean;
   theme: NavTheme;
   onLogoClick: () => void;
   onSignIn: () => void;
@@ -102,9 +98,8 @@ export function Navbar({
   const solid = condensed && getStarted;
   return (
     <nav
-      ref={navRef}
-      className={cn("sapling-nav", "absolute top-0 left-0 right-0 z-50 py-5 px-[max(4.2vw,22px)] [transition:opacity_800ms_var(--ease-out)]", exploring ? "pointer-events-none" : "pointer-events-auto")}
-      style={{ opacity: exploring ? 0 : heroMounted ? 1 : 0 }}
+      className={cn("sapling-nav", "absolute top-0 left-0 right-0 z-50 py-5 px-[max(4.2vw,22px)] [transition:opacity_800ms_var(--ease-out)] pointer-events-auto")}
+      style={{ opacity: heroMounted ? 1 : 0 }}
     >
       {/* No transform on the nav itself: it would hold the actions to it
           instead of to the window. */}

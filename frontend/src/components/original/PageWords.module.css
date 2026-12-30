@@ -1,0 +1,44 @@
+/* pdf.js places each run of words by these variables (its own pdf_viewer.css,
+   `.textLayer`, without the parts for finding and editing). */
+.words {
+  position: absolute;
+  inset: 0;
+  /* pdf.js writes a size of its own on it. */
+  width: 100% !important;
+  height: 100% !important;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.words :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+
+.words > :not(:global(.markedContent)),
+.words :global(.markedContent) span:not(:global(.markedContent)) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.words :global(.markedContent) {
+  display: contents;
+}
+
+.words ::selection {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}

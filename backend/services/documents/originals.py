@@ -11,6 +11,7 @@ code already off the event loop, the queued worker and sweepers):
 
     sha256_hex(data) -> str
     OBJECT_KEY = "originals/{school_scope}/{sha256}";  object_key(school_id, sha256)
+    THUMBNAIL_KEY = "thumbs/{school_scope}/{sha256}";  thumbnail_key(school_id, sha256)
     school_scope(school_id) -> str                ("none" for a schoolless course)
     school_scope_for_offering(offering_id) -> str | None      (+ aschool_scope_for_offering)
     await store_original(*, user_id, school_id, data, mime_type) -> str | None
@@ -19,7 +20,7 @@ code already off the event loop, the queued worker and sweepers):
     await is_blocked(sha256) -> bool
     (store_original_sync, read_original_sync, delete_original_sync, is_blocked_sync)
     find_original_sync(sha256, *, prefer_scope) -> StoredOriginal | None
-    blob_rows(sha256s) -> list[dict];  stored_hashes(sha256s) -> set[str]
+    blob_rows(sha256s) -> list[dict];  scopes_first(rows, prefer_scope) -> list[dict]
 
 Rules
 -----
@@ -55,6 +56,10 @@ Rules
   another hash's key does not open. Always v2: nothing older than this code
   reads originals, so there is no rollback reader to wait for (unlike a
   column, whose v2 switch ENCRYPTION_WRITE_V2 waits for every reader).
+* A blob's page-one preview (thumbnails.py) lives and dies with it: every
+  delete of an original takes ``thumbnail_key`` too. A render in flight puts
+  its preview and THEN looks for the row, so a delete removes the preview
+  once more after the row is gone: whichever comes second cleans up.
 * The blocklist is global (a takedown holds in every school). ``store_original``
   never stores blocked bytes; the upload refuses them (services/documents/
   intake.py raises OriginalBlocked, answered 451).
@@ -73,11 +78,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import random
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterable, TypeVar
 
-from db.connection import table
+from db.connection import page_all, table
 from db.scope import service_scope
 from services import blob_store
 from services.encryption import decrypt_bytes, encrypt_bytes, object_binding
@@ -88,6 +95,7 @@ T = TypeVar("T")
 
 NO_SCHOOL_SCOPE = "none"
 OBJECT_KEY = "originals/{school_scope}/{sha256}"
+THUMBNAIL_KEY = "thumbs/{school_scope}/{sha256}"
 
 _SHA256_HEX = frozenset("0123456789abcdef")
 
@@ -114,6 +122,10 @@ def school_scope(school_id: str | None) -> str:
 
 def object_key(school_id: str | None, sha256: str) -> str:
     return OBJECT_KEY.format(school_scope=school_scope(school_id), sha256=_check_sha(sha256))
+
+
+def thumbnail_key(school_id: str | None, sha256: str) -> str:
+    return THUMBNAIL_KEY.format(school_scope=school_scope(school_id), sha256=_check_sha(sha256))
 
 
 def _svc(call: Callable[[], T]) -> T:
@@ -198,6 +210,22 @@ def _seal(data: bytes, key: str) -> bytes:
     return encrypt_bytes(data, bind=object_binding(key), v2=True).encode("ascii")
 
 
+def put_sealed(key: str, data: bytes) -> bool:
+    """Encrypt ``data`` for ``key`` and store it. False when no store is
+    configured. Raises on a store failure."""
+    return blob_store.put(key, _seal(data, key)) is not None
+
+
+def open_sealed(key: str) -> bytes | None:
+    """The decrypted object at ``key``, None when it is absent (or no store is
+    configured). Raises on a store failure and on an object that does not open
+    under its key."""
+    sealed = blob_store.get(key)
+    if sealed is None:
+        return None
+    return decrypt_bytes(sealed.decode("ascii"), bind=object_binding(key))
+
+
 def put_original(*, school_id: str | None, sha256: str, data: bytes, mime_type: str) -> str | None:
     """Store bytes already known to be allowed (no flag, no blocklist check):
     the object once per scope, then its row. Returns ``sha256`` once the
@@ -210,7 +238,7 @@ def put_original(*, school_id: str | None, sha256: str, data: bytes, mime_type: 
     if _claim_existing(scope, sha256):
         return sha256  # the school already has these bytes: no second object
     key = object_key(school_id, sha256)
-    if blob_store.put(key, _seal(data, key)) is None:
+    if not put_sealed(key, data):
         return None  # the store went away between the two checks
     row: dict[str, Any] = {
         "school_scope": scope, "sha256": sha256, "byte_size": len(data),
@@ -260,29 +288,73 @@ def read_original_sync(*, school_id: str | None, sha256: str) -> bytes | None:
     store failure and on ciphertext that does not open under its key."""
     if _blob_row(school_scope(school_id), _check_sha(sha256)) is None:
         return None
-    key = object_key(school_id, sha256)
-    sealed = blob_store.get(key)
-    if sealed is None:
-        return None
-    return decrypt_bytes(sealed.decode("ascii"), bind=object_binding(key))
+    return open_sealed(object_key(school_id, sha256))
 
 
 async def read_original(*, school_id: str | None, sha256: str) -> bytes | None:
     return await asyncio.to_thread(read_original_sync, school_id=school_id, sha256=sha256)
 
 
+#: Previews whose delete failed every try, by key: retried by the next render
+#: and the next GC pass of this process (:func:`retry_preview_deletes`).
+_undeleted_previews: set[str] = set()
+_PREVIEW_DELETE_WAITS = (0.0, 0.2, 1.0)
+_PREVIEW_RETRIES = 10  # most remembered deletes one caller tries
+
+
+def delete_preview(key: str) -> None:
+    """Delete a preview whose original's row is gone. No row leads back to it,
+    so a store failure is tried again here, then remembered, then raised. A
+    takedown run again finds it without either (takedown._delete_previews)."""
+    for wait in _PREVIEW_DELETE_WAITS:
+        time.sleep(wait)
+        try:
+            blob_store.delete([key])
+        except Exception:  # noqa: BLE001  (tried again, and raised after the last try)
+            _undeleted_previews.add(key)
+        else:
+            _undeleted_previews.discard(key)
+            return
+    raise blob_store.BlobStoreError("a preview could not be deleted")
+
+
+def retry_preview_deletes() -> None:
+    """Try some of the remembered deletes once more, any of them, so one that
+    keeps failing never holds up the others. Never raises. A preview drawn
+    again meanwhile is only drawn once more."""
+    keys = list(_undeleted_previews)
+    for key in random.sample(keys, min(len(keys), _PREVIEW_RETRIES)):
+        try:
+            blob_store.delete([key])
+        except Exception as exc:  # noqa: BLE001  (kept in the set for the next caller)
+            logger.error("document originals: a preview is still not deleted (%s)",
+                         type(exc).__name__)
+            continue
+        _undeleted_previews.discard(key)
+
+
+def known_scopes() -> list[str]:
+    """Every scope a blob can be held under: each school's, and no school's."""
+    rows = _svc(lambda: list(page_all(table("schools"), "id", order="id")))
+    return [NO_SCHOOL_SCOPE, *(school_scope(r["id"]) for r in rows if r.get("id"))]
+
+
 def delete_original_sync(*, school_id: str | None, sha256: str) -> bool:
-    """Delete the object, then its row. True when the store was asked to
+    """Delete the preview and the object (in that order: a failure on the first
+    leaves the original whole under its row), then the row, then the preview
+    once more (a render in flight may have put it back while the row was still
+    there; see the module docstring). True when the store was asked to
     delete it (an object already gone counts), False when no store is
     configured (the row is kept: the object may still be there). Raises on a
     database or store failure, row untouched if the object delete failed.
     Whether any document still links the hash is the caller's to check."""
     scope = school_scope(school_id)
-    key = object_key(school_id, sha256)
-    if blob_store.delete([key]) is None:
+    preview = thumbnail_key(school_id, sha256)
+    if blob_store.delete([preview, object_key(school_id, sha256)]) is None:
         return False
     _svc(lambda: table("document_blobs").delete(
         {"school_scope": f"eq.{scope}", "sha256": f"eq.{sha256}"}))
+    delete_preview(preview)
     return True
 
 
@@ -316,15 +388,16 @@ def blob_rows(sha256s: Iterable[str]) -> list[dict]:
     out: list[dict] = []
     for batch in _batches(sha256s):
         rows = _svc(lambda b=batch: table("document_blobs").select(
-            "school_scope,sha256,mime_type,storage_key,created_at",
+            "school_scope,sha256,byte_size,mime_type,storage_key,created_at",
             filters={"sha256": f"in.({','.join(b)})"}))
         out.extend(r for r in rows or [] if isinstance(r, dict))
     return out
 
 
-def stored_hashes(sha256s: Iterable[str]) -> set[str]:
-    """The hashes some scope still holds. Raises on a database failure."""
-    return {r["sha256"] for r in blob_rows(sha256s) if r.get("sha256")}
+def scopes_first(rows: Iterable[dict], prefer_scope: str | None) -> list[dict]:
+    """One hash's blob rows, ``prefer_scope``'s first."""
+    return sorted(rows, key=lambda r: (r.get("school_scope") != prefer_scope,
+                                       r.get("school_scope") or ""))
 
 
 def find_original_sync(sha256: str, *, prefer_scope: str | None) -> StoredOriginal | None:
@@ -332,15 +405,11 @@ def find_original_sync(sha256: str, *, prefer_scope: str | None) -> StoredOrigin
     ``prefer_scope`` first (see "Reading for a document" above). None when no
     scope holds a readable object. Raises on a database or store failure and
     on an object that does not open under its key."""
-    rows = sorted(blob_rows([sha256]),
-                  key=lambda r: (r.get("school_scope") != prefer_scope, r.get("school_scope") or ""))
-    for row in rows:
+    for row in scopes_first(blob_rows([sha256]), prefer_scope):
         scope = row.get("school_scope") or NO_SCHOOL_SCOPE
-        key = object_key(scope, sha256)
-        sealed = blob_store.get(key)
-        if sealed is None:
+        data = open_sealed(object_key(scope, sha256))
+        if data is None:
             continue
-        data = decrypt_bytes(sealed.decode("ascii"), bind=object_binding(key))
         return StoredOriginal(data=data, mime_type=row.get("mime_type") or "application/octet-stream",
                               school_scope=scope)
     return None

@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 import db.seed_local_rich as rich
 from services import account_ops_lock, local_seed_watcher as watcher
 from services.account_seed import seeder, sources
-from tests.test_local_seed_watcher import GOOGLE, build_db
+from tests.support.local_seed import GOOGLE, build_db
 
 
 @pytest.fixture(autouse=True)

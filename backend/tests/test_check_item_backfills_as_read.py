@@ -21,7 +21,7 @@ import pytest
 
 from learning.checks import KEY_AUDIT_WRONG, KEY_DISPUTED, held_flags
 from learning.item_keys import KeyCheck
-from tests.test_learning_check_items import _ItemsTable, _item
+from tests.support.check_items import _ItemsTable, _item
 
 AT = "2026-11-12T00:00:00+00:00"
 

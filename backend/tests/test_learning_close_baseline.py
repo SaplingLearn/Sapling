@@ -512,7 +512,7 @@ def _wire_walkthrough(monkeypatch, *, rows=WALKTHROUGH, earlier=(), loop_state=L
     the journal answering the session read and the per-node first-evidence reads
     (`earlier`: rows journaled before this session)."""
     import learning.session_close as sc
-    from tests.test_learning_close_brief import _wire_close
+    from tests.support.close_brief import _wire_close
 
     names = [{"id": n, "concept_name": v} for n, v in NAMES.items()]
     tables, events, store = _wire_close(
@@ -529,7 +529,7 @@ def _wire_walkthrough(monkeypatch, *, rows=WALKTHROUGH, earlier=(), loop_state=L
 
 
 def test_the_close_route_gives_the_agent_honest_baselines_and_split_counts(monkeypatch):
-    from tests.test_learning_close_brief import UID, _close_out, _fake_run, client
+    from tests.support.close_brief import UID, _close_out, _fake_run, client
 
     _wire_walkthrough(monkeypatch)
     runs: list = []
@@ -559,7 +559,7 @@ def test_probe_answers_in_the_attempt_log_are_never_counted_twice(monkeypatch):
     alone, split by the one probe rule (`learning/probe.py::is_probe_row`), so a
     log holding every check-in and teaching answer leaves the split counts
     exactly as the journal says: one count per graded answer."""
-    from tests.test_learning_close_brief import UID, _close_out, _fake_run, client
+    from tests.support.close_brief import UID, _close_out, _fake_run, client
 
     attempts = [
         {
@@ -583,7 +583,7 @@ def test_probe_answers_in_the_attempt_log_are_never_counted_twice(monkeypatch):
 
 
 def test_the_deterministic_close_over_the_route_never_states_the_prior(monkeypatch):
-    from tests.test_learning_close_brief import UID, _fake_run, client
+    from tests.support.close_brief import UID, _fake_run, client
 
     _wire_walkthrough(monkeypatch)
     setattr_loop(monkeypatch, "run_session_close", _fake_run(None))  # the agent unavailable
@@ -605,7 +605,7 @@ def test_the_route_reports_a_concept_measured_in_an_earlier_session_from_its_est
     """Collision Resolution has a row from session s0: this session opened on its
     decayed estimate 0.42, so the change runs 0.42 → 0.32 (down) — the
     `_measured_before` read is what tells the two cases apart."""
-    from tests.test_learning_close_brief import UID, _fake_run, client
+    from tests.support.close_brief import UID, _fake_run, client
 
     rows = [
         *PROBE,
@@ -626,7 +626,7 @@ def test_the_route_reports_a_concept_measured_in_an_earlier_session_from_its_est
 
 
 def test_the_brief_renders_a_first_measurement_as_one(monkeypatch):
-    from tests.test_learning_close_brief import _close_row, _wire_brief
+    from tests.support.close_brief import _close_row, _wire_brief
 
     row = _close_row("S.", "If a, then b.")
     row["close_json"]["concepts"] = [
@@ -682,7 +682,7 @@ def test_session_stats_count_graded_checks_first_time_rights_and_hints():
 
 def test_the_close_route_reports_the_session_stats(monkeypatch):
     from services.loop.closing import session_stats
-    from tests.test_learning_close_brief import UID, _close_out, _fake_run, client
+    from tests.support.close_brief import UID, _close_out, _fake_run, client
 
     _wire_walkthrough(monkeypatch)
     setattr_loop(monkeypatch, "run_session_close", _fake_run(_close_out(), []))

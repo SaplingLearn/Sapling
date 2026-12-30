@@ -1,11 +1,13 @@
-import { OriginalView } from "@/components/original/OriginalView";
+"use client";
+import { use } from "react";
 
-/** One document's original file. */
-export default async function OriginalPage({
-  params,
-}: {
+import { DocumentScreen } from "@/components/library/document/DocumentScreen";
+
+export default function LibraryDocumentPage({ params, searchParams }: {
   params: Promise<{ docId: string }>;
+  searchParams: Promise<{ again?: string }>;
 }) {
-  const { docId } = await params;
-  return <OriginalView documentId={docId} />;
+  const docId = decodeURIComponent(use(params).docId);
+  // Keyed, so moving from one document to another starts afresh.
+  return <DocumentScreen key={docId} docId={docId} again={use(searchParams).again === "1"} />;
 }

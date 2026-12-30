@@ -11,29 +11,33 @@ import { useNotesSelection } from "@/components/notes/useNotesSelection";
 import { useToast } from "@/components/ToastProvider";
 import { usePane } from "@/components/workspace/WorkspaceContext";
 import { useUser } from "@/context/UserContext";
-import type { DocumentView } from "@/lib/api/documentView";
+import type { Pages } from "@/components/library/document/useOriginalPages";
 import { useLatest } from "@/lib/notes/useLatest";
+import type { TextMatch } from "@/lib/pdf/openPdf";
 
 import { addPassage, withPage } from "./addPassage";
+import { useShowWords } from "./useShowWords";
 
 /** The page of the PDF a selection starts on. */
 function pageNow(): number | null {
   const node = window.getSelection()?.anchorNode;
   const el = node instanceof Element ? node : node?.parentElement;
-  return Number(el?.closest("[data-page-number]")?.getAttribute("data-page-number")) || null;
+  return Number(el?.closest("[data-page-slot]")?.getAttribute("data-page-slot")) || null;
 }
 
-export function PassageBar({ view, pageRef, onShow }: {
-  view: DocumentView;
+export function PassageBar({ docId, name, pages: file, pageRef, onFound }: {
+  docId: string;
+  name: string;
   pageRef: React.RefObject<HTMLElement | null>;
-  onShow?: (quote: string) => void;
+  pages: Pages;
+  /** Where words that Clov names are. */
+  onFound: (match: TextMatch) => void;
 }) {
   const { workspace } = usePane();
   const { userId } = useUser();
   const { pages } = useClovDesk();
   const toast = useToast();
-  const { document_id: docId } = view;
-  const ask = useClovPage({ id: `original:${docId}`, docId, view: "original", name: view.file_name, show: onShow });
+  const ask = useClovPage({ id: `original:${docId}`, docId, view: "original", name, show: useShowWords(file, onFound) });
 
   const add = async (passage: string) => {
     const text = withPage(passage, pageNow());
@@ -64,9 +68,9 @@ export function PassageBar({ view, pageRef, onShow }: {
 
   React.useEffect(() => {
     const page = pageRef.current;
-    viewerRef.current = page?.querySelector<HTMLElement>('[data-testid="original-viewer"]') ?? null;
     if (!page) return;
     const show = (e: Event) => {
+      viewerRef.current = page.querySelector<HTMLElement>('[data-testid="library-document-pages"]');
       // A press on the bar itself is not a new selection.
       if (!(e.target instanceof Element && e.target.closest('[data-testid="notes-selection-bubble"]'))) latest.current.show();
     };

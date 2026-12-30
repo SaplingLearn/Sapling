@@ -13,8 +13,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from services.just_ask import JUST_ASK_ORIGIN, UNGRADED_DETAIL, is_just_ask, just_ask_state
-from tests import test_learn_loop_routes as _routes
-from tests.test_learn_loop_routes import client
+from tests import loop_support as _routes
+from tests.loop_support import client
 from tests.split_patches import patch_loop
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
@@ -89,4 +89,3 @@ def test_a_resumed_just_ask_session_says_it_is_ungraded(gate_on, seams):
     assert body["ungraded"] is True and body["loop_phase"] == "teach"
     seams.store["doc"] = _routes._plan_state()
     assert "ungraded" not in client.get("/api/learn/loop/status", params={"session_id": "s1", "user_id": "u1"}).json()
-

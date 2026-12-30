@@ -44,9 +44,9 @@ function Inside({ block }: { block: ClovBlock }) {
       {block.title && <p className="m-0 text-md font-semibold text-ink-800">{block.title}</p>}
       <ul className="m-0 p-0 list-none flex flex-col gap-1 text-sm text-ink-800">
         {block.points.slice(0, SHOWN).map((p, i) => (
-          <li key={i} className="grid grid-cols-[6rem_1fr_auto] items-center gap-2">
-            <span className="truncate">{p.label}</span>
-            <span className="h-2 rounded-full bg-sap-300" style={{ width: `${Math.abs(p.value) / most * 100}%` }} />
+          <li key={i} className="flex items-center gap-2">
+            <span className="w-24 shrink-0 truncate">{p.label}</span>
+            <span className="flex-1"><span className="block h-2 rounded-full bg-sap-300" style={{ width: `${Math.abs(p.value) / most * 100}%` }} /></span>
             <span>{p.value}</span>
           </li>
         ))}

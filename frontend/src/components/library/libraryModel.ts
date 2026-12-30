@@ -8,7 +8,8 @@
  *
  * Every literal here — label, hex, order — is the design handoff's own.
  */
-import type { Document as Doc, DocFolder } from "@/lib/types";
+import { notesHref } from "@/lib/original/notesAction";
+import type { Document as Doc, DocFolder, OriginalState } from "@/lib/types";
 import type { EnrolledCourse } from "@/lib/api";
 
 /** A document's type chip: the design's label and its dot colour. */
@@ -224,6 +225,11 @@ export function foldersAtLoc(folders: DocFolder[], loc: Loc, q: string): DocFold
   return folders.filter(f => (f.course_id || null) === courseId);
 }
 
+/** A document's own page. `again` opens it asking to read the file again. */
+export function documentHref(id: string, opts?: { again?: boolean }): string {
+  return `/library/${encodeURIComponent(id)}${opts?.again ? "?again=1" : ""}`;
+}
+
 /**
  * Whether a document came from a file. A page the student made in Sapling has
  * none, and nothing was read out of it: it is only its notes.
@@ -237,3 +243,11 @@ export const fromFile = (doc: Doc): boolean =>
  */
 export const viewOf = (doc: Doc): "original" | "notes" =>
   fromFile(doc) || !doc.has_notes ? "original" : "notes";
+
+/** What opening a document goes to: its own page, or a written page's notes. */
+export const openHref = (doc: Doc): string => (fromFile(doc) ? documentHref(doc.id) : notesHref(doc.id));
+
+/** Where the uploaded file is, for a row from before the server said. */
+export function originalStateOf(doc: Doc): OriginalState {
+  return doc.original_state ?? (doc.has_original ? "stored" : "unavailable");
+}

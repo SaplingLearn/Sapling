@@ -26,11 +26,12 @@ import type { Document as Doc } from "@/lib/types";
 
 import { DocMenu } from "./DocMenu";
 import { BulkBar, BulkBarReveal, UndoToast } from "./LibraryBits";
+import { notesHref } from "@/lib/original/notesAction";
 import { LibraryBody } from "./LibraryBody";
 import { LibraryHeader } from "./LibraryHeader";
 import { LibraryScopeBar } from "./LibraryScopeBar";
 import { LibrarySkeleton } from "./LibrarySkeleton";
-import { courseLabel, dedupeCourses, fromFile, titleOf, viewOf } from "./libraryModel";
+import { courseLabel, dedupeCourses, documentHref, fromFile, openHref, titleOf, viewOf } from "./libraryModel";
 import { scopeLabels, scopeOptions } from "./scopeText";
 import { UploadWhereModal } from "./UploadWhereModal";
 import { useLibraryActions } from "./useLibraryActions";
@@ -63,20 +64,23 @@ export function Library() {
     ui, data.documents, data.trash, data.folders, courses, courseById,
   );
 
-  // Outside the workspace a document opens on its notes.
+  // Opening a document goes to its page, in a tab when there are tabs. A row
+  // in the Trash opens nothing: Restore is its only action.
   const workspace = useFlag("library_workspace") === "on";
   const { workspace: tabs, active } = usePane();
   const openDoc = React.useCallback((doc: Doc) => {
-    if (tabs) { tabs.open(doc.id, viewOf(doc)); return; }
-    const file = workspace && viewOf(doc) === "original";
-    router.push(file ? `/library/${doc.id}` : `/library/${doc.id}/notes`);
-  }, [router, workspace, tabs]);
+    if (scope.isTrash) return;
+    if (tabs) tabs.open(doc.id, viewOf(doc)); else router.push(openHref(doc));
+  }, [scope.isTrash, router, tabs]);
   /** To its notes. A document without any has them written there. */
   const openNotes = React.useCallback((doc: Doc) => {
     const write = workspace && !doc.has_notes && fromFile(doc);
-    if (tabs) { tabs.open(doc.id, "notes", { write }); return; }
-    router.push(`/library/${doc.id}/notes${write ? "?create=1" : ""}`);
+    if (tabs) tabs.open(doc.id, "notes", { write });
+    else router.push(`${notesHref(doc.id)}${write ? "?create=1" : ""}`);
   }, [router, workspace, tabs]);
+  const readAgain = React.useCallback((doc: Doc) => {
+    if (tabs) tabs.open(doc.id, "original", { again: true }); else router.push(documentHref(doc.id, { again: true }));
+  }, [router, tabs]);
 
   // Checking rows takes over from the single current row: it clears, so it
   // does not come back when the checks are cleared.
@@ -355,6 +359,7 @@ export function Library() {
                 ui.startEdit(menuDoc.id, "doc", titleOf(menuDoc));
               }}
               onNotes={() => { ui.closeAllMenus(); openNotes(menuDoc); }}
+              onReadAgain={() => { ui.closeAllMenus(); readAgain(menuDoc); }}
               workspace={workspace}
               onMoveCourse={id => { ui.closeAllMenus(); act.moveToCourse([menuDoc.id], id); }}
               onMoveFolder={id => { ui.closeAllMenus(); act.moveToFolder([menuDoc.id], id); }}

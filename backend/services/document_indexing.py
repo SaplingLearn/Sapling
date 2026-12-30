@@ -29,12 +29,14 @@ import httpx
 from db.connection import table
 from db.scope import runs_as_service
 from services.academics import offering_course_id
+from services.chunk_origin import ChunkOrigin, chunk_origin
 from services.chunk_visibility import (
     PRIVATE,
     decide_visibility,
     record_sources,
     withdraw_document_chunks,
     withdraw_moved_document_chunks,
+    withdraw_stale_chunks,
 )
 from services.chunker import chunk_for_category
 from services.custom_courses import PARTITION_COLUMNS, chunk_partition
@@ -77,6 +79,7 @@ INDEX_LEASE_SECONDS = int(os.getenv("INDEX_LEASE_SECONDS", "600"))
 #: whatever is still short after it, bounded by INDEX_MAX_ATTEMPTS.
 _INLINE_TRIES = 3
 _EMBED_FAILED = "embed_failed"  # the error of a try that landed short with no reason given
+_STALE_CHUNKS = "stale_chunks"  # all landed, but an earlier text's chunks could not be withdrawn
 _SCORE_DECIMALS = 4  # decimals a relevance score is reported to
 _DEFAULT_CATEGORY = "other"  # the chunking category of a row with none
 _TABLE = "documents"
@@ -499,15 +502,11 @@ def _run(row: dict) -> IndexOutcome:
         source=row.get("source"),
     )
     if visibility == PRIVATE and _feeds_shared_chunks(doc_id):
-        # A re-index that now decides PRIVATE (a share-screen rule added since,
-        # a stored shareability or confidence that no longer passes) writes its
-        # chunks under the private id namespace, which never meets the shared
-        # ids an earlier index wrote. Without this the old shared copy stays in
-        # every classmate's retrieval, so the tighter decision never applies.
-        # Withdraw first, as a deletion does: this uploader's contributions
-        # leave the pool, rows nobody else holds are deleted, and a row a
-        # classmate also uploaded stays theirs. The index below then writes
-        # the private copy back.
+        # A re-index that now decides PRIVATE writes its chunks under the
+        # private id namespace, which never meets the shared ids an earlier
+        # index wrote: without this the old shared copy stays in every
+        # classmate's retrieval. Withdraw first, as a deletion does (a classmate's
+        # own upload stays theirs); the index below writes the private copy back.
         withdraw_document_chunks(doc_id, user_id)
 
     # Spec §13 A128: the breaker is already open, so every embed call would be
@@ -517,7 +516,8 @@ def _run(row: dict) -> IndexOutcome:
         return IndexOutcome(FAILED, error=EMBEDDINGS_UNAVAILABLE)
 
     tried = _index_with_retries(
-        doc_id, course_code, user_id, chunks, visibility=visibility, category=category
+        doc_id, course_code, user_id, chunks, visibility=visibility, category=category,
+        origin=chunk_origin(row.get("offering_id")),
     )
     if isinstance(tried, IndexOutcome):
         return tried
@@ -536,19 +536,20 @@ def _run(row: dict) -> IndexOutcome:
             chunks[0],
         )
     if best is not None and error is None and landed >= best.total:
+        if not withdraw_stale_chunks(row, course_code, getattr(best, "chunk_ids", ())):
+            return IndexOutcome(PARTIAL, landed, _STALE_CHUNKS)
         return IndexOutcome(INDEXED, landed)
     return IndexOutcome(PARTIAL if landed else FAILED, landed, error or _EMBED_FAILED)
 
 
 def _index_with_retries(
-    doc_id: str, course_code: str, user_id: str, chunks: list[str], *, visibility, category: str
+    doc_id: str, course_code: str, user_id: str, chunks: list[str], *, visibility, category: str, origin: ChunkOrigin,
 ):
     """Up to _INLINE_TRIES index attempts: (the best try, its error), or the
     SKIPPED outcome when the seam turned embedding off.
 
-    The best try, not the last: chunk ids are content-addressed, so whatever
-    ANY try upserted is in course_chunks now, and the best count is the
-    honest lower bound on what retrieval is serving."""
+    The best try, not the last: chunk ids are content-addressed, so whatever ANY try upserted is in
+    course_chunks now, and the best count is the honest lower bound on what retrieval is serving."""
     best = None
     error: str | None = None
     for attempt in range(_INLINE_TRIES):
@@ -557,7 +558,7 @@ def _index_with_retries(
         try:
             result = index_document_chunks_detailed(
                 course_code, doc_id, user_id, chunks,
-                visibility=visibility, category=category,
+                visibility=visibility, category=category, origin=origin,
             )
         except Exception as exc:
             if _is_transient(exc) and attempt < _INLINE_TRIES - 1:
@@ -572,9 +573,8 @@ def _index_with_retries(
             error = type(exc).__name__
             break
 
-        # Every try, not just the best: ids are content-addressed, so what any
-        # try upserted is live now and must be findable when the document is
-        # deleted (#758).
+        # Every try, not just the best: ids are content-addressed, so what any try upserted is
+        # live now and must be findable when the document is deleted (#758).
         record_sources(getattr(result, "chunk_ids", ()), doc_id)
         _schedule_quiz_v2_profiles(getattr(result, "chunk_ids", ()),
                                 doc_id=doc_id, user_id=user_id)

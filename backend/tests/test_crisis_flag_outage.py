@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from services.crisis import support as crisis_support
 from services import feature_flags as ff
-from tests.test_feature_flags import _tables
+from tests.support.feature_flags import _tables
 
 KEY = "crisis_support"
 

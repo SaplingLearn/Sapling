@@ -170,6 +170,46 @@ def test_committed_floors_are_the_minimum_of_their_recorded_runs():
     assert floors.main(["--check"]) == 0
 
 
+#: Floors that can never fail, each waiting on a live re-record. It only shrinks.
+#: The two flag cases were recorded when a case's history still counted as an
+#: attempt, so no run of theirs could score above 0 (#924).
+NEVER_FAILS = {("loop_tutor_deep__flags", "RetriesUsed")}
+
+
+def test_no_committed_floor_is_one_that_can_never_fail():
+    baselines = _load("floors")._load_baselines()
+    zero = {
+        (dataset, evaluator)
+        for dataset, scores in baselines.items()
+        if not dataset.endswith("_routing")
+        for evaluator, floor in scores.items()
+        if not isinstance(floor, str) and floor <= 0
+    }
+    assert zero == NEVER_FAILS
+
+
+def _recorded_retries(folder: Path) -> float:
+    """RetriesUsed of a folder's recordings: the share served on the first try."""
+    recordings = [json.loads(p.read_text()) for p in folder.glob("*.json")]
+    return sum(r["retries"] == 0 and not r["rescued"] for r in recordings) / len(recordings)
+
+
+def test_committed_recordings_are_the_last_logged_run():
+    """#924: the committed `__v2` recordings once came from a fourth run nobody
+    logged, so the floors above were not about them. RetriesUsed is read off a
+    recording with no model or judge, so it is what the two are compared on."""
+    floors = _load("floors")
+    logged = floors.logged_runs(EVALS / "runs")
+    compared = set()
+    for dataset, runs in logged.items():
+        if not runs or "RetriesUsed" not in runs[-1]["scores"]:
+            continue
+        folder = EVALS / "cassettes" / dataset.replace("confront__", "confront/", 1)
+        assert _recorded_retries(folder) == pytest.approx(runs[-1]["scores"]["RetriesUsed"]), dataset
+        compared.add(dataset)
+    assert {"loop_tutor_deep", "loop_tutor_deep__v2", "loop_tutor_deep__flags"} <= compared
+
+
 def _block(runs, n=3, ident=_ID, name="d"):
     return {"runs": n, name: runs, "recorded_under": {name: ident}}
 

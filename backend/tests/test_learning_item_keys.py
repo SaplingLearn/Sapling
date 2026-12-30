@@ -32,7 +32,6 @@ from learning.checks import (
     KEY_DISPUTED,
     KEY_HOLD_FLAGS,
     KEY_UNSOLVED,
-    CheckItem,
     Option,
     is_servable,
     key_held,
@@ -41,15 +40,16 @@ from learning.checks import (
     validate_draft,
 )
 from learning.item_keys import KeySubject, Solved
-from tests.test_learning_check_items import (
-    _MC_OPTIONS,
+from tests.support.check_items import (
     _ItemsTable,
+    _MC_OPTIONS,
     _cached_tables,
     _draft,
     _item,
     _mc,
     _mc_draft,
 )
+from tests.support.check_items import _AuditTables, _row
 
 MIG_DIR = MIGRATION_UNITS
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
@@ -599,38 +599,6 @@ class TestGenerationWrite:
 # ── the student reads hide a held item ───────────────────────────────────────
 
 
-def _row(item: CheckItem) -> dict:
-    """A stored row of `item` as PostgREST returns it (encrypted columns)."""
-    from services.encryption import encrypt_if_present, encrypt_json
-
-    return {
-        "id": item.id,
-        "course_id": item.course_id,
-        "concept_key": item.concept_key,
-        "document_id": item.document_id,
-        "format": item.format,
-        "difficulty": item.difficulty,
-        "prompt": encrypt_if_present(item.prompt),
-        "reference_answer": encrypt_if_present(item.reference_answer),
-        "rubric_json": encrypt_if_present(json.dumps([r.model_dump() for r in item.rubric])),
-        "common_wrong_json": encrypt_if_present(json.dumps([w.model_dump() for w in item.common_wrong])),
-        "options_json": encrypt_json([o.model_dump() for o in item.options]) if item.options else None,
-        "correct_option": encrypt_if_present(item.correct_option),
-        "answer_kind": item.answer_kind,
-        "canonical_answer": encrypt_if_present(item.canonical_answer),
-        "tolerance": item.tolerance,
-        "canonical_verified": item.canonical_verified,
-        "stepwise": False,
-        "source_chunk_ids": [],
-        "source_document_ids": ["doc-1"],
-        "question_hash": item.question_hash,
-        "graded": False,
-        "created_at": "2026-11-08T00:00:00+00:00",
-        "final_answer": encrypt_if_present(item.final_answer),
-        "lint_flags": item.lint_flags,
-    }
-
-
 class TestStudentReads:
     def _tables(self, *items):
         # the rows' one source document, live (A23: a gone one withdraws them)
@@ -901,35 +869,6 @@ class TestAdminRoutes:
 
 
 # ── recording a verdict (services/check_item_service.record_item_audit) ─────
-
-
-class _AuditTables:
-    """check_item_audits and check_items, recording every call."""
-
-    def __init__(self, earlier=None, rows=None):
-        self.earlier = earlier
-        self.rows = rows if rows is not None else [{"id": "i1", "lint_flags": [KEY_DISPUTED]}]
-        self.calls: list[tuple] = []
-
-    def __call__(self, name):
-        rec = self
-
-        class _T:
-            def select(self, columns, filters=None, limit=None, **kw):
-                rec.calls.append(("select", name, columns, filters))
-                if name == "check_item_audits":
-                    return [rec.earlier] if rec.earlier else []
-                return rec.rows
-
-            def upsert(self, rows, on_conflict=None):
-                rec.calls.append(("upsert", name, rows, on_conflict))
-                return []
-
-            def update(self, row, filters=None, **kw):
-                rec.calls.append(("update", name, row, filters))
-                return []
-
-        return _T()
 
 
 class TestRecordAudit:

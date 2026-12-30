@@ -122,6 +122,16 @@ def matching_type(filename: Optional[str], data: bytes, allowed: Iterable[str]) 
     return sniffed if extension_of(filename) in EXTENSIONS[sniffed] else None
 
 
+def name_for_type(filename: str, content_type: str) -> str:
+    """``filename``, or a stand-in with the right extension when its own is not
+    ``content_type``'s. The extractor goes by the extension too, and a stored
+    document's name is the student's to edit: ``notes.txt`` may hold a DOCX."""
+    extensions = EXTENSIONS.get(content_type)
+    if extensions is None or extension_of(filename) in extensions:
+        return filename
+    return f"original{extensions[0]}"
+
+
 def too_large_detail(max_bytes: int) -> str:
     return (
         f"File exceeds the {max_bytes // (1024 * 1024)} MB limit. "

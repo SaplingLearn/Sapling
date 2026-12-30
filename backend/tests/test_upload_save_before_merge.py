@@ -22,7 +22,6 @@ counted where each caller looks it up.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import io
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -33,18 +32,11 @@ from fastapi.testclient import TestClient
 
 from agents import document as document_agents
 from services.documents import persistence
-from services.documents.persistence import DocumentSave, UploadNotSaved, UploadSuperseded
+from services.documents.persistence import UploadNotSaved, UploadSuperseded
 from tests.split_patches import patch_documents
-from tests.test_upload_request_key import (
-    OFFERING,
-    REQUEST_ID,
-    USER,
-    _Documents,
-    _pg_error,
-    _result,
-    _text,
-)
-from tests.test_upload_sse_state import _agent_patches, _parse_sse
+from tests.support.uploads import OFFERING, REQUEST_ID, USER, _Documents, _pg_error, _result
+from tests.support.uploads import _agent_patches, _parse_sse
+from tests.support.uploads import _save, _upload_env
 
 
 def _app():
@@ -71,45 +63,6 @@ def _stream_post(request_id: str = REQUEST_ID) -> list[tuple[str, dict]]:
     ) as r:
         assert r.status_code == 200
         return _parse_sse(r.read())
-
-
-@contextlib.contextmanager
-def _upload_env(docs: _Documents):
-    """Both upload routes over the `documents` fake with the REAL pipeline:
-    only the three model calls are stubbed. `merge` is `apply_graph_update`
-    as the pipeline's merge AND the graph backstop look it up; `order` is
-    the sequence of documents inserts and merges as they happened."""
-    order: list[str] = []
-    merge = MagicMock(side_effect=lambda *a, **k: order.append("merge"))
-    real_insert = docs.insert
-
-    def _insert(row):
-        order.append("insert")
-        return real_insert(row)
-
-    with contextlib.ExitStack() as stack:
-        enter = stack.enter_context
-        enter(patch.object(docs, "insert", _insert))
-        enter(patch_documents("_validate_user"))
-        enter(patch_documents("require_course_enrollment", return_value=OFFERING))
-        enter(patch_documents("extract_text_from_file", return_value=_text()))
-        enter(patch_documents("table", side_effect=docs))
-        for agent_patch in _agent_patches()[:3]:  # classifier, summary, concepts
-            enter(agent_patch)
-        enter(patch("agents.tools.graph.apply_graph_update", merge))
-        enter(patch_documents("apply_graph_update", merge))
-        enter(patch.object(persistence.events_service, "log_event"))
-        enter(patch_documents("award_xp_safe"))
-        yield SimpleNamespace(
-            merge=merge, order=order,
-            syllabus=enter(patch_documents("_save_orchestrator_syllabus")),
-            spawn=enter(patch_documents("_spawn_post_roll")),
-            # the post-response index (+ the learning loop's check-item
-            # drafting, one chained task: services/documents/post_roll.py)
-            sched=enter(patch_documents("_index_then_check_items")),
-            refresh=enter(patch_documents("_refresh_course_context")),
-            achievements=enter(patch_documents("_check_upload_achievements")),
-        )
 
 
 # ── two attempts of one request: one merge ──────────────────────────────────
@@ -389,14 +342,6 @@ def test_a_failed_insert_is_not_a_lost_race_just_because_a_row_holds_the_request
 
 
 # ── DocumentSave and the pipeline's step ────────────────────────────────────
-
-
-def _save(**overrides) -> DocumentSave:
-    return DocumentSave(**{
-        "user_id": USER, "offering_id": OFFERING, "filename": "notes.pdf",
-        "request_id": REQUEST_ID, "course_id": "c-1", "extracted_text": "text",
-        "page_count": lambda: 3, **overrides,
-    })
 
 
 def test_before_merge_saves_once_and_ensure_saved_does_not_save_again():

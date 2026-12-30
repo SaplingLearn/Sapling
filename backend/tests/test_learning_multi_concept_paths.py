@@ -16,7 +16,7 @@ import pytest
 
 from learning import params
 from learning.multi_concept import combo_key
-from tests.test_learning_check_items import _cached_tables
+from tests.support.check_items import _cached_tables
 
 APEX, PRE = "learning rate", "gradient descent"
 KEY = combo_key([APEX, PRE])
@@ -30,7 +30,7 @@ def test_a_staff_retire_of_a_combination_voids_its_apex_evidence_exactly(monkeyp
     whose prerequisite is n-a): the journal keeps the weight, the replay reads
     it, and a void recomputes the state the writer would have stored had the
     item never been answered — the propagation to n-a taken back too."""
-    from test_learning_evidence_replay import (
+    from tests.support.evidence_replay import (
         COURSE,
         NODES,
         USER,
@@ -41,7 +41,7 @@ def test_a_staff_retire_of_a_combination_voids_its_apex_evidence_exactly(monkeyp
     )
 
     from evidence_journal_fakes import _same_state
-    from test_learning_evidence_void import PRIOR, _void
+    from tests.support.evidence_replay import PRIOR, _void
 
     combo = {
         "node_id": "n-b", "channel": "free_response", "question_hash": "q-combo",
@@ -116,7 +116,7 @@ def test_a_report_quarantine_holds_a_combination_like_any_item():
 def test_a_reported_combination_is_never_posed_again(monkeypatch):
     """The pick excludes everything the student met — reported included (the
     activation's `excluded` set carries loop_state_store.reported_hashes)."""
-    from tests.test_learning_varied_serving import _combo, _pick
+    from tests.support.loop_turns import _combo, _pick
 
     assert _pick(monkeypatch, [_combo("pair")], excluded={"pair"}) is None
 
@@ -174,7 +174,7 @@ def test_the_journal_read_and_the_decision_carry_the_combination(monkeypatch):
     is none either — while a released combination's class-mate is one."""
     from learning import loop_state_store as store
     from learning import misconceptions
-    from tests.test_learning_misconceptions import _FakeJournal
+    from tests.support.misconceptions import _FakeJournal
 
     monkeypatch.setattr(misconceptions, "_prequestion_owes", lambda *a, **k: False)
     now = datetime.now(timezone.utc)
@@ -533,7 +533,7 @@ def test_the_admin_kpis_carry_the_report_and_a_failed_read_leaves_it_none(monkey
     from main import app
     import routes.admin_analytics as analytics_route  # noqa: F401
     from services.admin.analytics import learning_loop as analytics
-    from tests.test_admin_learning_loop_kpis import RANGE, URL, _serve
+    from tests.support.loop_kpis import RANGE, URL, _serve
 
     _serve(monkeypatch, {"events": [], "node_mastery_events": []})
     client = TestClient(app)

@@ -29,7 +29,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.integration.conftest import COURSE_CS, USER_ACTIVE
-from tests.integration.test_learning_goals_db import _node
+from tests.support.loop_db import _node
 
 pytestmark = pytest.mark.integration
 

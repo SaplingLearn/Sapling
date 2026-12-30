@@ -104,7 +104,11 @@ A study guide is the student's own durable document: many per class, for an exam
 
 - `POST` `/api/documents/upload` — **Streaming SSE upload.** Runs the agentic pipeline (classifier → parallel summary/concepts/syllabus → graph merge) and emits typed SSE events the client renders as live progress: `status:start`, `progress:classify`, `progress:classified`, `progress:extract`, `progress:extracted`, `progress:graph_update`, `progress:graph_updated`, `result:finalize`, `status:done`. Errors emit `error:failed` (terminal). Idempotent on `X-Request-ID` — a retry with the same ID returns the previously persisted document without re-running the pipeline.
 - `POST` `/api/documents/upload/sync` — Non-streaming JSON upload. Same orchestrator under the hood, returns the persisted document as a single JSON response. Used by callers that don't need progress events.
-- `GET` `/api/documents/user/{user_id}` — List a user's documents
+- `GET` `/api/documents/user/{user_id}` — List a user's documents. About the saved original, each row carries `original_state` (`stored` | `missing`: none, and one can be added | `removed`: taken down or no longer held | `unavailable`), `has_original` (= `stored`), `has_preview` (a stored PDF of at most 25 MB) and `original_size` (bytes or `null`)
+- `GET` `/api/documents/doc/{doc_id}/original` — The student's own uploaded file. 404 for every "no", 503 when the store cannot be read
+- `GET` `/api/documents/doc/{doc_id}/thumbnail` — Page one of a stored PDF as `image/webp`, up to 480 px wide, drawn on the first request and kept. 404 for every "no" (not the student's, in the Trash, no original, not a PDF, over the preview size, cannot be drawn), 503 when the store cannot be read. `Cache-Control: private, max-age=86400` with an `ETag` (304 on a match)
+- `POST` `/api/documents/doc/{doc_id}/original` — Add the file to a document that has none: multipart `file`. Nothing is extracted. Answers `{document_id, has_original, original_state, has_preview, original_size, page_count}`. 404 not the student's live document; 409 a file was already saved for it, it has no course, or Claude made it; 400 a type or size the upload refuses, or another format than the document's name says; 429 more than 30 in ten minutes; 451 a file that was taken down; 503 not saved
+- `POST` `/api/documents/doc/{document_id}/rerun` — **Streaming SSE.** Read the student's own document again from its saved original: the upload's steps (`status:start`, `progress:extracting_text`, `progress:extracted_text`, `progress:classify` … `progress:graph_updated`, `result:finalize`, `status:done` with `document_id`). `progress:extracted` carries `concepts` (names, in order), as the upload's does. The `result` is the upload's plus `rerun: {added, kept, not_found}` (names, against the document's earlier concepts; a new concept the per-document cap left out is in none of them and is counted in `concepts_capped`), with `syllabus` always null; its `classification` is this reading's and is not saved. It saves the summary and this run's concepts followed by the earlier ones it did not find; the category, assignments, XP and mastery never change and nothing leaves the tree. A failure, a saved file the store cannot return included, is `error:failed` then `status:done`: the document is unchanged, except with `code: "graph_merge_failed"`, where the summary and concepts were saved and the tree may be only partly updated (run it again). Before the stream: 404 not the caller's live document, or its course was dropped; 409 no saved original, no course, or a run in progress; 429 past 10 runs an hour (scaled by `ABUSE_RATE_LIMIT_MULTIPLIER`); 503 whether a file is saved could not be looked up
 - `DELETE` `/api/documents/doc/{doc_id}` — Delete a document
 - `POST` `/api/documents/doc/{doc_id}/scan-concepts` — Re-extract concepts from a stored document into the course graph
 - `POST` `/api/documents/course/{course_id}/scan-concepts` — Extend a course's concept graph from its label alone
@@ -309,12 +313,16 @@ Generated from the app's OpenAPI schema (`app.openapi()` in `backend/main.py`) o
 
 </details>
 
-<details><summary><code>/api/documents</code> (7)</summary>
+<details><summary><code>/api/documents</code> (11)</summary>
 
 - `POST /api/documents/course/{course_id}/scan-concepts`
 - `DELETE /api/documents/doc/{document_id}`
 - `PATCH /api/documents/doc/{document_id}`
+- `GET /api/documents/doc/{document_id}/original`
+- `POST /api/documents/doc/{document_id}/original`
+- `POST /api/documents/doc/{document_id}/rerun`
 - `POST /api/documents/doc/{document_id}/scan-concepts`
+- `GET /api/documents/doc/{document_id}/thumbnail`
 - `POST /api/documents/upload`
 - `POST /api/documents/upload/sync`
 - `GET /api/documents/user/{user_id}`

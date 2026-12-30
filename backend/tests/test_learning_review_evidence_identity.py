@@ -22,8 +22,8 @@ import pytest
 from learning import params
 from learning.evidence import PlanningPersistenceUnavailable
 from learning.evidence_transaction import EvidenceTransactionConflict
-from tests import test_learning_review as base
-from tests.test_learning_review import (
+from tests.support import review as base
+from tests.support.review import (
     COURSE,
     NOW,
     REVIEW,
@@ -40,48 +40,12 @@ from tests.test_learning_review import (
     _session,
     _sid,
 )
+from tests.support.review import _committing_journal
 
 # the review suite's fixtures (its two autouse ones apply here too)
 client, store, _no_review_history = base.client, base.store, base._no_review_history
 
 _T = NOW.timestamp()
-
-
-def _committing_journal(monkeypatch, *, ack_lost_first: bool = False):
-    """apply_graph_update as the evidence transaction behaves for one
-    operation id: the first input under an id commits; the SAME input again
-    replays; ANOTHER input under it is refused (EvidenceTransactionConflict).
-    `ack_lost_first`: the first commit lands but its acknowledgment is lost
-    (PlanningPersistenceUnavailable). Returns the journal {op: evidence}."""
-    from learning import review
-
-    journal: dict[str, dict] = {}
-    armed = {"lost": ack_lost_first}
-
-    def apply(user_id, update, **kw):
-        (ev,) = update["evidence"]
-        op = ev.get("operation_id")
-        assert op, "review evidence carries its serving's operation id"
-        if op in journal:
-            if journal[op] != ev:
-                raise EvidenceTransactionConflict("Evidence operation input changed")
-            return []
-        journal[op] = dict(ev)
-        if armed["lost"]:
-            armed["lost"] = False
-            raise PlanningPersistenceUnavailable("Evidence commit acknowledgment unavailable")
-        return []
-
-    def committed(user_id, op):
-        ev = journal.get(op)
-        if ev is None:
-            return None
-        return [{"node_id": ev["node_id"], "question_hash": ev["question_hash"], "channel": ev["channel"],
-                 "correct": ev["correct"], "idk": False, "max_rung": ev["max_rung"]}]
-
-    monkeypatch.setattr(review, "apply_graph_update", apply)
-    monkeypatch.setattr(review, "committed_outcome", committed)
-    return journal
 
 
 def test_a_serving_keeps_one_operation_id_across_released_claims(monkeypatch, store):

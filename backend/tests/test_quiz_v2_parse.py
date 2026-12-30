@@ -13,6 +13,7 @@ from fractions import Fraction as F
 import pytest
 
 from services.quiz_v2 import parse
+from tests.support.ast_scan import imported, within
 
 
 # ── Canonical units ─────────────────────────────────────────────────────────
@@ -188,15 +189,4 @@ def test_no_keyword_groups_means_nothing_to_check():
 def test_the_parser_imports_nothing_that_needs_a_key_or_a_database():
     """It is imported by every grader, and a grader that could not run
     without an encryption key would be untestable and unrunnable offline."""
-    import ast
-    import pathlib
-
-    source = (pathlib.Path(__file__).resolve().parents[1]
-              / "services" / "quiz_v2" / "parse.py").read_text(encoding="utf-8")
-    imported = {
-        node.module
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.ImportFrom) and node.module
-    }
-    for module in imported:
-        assert not module.startswith(("db.", "services.encryption")), module
+    assert within(imported("services/quiz_v2/parse.py"), ("db", "services.encryption")) == []

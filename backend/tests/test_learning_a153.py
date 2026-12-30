@@ -12,7 +12,7 @@ from learning.learner_state import LearnerState, planning_p
 from learning.misconceptions import Attempt, slip_or_misconception
 from learning.quiz_plan import weakest_ready
 from learning.probe import diagnostic_summary, next_probe_item, novice_floor, probe_done
-from tests.test_learning_adaptive_probe import bank, observation
+from tests.support.adaptive_probe import bank, observation
 
 NOW = datetime(2026, 11, 25, 12, 0, tzinfo=timezone.utc)
 FORMATS = {"free": "free_response"}

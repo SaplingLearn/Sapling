@@ -194,7 +194,19 @@ export interface Document {
    * `library_workspace`) is told; absent otherwise.
    */
   has_notes?: boolean;
+  /**
+   * Where the uploaded file is: `stored`; `missing` (never kept, and the
+   * student can add it); `removed` (taken down or collected, never re-added);
+   * `unavailable` (nothing can be shown or added here).
+   */
+  original_state?: OriginalState;
+  /** The server can draw page one (`documentThumbnailUrl`). */
+  has_preview?: boolean;
+  /** The stored file's size in bytes, when it is known. */
+  original_size?: number | null;
 }
+
+export type OriginalState = 'stored' | 'missing' | 'removed' | 'unavailable';
 
 /** A named box inside a course that holds documents. */
 export interface DocFolder {

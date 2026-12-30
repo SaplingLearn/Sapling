@@ -13,7 +13,7 @@ from fastapi import HTTPException
 
 from learning import quiz_session_mode as mode
 from services.quiz.unmoved import mastery_unmoved
-from tests.test_quiz_evidence_only import _Claims, _farm_tables, _submit_with
+from tests.support.quiz_evidence import _Claims, _farm_tables, _submit_with
 
 
 def test_modes_and_defaults():

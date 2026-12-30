@@ -1,9 +1,10 @@
 """
 backend/services/documents/original_access.py
 
-A student's own original (#1087): the body of
-``GET /api/documents/doc/{id}/original`` (routes/document_originals.py) and
-the Library's ``has_original``.
+A student's own original (#1087): the bodies of
+``GET /api/documents/doc/{id}/original`` and ``/thumbnail``
+(routes/document_originals.py) and what the Library says about each
+original.
 
 Download rules
 --------------
@@ -25,15 +26,28 @@ Download rules
   no uploaded file ever renders as a page on the app's origin;
   ``Cache-Control: private, no-store``; ``X-Content-Type-Options: nosniff``.
 
-``has_original`` (the cheap honest rule)
-----------------------------------------
-True when an object store is configured, the document has ``blob_sha256``,
-and some scope still holds that hash (one ``document_blobs`` read per 50
-hashes, only when a store is configured and a document has a hash). That is
-exactly when the download can find bytes, short of a store outage, so the
-Library never offers a link that 404s after a takedown or GC. No store:
-False on every row, and nothing extra is read. A failed read: False on every row,
-logged (the Library still loads).
+The thumbnail (thumbnails.py) follows the same rules; a file that is not a
+PDF, is past the preview size cap or cannot be drawn is one more 404.
+
+The Library's fields (the cheap honest rule)
+--------------------------------------------
+``original_state``:
+
+* ``stored``: the document has ``blob_sha256`` and some scope still holds that
+  hash. That is exactly when the download can find bytes, short of a store
+  outage, so the Library never offers a link that 404s after a takedown or GC.
+* ``removed``: it has a hash nothing holds any more.
+* ``missing``: it has none and the student can add the file (attach.py).
+* ``unavailable``: it has none and cannot get one (no course, or made by
+  Claude), no object store is configured, or a read failed.
+
+``has_original`` is ``stored``; ``has_preview`` is ``stored`` and a file
+thumbnails.py draws; ``original_size`` is the stored file's bytes.
+
+Two reads for the whole list, never one per row: the links and sources of
+the student's documents, then ``document_blobs`` (one read per 50 hashes,
+only when a document has one). No store: nothing extra is read. A failed read
+is logged and the Library still loads.
 """
 from __future__ import annotations
 
@@ -44,10 +58,9 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 from db.connection import table
-from services.documents import note_progress, originals
+from services.documents import originals, thumbnails
 from services.documents.errors import OriginalNotFound, OriginalUnavailable
 from services.documents.library import read_owned_document
-from services.encryption import bind, decrypt_if_present
 
 logger = logging.getLogger(__name__)
 
@@ -98,9 +111,9 @@ def _find(sha256: str, offering_id: str | None) -> originals.StoredOriginal | No
     return originals.find_original_sync(sha256, prefer_scope=_scope_of(offering_id))
 
 
-async def open_owned_original(document_id: str, user_id: str) -> OriginalFile:
-    """The decrypted original of one of ``user_id``'s live documents, with
-    its response headers. Raises OriginalNotFound / OriginalUnavailable."""
+async def _owned_link(document_id: str, user_id: str) -> tuple[dict, str]:
+    """(document, blob hash) of one of ``user_id``'s live documents.
+    OriginalNotFound for every "no" that needs no store."""
     if not originals.enabled():
         raise OriginalNotFound(OriginalNotFound.DETAIL)
     doc = await read_owned_document(
@@ -108,6 +121,13 @@ async def open_owned_original(document_id: str, user_id: str) -> OriginalFile:
     sha256 = (doc or {}).get("blob_sha256")
     if not doc or not isinstance(sha256, str) or not sha256:
         raise OriginalNotFound(OriginalNotFound.DETAIL)
+    return doc, sha256
+
+
+async def open_owned_original(document_id: str, user_id: str) -> OriginalFile:
+    """The decrypted original of one of ``user_id``'s live documents, with
+    its response headers. Raises OriginalNotFound / OriginalUnavailable."""
+    doc, sha256 = await _owned_link(document_id, user_id)
     try:
         found = await asyncio.to_thread(_find, sha256, doc.get("offering_id"))
     except Exception as exc:  # noqa: BLE001  (any failure is the fixed 503; logged by type)
@@ -121,79 +141,107 @@ async def open_owned_original(document_id: str, user_id: str) -> OriginalFile:
                         headers=response_headers(doc.get("file_name"), media_type))
 
 
-async def document_view(document_id: str, user_id: str) -> dict:
-    """How the Library's document page shows one of ``user_id``'s documents
-    (``GET /api/documents/doc/{id}/view``):
+@dataclass(frozen=True)
+class ThumbnailSource:
+    """A held PDF the student may see page one of."""
+    document_id: str
+    sha256: str
+    scopes: list[str]
 
-    * ``file``: a type a browser can draw, whose bytes are kept;
-    * ``text``: everything else that was uploaded, as the text read from it;
-    * ``notes``: a page the student made in Sapling, which is only its notes.
-
-    A file whose store cannot be asked shows as its text, not as an error.
-    """
-    doc = await read_owned_document(
-        document_id, user_id,
-        columns="id,file_name,summary,concept_notes,extracted_text,blob_sha256")
-    if not doc:
-        raise OriginalNotFound("Document not found.")
-    sha256 = doc.get("blob_sha256")
-    held: list[dict] = []
-    if isinstance(sha256, str) and sha256 and originals.enabled():
-        try:
-            held = await asyncio.to_thread(originals.blob_rows, [sha256])
-        except Exception:  # noqa: BLE001  (the text still shows; logged)
-            logger.warning("document originals: could not look up the original of %s",
-                           document_id, exc_info=True)
-    media_type = safe_media_type(held[0].get("mime_type")) if held else None
-    uploaded = bool(sha256 or any(
-        doc.get(c) for c in ("extracted_text", "summary", "concept_notes")))
-    kind = "file" if media_type in INLINE_TYPES else "text" if uploaded else "notes"
-    return {
-        "document_id": document_id,
-        "file_name": doc.get("file_name") or "Untitled",
-        "kind": kind,
-        "media_type": media_type,
-        "has_file": bool(held),
-        "text": (decrypt_if_present(
-            doc.get("extracted_text"),
-            bind=bind("documents", "extracted_text", document_id)) or "")
-        if kind == "text" else None,
-        "notes": await note_progress.progress(document_id, user_id),
-    }
+    @property
+    def etag(self) -> str:
+        return thumbnails.etag(self.sha256)
 
 
-def _linked_hashes(user_id: str) -> dict[str, str]:
-    """document id -> blob_sha256 for the user's live documents that have one.
-    Its own read (never `_LIBRARY_COLS`): the column is newer than the last
-    promotion. As the caller
-    (the student's own rows); only the blob lookup is the service's."""
-    rows = table("documents").select(
-        "id,blob_sha256",
-        filters={"user_id": f"eq.{user_id}", "deleted_at": "is.null",
-                 "blob_sha256": "not.is.null"})
-    return {r["id"]: r["blob_sha256"] for r in rows or []
-            if isinstance(r, dict) and r.get("id") and r.get("blob_sha256")}
+def _drawable_scopes(sha256: str, offering_id: str | None) -> list[str]:
+    rows = originals.scopes_first(originals.blob_rows([sha256]), _scope_of(offering_id))
+    return [r["school_scope"] for r in rows if thumbnails.previewable(r)]
 
 
-def has_original_map(user_id: str) -> dict[str, bool]:
-    """document id -> True for each live document whose original can be
-    opened (see the module docstring). Empty when no store is configured."""
-    if not originals.enabled():
-        return {}
-    linked = _linked_hashes(user_id)
-    if not linked:
-        return {}
-    held = originals.stored_hashes(linked.values())
-    return {doc_id: sha in held for doc_id, sha in linked.items()}
+def _thumbnail_failure(document_id: str, exc: Exception) -> OriginalUnavailable:
+    logger.error("document thumbnails: no thumbnail of document %s (%s)",
+                 document_id, type(exc).__name__)
+    return OriginalUnavailable(OriginalUnavailable.THUMBNAIL_DETAIL)
 
 
-async def attach_has_original(user_id: str, docs: list[dict]) -> None:
-    """Set ``has_original`` on every Library row (False unless proven)."""
+async def owned_thumbnail_source(document_id: str, user_id: str) -> ThumbnailSource:
+    """Where the thumbnail of one of ``user_id``'s live documents comes from,
+    checked against what is held NOW, so a browser's copy is only confirmed
+    while the original stands. Raises OriginalNotFound / OriginalUnavailable."""
+    doc, sha256 = await _owned_link(document_id, user_id)
     try:
-        present = await asyncio.to_thread(has_original_map, user_id) if docs else {}
-    except Exception:  # noqa: BLE001  (the Library still loads; no row offers its original)
-        logger.warning("document originals: has_original unreadable; showing none", exc_info=True)
-        present = {}
-    for d in docs:
-        doc_id = d.get("id")
-        d["has_original"] = isinstance(doc_id, str) and bool(present.get(doc_id))
+        scopes = await asyncio.to_thread(_drawable_scopes, sha256, doc.get("offering_id"))
+    except Exception as exc:  # noqa: BLE001  (any failure is the fixed 503; logged by type)
+        raise _thumbnail_failure(document_id, exc) from None
+    if not scopes:
+        raise OriginalNotFound(OriginalNotFound.THUMBNAIL_DETAIL)
+    return ThumbnailSource(document_id, sha256, scopes)
+
+
+async def read_thumbnail(source: ThumbnailSource) -> bytes:
+    """Page one as WebP. Raises OriginalNotFound / OriginalUnavailable."""
+    try:
+        webp = await thumbnails.load(source.sha256, source.scopes)
+    except Exception as exc:  # noqa: BLE001  (any failure is the fixed 503; logged by type)
+        raise _thumbnail_failure(source.document_id, exc) from None
+    if webp is None:
+        raise OriginalNotFound(OriginalNotFound.THUMBNAIL_DETAIL)
+    return webp
+
+
+#: A Library row's fields when nothing is known about its original.
+_UNAVAILABLE = {"has_original": False, "original_state": "unavailable",
+                "has_preview": False, "original_size": None}
+
+
+def _links(user_id: str) -> dict[str, dict]:
+    """document id -> its ``blob_sha256`` and ``source``, for the user's live
+    documents. Its own read (never `_LIBRARY_COLS`): the columns are newer
+    than the last promotion. As the caller (the student's own rows); only the
+    blob lookup is the service's."""
+    rows = table("documents").select(
+        "id,blob_sha256,source",
+        filters={"user_id": f"eq.{user_id}", "deleted_at": "is.null"},
+        order="created_at.desc")
+    return {r["id"]: r for r in rows or [] if isinstance(r, dict) and r.get("id")}
+
+
+def _fields(link: dict | None, offering_id: str | None, held: dict[str, dict]) -> dict:
+    if link is None:
+        return _UNAVAILABLE
+    sha256 = link.get("blob_sha256")
+    if not sha256:
+        can_add = bool(offering_id) and link.get("source") != "mcp"
+        return {**_UNAVAILABLE, "original_state": "missing" if can_add else "unavailable"}
+    blob = held.get(sha256)
+    if blob is None:
+        return {**_UNAVAILABLE, "original_state": "removed"}
+    return {"has_original": True, "original_state": "stored",
+            "has_preview": thumbnails.previewable(blob), "original_size": blob.get("byte_size")}
+
+
+def _original_fields(user_id: str, docs: list[dict]) -> list[dict]:
+    """Each Library row's fields, in order (module docstring)."""
+    links = _links(user_id)
+    hashes = [link["blob_sha256"] for link in links.values() if link.get("blob_sha256")]
+    held: dict[str, dict] = {}
+    for blob in originals.blob_rows(hashes):
+        # One file, so one size; a scope that stored it as a PDF is drawable.
+        if blob["sha256"] not in held or thumbnails.previewable(blob):
+            held[blob["sha256"]] = blob
+    return [_fields(links.get(d.get("id") or ""), d.get("offering_id"), held) for d in docs]
+
+
+async def attach_original_fields(user_id: str, docs: list[dict]) -> None:
+    """Set ``has_original``, ``original_state``, ``has_preview`` and
+    ``original_size`` on every Library row."""
+    fields = [_UNAVAILABLE] * len(docs)
+    if docs:
+        try:  # `enabled` too: it raises on a malformed store address
+            if originals.enabled():
+                fields = await asyncio.to_thread(_original_fields, user_id, docs)
+        except Exception:  # noqa: BLE001  (the Library still loads; no row offers its original)
+            logger.warning("document originals: unreadable for the Library; showing none",
+                           exc_info=True)
+    for d, extra in zip(docs, fields, strict=True):
+        d.update(extra)

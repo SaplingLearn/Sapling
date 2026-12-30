@@ -91,6 +91,11 @@ def test_a_boolean_column_reads_as_the_database_reads_it():
     assert match_filters({"shared": True}, {"shared": "is.true"})
     assert match_filters({"shared": False}, {"shared": "is.false"})
     assert not match_filters({"shared": True}, {"shared": "is.false"})
+    # Python writes `eq.True`, the services write `eq.true`; Postgres reads both.
+    for spelled in ("true", "True"):
+        assert match_filters({"shared": True}, {"shared": f"eq.{spelled}"})
+        assert not match_filters({"shared": False}, {"shared": f"eq.{spelled}"})
+        assert match_filters({"shared": False}, {"shared": f"neq.{spelled}"})
 
 
 def test_an_unknown_operator_raises_instead_of_matching_everything():

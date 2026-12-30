@@ -12,7 +12,7 @@ import pytest
 
 from learning.evidence import PlanningPersistenceUnavailable
 from learning.grade_checkpoint import KEY
-from tests import test_learn_loop_routes as routes
+from tests import loop_support as routes
 from tests.split_patches import patch_loop
 
 gate_on, no_rate_limit, seams = routes.gate_on, routes.no_rate_limit, routes.seams

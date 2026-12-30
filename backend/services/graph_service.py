@@ -1803,9 +1803,8 @@ def _dispatch_graph_achievements(user_id: str) -> None:
     `polymath` (courses_with_mastery) are live badges nothing can ever award.
     Dispatched at the end rather than beside the touch_streak_safe call on
     purpose: graph_nodes_count grows when nodes are created, which happens on
-    updates that change no mastery at all. Post-commit side effect — the graph
-    is already written, so a failure here must not propagate into the caller's
-    turn.
+    updates that change no mastery at all. Post-commit side effect: a failure
+    here must not propagate into the caller's turn.
     """
     try:
         achievement_service.check_achievements(user_id, "graph_nodes_count", {})
@@ -1875,9 +1874,9 @@ def apply_graph_update(
     *,
     retention: float | None = None,
     defer: Callable[[Callable[[], None]], object] | None = None,
+    achievements: bool = True,
 ) -> list:
-    """
-    Apply a graph update to the DB. Returns mastery_changes list.
+    """Apply a graph update to the DB. Returns mastery_changes list.
     If course_id is provided, all new/updated nodes will be associated with that course.
 
     Graded evidence (``evidence``, learning-loop PKG-03) is the ONLY thing that
@@ -1894,7 +1893,7 @@ def apply_graph_update(
     an LLM call (the offering summary, regenerated whenever the stats change),
     and nothing the caller returns depends on it — so a route that can run work
     after its response passes `background_tasks.add_task` here. Omitted, the
-    refresh runs inline, as it always has.
+    refresh runs inline. `achievements=False` awards none (a re-read document).
 
     ``graph_update`` is a :class:`services.graph_update_model.GraphUpdate` or the
     dict of that shape (``new_nodes`` / ``new_edges`` / ``evidence``); a dict is
@@ -1956,7 +1955,8 @@ def apply_graph_update(
             defer(refresh)
         else:
             refresh()
-    _dispatch_graph_achievements(user_id)
+    if achievements:
+        _dispatch_graph_achievements(user_id)
     return mastery_changes
 
 

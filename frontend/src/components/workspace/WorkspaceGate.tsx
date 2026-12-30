@@ -12,7 +12,7 @@ import { useUser } from "@/context/UserContext";
 
 import { LibraryLoading } from "../library/LibraryLoading";
 import { NotesLoading } from "../notes/NotesLoading";
-import { OriginalSkeleton } from "../original/states";
+import { DocumentSkeleton } from "../library/document/DocumentSkeleton";
 import { tabAt } from "./workspaceModel";
 
 const FLAG = "library_workspace";
@@ -20,7 +20,7 @@ const FLAG = "library_workspace";
 function Loading() {
   const tab = tabAt(usePathname());
   if (tab.view === "library") return <LibraryLoading />;
-  return tab.view === "notes" ? <NotesLoading /> : <OriginalSkeleton />;
+  return tab.view === "notes" ? <NotesLoading /> : <DocumentSkeleton />;
 }
 
 const Workspace = dynamic(() => import("./Workspace").then(m => m.Workspace), { ssr: false, loading: () => <Loading /> });

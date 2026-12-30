@@ -9,7 +9,7 @@ the value.
 import pytest
 
 import config
-from tests.test_config_validation_failclosed import _set_required
+from tests.support.auth import _set_required
 
 TOKENS = ("CANOPY_METRICS_TOKEN", "ACCOUNT_SYNC_INBOUND_TOKEN", "ACCOUNT_SYNC_PEER_TOKEN")
 

@@ -29,7 +29,7 @@ pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
 @pytest.fixture(autouse=True)
 def atomic_evidence_transport(monkeypatch):
     from learning import evidence_transaction
-    from test_learning_evidence_apply import _AtomicEvidenceRPC
+    from tests.support.evidence import _AtomicEvidenceRPC
 
     transport = _AtomicEvidenceRPC(lambda name: gs.table(name))
     monkeypatch.setattr(evidence_transaction, "rpc", transport)

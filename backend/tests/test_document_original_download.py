@@ -14,7 +14,7 @@ import routes.document_originals as route
 from main import app
 from services import blob_store
 from services.blob_store import BlobStoreError, MemoryBlobStore
-from services.documents import library, original_access, originals
+from services.documents import library, original_access, originals, thumbnails
 from tests.originals_fakes import install
 
 client = TestClient(app)
@@ -196,65 +196,78 @@ def test_has_original_is_false_and_reads_nothing_without_an_object_store(db, sto
     assert not any(name == "document_blobs" for name, *_ in db.calls[calls:])
 
 
+FIELDS = ("has_original", "original_state", "has_preview", "original_size")
+WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def _fields():
+    return {d["id"]: tuple(d[k] for k in FIELDS)
+            for d in asyncio.run(library.list_user_documents("u1"))}
+
+
+def test_the_librarys_original_fields(db, store):
+    word = _put(db, data=b"a word file", mime=WORD)
+    _put(db)
+    db.doc("pdf", blob_sha256=SHA)
+    db.doc("word", blob_sha256=word)
+    db.doc("removed", blob_sha256="f" * 64)
+    db.doc("missing")
+    db.doc("no-course", offering_id=None)
+    db.doc("claude", source="mcp")
+    db.doc("kept-no-course", blob_sha256=SHA, offering_id=None)
+    assert _fields() == {
+        "pdf": (True, "stored", True, len(DATA)),
+        "word": (True, "stored", False, len(b"a word file")),
+        "removed": (False, "removed", False, None),
+        "missing": (False, "missing", False, None),
+        "no-course": (False, "unavailable", False, None),
+        "claude": (False, "unavailable", False, None),
+        "kept-no-course": (True, "stored", True, len(DATA)),
+    }
+
+
+def test_a_pdf_past_the_preview_cap_has_no_preview(db, store, monkeypatch):
+    monkeypatch.setattr(thumbnails, "PREVIEW_MAX_BYTES", len(DATA) - 1)
+    _put(db)
+    db.doc("pdf", blob_sha256=SHA)
+    assert _fields() == {"pdf": (True, "stored", False, len(DATA))}
+
+
+def test_the_fields_cost_two_reads_however_long_the_list(db, store):
+    _put(db)
+    for i in range(30):
+        db.doc(f"d{i}", blob_sha256=SHA)
+    db.calls.clear()
+    asyncio.run(library.list_user_documents("u1"))
+    names = [name for name, *_ in db.calls]
+    assert names == ["documents", "documents", "document_blobs"]
+
+
+@pytest.mark.parametrize("fail", [("document_blobs", "select"), None])
+def test_unreadable_or_no_store_is_unavailable(db, store, fail):
+    _put(db)
+    db.doc("kept", blob_sha256=SHA)
+    db.doc("bare")
+    if fail:
+        db.fail.add(fail)
+    else:
+        blob_store.use(None)
+    assert set(_fields().values()) == {(False, "unavailable", False, None)}
+
+
+def test_a_malformed_store_address_still_lists(db, store, monkeypatch):
+    """Reading the store's settings raises then, before any lookup."""
+    _put(db)
+    db.doc("kept", blob_sha256=SHA)
+
+    def malformed():
+        raise ValueError("ORIGINALS_R2_ENDPOINT is not an https address")
+    monkeypatch.setattr(blob_store, "configured", malformed)
+    assert set(_fields().values()) == {(False, "unavailable", False, None)}
+
+
 def test_has_original_failure_still_lists(db, store):
     _put(db)
     db.doc("kept", blob_sha256=SHA)
     db.fail.add(("document_blobs", "select"))
     assert _list() == {"kept": False}
-
-
-# ── GET .../view: what the document page opens on ────────────────────────────
-
-VIEW = "/api/documents/doc/doc-1/view"
-
-
-@pytest.fixture
-def notes(monkeypatch):
-    from unittest.mock import AsyncMock
-
-    progress = AsyncMock(return_value="none")
-    monkeypatch.setattr(original_access.note_progress, "progress", progress)
-    return progress
-
-
-def test_a_kept_pdf_is_shown_as_the_file(stored, notes):
-    stored.rows["documents"][0]["extracted_text"] = "Volume."
-    notes.return_value = "unfinished"
-    r = client.get(VIEW)
-    assert r.status_code == 200
-    assert r.json() == {
-        "document_id": "doc-1", "file_name": "Week 3 – slides.pdf", "kind": "file",
-        "media_type": "application/pdf", "has_file": True, "text": None, "notes": "unfinished",
-    }
-
-
-def test_a_kept_file_no_browser_draws_is_shown_as_its_text(db, store, session, notes):
-    sha = _put(db, data=b"PK", mime="application/vnd.ms-powerpoint")
-    db.doc("doc-1", blob_sha256=sha, extracted_text="Volume.")
-    got = client.get(VIEW).json()
-    assert (got["kind"], got["has_file"], got["text"]) == ("text", True, "Volume.")
-
-
-def test_an_upload_whose_file_was_not_kept_is_shown_as_its_text(db, store, session, notes):
-    db.doc("doc-1", extracted_text="Volume.")
-    got = client.get(VIEW).json()
-    assert (got["kind"], got["has_file"], got["text"]) == ("text", False, "Volume.")
-
-
-def test_a_page_made_in_sapling_opens_on_its_notes(db, store, session, notes):
-    db.doc("doc-1", file_name="New Document")
-    notes.return_value = "ready"
-    got = client.get(VIEW).json()
-    assert (got["kind"], got["text"], got["notes"]) == ("notes", None, "ready")
-
-
-def test_a_lookup_that_fails_falls_back_to_the_text(stored, notes):
-    stored.rows["documents"][0]["extracted_text"] = "Volume."
-    stored.fail.add(("document_blobs", "select"))
-    got = client.get(VIEW).json()
-    assert (got["kind"], got["has_file"], got["text"]) == ("text", False, "Volume.")
-
-
-def test_the_view_of_someone_elses_document_is_404(stored, session, notes):
-    session["user"] = "u2"
-    assert client.get(VIEW).status_code == 404

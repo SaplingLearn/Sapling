@@ -85,6 +85,20 @@ describe('getJournalArticles', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  it('on a failure serves the last list in the fetch cache, without a second request', async () => {
+    // Next answers a cached read before it looks at the signal; a miss reaches
+    // the network, where an aborted signal rejects.
+    fetchMock.mockImplementation((_url, init) =>
+      init?.signal?.aborted
+        ? Promise.resolve(json({ articles: JOURNAL_FIXTURES }))
+        : Promise.reject(new TypeError('fetch failed')),
+    );
+    expect(await server.getJournalArticles()).toEqual(JOURNAL_FIXTURES);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe(fetchMock.mock.calls[0][0]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
   it('logs once per outage, and again after a recovery', async () => {
     fetchMock.mockRejectedValue(new TypeError('fetch failed'));
     await server.getJournalArticles();

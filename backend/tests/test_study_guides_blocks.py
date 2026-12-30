@@ -36,14 +36,8 @@ from services.study_guides.errors import (
     GuideNotFound,
     GuideRateLimited,
 )
-from tests.test_study_guides_generation import (  # noqa: F401 (fixtures)
-    GUIDE,
-    MADE_AT,
-    World,
-    function_mode,
-    world,
-)
-from tests.test_study_guides_store import ME
+from tests.support.study_guides import GUIDE, MADE_AT, World, function_mode as function_mode, world as world
+from tests.support.study_guides import ME
 
 DOC = "document:doc-1"
 KEY_TERMS = KeyTermsBlock(id="s1-i2", title="New in this section", terms=[

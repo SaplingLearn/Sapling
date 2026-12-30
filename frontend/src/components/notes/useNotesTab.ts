@@ -52,7 +52,7 @@ export function useNotesTab(input: NotesTabInput): void {
     if (!workspace || !tabId) return;
     return workspace.handle(tabId, {
       saved: () => latest.current.notes.saved(),
-      write: () => latest.current.write(),
+      start: () => latest.current.write(),
     });
   }, [workspace, tabId, latest]);
 

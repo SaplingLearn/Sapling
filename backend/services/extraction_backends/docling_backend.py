@@ -2,7 +2,10 @@ import inspect
 import io
 import logging
 import re
+import subprocess
+import sys
 import time
+from pathlib import Path
 from typing import Tuple
 
 logger = logging.getLogger(__name__)
@@ -168,9 +171,11 @@ def probe_converter() -> None:
     `docling_available()` only imports the package, which cannot see #700's
     `torchvision::nms`: that one appears when the layout model loads, which is
     neither the import nor plain construction. So this asks Docling to
-    `initialize_pipeline` — the same work the first `convert()` does, which is
-    also why the probe doubles as a warm-up. A Docling without that method
-    gets the torchvision check instead, which is the #700 tell on its own.
+    `initialize_pipeline` — the same work the first `convert()` does. A Docling
+    without that method gets the torchvision check instead, which is the #700
+    tell on its own. The boot runs this in a child process
+    (:func:`probe_docling_in_child`): torch and the models stay resident in
+    whatever process loads them.
 
     Raises :class:`DoclingUnavailableError`. A construction failure is
     negative-cached by `_get_converter` as usual; a pipeline failure is not,
@@ -189,6 +194,48 @@ def probe_converter() -> None:
         raise DoclingUnavailableError(
             f"Docling PDF pipeline failed to load ({type(e).__name__}: {e})"
         ) from e
+
+
+#: Wall clock for the child probe. Under Railway's 120 s health-check window
+#: (railway.json `healthcheckTimeout`), so a slow model download costs the
+#: verdict, not the deploy.
+PROBE_TIMEOUT_S = 90.0
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
+
+
+class DoclingProbeTimeout(RuntimeError):
+    """The child probe did not answer in time: no verdict either way."""
+
+
+def probe_docling_in_child(timeout: float | None = None) -> None:
+    """:func:`probe_converter` in a short-lived child process.
+
+    Run in the server, the probe left torch, Docling and the layout models
+    loaded for the life of a process that may never OCR a page, and an idle
+    backend is billed for that memory. The child gives all of it back when it
+    exits, and any model it downloaded stays in the on-disk cache for the
+    first real conversion, which loads the pipeline in the server on demand.
+
+    Raises :class:`DoclingUnavailableError` with the child's own reason when
+    Docling is unusable, :class:`DoclingProbeTimeout` when it did not finish.
+    """
+    limit = PROBE_TIMEOUT_S if timeout is None else timeout
+    try:
+        done = subprocess.run(
+            [sys.executable, "-m", "services.extraction_backends.docling_probe"],
+            cwd=_BACKEND_DIR, stdin=subprocess.DEVNULL, capture_output=True,
+            text=True, errors="replace", timeout=limit, check=False,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise DoclingProbeTimeout(f"no answer within {limit:.0f}s") from e
+    if done.returncode == 0:
+        return
+    # The reason is the last line; a child killed outright (out of memory)
+    # leaves none, so its exit status is the reason.
+    lines = done.stderr.strip().splitlines()
+    reason = lines[-1] if lines else "no output"
+    logger.warning("Docling probe child failed:\n%s", done.stderr[-4000:])
+    raise DoclingUnavailableError(f"probe exited {done.returncode}: {reason}")
 
 
 def _probe_torchvision_ops() -> None:

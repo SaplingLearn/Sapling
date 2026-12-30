@@ -24,7 +24,7 @@ from services.quiz import submission as quiz_submission
 from tests.db_fakes import ScopeRecorder, add_async_twins
 from tests.split_patches import patch_quiz
 
-from test_quiz_lifecycle_d import _attempt_row
+from tests.support.quiz import _attempt_row
 
 pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
 

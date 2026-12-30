@@ -36,7 +36,7 @@ The Library becomes a workspace with tabs.
 | Sets of notes | One per document | Owner |
 | Writing notes | Starts at once with no form, and appears section by section | Owner |
 | No original | Blank documents open in the editor. Older uploads open as extracted text | Owner |
-| Office files | Converted to PDF on the server | Owner |
+| Office files | Download only, on Andres's document page (first: converted to PDF on the server) | Owner, 2026-12-30 |
 | Reading tools | Ask Clov about a selection, send a passage to notes, find, zoom, page list | Owner |
 | Saved highlights on originals | Not included | Owner |
 | Same document twice | Not possible: opening it again goes to its open tab (changed 2026-12-29; was two live views) | Owner |
@@ -325,7 +325,7 @@ Each PR works alone and includes its tests, its design-system update and its doc
 | 1 | Originals and Create Notes | A click opens the PDF at once. Notes are written on request, live |
 | 2 | Tabs | Library tab, document tabs, memory, search, shortcuts, version check on save |
 | 3 | Windows | Up to four side by side, each with its own tabs |
-| 4 | Office files | Word, PowerPoint and Excel open as they look |
+| 4 | Office files | Dropped (see "Originals") |
 | 5 | Floating Clov | The sidebar is gone. One thread follows the tabs |
 | 6 | Clov memory and sources | Saved chats, answers from the right pages, Show me where |
 | 7 | Clov on the page | Edit with preview, drag into notes, answers as blocks |
@@ -403,6 +403,24 @@ Commits on PR 1's branch.
 - In a PDF the words are looked for as a whole, then by their first and last five words. If none is found, the student is told so.
 - A long document is read by the parts the question is about (keyword ranking), and Clov is told that it has only parts.
 - **From an original:** select text for Ask Clov, Explain and Add to Notes. A passage from a PDF keeps its page number. Without notes, Add to Notes makes a page with only that passage. Finalized notes are not changed.
+
+### PR 7 as built
+
+Commits on PR 1's branch.
+
+- **Suggested changes** are drawn under their line, with the old words struck through, and Accept and Reject. The chat has Accept All and Reject All. A suggestion is never part of what is saved: it is drawn beside the editor, not in it. One Undo takes back what was accepted, all of it when it was Accept All.
+- The server keeps a suggestion only when its line is really in the notes. If the student changes that line first, the suggestion says so and can only be dismissed. A change that would write over an equation is refused.
+- **Blocks:** Clov can make flashcards, a table, a chart or a practice question. The chat shows each one small, with Add to Notes.
+- **Drag:** the same button can be dragged to a place in the notes, with a line where it will land. Escape puts it back. Not on a phone, where the chat covers the notes. A click adds it below the cursor, so the keyboard can do it too.
+
+### Originals: Andres's document page (owner, 2026-12-30)
+
+The original tab shows the document page of #1130, #1131 and #1133 (`components/library/document/`). The viewer built in PR 1 is removed, with `GET /doc/{id}/view`.
+
+- **It adds** the summary and key concepts beside the pages, going to the page that names a concept, Read again, and adding a missing file.
+- **In a tab it also has** Create, Continue or Open Notes, words that can be selected (Ask Clov, Explain, Add to Notes), and the words an answer of Clov's rests on marked on the page.
+- **No longer there:** zoom, find in the file, pictures shown as pages, and the extracted text of a file that has no pages.
+- **PR 4 is dropped.** Word, PowerPoint and Excel files have a download there, not pages, so nothing is converted on the server.
 
 ## 8. Checks
 

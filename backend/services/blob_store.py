@@ -17,7 +17,11 @@ Backends
       ORIGINALS_R2_ACCOUNT_ID, ORIGINALS_R2_ACCESS_KEY_ID,
       ORIGINALS_R2_SECRET_ACCESS_KEY, ORIGINALS_R2_BUCKET
 
-  Any of them unset = not configured: ``put``/``get``/``delete`` do nothing
+  ``ORIGINALS_R2_ENDPOINT`` (optional) replaces the account's address with
+  another S3 server's: the E2E stack's file store (scripts/lib/
+  e2e_object_store.py). Plain http is accepted for this machine only.
+
+  Any of the four unset = not configured: ``put``/``get``/``delete`` do nothing
   and return None, logged once per process (a partial set names the missing
   variables, never a value).
 * ``LocalBlobStore``: a folder on this computer, for development and the E2E
@@ -55,7 +59,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Protocol
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -65,6 +69,7 @@ ENV_ACCOUNT_ID = "ORIGINALS_R2_ACCOUNT_ID"
 ENV_ACCESS_KEY_ID = "ORIGINALS_R2_ACCESS_KEY_ID"
 ENV_SECRET_ACCESS_KEY = "ORIGINALS_R2_SECRET_ACCESS_KEY"
 ENV_BUCKET = "ORIGINALS_R2_BUCKET"
+ENV_ENDPOINT = "ORIGINALS_R2_ENDPOINT"
 _ENV_NAMES = (ENV_ACCOUNT_ID, ENV_ACCESS_KEY_ID, ENV_SECRET_ACCESS_KEY, ENV_BUCKET)
 ENV_LOCAL_DIR = "ORIGINALS_LOCAL_DIR"
 
@@ -206,12 +211,26 @@ def sigv4_authorization(
             f"SignedHeaders={signed_headers}, Signature={signature}")
 
 
+def _endpoint(account_id: str, override: str) -> str:
+    """The store's origin. A ValueError for an override that is not an https
+    origin, or an http one on this machine."""
+    if not override:
+        return f"https://{account_id}.r2.cloudflarestorage.com"
+    url = urlsplit(override)
+    local = url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost")
+    if not url.netloc or url.path.strip("/") or not (url.scheme == "https" or local):
+        raise ValueError(f"{ENV_ENDPOINT} must be an https origin")
+    return f"{url.scheme}://{url.netloc}"
+
+
 class R2BlobStore:
-    """One bucket on Cloudflare R2. ``transport`` is for tests."""
+    """One bucket on Cloudflare R2, or on the S3 server at ``endpoint``.
+    ``transport`` is for tests."""
 
     def __init__(self, *, account_id: str, access_key_id: str, secret_access_key: str,
-                 bucket: str, transport: httpx.BaseTransport | None = None) -> None:
-        self.host = f"{account_id}.r2.cloudflarestorage.com"
+                 bucket: str, endpoint: str = "", transport: httpx.BaseTransport | None = None) -> None:
+        self._origin = _endpoint(account_id, endpoint)
+        self.host = urlsplit(self._origin).netloc
         self.bucket = bucket
         self._access_key_id = access_key_id
         self._secret = secret_access_key
@@ -237,7 +256,7 @@ class R2BlobStore:
             region=R2_REGION, now=now,
         )
         try:
-            return self._client.request(method, f"https://{self.host}{path}",
+            return self._client.request(method, f"{self._origin}{path}",
                                         headers=headers, content=body or None)
         except httpx.HTTPError as exc:
             raise BlobStoreError(f"R2 {method} failed: {type(exc).__name__}") from None
@@ -302,13 +321,15 @@ def backend() -> BlobStore | None:
         if _override is not None:
             return _override
         env, local = _env(), _local_dir()
-        if _built is not None and _built[0] == (*env, local):
+        endpoint = (os.getenv(ENV_ENDPOINT) or "").strip()
+        if _built is not None and _built[0] == (*env, endpoint, local):
             return _built[1]
         store: BlobStore | None = None
         if all(env):
             account_id, access_key_id, secret, bucket = env
             store = R2BlobStore(account_id=account_id, access_key_id=access_key_id,
-                                secret_access_key=secret, bucket=bucket)
+                                secret_access_key=secret, bucket=bucket,
+                                endpoint=endpoint)
         elif local and not any(env):
             store = LocalBlobStore(local)
         elif env not in _warned:
@@ -319,7 +340,7 @@ def backend() -> BlobStore | None:
             else:
                 logger.warning("blob_store: R2 partly configured (missing %s); "
                                "document originals are not stored", ", ".join(missing))
-        _built = ((*env, local), store)
+        _built = ((*env, endpoint, local), store)
         return store
 
 

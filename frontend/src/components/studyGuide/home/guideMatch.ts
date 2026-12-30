@@ -20,10 +20,18 @@ export interface GuideScopeTarget {
 
 const nameKey = (name: string) => name.trim().toLowerCase();
 
-/** Whether this guide of the course was made for the target. */
+/** Whether a course-scope guide is on one topic (the Tutor makes those): its
+ *  label is the topic, where a whole-course guide's is "Whole course". */
+export function isTopicGuide(guide: Pick<GuideCard, "scope_kind" | "scope_label">): boolean {
+  const label = nameKey(guide.scope_label);
+  return guide.scope_kind === "course" && label !== "" && label !== "whole course";
+}
+
+/** Whether this guide of the course was made for the target. A guide on one
+ *  topic is for no target: never the whole course's guide. */
 export function isGuideFor(guide: GuideCard, courseId: string, target: GuideScopeTarget): boolean {
   if (guide.course_id !== courseId) return false;
-  if (target.id === null) return guide.scope_kind === "course";
+  if (target.id === null) return guide.scope_kind === "course" && !isTopicGuide(guide);
   if (guide.scope_kind === "course") return false;
   if (guide.scope_id) return guide.scope_id === target.id;
   return nameKey(guide.scope_label) === nameKey(target.title);

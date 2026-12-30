@@ -10,8 +10,8 @@ nothing writes the column any more, so a later migration can remove it.
 """
 from db import seed_local_rich
 from services.account_bundle import RETIRED_COLUMNS
-from tests.test_account_seeder import _seed, db  # noqa: F401  (fixture)
-from tests.test_local_study_data import rows  # noqa: F401  (fixture)
+from tests.support.account_seed import _seed, db as db
+from tests.support.local_seed import rows as rows
 
 
 def _retired_keys_written(rows_by_table) -> set[tuple[str, str]]:

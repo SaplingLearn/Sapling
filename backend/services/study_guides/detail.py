@@ -95,8 +95,9 @@ async def abuild_detail(guide: GuideRow) -> GuideDetail:
     card = (await cards.acards(guide.user_id, [guide]))[0]
     scope = await _ascope(guide)
     fields = card.model_dump()
-    # An empty live title (an untitled assignment) keeps the stored label.
-    fields["scope_label"] = scope.title or card.scope_label
+    # An empty live title (an untitled assignment) keeps the stored label, and
+    # a guide on one topic keeps its topic.
+    fields["scope_label"] = guide.content.topic or scope.title or card.scope_label
     return GuideDetail(
         **fields,
         content=reader_content(guide.content, guide.answers),
