@@ -8,14 +8,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const env = vi.hoisted(() => ({ phone: false }));
 vi.mock("@/lib/clovApi", async original => ({
   ...(await original<typeof import("@/lib/clovApi")>()), askClov: vi.fn(),
+  listClovChats: vi.fn(), readClovChat: vi.fn(), renameClovChat: vi.fn(), deleteClovChat: vi.fn(),
 }));
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1" }) }));
 vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: () => env.phone }));
 
-import { askClov } from "@/lib/clovApi";
+import { ApiError } from "@/lib/apiError";
+import { askClov, deleteClovChat, listClovChats, readClovChat, renameClovChat } from "@/lib/clovApi";
 import type { CrisisSupport } from "@/lib/crisisSupport";
 import crisisFixture from "@/test-utils/crisisSupport.json";
 
+import { ToastProvider } from "../ToastProvider";
+import { ActionsContext, type WorkspaceActions } from "../workspace/WorkspaceContext";
 import { Clov } from "./Clov";
 import { aboutLine } from "./ClovBubble";
 import { ClovDesk, useClovPage, type ClovAsk } from "./clovDesk";
@@ -35,12 +39,24 @@ function NotesPage({ of }: { of: ClovTab }) {
   return <div data-testid="page"><textarea aria-label="editor" /></div>;
 }
 
+const openTab = vi.fn();
+const showWords = vi.fn();
+function OriginalPage({ of }: { of: ClovTab }) {
+  useClovPage({ ...of, show: showWords });
+  return null;
+}
+
 function open(tabs: ClovTab[] = [ORIGINAL, NOTES], screenIds = tabs.map(t => t.id)) {
   const ui = (list: ClovTab[], ids: string[]) => (
-    <ClovDesk>
-      {list.filter(t => t.view === "notes").map(t => <NotesPage key={t.id} of={t} />)}
-      <Clov tabs={list} screen={ids} />
-    </ClovDesk>
+    <ToastProvider>
+      <ActionsContext.Provider value={{ open: openTab } as unknown as WorkspaceActions}>
+        <ClovDesk>
+          {list.filter(t => t.view === "notes").map(t => <NotesPage key={t.id} of={t} />)}
+          {list.filter(t => t.view === "original").map(t => <OriginalPage key={t.id} of={t} />)}
+          <Clov tabs={list} screen={ids} />
+        </ClovDesk>
+      </ActionsContext.Provider>
+    </ToastProvider>
   );
   const view = render(ui(tabs, screenIds));
   return (list: ClovTab[], ids: string[]) => view.rerender(ui(list, ids));
@@ -63,6 +79,8 @@ async function send(text: string) {
 beforeEach(() => {
   env.phone = false;
   insert.mockReset();
+  openTab.mockReset();
+  showWords.mockReset();
   ask.mockReset().mockResolvedValue({ reply: "Row swaps flip the sign." });
 });
 afterEach(cleanup);
@@ -78,7 +96,7 @@ describe("what Clov reads", () => {
     fireEvent.click(screen.getByText("What's missing from my notes?"));
     await screen.findByTestId("clov-answer");
     expect(ask).toHaveBeenCalledWith("u1", {
-      message: "What's missing from my notes?", quote: null, history: [],
+      message: "What's missing from my notes?", quote: null, history: [], chat_id: null,
       sources: [
         { document_id: "a", view: "notes", notes: "typed just now" },
         { document_id: "a", view: "original", notes: null },
@@ -292,4 +310,95 @@ it("is a sheet over the whole page on a phone", async () => {
   fireEvent.change(within(sheet).getByTestId("clov-input"), { target: { value: "Why?" } });
   fireEvent.click(within(sheet).getByTestId("clov-send"));
   expect(await within(sheet).findByTestId("clov-answer")).toBeTruthy();
+});
+
+describe("where an answer is from", () => {
+  const link = { document_id: "b", name: "Doc b", quote: "late work loses ten percent" };
+
+  it("opens the original at the words, also one that was not open", async () => {
+    ask.mockResolvedValue({ reply: "A tenth a day.", links: [link] });
+    const show = open([NOTES]);
+    await send("How is late work graded?");
+    fireEvent.click(screen.getByTestId("clov-link"));
+    expect(openTab).toHaveBeenCalledWith("b", "original");
+    expect(showWords).not.toHaveBeenCalled();
+    show([NOTES, tab("b", "original")], ["original:b"]);
+    await waitFor(() => expect(showWords).toHaveBeenCalledWith(link.quote));
+    fireEvent.click(screen.getByTestId("clov-link"));
+    await waitFor(() => expect(showWords).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("past chats", () => {
+  const CHATS = [
+    { id: "c1", title: "Late work", updated_at: "2026-11-02T00:00:00Z" },
+    { id: "c2", title: "Graphs", updated_at: "2026-11-01T00:00:00Z" },
+  ];
+  const past = async () => {
+    fireEvent.keyDown(screen.getByTestId("clov-chats"), { key: "Enter" });
+    await screen.findByRole("menuitem", { name: /Graphs/ });
+  };
+  beforeEach(() => {
+    vi.mocked(listClovChats).mockResolvedValue({ chats: CHATS });
+    vi.mocked(readClovChat).mockResolvedValue({
+      ...CHATS[1],
+      turns: [
+        { role: "user", text: "What is a graph?", quote: null, about: [{ document_id: "a", view: "original", name: "Doc a" }] },
+        { role: "ai", text: "Dots and lines.", links: [] },
+      ],
+    });
+  });
+
+  it("goes on with the same one, and New Chat starts another", async () => {
+    ask.mockResolvedValue({ reply: "Yes.", chat_id: "c1" });
+    open();
+    expect((await send("one")).chat_id).toBeNull();
+    expect((await send("two")).chat_id).toBe("c1");
+    fireEvent.click(screen.getByText("New Chat"));
+    expect((await send("three")).chat_id).toBeNull();
+  });
+
+  it("opens one and goes on from what was said in it", async () => {
+    open();
+    fireEvent.click(button());
+    await past();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Graphs/ }));
+    expect(await screen.findByText("What is a graph?")).toBeTruthy();
+    const sent = await send("And a tree?");
+    expect(sent.chat_id).toBe("c2");
+    expect(sent.history).toEqual([{ role: "user", text: "What is a graph?" }, { role: "ai", text: "Dots and lines." }]);
+  });
+
+  it("starts a new one when it was deleted in another window", async () => {
+    ask.mockResolvedValueOnce({ reply: "Yes.", chat_id: "c1" });
+    open();
+    await send("one");
+    ask.mockRejectedValueOnce(new ApiError("Chat not found.", 404)).mockResolvedValueOnce({ reply: "Still here.", chat_id: "c9" });
+    await send("two");
+    expect(await screen.findAllByText("Still here.")).toBeTruthy();
+    expect(ask.mock.calls.at(-1)![1].chat_id).toBeNull();
+    expect((await send("three")).chat_id).toBe("c9");
+  });
+
+  it("renames the one that is open, and asks before it deletes it", async () => {
+    vi.mocked(renameClovChat).mockResolvedValue(CHATS[0]);
+    vi.mocked(deleteClovChat).mockResolvedValue({ deleted: true });
+    ask.mockResolvedValue({ reply: "Yes.", chat_id: "c1" });
+    open();
+    await send("one");
+    await past();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename This Chat" }));
+    fireEvent.change(await screen.findByLabelText("Chat name"), { target: { value: " Exam prep " } });
+    fireEvent.click(screen.getByTestId("clov-chat-confirm"));
+    await waitFor(() => expect(renameClovChat).toHaveBeenCalledWith("c1", "u1", "Exam prep"));
+    await waitFor(() => expect(screen.queryByLabelText("Chat name")).toBeNull());
+
+    await past();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete This Chat" }));
+    await screen.findByRole("dialog", { name: "Delete this chat?" });
+    expect(deleteClovChat).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("clov-chat-confirm"));
+    await waitFor(() => expect(screen.queryByTestId("clov-answer")).toBeNull());
+    expect(deleteClovChat).toHaveBeenCalledWith("c1", "u1");
+  });
 });

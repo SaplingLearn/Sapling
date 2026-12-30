@@ -4,16 +4,23 @@ import React, { useEffect, useRef } from "react";
 
 import { FullHeightScreen } from "@/components/FullHeightScreen";
 import { usePane } from "@/components/workspace/WorkspaceContext";
+import type { DocumentView } from "@/lib/api/documentView";
+
+import { PassageBar } from "./PassageBar";
 
 interface Props {
   bar: React.ReactNode;
   children: React.ReactNode;
+  /** What is on it: a passage selected here can be asked about, or noted. */
+  view: DocumentView;
+  /** Take the reader to these words. */
+  onShow?: (quote: string) => void;
   /** Ctrl/Cmd+F opens this page's find; absent, the browser's own opens. */
   onFindShortcut?: () => void;
 }
 
 /** The page's frame: the bar, and under it the document. */
-export function DocumentScreen({ bar, children, onFindShortcut }: Props) {
+export function DocumentScreen({ view, bar, children, onShow, onFindShortcut }: Props) {
   const ref = useRef<HTMLElement>(null);
   const { active } = usePane();
 
@@ -43,6 +50,7 @@ export function DocumentScreen({ bar, children, onFindShortcut }: Props) {
         <div className="relative flex-1 min-h-0 flex">
           {children}
         </div>
+        <PassageBar view={view} pageRef={ref} onShow={onShow} />
       </main>
     </FullHeightScreen>
   );

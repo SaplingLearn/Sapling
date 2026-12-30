@@ -25,7 +25,7 @@ export function ImageDocument({ view }: { view: DocumentView }) {
   }, [measure]);
 
   return (
-    <DocumentScreen bar={<OriginalBar view={view} tools={failed ? undefined : <ZoomTools zoom={zoom} />} />}>
+    <DocumentScreen view={view} bar={<OriginalBar view={view} tools={failed ? undefined : <ZoomTools zoom={zoom} />} />}>
       <div
         ref={boxRef}
         data-testid="original-viewer"

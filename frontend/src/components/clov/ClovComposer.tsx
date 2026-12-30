@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../ui/Menu";
 import { Glyph } from "../workspace/icons";
+import { ClovChats } from "./ClovChats";
 import type { ClovSources, ClovTab } from "./useClovSources";
 
 const SMALL = "size-6 shrink-0 grid place-items-center border-0 rounded-sm bg-transparent text-ink-600 cursor-pointer hover:bg-bg-subtle hover:text-ink-800";
@@ -13,7 +14,16 @@ const CHIP = "min-w-0 h-7 inline-flex items-center gap-1.5 rounded-sm border bor
 
 const nameOf = (tab: ClovTab) => (tab.view === "notes" ? `Notes: ${tab.name}` : tab.name);
 
-function Reads({ sources, onNew }: { sources: ClovSources; onNew?: () => void }) {
+/** Which saved chat this is, and how to be in another. */
+export interface ClovChatControls {
+  current: string | null;
+  onOpen: (chatId: string) => void;
+  /** Start over; absent when there is nothing to leave. */
+  onNew?: () => void;
+  onGone: () => void;
+}
+
+function Reads({ sources, chats: { onNew, ...chats } }: { sources: ClovSources; chats: ClovChatControls }) {
   const { chosen, others, full } = sources;
   return (
     <div className="flex items-center gap-1.5" data-testid="clov-reads">
@@ -51,11 +61,12 @@ function Reads({ sources, onNew }: { sources: ClovSources; onNew?: () => void })
           New Chat
         </button>
       )}
+      <ClovChats {...chats} className={SMALL} />
     </div>
   );
 }
 
-export function ClovComposer({ inputRef, value, onChange, quote, onUnquote, busy, sources, onSend, onNew }: {
+export function ClovComposer({ inputRef, value, onChange, quote, onUnquote, busy, sources, onSend, chats }: {
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   value: string;
   onChange: (value: string) => void;
@@ -64,12 +75,12 @@ export function ClovComposer({ inputRef, value, onChange, quote, onUnquote, busy
   busy: boolean;
   sources: ClovSources;
   onSend: () => void;
-  onNew?: () => void;
+  chats: ClovChatControls;
 }) {
   const ready = !!value.trim() && !busy;
   return (
     <div className="pointer-events-auto flex-1 min-w-0 p-1.5 flex flex-col gap-1.5 border border-border-strong rounded-lg bg-bg-panel shadow-md">
-      <Reads sources={sources} onNew={onNew} />
+      <Reads sources={sources} chats={chats} />
       {quote && (
         <div className="flex items-start gap-2 py-2 px-2.5 rounded-md bg-ink-50">
           <span className="flex-1 min-w-0 font-serif text-base italic text-ink-600 line-clamp-2">“{quote}”</span>

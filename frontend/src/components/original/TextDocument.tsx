@@ -3,11 +3,13 @@
 import React, { useRef } from "react";
 import dynamic from "next/dynamic";
 
-import { useTabScroll } from "@/components/workspace/WorkspaceContext";
+import { useToast } from "@/components/ToastProvider";
+import { PLACED, useTabScroll } from "@/components/workspace/WorkspaceContext";
 import type { DocumentView } from "@/lib/api/documentView";
 
 import { DocumentScreen } from "./DocumentScreen";
 import { OriginalBar } from "./OriginalBar";
+import { showInText } from "./showInText";
 
 // The markdown stack is heavy, and only this kind of document needs it.
 const MarkdownChat = dynamic(
@@ -19,8 +21,13 @@ export function TextDocument({ view }: { view: DocumentView }) {
   const text = view.text?.trim() ?? "";
   const ref = useRef<HTMLDivElement>(null);
   useTabScroll(ref, true);
+  const toast = useToast();
+  const showWords = (quote: string) => {
+    ref.current?.dispatchEvent(new Event(PLACED));
+    showInText(ref.current, quote, () => toast.info("Those words could not be found on the page."));
+  };
   return (
-    <DocumentScreen bar={<OriginalBar view={view} />}>
+    <DocumentScreen view={view} bar={<OriginalBar view={view} />} onShow={showWords}>
       <div
         ref={ref}
         data-testid="original-viewer"

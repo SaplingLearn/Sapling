@@ -7,6 +7,7 @@ import { ApiError } from "@/lib/apiError";
 import type { DocumentView } from "@/lib/api/documentView";
 
 import { fakePdfjs, type FakeOptions } from "./__fixtures__/fakePdfjs";
+import { ToastProvider } from "@/components/ToastProvider";
 import { OriginalView } from "./OriginalView";
 
 const state = vi.hoisted(() => ({
@@ -47,7 +48,7 @@ function open(over: Partial<DocumentView> = {}, pdf: FakeOptions = {}) {
   const fake = fakePdfjs(pdf);
   state.getView.mockResolvedValue(view(over));
   state.load.mockResolvedValue(fake.lib);
-  const result = render(<StrictMode><OriginalView documentId="d1" /></StrictMode>);
+  const result = render(<StrictMode><OriginalView documentId="d1" /></StrictMode>, { wrapper: ToastProvider });
   return { ...fake, ...result };
 }
 
@@ -168,7 +169,7 @@ describe("OriginalView: images and text", () => {
 describe("OriginalView: errors", () => {
   it("says a missing document is not in the Library", async () => {
     state.getView.mockRejectedValue(new ApiError("gone", 404));
-    render(<OriginalView documentId="d1" />);
+    render(<OriginalView documentId="d1" />, { wrapper: ToastProvider });
     await screen.findByText("This document is not in your Library.");
     expect(screen.getByTestId("original-error-back").getAttribute("href")).toBe("/library");
     expect(screen.queryByTestId("original-retry")).toBeNull();
@@ -176,7 +177,7 @@ describe("OriginalView: errors", () => {
 
   it("tries again", async () => {
     state.getView.mockRejectedValueOnce(new ApiError("boom", 500)).mockResolvedValue(view({ kind: "text", text: "x" }));
-    render(<OriginalView documentId="d1" />);
+    render(<OriginalView documentId="d1" />, { wrapper: ToastProvider });
     fireEvent.click(await screen.findByTestId("original-retry"));
     await screen.findByTestId("original-text");
   });

@@ -19,6 +19,8 @@ export interface ClovPage {
   text?: () => string;
   /** Put a reply into it; absent where nothing can be. */
   insert?: (m: ClovMessage) => void;
+  /** Go to these words of it and mark them for a moment. */
+  show?: (quote: string) => void;
 }
 
 /** What a page asks Clov about a passage. */
@@ -31,11 +33,22 @@ export interface ClovAsk {
 }
 
 type Pages = ReadonlyMap<string, ClovPage>;
+/** How long a page has to come to the front before it is asked to show words. */
+const IN_FRONT_MS = 80;
+
 type OnAsk = (ask: ClovAsk, page: string) => void;
 
 function createDesk() {
   let pages: Pages = new Map();
   let onAsk: OnAsk | null = null;
+  /** Words of an original that has still to open. */
+  let wanted: { docId: string; quote: string } | null = null;
+  const showIn = (page: ClovPage) => {
+    if (!wanted || !page.show || page.docId !== wanted.docId) return;
+    const { quote } = wanted;
+    wanted = null;
+    setTimeout(() => page.show?.(quote), IN_FRONT_MS);
+  };
   const listeners = new Set<() => void>();
   const set = (next: Map<string, ClovPage>) => { pages = next; listeners.forEach(run => run()); };
   return {
@@ -43,12 +56,18 @@ function createDesk() {
     subscribe: (run: () => void) => { listeners.add(run); return () => { listeners.delete(run); }; },
     add: (page: ClovPage) => {
       set(new Map(pages).set(page.id, page));
+      showIn(page);
       return () => {
         if (pages.get(page.id) !== page) return;
         const rest = new Map(pages);
         rest.delete(page.id);
         set(rest);
       };
+    },
+    show: (docId: string, quote: string) => {
+      wanted = { docId, quote };
+      const page = [...pages.values()].find(one => one.docId === docId && one.show);
+      if (page) showIn(page);
     },
     ask: (ask: ClovAsk, page: string) => onAsk?.(ask, page),
     answerWith: (run: OnAsk) => {
@@ -69,11 +88,11 @@ export function ClovDesk({ children }: { children: React.ReactNode }) {
 const NONE: Pages = new Map();
 const never = () => () => {};
 
-/** The pages that have said what they are, and a way to answer them. */
-export function useClovDesk(): { pages: Pages; answerWith: Desk["answerWith"] | null } {
+/** The pages that have said what they are, and ways to answer and ask them. */
+export function useClovDesk(): { pages: Pages; answerWith: Desk["answerWith"] | null; show: Desk["show"] | null } {
   const desk = React.useContext(DeskContext);
   const pages = React.useSyncExternalStore(desk?.subscribe ?? never, desk?.pages ?? (() => NONE), () => NONE);
-  return { pages, answerWith: desk?.answerWith ?? null };
+  return { pages, answerWith: desk?.answerWith ?? null, show: desk?.show ?? null };
 }
 
 /** Tell Clov of this page while it is here (null: not ready yet). Returns how
@@ -83,13 +102,15 @@ export function useClovPage(page: ClovPage | null): (ask: ClovAsk) => void {
   const latest = useLatest(page);
   const { id, docId, view, name } = page ?? {};
   const takes = !!page?.insert;
+  const shows = !!page?.show;
   React.useEffect(() => {
     if (!desk || !id || !docId || !view) return;
     return desk.add({
       id, docId, view, name: name ?? "",
       text: () => latest.current?.text?.() ?? "",
       insert: takes ? m => latest.current?.insert?.(m) : undefined,
+      show: shows ? quote => latest.current?.show?.(quote) : undefined,
     });
-  }, [desk, id, docId, view, name, takes, latest]);
+  }, [desk, id, docId, view, name, takes, shows, latest]);
   return React.useCallback(ask => { if (id) desk?.ask(ask, id); }, [desk, id]);
 }

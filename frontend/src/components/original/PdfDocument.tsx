@@ -16,6 +16,7 @@ import { PageList } from "./PageList";
 import { PageTools } from "./PageTools";
 import { Message, PageSkeleton } from "./states";
 import { useFind } from "./useFind";
+import { useShowInPdf } from "./useShowInPdf";
 import { usePdfViewer } from "./usePdfViewer";
 import { ZoomTools } from "./ZoomTools";
 
@@ -49,6 +50,7 @@ export function PdfDocument({ view }: { view: DocumentView }) {
   useTabScroll(containerRef, ready);
   const findButton = useRef<HTMLButtonElement>(null);
   const find = useFind(pdf.busRef, ready, findButton);
+  const showWords = useShowInPdf(pdf.busRef, containerRef, ready, find.open);
   const canFind = ready && pdf.hasText !== false;
 
   const tools = failed ? undefined : (
@@ -76,6 +78,8 @@ export function PdfDocument({ view }: { view: DocumentView }) {
 
   return (
     <DocumentScreen
+      view={view}
+      onShow={showWords}
       bar={<OriginalBar view={view} tools={tools} />}
       onFindShortcut={canFind ? find.show : undefined}
     >

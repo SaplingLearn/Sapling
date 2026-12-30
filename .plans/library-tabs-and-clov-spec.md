@@ -391,6 +391,19 @@ Built before PR 4, as commits on PR 1's branch (owner, 2026-12-29: one Clov for 
 - Below 768px Clov is a sheet. Without the flag it is on the notes page only.
 - `POST /api/clov/ask` replaces the question endpoint of one document.
 
+### PR 6 as built
+
+Commits on PR 1's branch.
+
+- **Past chats** are behind a clock beside the box, by first question and date. The open one can be renamed and deleted. New Chat starts another. A chat deleted in another window does not lose the question: it starts a new chat.
+- One table, `clov_chats`, holds a chat with its turns, encrypted. Section 6 planned two tables.
+- A turn that drew a support card, or a notice about an open check, is not saved.
+- **Show me where:** under an answer are the words of the originals it rests on, as many as four. The server keeps a quote only when it is really in the document. A click opens the original and marks the words for a few seconds.
+- **Changed from section 5:** the link shows the words, not a page number. The stored text of a document has no page numbers.
+- In a PDF the words are looked for as a whole, then by their first and last five words. If none is found, the student is told so.
+- A long document is read by the parts the question is about (keyword ranking), and Clov is told that it has only parts.
+- **From an original:** select text for Ask Clov, Explain and Add to Notes. A passage from a PDF keeps its page number. Without notes, Add to Notes makes a page with only that passage. Finalized notes are not changed.
+
 ## 8. Checks
 
 - **Unit:** the workspace model, note store (views, undo, save order, version conflict), page ranking, link checking and suggestion conflicts.

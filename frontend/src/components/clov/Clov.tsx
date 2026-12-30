@@ -9,11 +9,14 @@ import React from "react";
 
 import { useUser } from "@/context/UserContext";
 import { cn } from "@/lib/cn";
+import type { ClovLink } from "@/lib/clovApi";
 import { useIsMobile } from "@/lib/useIsMobile";
 
 import { Glyph as Mark } from "../library/primitives";
+import { useToast } from "../ToastProvider";
 import { Sheet } from "../ui/Sheet";
 import { Glyph } from "../workspace/icons";
+import { usePane } from "../workspace/WorkspaceContext";
 import { aboutLine, ANSWER, ClovBubble, Typing } from "./ClovBubble";
 import { ClovComposer } from "./ClovComposer";
 import { useClovDesk, type ClovPage } from "./clovDesk";
@@ -83,6 +86,18 @@ function intoOf(m: ClovMessage, pages: ReadonlyMap<string, ClovPage>, screen: st
   return m.rewriteOn ? open.find(page => page.id === m.rewriteOn) : open[0];
 }
 
+/** How an answer's link goes to the words in the original; undefined without
+ *  the workspace, where originals cannot be opened. */
+function useShowWords(before: () => void): ((link: ClovLink) => void) | undefined {
+  const { workspace } = usePane();
+  const { show } = useClovDesk();
+  return workspace ? ({ document_id, quote }) => {
+    before();
+    workspace.open(document_id, "original");
+    show?.(document_id, quote);
+  } : undefined;
+}
+
 export interface ClovProps {
   /** Every open document; without the workspace, the page there is. */
   tabs?: ClovTab[];
@@ -93,6 +108,7 @@ export interface ClovProps {
 export function Clov({ tabs, screen }: ClovProps) {
   const { userId } = useUser();
   const phone = useIsMobile();
+  const toast = useToast();
   const { pages, answerWith } = useClovDesk();
   const open = tabs ?? [...pages.values()];
   const shown = screen ?? open.map(tab => tab.id);
@@ -128,6 +144,8 @@ export function Clov({ tabs, screen }: ClovProps) {
   const { mode, setMode, fade } = useClovMode({
     rootRef, drafting: !!text.trim(), holds: phone || !!messages.at(-1)?.crisisSupport, says: busy || !!answer?.text,
   });
+  // The sheet covers the page that is to be looked at.
+  const onShow = useShowWords(() => { if (phone) setMode("rest"); });
   React.useEffect(() => {
     if (!fresh) return;
     const timer = setTimeout(() => setFresh(false), FRESH_MS);
@@ -175,6 +193,11 @@ export function Clov({ tabs, screen }: ClovProps) {
     setPassage(null);
   };
 
+  const openChat = async (chatId: string) => {
+    if (await thread.open(chatId)) inputRef.current?.focus();
+    else toast.error("This chat could not be opened. It may have been deleted.");
+  };
+
   const turns = (
     <>
       {messages.length === 0 && !busy && <Opening chosen={sources.chosen} onAsk={question => ask(question, { quote: passage })} />}
@@ -185,7 +208,7 @@ export function Clov({ tabs, screen }: ClovProps) {
         return (
           <ClovBubble
             key={i} m={m} about={before && aboutLine(before) === about ? undefined : about}
-            onInsert={into?.insert} target={into?.name}
+            onInsert={into?.insert} target={into?.name} onShow={onShow}
           />
         );
       })}
@@ -195,7 +218,8 @@ export function Clov({ tabs, screen }: ClovProps) {
   const composer = (
     <ClovComposer
       inputRef={inputRef} value={text} onChange={setText} quote={passage} onUnquote={() => setPassage(null)}
-      busy={busy} sources={sources} onSend={send} onNew={messages.length ? thread.clear : undefined}
+      busy={busy} sources={sources} onSend={send}
+      chats={{ current: thread.chatId, onOpen: openChat, onNew: messages.length ? thread.clear : undefined, onGone: thread.clear }}
     />
   );
 

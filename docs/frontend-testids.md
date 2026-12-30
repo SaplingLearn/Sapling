@@ -1358,6 +1358,9 @@ Clov, one for the whole screen (`components/clov/`); without the flag, on the no
 | `clov-peek` | the latest answer cut short, while the student works in the page |
 | `clov-reads` / `clov-add` | what a question will read, and the menu that adds another open document |
 | `clov-input` / `clov-send` | the box and Send |
+| `clov-link` | words of an original that an answer rests on; opens it there. Not without the workspace |
+| `clov-chats` | the clock that lists past chats; `clov-chat-confirm` is Rename or Delete Chat in its dialog |
+| `original-add-passage` | Add to Notes over a passage selected in an original (the bar is `notes-selection-bubble`, as in notes) |
 
 ### `guide`
 

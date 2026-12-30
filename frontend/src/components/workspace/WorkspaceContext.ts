@@ -77,6 +77,9 @@ export const useNotesState = (docId: string): NotesState | undefined =>
 /** How long a page may still grow (charts, equations) after it is ready. */
 const SETTLE_MS = 2500;
 
+/** Sent to a scrolled page that has been taken to a place on purpose. */
+export const PLACED = "sap:placed";
+
 /**
  * Remember how far down `ref` is scrolled, and go back there once `ready`.
  * As a share of the whole, so that it holds when the page's width has changed.
@@ -98,7 +101,7 @@ export function useTabScroll(ref: React.RefObject<HTMLElement | null>, ready: bo
     const timer = setTimeout(settle, SETTLE_MS);
     const grown = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
     if (settling && el.firstElementChild) grown?.observe(el.firstElementChild);
-    const moves = ["wheel", "pointerdown", "keydown"] as const;
+    const moves = ["wheel", "pointerdown", "keydown", PLACED] as const;
     for (const type of moves) el.addEventListener(type, settle, { passive: true });
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => {

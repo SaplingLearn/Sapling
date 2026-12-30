@@ -6,7 +6,8 @@
  */
 import React from "react";
 
-import { askClov, type ClovSource } from "@/lib/clovApi";
+import { ApiError } from "@/lib/apiError";
+import { askClov, readClovChat, type ClovLink, type ClovQuestion, type ClovSource } from "@/lib/clovApi";
 import { crisisSupportIn, crisisSupportInError, type CrisisSupport } from "@/lib/crisisSupport";
 import { useLatest } from "@/lib/notes/useLatest";
 import type { NotesChatTurn } from "@/lib/types";
@@ -21,6 +22,8 @@ export interface ClovMessage {
   quote?: string | null;
   /** What was open when they asked. */
   about?: ClovAbout[];
+  /** The words of the documents it rests on. */
+  links?: ClovLink[];
   /** The reply is to go in place of the passage selected on this page. */
   rewriteOn?: string;
   /**
@@ -48,6 +51,20 @@ export interface ClovThread {
   busy: boolean;
   ask: (text: string, options?: AskOptions) => boolean;
   clear: () => void;
+  /** The saved chat this is; null until its first answer. */
+  chatId: string | null;
+  /** Show a saved chat. False when it could not be read. */
+  open: (chatId: string) => Promise<boolean>;
+}
+
+/** Ask, and when the chat was deleted in another window start a new one. */
+async function askIn(userId: string, question: ClovQuestion) {
+  try {
+    return await askClov(userId, question);
+  } catch (err) {
+    if (!question.chat_id || !(err instanceof ApiError) || err.status !== 404) throw err;
+    return askClov(userId, { ...question, chat_id: null });
+  }
 }
 
 export function useClovThread({ userId, reads, onAnswer }: {
@@ -58,7 +75,8 @@ export function useClovThread({ userId, reads, onAnswer }: {
 }): ClovThread {
   const [messages, setMessages] = React.useState<ClovMessage[]>([]);
   const [busy, setBusy] = React.useState(false);
-  const latest = useLatest({ messages, busy, reads, onAnswer });
+  const [chatId, setChatId] = React.useState<string | null>(null);
+  const latest = useLatest({ messages, busy, chatId, reads, onAnswer });
   /** A new chat was started: an answer on its way belongs to the old one. */
   const chat = React.useRef(0);
 
@@ -79,13 +97,14 @@ export function useClovThread({ userId, reads, onAnswer }: {
       setBusy(false);
       latest.current.onAnswer(answer);
     };
-    askClov(userId, { message, sources, quote, history }).then(res => {
+    askIn(userId, { message, sources, quote, history, chat_id: latest.current.chatId }).then(res => {
+      if (mine === chat.current && res.chat_id) setChatId(res.chat_id);
       const card = crisisSupportIn(res) ?? undefined;
       // The card instead of an answer: `reply` is the same copy as text.
       const cardOnly = !!card && !res.crisis_support_alongside;
       const aside = cardOnly || !!res.integrity;
       land({
-        role: "ai", text: cardOnly ? "" : res.reply, crisisSupport: card, aside,
+        role: "ai", text: cardOnly ? "" : res.reply, crisisSupport: card, aside, links: res.links,
         rewriteOn: quote && !aside ? rewriteOn : undefined,
       });
     }).catch(err => {
@@ -103,7 +122,24 @@ export function useClovThread({ userId, reads, onAnswer }: {
     chat.current += 1;
     setMessages([]);
     setBusy(false);
+    setChatId(null);
   }, []);
 
-  return { messages, busy, ask, clear };
+  const open = React.useCallback(async (id: string) => {
+    chat.current += 1;
+    const mine = chat.current;
+    try {
+      const { turns } = await readClovChat(id, userId);
+      if (mine !== chat.current) return true;
+      setMessages(turns.map(turn => ({ ...turn, quote: turn.quote ?? null })));
+      setBusy(false);
+      setChatId(id);
+      return true;
+    } catch (err) {
+      console.error("clov chat failed", err);
+      return false;
+    }
+  }, [userId]);
+
+  return { messages, busy, ask, clear, chatId, open };
 }

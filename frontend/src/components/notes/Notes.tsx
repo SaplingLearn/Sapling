@@ -114,6 +114,8 @@ function insertInlineMath(root: HTMLElement | null): HTMLElement | null {
   return span;
 }
 
+const inCode = (node: Node | null) => !!codeBlockAt(node);
+
 /** There are notes on the page, and they are the student's to change. */
 const canEdit = (notes: DocumentNotesState) =>
   !notes.final && !notes.loading && !notes.error && notes.exists;
@@ -292,6 +294,7 @@ function NotesPage({ documentId, create = false }: NotesProps) {
     editorRef,
     sectionRef,
     enabled: !locked,
+    isCode: inCode,
     onAsk: quote => askClov({ quote }),
     onExplain: quote => askClov({ quote, message: "Explain this in simpler terms." }),
     onImprove: (quote, range) => {

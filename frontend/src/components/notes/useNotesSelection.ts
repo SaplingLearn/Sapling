@@ -9,8 +9,6 @@
  */
 import React from "react";
 
-import { codeBlockAt } from "@/lib/notes/codeEditors";
-
 export interface Bubble {
   x: number;
   y: number;
@@ -27,6 +25,7 @@ export interface NotesSelection {
   explain: () => void;
   improve: () => void;
   highlight: () => void;
+  add: () => void;
 }
 
 export interface NotesSelectionInput {
@@ -34,17 +33,22 @@ export interface NotesSelectionInput {
   /** The bubble is positioned inside this, so it scrolls with the notes. */
   sectionRef: React.RefObject<HTMLElement | null>;
   enabled: boolean;
+  /** Whether this place is in a code block. */
+  isCode?: (node: Node | null) => boolean;
   onAsk: (text: string) => void;
   onExplain: (text: string) => void;
-  onImprove: (text: string, range: Range) => void;
-  onHighlight: (range: Range) => void;
+  /** Only where the passage can be changed. */
+  onImprove?: (text: string, range: Range) => void;
+  onHighlight?: (range: Range) => void;
+  /** Only where there are other notes to put it in. */
+  onAdd?: (text: string) => void;
 }
 
 /** Shorter than this is a stray click, not a passage. */
 const MIN_CHARS = 2;
 
 export function useNotesSelection(input: NotesSelectionInput): NotesSelection {
-  const { editorRef, sectionRef, enabled, onAsk, onExplain, onImprove, onHighlight } = input;
+  const { editorRef, sectionRef, enabled, isCode, onAsk, onExplain, onImprove, onHighlight, onAdd } = input;
   const [bubble, setBubble] = React.useState<Bubble | null>(null);
   const text = React.useRef("");
   const range = React.useRef<Range | null>(null);
@@ -70,12 +74,12 @@ export function useNotesSelection(input: NotesSelectionInput): NotesSelection {
       setBubble({
         x: Math.min(Math.max(r.left + r.width / 2 - box.left, 240), box.width - 240),
         y: Math.max(r.top - box.top - 52, 70),
-        inCode: !!codeBlockAt(sel.anchorNode) || !!codeBlockAt(sel.focusNode),
+        inCode: !!isCode?.(sel.anchorNode) || !!isCode?.(sel.focusNode),
       });
       text.current = selected;
       range.current = sel.getRangeAt(0).cloneRange();
     }, 0);
-  }, [enabled, editorRef, sectionRef]);
+  }, [enabled, isCode, editorRef, sectionRef]);
 
   React.useEffect(() => {
     // A collapsed selection means the bubble has nothing to act on.
@@ -100,7 +104,8 @@ export function useNotesSelection(input: NotesSelectionInput): NotesSelection {
     hide,
     ask: act(t => onAsk(t)),
     explain: act(t => onExplain(t)),
-    improve: act((t, r) => onImprove(t, r)),
-    highlight: act((_t, r) => onHighlight(r)),
+    improve: act((t, r) => onImprove?.(t, r)),
+    highlight: act((_t, r) => onHighlight?.(r)),
+    add: act(t => onAdd?.(t)),
   };
 }

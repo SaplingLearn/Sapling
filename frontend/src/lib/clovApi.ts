@@ -17,6 +17,23 @@ export interface ClovQuestion {
   sources: ClovSource[];
   quote: string | null;
   history: NotesChatTurn[];
+  /** The saved chat this goes on with; null starts one. */
+  chat_id: string | null;
+}
+
+/** Words of a document that an answer rests on. The server has checked that
+ *  they are there. */
+export interface ClovLink { document_id: string; name: string; quote: string }
+
+export interface ClovChat { id: string; title: string; updated_at: string }
+
+/** A turn as it is saved. */
+export interface ClovTurn {
+  role: "user" | "ai";
+  text: string;
+  quote?: string | null;
+  about?: { document_id: string | null; view: "notes" | "original" | "library"; name: string }[];
+  links?: ClovLink[];
 }
 
 /**
@@ -25,7 +42,11 @@ export interface ClovQuestion {
  * one away (spec §13 A125).
  */
 export type ClovReply =
-  { reply: string; integrity?: "refused" | "withheld" } & WithCrisisSupport;
+  {
+    reply: string; integrity?: "refused" | "withheld";
+    /** Absent on a card or a notice, which are never saved. */
+    links?: ClovLink[]; chat_id?: string | null;
+  } & WithCrisisSupport;
 
 /** As many documents as one question reads. */
 export const MAX_SOURCES = 4;
@@ -35,3 +56,21 @@ export const askClov = (userId: string, question: ClovQuestion) =>
     method: "POST",
     body: JSON.stringify({ user_id: userId, ...question }),
   });
+
+const mine = (userId: string) => `?user_id=${encodeURIComponent(userId)}`;
+
+/** The latest first. */
+export const listClovChats = (userId: string) =>
+  fetchJSON<{ chats: ClovChat[] }>(`/api/clov/chats${mine(userId)}`);
+
+export const readClovChat = (chatId: string, userId: string) =>
+  fetchJSON<ClovChat & { turns: ClovTurn[] }>(`/api/clov/chats/${chatId}${mine(userId)}`);
+
+export const renameClovChat = (chatId: string, userId: string, title: string) =>
+  fetchJSON<ClovChat>(`/api/clov/chats/${chatId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ user_id: userId, title }),
+  });
+
+export const deleteClovChat = (chatId: string, userId: string) =>
+  fetchJSON<{ deleted: true }>(`/api/clov/chats/${chatId}${mine(userId)}`, { method: "DELETE" });

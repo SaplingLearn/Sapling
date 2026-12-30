@@ -5,8 +5,11 @@ import React from "react";
 
 import { cn } from "@/lib/cn";
 
+import type { ClovLink } from "@/lib/clovApi";
+
 import { Button } from "../ui/Button";
 import { CrisisSupportCard } from "../safety/CrisisSupportCard";
+import { Glyph } from "../workspace/icons";
 import { canAct, type ClovAbout, type ClovMessage } from "./useClovThread";
 
 const SURFACE = "pointer-events-auto max-w-full border rounded-lg text-base wrap-break-word";
@@ -36,13 +39,34 @@ export function Typing() {
   );
 }
 
-export function ClovBubble({ m, about, onInsert, target }: {
+/** "Show me where": each goes to the words in the document. */
+function Links({ links, onShow }: { links: ClovLink[]; onShow: (link: ClovLink) => void }) {
+  return (
+    <ul aria-label="From your documents" className="m-0 p-0 list-none flex flex-col gap-1">
+      {links.map(link => (
+        <li key={link.document_id + link.quote}>
+          <button
+            type="button" data-testid="clov-link" title={`Show this in ${link.name}`} onClick={() => onShow(link)}
+            className="w-full min-h-7 py-1 px-2 flex items-start gap-1.5 border-0 rounded-sm bg-leaf-50 text-sm text-brand-forest text-left [font-family:inherit] cursor-pointer hover:bg-sap-100"
+          >
+            <span className="mt-0.5"><Glyph of="original" size={12} /></span>
+            <span className="line-clamp-2"><span className="sr-only">Show in {link.name}: </span>“{link.quote}”</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function ClovBubble({ m, about, onInsert, target, onShow }: {
   m: ClovMessage;
   /** Said under a question when it is not about the same as the one before. */
   about?: string;
   /** Put the reply into `target`; absent when no notes are on the page. */
   onInsert?: (m: ClovMessage) => void;
   target?: string;
+  /** Go to the words an answer rests on; absent where originals cannot be opened. */
+  onShow?: (link: ClovLink) => void;
 }) {
   const [copied, setCopied] = React.useState(false);
   if (m.role === "user") {
@@ -61,6 +85,7 @@ export function ClovBubble({ m, about, onInsert, target }: {
       {m.text && (
         <div className={cn(ANSWER, ARRIVE, "py-3 px-4 flex flex-col gap-2.5")} data-testid="clov-answer">
           <span className="leading-[1.6] whitespace-pre-wrap text-pretty">{m.text}</span>
+          {onShow && !!m.links?.length && <Links links={m.links} onShow={onShow} />}
           {canAct(m) && (
             <div className="flex gap-1.5 -ml-1.5">
               {onInsert && (
