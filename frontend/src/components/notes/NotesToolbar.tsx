@@ -69,7 +69,7 @@ function ToolButton({ tool, metrics }: { tool: Tool; metrics: typeof METRICS.wid
 
 function Separator({ margin }: { margin: string }) {
   return (
-    <span className="w-px h-[20px] [transition:margin_var(--dur-slow)_var(--ease)] bg-border" style={{ margin: `0 ${margin}` }} />
+    <span className="w-px h-[--spacing(5)] [transition:margin_var(--dur-slow)_var(--ease)] bg-border" style={{ margin: `0 ${margin}` }} />
   );
 }
 

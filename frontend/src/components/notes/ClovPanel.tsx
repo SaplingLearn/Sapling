@@ -230,7 +230,7 @@ export function ClovPanel(props: ClovPanelProps) {
         half && "absolute inset-y-0 right-0 z-20 max-w-full", half && open && "shadow-lg")}
     >
       <div className={cn("w-110 h-full flex flex-col", about === "original" && "max-md:w-full", half && "max-w-full", open ? "opacity-100" : "opacity-0", open ? "[transition:opacity_var(--dur)_ease_var(--dur-fast)]" : "[transition:opacity_var(--dur)_ease_0ms]")}>
-        <div className="h-[60px] shrink-0 flex items-center justify-between pt-0 pr-5 pb-0 pl-3">
+        <div className="h-[--spacing(15)] shrink-0 flex items-center justify-between pt-0 pr-5 pb-0 pl-3">
           <div className="flex items-center gap-1.5">
             <button
               ref={hideRef}

@@ -1,7 +1,7 @@
 /**
  * A browser extension was found giving `.h-5`, `.h-10`, `.h-15`, `.h-20`, `.h-30`
  * and `.h-40` a height in percent on every page, over Tailwind's (2026-12-29).
- * The Library, its notes and its windows write those heights in px.
+ * The Library, its notes and its windows write those heights as `h-[--spacing(10)]`.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
