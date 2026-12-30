@@ -426,9 +426,9 @@ class TestDocumentNotes:
     def test_ask_is_refused_once_the_note_ai_budget_is_spent(self):
         """Ask Clov shares the notetaker's budget: a model call behind a button."""
         from services import abuse_limits
-        from tests.test_abuse_limits import _exhaust
+        from tests.support.limits import exhaust
 
-        _exhaust(abuse_limits.NOTE_AI_ACTION, "u1")
+        exhaust(abuse_limits.NOTE_AI_ACTION, "u1")
         with _validated(), patch_documents("table", return_value=fake_table()) as t, \
                 patch_documents("doc_notes") as notes, \
                 patch_documents("run_agent", new=AsyncMock()) as agent:

@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from main import app
 from services import abuse_limits, request_limits
 from tests.split_patches import patch_documents, patch_social
+from tests.support.limits import exhaust
 from tests.upload_fixtures import PDF_BYTES, PNG_BYTES, docx_bytes, xlsx_bytes
 
 client = TestClient(app)
@@ -38,14 +39,6 @@ def _issue_storage(status: int = 200):
     ctx.__aexit__ = AsyncMock(return_value=False)
     with patch("services.storage_service.httpx.AsyncClient", return_value=ctx):
         yield put
-
-
-def _exhaust(limit: request_limits.AbuseLimit, subject: str) -> None:
-    """Spend `subject`'s whole budget under `limit`, as earlier calls would."""
-    for _ in range(limit.limit):
-        assert request_limits.check_rate_limit(
-            f"{limit.name}:{subject}", limit=limit.limit, window_sec=limit.window_sec,
-        ) is None
 
 
 # Routes whose crisis screen (docs/safety/crisis-support.md) reads the note
@@ -122,7 +115,7 @@ JSON_ROUTES = [
     ids=[f"{m.upper()} {p}" for _, _, m, p, _ in JSON_ROUTES],
 )
 def test_json_route_answers_429_once_its_budget_is_spent(limit, subject, method, path, body):
-    _exhaust(limit, subject)
+    exhaust(limit, subject)
     # Nothing past the gate may run: any DB access would fail the test.
     with patch("db.connection._client") as db:
         r = getattr(client, method)(path, json=body)
@@ -150,7 +143,7 @@ def test_a_note_action_that_runs_no_model_spends_no_note_ai_unit(path, answer):
     with patch("routes.notes.get_note", AsyncMock(return_value=note)), \
          patch("routes.notes.list_linked_concepts", AsyncMock(return_value=linked)):
         assert client.post(path, json={"user_id": "u1"}).status_code == 200
-        _exhaust(abuse_limits.NOTE_AI_ACTION, "u1")  # every unit was still there to spend
+        exhaust(abuse_limits.NOTE_AI_ACTION, "u1")  # every unit was still there to spend
         r = client.post(path, json={"user_id": "u1"})
     assert r.status_code == 200, r.text
     assert r.json() == answer
@@ -168,7 +161,7 @@ def _pdf_upload():
 
 @pytest.mark.parametrize("path", ["/api/documents/upload/sync", "/api/documents/upload"])
 def test_document_upload_answers_429_once_its_budget_is_spent(path):
-    _exhaust(abuse_limits.DOCUMENT_UPLOAD, "u1")
+    exhaust(abuse_limits.DOCUMENT_UPLOAD, "u1")
     with patch_documents("_validate_user", return_value=None), \
          patch_documents("_existing_doc_by_request_id", return_value=None), \
          patch_documents("extract_text_from_file") as ocr:
@@ -180,7 +173,7 @@ def test_document_upload_answers_429_once_its_budget_is_spent(path):
 def test_a_replayed_upload_is_not_charged():
     """A retry with the same X-Request-ID returns the stored row; only a new
     upload spends the budget."""
-    _exhaust(abuse_limits.DOCUMENT_UPLOAD, "u1")
+    exhaust(abuse_limits.DOCUMENT_UPLOAD, "u1")
     stored = {"id": "doc-1", "file_name": "notes.pdf"}
     with patch_documents("_validate_user", return_value=None), \
          patch_documents("_existing_doc_by_request_id", return_value=stored):
@@ -193,7 +186,7 @@ def test_document_restore_answers_429_once_its_budget_is_spent():
     """A restore re-embeds every chunk of the document (the delete withdrew
     them), so a delete/restore loop is charged like an upload: past the budget
     the document is neither looked up, restored nor re-indexed."""
-    _exhaust(abuse_limits.DOCUMENT_RESTORE, "u1")
+    exhaust(abuse_limits.DOCUMENT_RESTORE, "u1")
     with patch_documents("_validate_user", return_value=None), \
          patch_documents("restore_document", new=AsyncMock()) as restore, \
          patch("db.connection._client") as db:
@@ -204,7 +197,7 @@ def test_document_restore_answers_429_once_its_budget_is_spent():
 
 
 def test_syllabus_extract_answers_429_once_its_budget_is_spent():
-    _exhaust(abuse_limits.SYLLABUS_EXTRACT, "u1")
+    exhaust(abuse_limits.SYLLABUS_EXTRACT, "u1")
     with patch("routes.calendar.extract_assignments_from_file") as run:
         r = client.post("/api/calendar/extract", files={"file": ("s.pdf", PDF_BYTES, "application/pdf")},
                         data={"user_id": "u1"})
@@ -213,7 +206,7 @@ def test_syllabus_extract_answers_429_once_its_budget_is_spent():
 
 
 def test_issue_screenshot_answers_429_once_its_budget_is_spent():
-    _exhaust(abuse_limits.ISSUE_SCREENSHOT_UPLOAD, "user_andres")
+    exhaust(abuse_limits.ISSUE_SCREENSHOT_UPLOAD, "user_andres")
     with _issue_storage() as put:
         r = client.post("/api/issue-reports/screenshot",
                         files={"file": ("s.png", PNG_BYTES, "image/png")})
@@ -228,7 +221,7 @@ CAREERS_FORM = {
 
 
 def test_careers_apply_is_limited_per_client_address():
-    _exhaust(abuse_limits.CAREERS_APPLY, "9.9.9.9")
+    exhaust(abuse_limits.CAREERS_APPLY, "9.9.9.9")
     with patch("services.request_limits.client_ip", return_value="9.9.9.9"), \
          patch("routes.careers.table") as t:
         r = client.post("/api/careers/apply", data=CAREERS_FORM)
@@ -238,7 +231,7 @@ def test_careers_apply_is_limited_per_client_address():
 
 def test_public_budgets_are_per_address_not_global():
     """Another address's spent budget does not limit this one."""
-    _exhaust(abuse_limits.CAREERS_APPLY, "9.9.9.9")
+    exhaust(abuse_limits.CAREERS_APPLY, "9.9.9.9")
     with patch("services.request_limits.client_ip", return_value="1.1.1.1"), \
          patch("routes.careers.httpx"), patch("routes.careers.table") as t:
         t.return_value.insert.return_value = [{"id": "app1"}]
@@ -250,7 +243,7 @@ def test_a_proxy_address_falls_under_the_shared_ceiling_not_the_strict_one():
     """Behind an untrusted proxy every caller shares its private address: the
     strict per-address budget would lock everyone out at once, so the looser
     shared ceiling applies instead."""
-    _exhaust(abuse_limits.CAREERS_APPLY, "10.0.0.5")
+    exhaust(abuse_limits.CAREERS_APPLY, "10.0.0.5")
     with patch("services.request_limits.client_ip", return_value="10.0.0.5"), \
          patch("routes.careers.httpx"), patch("routes.careers.table") as t:
         t.return_value.insert.return_value = [{"id": "app1"}]
@@ -259,7 +252,7 @@ def test_a_proxy_address_falls_under_the_shared_ceiling_not_the_strict_one():
 
 
 def test_the_shared_ceiling_still_stops_a_flood_from_behind_a_proxy():
-    _exhaust(abuse_limits.CAREERS_APPLY_SHARED, "shared")
+    exhaust(abuse_limits.CAREERS_APPLY_SHARED, "shared")
     with patch("services.request_limits.client_ip", return_value="10.0.0.5"), \
          patch("routes.careers.table") as t:
         r = client.post("/api/careers/apply", data=CAREERS_FORM)
@@ -279,7 +272,7 @@ def test_only_globally_routable_addresses_count_as_public(host, public):
 
 def test_a_forwarding_header_does_not_buy_a_fresh_budget():
     """The address is request.client, never a client-set header."""
-    _exhaust(abuse_limits.NEWSLETTER_SUBSCRIBE_SHARED, "shared")
+    exhaust(abuse_limits.NEWSLETTER_SUBSCRIBE_SHARED, "shared")
     r = client.post("/api/newsletter/subscribe", json={"email": "x@example.com"},
                     headers={"CF-Connecting-IP": "198.51.100.7", "X-Forwarded-For": "198.51.100.7"})
     assert r.status_code == 429
@@ -287,7 +280,7 @@ def test_a_forwarding_header_does_not_buy_a_fresh_budget():
 
 def test_budgets_are_per_user():
     """One student's spent tutor budget never limits another's."""
-    _exhaust(abuse_limits.TUTOR_TURN, "someone-else")
+    exhaust(abuse_limits.TUTOR_TURN, "someone-else")
     # the loop's entry check (#761) is the first step past the limiter
     with patch("services.tutor.turns._require_turn_session", side_effect=HTTPException(404, "x")):
         r = client.post("/api/learn/chat", json={"session_id": "s1", "user_id": "u1", "message": "hi"})
