@@ -15,7 +15,7 @@ export function DocumentBody({ pages, found, tall }: {
   return (
     <div className="@container md:h-full">
       <div className="flex flex-col md:h-full md:overflow-y-auto @min-[820px]:flex-row @min-[820px]:overflow-hidden">
-        <div className={cn("min-w-0 shrink-0 @min-[820px]:h-full @min-[820px]:flex-1", tall && "h-[62dvh]")}>{pages}</div>
+        <div className={cn("min-w-0 shrink-0 @min-[820px]:h-full @min-[820px]:flex-1", tall && "h-[62dvh] md:max-h-full")}>{pages}</div>
         {/* tabIndex: this column scrolls, and can hold no control at all. */}
         <aside
           aria-label="What Sapling found"
