@@ -350,6 +350,24 @@ describe("windows", () => {
     expect(screen.queryByRole("menuitem", { name: /New Window/ })).toBeNull();
   });
 
+  it("keeps a selection, and Ctrl+A, to the window it is in", async () => {
+    await open("/library/a", "a", "b");
+    choose("b", "New Window on the Right");
+    const [left, right] = [pane("original:a"), pane("original:b")];
+    fireEvent.pointerDown(right);
+    expect([left, right].map(el => el.hasAttribute("data-held"))).toEqual([true, false]);
+    fireEvent.pointerUp(window);
+    expect(left).not.toHaveAttribute("data-held");
+
+    fireEvent.keyDown(right, { key: "a", ctrlKey: true });
+    const selected = window.getSelection()!;
+    expect([selected.anchorNode, selected.focusNode]).toEqual([right, right]);
+    // In a text, Ctrl+A is the text's own.
+    const text = right.appendChild(document.createElement("textarea"));
+    expect(fireEvent.keyDown(text, { key: "a", ctrlKey: true })).toBe(true);
+    text.remove();
+  });
+
   it("puts windows above and below from the menu, and remembers them", async () => {
     const { unmount } = await open("/library/a", "a", "b", "c");
     choose("b", "New Window on the Right");

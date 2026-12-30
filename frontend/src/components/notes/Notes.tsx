@@ -50,6 +50,7 @@ import { NotesToast, useNotesToast } from "./NotesToast";
 import { LinkPopover } from "./LinkPopover";
 import { SelectionBubble } from "./SelectionBubble";
 import { NotesToolbar, useNarrowBar, type ToolbarMenu } from "./NotesToolbar";
+import { useCleanPaste } from "./useCleanPaste";
 import { useClovOpen } from "./useClovOpen";
 import { BlockTools } from "./BlockTools";
 import { TableTools } from "./TableTools";
@@ -311,6 +312,8 @@ export function Notes({ documentId, create = false }: NotesProps) {
   const links = useNoteLinks({
     editorRef, boxRef: linkBoxRef, editor, readOnly: locked, onOpen: selection.hide,
   });
+
+  const cleaned = useCleanPaste(locked);
 
   const tables = useTableTools({
     editorRef, boxRef: linkBoxRef, readOnly: locked, onChange: notes.touch, onSelect: selection.hide,
@@ -596,7 +599,8 @@ export function Notes({ documentId, create = false }: NotesProps) {
                         if (links.onClick(e)) return;
                         blocks.onClick(e);
                       }}
-                      onPaste={links.onPaste}
+                      onPaste={e => { if (!cleaned.onPaste(e)) links.onPaste(e); }}
+                      onDrop={cleaned.onDrop}
                       onMouseDown={e => { links.onMouseDown(e); tables.onMouseDown(e); }}
                       onContextMenu={tables.onContextMenu}
                       onCopy={tables.onCopy}

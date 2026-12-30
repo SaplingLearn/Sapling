@@ -596,6 +596,30 @@ describe("Notes: regenerate", () => {
   });
 });
 
+describe("Notes: a page pasted in", () => {
+  const PAGE = '<main style="color:red"><button>Create Notes</button><p>Lecture\n 1</p></main>';
+  const data = { getData: (type: string) => (type === "text/html" ? PAGE : "Create Notes\n\nLecture 1") };
+  const run = vi.fn(() => true);
+  beforeEach(() => { run.mockClear(); Object.assign(document, { execCommand: run }); });
+
+  it("is one line of text in the title, and nothing is dropped there", async () => {
+    renderNotes();
+    const title = await screen.findByTestId("notes-title");
+    expect(title).toHaveAttribute("contenteditable", "plaintext-only");
+    expect(fireEvent.paste(title, { clipboardData: data })).toBe(false);
+    expect(run).toHaveBeenCalledExactlyOnceWith("insertText", false, "Create Notes Lecture 1");
+    expect(fireEvent.drop(title, { dataTransfer: data })).toBe(false);
+  });
+
+  it("is only its writing in the notes, pasted or dropped", async () => {
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    expect(fireEvent.paste(editor, { clipboardData: data })).toBe(false);
+    expect(fireEvent.drop(editor, { dataTransfer: data })).toBe(false);
+    expect(run.mock.calls).toEqual(Array(2).fill(["insertHTML", false, "<p>Lecture\n 1</p>"]));
+  });
+});
+
 describe("Notes: Ask Clov", () => {
   it("sends the question with the notes as context, and shows the reply", async () => {
     renderNotes();

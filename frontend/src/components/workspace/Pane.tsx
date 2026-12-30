@@ -34,6 +34,29 @@ interface Props {
   children: React.ReactNode;
 }
 
+/** A selection stays in the window it began in: while the button is down,
+ *  nothing in the others can be selected. */
+function holdOthers(pane: HTMLElement): void {
+  const others = [...document.querySelectorAll<HTMLElement>("[data-workspace-pane]")].filter(el => el !== pane);
+  others.forEach(el => el.setAttribute("data-held", ""));
+  const free = () => {
+    others.forEach(el => el.removeAttribute("data-held"));
+    window.removeEventListener("pointerup", free, true);
+    window.removeEventListener("pointercancel", free, true);
+  };
+  window.addEventListener("pointerup", free, true);
+  window.addEventListener("pointercancel", free, true);
+}
+
+/** Ctrl+A on a page takes that page, not every window. In a text it is the text's. */
+function selectPage(e: React.KeyboardEvent<HTMLElement>): void {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "a") return;
+  const at = e.target as HTMLElement;
+  if (e.defaultPrevented || at.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")) return;
+  e.preventDefault();
+  window.getSelection()?.selectAllChildren(e.currentTarget);
+}
+
 export const paneId = (id: string) => `workspace-pane-${id}`;
 
 export function Pane({ id, label, active, shown, place, under, half, onFront, takeFocus, children }: Props) {
@@ -71,8 +94,9 @@ export function Pane({ id, label, active, shown, place, under, half, onFront, ta
       aria-label={label}
       tabIndex={-1}
       inert={!shown}
-      onPointerDownCapture={active ? undefined : () => onFront(id, true)}
+      onPointerDownCapture={e => { holdOthers(e.currentTarget); if (!active) onFront(id, true); }}
       onFocusCapture={active ? undefined : () => onFront(id, false)}
+      onKeyDown={selectPage}
       onBlur={e => {
         const el = e.target as HTMLElement;
         if (el === e.currentTarget) return;
@@ -83,7 +107,7 @@ export function Pane({ id, label, active, shown, place, under, half, onFront, ta
       // Isolated, and under the tab in front: nothing in it can show through.
       className={cn(
         "absolute isolate flex flex-col outline-none [--notes-arrive:0ms]", shown ? "z-1" : "z-0 invisible",
-        "overflow-clip",
+        "overflow-clip data-held:select-none",
       )}
       style={under ? pagePlace(place) : place}
     >

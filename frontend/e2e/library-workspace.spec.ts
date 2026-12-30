@@ -216,6 +216,17 @@ test("a tab dragged onto the page is a window with tabs of its own, and both can
   await page.keyboard.type("side by side");
   await expect.poll(async () => (await notesRows(id)).length).toBe(1);
 
+  // ── One window copied into the notes brings its text, not the window ──
+  await library.getByText("All Documents").first().click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+a");
+  expect(await page.evaluate(() => [...document.querySelectorAll("[data-workspace-pane]:not([inert])")]
+    .filter(el => getSelection()!.containsNode(el, true)).length)).toBe(1);
+  await page.keyboard.press("Control+c");
+  await notes.getByTestId("notes-editor").click();
+  await page.keyboard.press("Control+v");
+  await expect(notes.getByTestId("notes-editor").locator("button, main, [data-testid]")).toHaveCount(0);
+
   // ── Resized, no further than each window can stand ────────────────────
   const divider = page.getByTestId("workspace-divider");
   const at = (await divider.boundingBox())!;
