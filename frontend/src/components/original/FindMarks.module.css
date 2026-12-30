@@ -1,0 +1,15 @@
+/* Thin enough to read through on white paper and on a dark slide. */
+.mark {
+  position: absolute;
+  pointer-events: none;
+  border-radius: var(--r-xs);
+  background: var(--sap-300);
+  opacity: 0.5;
+}
+
+/* The one in front has a line round it too, so colour is not the only sign. */
+.now {
+  background: color-mix(in srgb, var(--warn) 40%, transparent);
+  opacity: 1;
+  outline: 2px solid var(--warn);
+}

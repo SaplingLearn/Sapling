@@ -3,6 +3,8 @@
 import React from "react";
 
 import { Skeleton } from "@/components/Skeleton";
+import { TextPages, type NoPages } from "@/components/original/TextPages";
+import type { DocumentText } from "@/components/original/useDocumentText";
 import { Button, EmptyState } from "@/components/ui";
 import { documentOriginalUrl, type AttachedOriginal } from "@/lib/api";
 import type { Document as Doc } from "@/lib/types";
@@ -18,6 +20,8 @@ export interface PagesPaneProps {
   doc: Doc;
   userId: string;
   pages: Pages;
+  /** What was read from the file, in a tab, when its pages cannot be shown. */
+  text: DocumentText;
   target: PageTarget | null;
   named: ReadonlySet<number>;
   onAgree: () => void;
@@ -60,7 +64,7 @@ function Failed({ doc, why, retry }: { doc: Doc; why: "gone" | "download" | "ope
 }
 
 /** Everything but the pages themselves. */
-function Notice({ doc, userId, pages, onAgree, onRetry, onAdded }: Omit<PagesPaneProps, "target" | "named">) {
+function Notice({ doc, userId, pages, onAgree, onRetry, onAdded }: Omit<PagesPaneProps, "target" | "named" | "text">) {
   switch (pages.kind) {
     case "missing":
       return <AddFile docId={doc.id} fileName={doc.file_name} userId={userId} onAdded={onAdded} />;
@@ -112,17 +116,25 @@ function Notice({ doc, userId, pages, onAgree, onRetry, onAdded }: Omit<PagesPan
 }
 
 export function PagesPane(props: PagesPaneProps) {
-  const { doc, pages, target, named, onAgree, onRetry } = props;
+  const { doc, userId, pages, text, target, named, onAgree, onRetry, onAdded } = props;
+  const loading = pages.kind === "loading" || text.status === "loading";
   const pane = React.useRef<HTMLDivElement>(null);
   // Loading takes the button's place, so the focus waits on the pane.
   const andFocusPane = (act: () => void) => () => { pane.current?.focus(); act(); };
 
   return (
-    <div ref={pane} tabIndex={-1} aria-busy={pages.kind === "loading"} data-testid="library-document-pane" data-pages={pages.kind} className="size-full outline-none">
-      <p role="status" className="sr-only">{pages.kind === "loading" ? "Loading the pages" : pages.kind === "ready" ? "Pages loaded" : ""}</p>
-      {pages.kind === "loading" && <div className="h-full bg-bg-soft p-5"><Skeleton height="100%" /></div>}
+    <div ref={pane} tabIndex={-1} aria-busy={loading} data-testid="library-document-pane" data-pages={pages.kind} className="size-full outline-none">
+      <p role="status" className="sr-only">{loading ? "Loading the pages" : pages.kind === "ready" ? "Pages loaded" : ""}</p>
+      {loading && <div className="h-full bg-bg-soft p-5"><Skeleton height="100%" /></div>}
       {pages.kind === "ready" && <PageViewer pdf={pages.pdf} title={titleOf(doc)} target={target} named={named} />}
-      {pages.kind !== "loading" && pages.kind !== "ready" && (
+      {text.status === "ready" && (
+        <TextPages
+          why={pages.kind as NoPages} text={text.text} title={titleOf(doc)}
+          download={<FileLink doc={doc}>Download the file</FileLink>}
+          addFile={<AddFile docId={doc.id} fileName={doc.file_name} userId={userId} onAdded={onAdded} />}
+        />
+      )}
+      {!loading && text.status !== "ready" && pages.kind !== "ready" && (
         <div className="h-full overflow-y-auto p-6">
           <Notice {...props} onAgree={andFocusPane(onAgree)} onRetry={andFocusPane(onRetry)} />
         </div>

@@ -7,13 +7,20 @@
 import React from "react";
 
 import { Icon } from "@/components/Icon";
+import { FindBar } from "@/components/original/FindBar";
+import { FindMarks } from "@/components/original/FindMarks";
 import { PageWords } from "@/components/original/PageWords";
+import { useFind } from "@/components/original/useFind";
+import { useFindKey } from "@/components/original/useFindKey";
+import { ZoomTools } from "@/components/original/ZoomTools";
 import { PdfPage } from "@/components/pdf/PdfPage";
 import { Skeleton } from "@/components/Skeleton";
 import { Button } from "@/components/ui";
 import { fieldClass } from "@/components/ui/field";
 import { PLACED, usePane, useTabScroll } from "@/components/workspace/WorkspaceContext";
 import { cn } from "@/lib/cn";
+import { useLatest } from "@/lib/notes/useLatest";
+import { percentOf, type ZoomMode } from "@/lib/original/zoom";
 import type { PageBox, PdfPages } from "@/lib/pdf/openPdf";
 
 import type { PageShape } from "./pageLayout";
@@ -47,7 +54,13 @@ function Pages({ column, count, children }: {
   ));
 }
 
-function PageJump({ page, count, goTo }: { page: number; count: number; goTo: (page: number) => void }) {
+function PageJump({ page, count, goTo, children }: {
+  page: number;
+  count: number;
+  goTo: (page: number) => void;
+  /** More tools, at the far end. */
+  children?: React.ReactNode;
+}) {
   // What is being typed; null shows the page being read.
   const [draft, setDraft] = React.useState<string | null>(null);
   const go = () => {
@@ -77,8 +90,9 @@ function PageJump({ page, count, goTo }: { page: number; count: number; goTo: (p
             onBlur={() => { if (draft !== null) go(); }}
           />
         </label>
-        <span className="tabular-nums">of {count}</span>
+        <span className="tabular-nums whitespace-nowrap">of {count}</span>
       </form>
+      {children}
     </div>
   );
 }
@@ -130,15 +144,32 @@ function PageRail({ pdf, shapes, page, named, goTo }: {
 }
 
 function Column({ pdf, shapes, title, target, named }: PageViewerProps & { shapes: PageShape[] }) {
-  const column = usePageColumn(shapes, COLUMN);
+  const [zoom, setZoom] = React.useState<ZoomMode>("width");
+  const column = usePageColumn(shapes, { ...COLUMN, maxWidth: Math.min(COLUMN.maxWidth, pdf.ownWidth ?? Infinity), zoom });
   const { goTo, scroller } = column;
   const { workspace } = usePane();
   useTabScroll(scroller, true);
 
+  // Find and zoom come with the tabs.
+  const find = useFind(pdf, column.page);
+  const findInput = React.useRef<HTMLInputElement>(null);
+  const findButton = React.useRef<HTMLButtonElement>(null);
+  const openFind = () => { find.show(); findInput.current?.select(); };
+  useFindKey(openFind, findInput);
+  const latest = useLatest(goTo);
+  const hit = find.at === null ? null : find.hits[find.at];
+  const spot = hit && `${hit.page} ${hit.boxes[0]?.y ?? 0} ${(hit.boxes[0]?.x ?? 0) + (hit.boxes[0]?.w ?? 0) / 2}`;
+  React.useEffect(() => {
+    if (!spot) return;
+    const [page, down, across] = spot.split(" ").map(Number);
+    scroller.current?.dispatchEvent(new Event(PLACED));
+    latest.current(page, down, across);
+  }, [spot, latest, scroller]);
+
   React.useEffect(() => {
     if (!target) return;
     scroller.current?.dispatchEvent(new Event(PLACED));
-    goTo(target.page, target.boxes[0]?.y ?? 0);
+    goTo(target.page, target.boxes[0]?.y ?? 0, target.boxes[0]?.x);
     // On a phone the pages may be off screen above the concept just picked.
     scroller.current?.parentElement?.scrollIntoView?.({ block: "nearest" });
     // Only a new target moves the pages, never a new layout.
@@ -148,35 +179,48 @@ function Column({ pdf, shapes, title, target, named }: PageViewerProps & { shape
   return (
     <>
       <PageRail pdf={pdf} shapes={shapes} page={column.page} named={named} goTo={goTo} />
-      <div className="flex-1 min-w-0 flex flex-col">
-        <PageJump page={column.page} count={pdf.pageCount} goTo={goTo} />
-        <div
-          ref={scroller}
-          onScroll={column.onScroll}
-          role="region"
-          aria-label={`Pages of ${title}`}
-          // Scrolls with the keyboard: the arrows, Page Up and Down, Home and End.
-          tabIndex={0}
-          data-testid="library-document-pages"
-          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden bg-bg-soft [scrollbar-gutter:stable] focus-visible:-outline-offset-2"
-        >
-          <div className="relative my-5" style={{ height: column.layout.total }}>
-            <Pages column={column} count={pdf.pageCount}>
-              {(n, drawn) => (drawn ? (
-                <>
-                  <PdfPage
-                    pdf={pdf}
-                    page={n}
-                    width={column.width}
-                    boxes={target?.page === n ? target.boxes : undefined}
-                    label={`Page ${n} of ${pdf.pageCount}`}
-                    className="rounded-xs shadow-md"
-                  />
-                  {/* In a tab a passage can be asked about, or noted. */}
-                  {workspace && <PageWords pdf={pdf} page={n} width={column.width} />}
-                </>
-              ) : <div className="size-full rounded-xs bg-bg-panel" />)}
-            </Pages>
+      <div className="@container flex-1 min-w-0 flex flex-col">
+        <PageJump page={column.page} count={pdf.pageCount} goTo={goTo}>
+          {workspace && (
+            <div className="ml-auto flex items-center gap-1">
+              <ZoomTools percent={percentOf(column.width, shapes[0])} mode={zoom} set={setZoom} />
+              <Button ref={findButton} variant="ghost" className="size-10 justify-center p-0" aria-label="Find in this document" title="Find" aria-expanded={find.open} data-testid="original-find" onClick={openFind}>
+                <Icon name="search" size={16} />
+              </Button>
+            </div>
+          )}
+        </PageJump>
+        <div className="relative flex-1 min-h-0">
+          {find.open && <FindBar find={find} inputRef={findInput} onClose={() => { find.close(); findButton.current?.focus(); }} />}
+          <div
+            ref={scroller}
+            onScroll={column.onScroll}
+            role="region"
+            aria-label={`Pages of ${title}`}
+            // Scrolls with the keyboard: the arrows, Page Up and Down, Home and End.
+            tabIndex={0}
+            data-testid="library-document-pages"
+            className={cn("size-full overflow-y-auto bg-bg-soft [scrollbar-gutter:stable] focus-visible:-outline-offset-2", zoom === "width" ? "overflow-x-hidden" : "overflow-x-auto")}
+          >
+            <div className="relative my-5" style={{ height: column.layout.total, minWidth: zoom === "width" ? undefined : column.width + 2 * COLUMN.inset }}>
+              <Pages column={column} count={pdf.pageCount}>
+                {(n, drawn) => (drawn ? (
+                  <>
+                    <PdfPage
+                      pdf={pdf}
+                      page={n}
+                      width={column.width}
+                      boxes={target?.page === n ? target.boxes : undefined}
+                      label={`Page ${n} of ${pdf.pageCount}`}
+                      className="rounded-xs shadow-md"
+                    />
+                    {/* In a tab a passage can be asked about, or noted. */}
+                    {workspace && <FindMarks find={find} page={n} />}
+                    {workspace && <PageWords pdf={pdf} page={n} width={column.width} />}
+                  </>
+                ) : <div className="size-full rounded-xs bg-bg-panel" />)}
+              </Pages>
+            </div>
           </div>
         </div>
       </div>

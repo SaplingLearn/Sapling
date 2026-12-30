@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { FullHeightScreen } from "@/components/FullHeightScreen";
 import { TopBar } from "@/components/TopBar";
 import { PassageBar } from "@/components/original/PassageBar";
+import { useDocumentText } from "@/components/original/useDocumentText";
 import { Button, EmptyState } from "@/components/ui";
 import { usePane } from "@/components/workspace/WorkspaceContext";
 import { useUser } from "@/context/UserContext";
@@ -34,6 +35,8 @@ import { useOriginalPages } from "./useOriginalPages";
 import { useReadAgain } from "./useReadAgain";
 
 const NO_PAGES: ConceptPages = new Map();
+/** Why there are no pages, when the text can stand in for them. */
+const NO_PAGES_KINDS: ReadonlySet<string> = new Set(["missing", "removed", "unavailable", "office"]);
 /** A course that has no colour of its own takes the tree's green. */
 const PLAIN_COLOR = "var(--accent)";
 
@@ -54,7 +57,9 @@ function OpenDocument({ doc, course, userId, again, handle }: {
   again: boolean;
   handle: DocumentHandle;
 }) {
-  const { pages, agree, retry } = useOriginalPages(doc);
+  const { workspace } = usePane();
+  const { pages, agree, retry } = useOriginalPages(doc, !!workspace);
+  const text = useDocumentText(doc.id, !!workspace && NO_PAGES_KINDS.has(pages.kind));
   const { run, start, cancel, finish, dismiss } = useReadAgain(doc);
   const pdf = pages.kind === "ready" ? pages.pdf : null;
   const stored = originalStateOf(doc) === "stored";
@@ -78,7 +83,6 @@ function OpenDocument({ doc, course, userId, again, handle }: {
   useFocusAfterRun(run.phase, notice);
 
   const pick = (name: string, match: TextMatch) => setPicked({ name, target: { ...match } });
-  const { workspace } = usePane();
   const body = React.useRef<HTMLDivElement>(null);
   useDocumentTab(titleOf(doc), () => { if (stored) setAsking(true); });
   // Opened by a link, the dialog has no control to give the focus back to.
@@ -119,12 +123,12 @@ function OpenDocument({ doc, course, userId, again, handle }: {
       </p>
       <div ref={body} className="relative md:min-h-0 md:flex-1">
         <DocumentBody
-          tall={!running && (pages.kind === "ready" || pages.kind === "loading")}
+          tall={!running && (pages.kind === "ready" || pages.kind === "loading" || text.status === "loading" || text.status === "ready")}
           pages={running
             ? <RunPanel doc={doc} course={course} pdf={pdf} run={run} onCancel={cancel} onFinish={finish} />
             : (
               <PagesPane
-                doc={doc} userId={userId} pages={pages} target={picked?.target ?? null} named={named}
+                doc={doc} userId={userId} pages={pages} text={text} target={picked?.target ?? null} named={named}
                 onAgree={agree} onRetry={() => { retry(); handle.reload(); }} onAdded={onAdded}
               />
             )}

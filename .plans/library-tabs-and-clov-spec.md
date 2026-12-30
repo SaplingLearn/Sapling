@@ -419,8 +419,8 @@ The original tab shows the document page of #1130, #1131 and #1133 (`components/
 
 - **It adds** the summary and key concepts beside the pages, going to the page that names a concept, Read again, and adding a missing file.
 - **In a tab it also has** Create, Continue or Open Notes, words that can be selected (Ask Clov, Explain, Add to Notes), and the words an answer of Clov's rests on marked on the page.
-- **No longer there:** zoom, find in the file, pictures shown as pages, and the extracted text of a file that has no pages.
-- **PR 4 is dropped.** Word, PowerPoint and Excel files have a download there, not pages, so nothing is converted on the server.
+- **Added to it in a tab** (owner, 2026-12-30), because the first viewer had them: zoom (Fit Width, Fit Page, 50% to 300%), find in the file (the button or Ctrl+F), pictures shown as a page, and the text of a file that has no pages (not saved, or Word, PowerPoint and Excel), with Add the file or the download above it. `GET /doc/{id}/text` serves that text to its owner only. A takedown clears it.
+- **PR 4 is dropped.** Word, PowerPoint and Excel files have a download there, and their text, not pages, so nothing is converted on the server.
 
 ## 8. Checks
 

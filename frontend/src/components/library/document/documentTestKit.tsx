@@ -30,6 +30,7 @@ export function pagesOf(words: Record<string, TextMatch>, pageCount = 3): PdfPag
     render: async () => {},
     layWords: async () => {},
     find: async text => words[text] ?? null,
+    findOn: async (page, text) => (words[text]?.page === page ? [words[text].boxes] : []),
     close: vi.fn<() => void>(),
   };
 }

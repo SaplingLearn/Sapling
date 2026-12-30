@@ -37,7 +37,7 @@ export function PassageBar({ docId, name, pages: file, pageRef, onFound }: {
   const { userId } = useUser();
   const { pages } = useClovDesk();
   const toast = useToast();
-  const ask = useClovPage({ id: `original:${docId}`, docId, view: "original", name, show: useShowWords(file, onFound) });
+  const ask = useClovPage({ id: `original:${docId}`, docId, view: "original", name, show: useShowWords(file, onFound, pageRef) });
 
   const add = async (passage: string) => {
     const text = withPage(passage, pageNow());
@@ -70,7 +70,7 @@ export function PassageBar({ docId, name, pages: file, pageRef, onFound }: {
     const page = pageRef.current;
     if (!page) return;
     const show = (e: Event) => {
-      viewerRef.current = page.querySelector<HTMLElement>('[data-testid="library-document-pages"]');
+      viewerRef.current = page.querySelector<HTMLElement>('[data-testid="library-document-pages"], [data-original-text]');
       // A press on the bar itself is not a new selection.
       if (!(e.target instanceof Element && e.target.closest('[data-testid="notes-selection-bubble"]'))) latest.current.show();
     };

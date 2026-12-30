@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { boxesFor, matchLetters, readPage, type TextRun } from "./textMatch";
+import { boxesFor, matchEvery, matchLetters, readPage, type TextRun } from "./textMatch";
 
 /** A run at (x, y) whose characters are each half its size wide. */
 const run = (str: string, x: number, y: number, size = 10): TextRun => ({
@@ -88,5 +88,23 @@ describe("the boxes", () => {
     // The page drawn a quarter turn clockwise.
     const [box] = boxesFor(page, matchLetters(page, "tree")!, { width: 800, height: 600, transform: [0, 1, 1, 0, 0, 0] });
     expect(box.h * 600).toBeGreaterThan(box.w * 800);
+  });
+});
+
+describe("finding what a student types", () => {
+  const every = (items: TextRun[], text: string) => matchEvery(readPage(items), text).length;
+  const page = [run("The art is art, an artist said. Rate-limiting", 50, 700), run("matters", 50, 688)];
+
+  it("counts every place, inside words too, whatever the case", () => {
+    expect(every(page, "ART")).toBe(3);
+    expect(every(page, "zebra")).toBe(0);
+    expect(every(page, "  ")).toBe(0);
+    expect(every([run("aaaa", 50, 700)], "aa")).toBe(2);
+  });
+
+  it("keeps the spaces that are typed, over a hyphen or a line too", () => {
+    expect(every(page, "art is")).toBe(1);
+    expect(every(page, "rate limiting matters")).toBe(1);
+    expect(every(page, "theart")).toBe(0);
   });
 });

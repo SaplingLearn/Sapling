@@ -29,6 +29,9 @@ Download rules
 The thumbnail (thumbnails.py) follows the same rules; a file that is not a
 PDF, is past the preview size cap or cannot be drawn is one more 404.
 
+The text (``owned_text``) is the owner's too, and needs no store: it is what
+the page shows of a file whose pages it cannot.
+
 The Library's fields (the cheap honest rule)
 --------------------------------------------
 ``original_state``:
@@ -61,6 +64,7 @@ from db.connection import table
 from services.documents import originals, thumbnails
 from services.documents.errors import OriginalNotFound, OriginalUnavailable
 from services.documents.library import read_owned_document
+from services.encryption import bind, decrypt_if_present
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +143,17 @@ async def open_owned_original(document_id: str, user_id: str) -> OriginalFile:
     media_type = safe_media_type(found.mime_type)
     return OriginalFile(data=found.data, media_type=media_type,
                         headers=response_headers(doc.get("file_name"), media_type))
+
+
+async def owned_text(document_id: str, user_id: str) -> str:
+    """The text read from one of ``user_id``'s live documents, or "" when
+    none was. A takedown clears it (takedown.py), so it never outlives one.
+    Raises OriginalNotFound."""
+    doc = await read_owned_document(document_id, user_id, columns="id,extracted_text")
+    if not doc:
+        raise OriginalNotFound(OriginalNotFound.TEXT_DETAIL)
+    return decrypt_if_present(
+        doc.get("extracted_text"), bind=bind("documents", "extracted_text", document_id)) or ""
 
 
 @dataclass(frozen=True)

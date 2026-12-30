@@ -1317,6 +1317,9 @@ by a double-click or Enter on its row and by the row menu's Open.
 | `library-document-original` / `library-document-read-again` | the header's View original link and Read again button (both only while the file is saved; the button is `aria-disabled` during a reading) |
 | `library-document-notes` | the document page's button to its notes: Notes, or in the workspace Create Notes, Continue Notes or Open Notes |
 | `original-words` | the words of one page, unseen over its picture so they can be selected; in the workspace only |
+| `original-zoom` / `original-zoom-out` / `original-zoom-in` | the zoom menu over the pages, showing the percentage, and a step either way (hidden where the page is narrow); in the workspace only |
+| `original-find` | the button that opens find (Ctrl+F too); in the workspace only. Inside the bar: `original-find-input`, `original-find-count`, `original-find-previous`, `original-find-next`, `original-find-close`. `original-find-mark` is one marked place on a page, `data-now` on the one in front |
+| `library-document-text` / `library-document-text-add` | the text read from a file whose pages cannot be shown, and its Add the file button; in the workspace only |
 | `library-document-pane` | the pages' side; `data-pages` = `loading` / `ready` / `ask` / `failed` / `office` / `missing` / `removed` / `unavailable` |
 | `library-document-pages` / `library-document-page` | the scrolling column of pages, and the page number field above it |
 | `library-document-ask` / `library-document-office` / `library-document-removed` / `library-document-unavailable` | why the pages are not shown: over 25 MB (asks first), an Office file, taken down, or no file kept |

@@ -19,6 +19,7 @@ function fakePdf(where: Record<string, number> = {}, pageCount = 5): PdfPages {
     render: vi.fn(async () => {}),
     layWords: async () => {},
     find: vi.fn(async (text: string): Promise<TextMatch | null> => (where[text] ? { page: where[text], boxes: [BOX] } : null)),
+    findOn: async () => [],
     close: vi.fn(),
   };
 }
