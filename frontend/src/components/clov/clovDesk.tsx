@@ -7,7 +7,12 @@
 import React from "react";
 
 import { useLatest } from "@/lib/notes/useLatest";
+import type { ClovBlock } from "@/lib/notes/clovBlocks";
+import type { NoteEdit } from "@/lib/notes/suggestions";
 import type { ClovMessage } from "./useClovThread";
+
+/** Where the pointer is, on the screen. */
+export interface Point { x: number; y: number }
 
 export interface ClovPage {
   /** Its tab's id. */
@@ -18,7 +23,16 @@ export interface ClovPage {
   /** Its text as shown. */
   text?: () => string;
   /** Put a reply into it; absent where nothing can be. */
-  insert?: (m: ClovMessage) => void;
+  insert?: (m: ClovMessage, at?: Point) => void;
+  insertBlock?: (block: ClovBlock, at?: Point) => void;
+  /** Show where something carried over it would land (null: put that away).
+   *  False when the point is not over it. */
+  aim?: (at: Point | null) => boolean;
+  /** Show changes for the student to decide on, and decide on all of them. */
+  suggest?: (edits: NoteEdit[]) => void;
+  settle?: (accept: boolean) => void;
+  /** How many changes wait for the student. */
+  waiting?: number;
   /** Go to these words of it and mark them for a moment. */
   show?: (quote: string) => void;
 }
@@ -102,15 +116,23 @@ export function useClovPage(page: ClovPage | null): (ask: ClovAsk) => void {
   const latest = useLatest(page);
   const { id, docId, view, name } = page ?? {};
   const takes = !!page?.insert;
+  const waiting = page?.waiting ?? 0;
   const shows = !!page?.show;
   React.useEffect(() => {
     if (!desk || !id || !docId || !view) return;
     return desk.add({
       id, docId, view, name: name ?? "",
       text: () => latest.current?.text?.() ?? "",
-      insert: takes ? m => latest.current?.insert?.(m) : undefined,
+      waiting,
+      ...(takes ? {
+        insert: (m, at) => latest.current?.insert?.(m, at),
+        insertBlock: (block, at) => latest.current?.insertBlock?.(block, at),
+        aim: at => latest.current?.aim?.(at) ?? false,
+        suggest: edits => latest.current?.suggest?.(edits),
+        settle: accept => latest.current?.settle?.(accept),
+      } satisfies Partial<ClovPage> : {}),
       show: shows ? quote => latest.current?.show?.(quote) : undefined,
     });
-  }, [desk, id, docId, view, name, takes, shows, latest]);
+  }, [desk, id, docId, view, name, takes, shows, waiting, latest]);
   return React.useCallback(ask => { if (id) desk?.ask(ask, id); }, [desk, id]);
 }

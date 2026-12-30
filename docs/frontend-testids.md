@@ -1360,6 +1360,10 @@ Clov, one for the whole screen (`components/clov/`); without the flag, on the no
 | `clov-input` / `clov-send` | the box and Send |
 | `clov-link` | words of an original that an answer rests on; opens it there. Not without the workspace |
 | `clov-chats` | the clock that lists past chats; `clov-chat-confirm` is Rename or Delete Chat in its dialog |
+| `clov-block` | a block Clov made, small, with Add to Notes (click it, or drag it into notes) |
+| `clov-changes` | how many of its changes wait in the notes, with Accept All and Reject All |
+| `clov-carried` | what is being dragged into notes, at the pointer |
+| `notes-suggestion` | a change Clov suggests, under its line in the notes, with Accept and Reject; never part of what is saved |
 | `original-add-passage` | Add to Notes over a passage selected in an original (the bar is `notes-selection-bubble`, as in notes) |
 
 ### `guide`

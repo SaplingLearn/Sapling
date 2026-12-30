@@ -7,7 +7,8 @@
 import React from "react";
 
 import { ApiError } from "@/lib/apiError";
-import { askClov, readClovChat, type ClovLink, type ClovQuestion, type ClovSource } from "@/lib/clovApi";
+import { askClov, readClovChat, type ClovEdit, type ClovLink, type ClovQuestion, type ClovSource } from "@/lib/clovApi";
+import type { ClovBlock } from "@/lib/notes/clovBlocks";
 import { crisisSupportIn, crisisSupportInError, type CrisisSupport } from "@/lib/crisisSupport";
 import { useLatest } from "@/lib/notes/useLatest";
 import type { NotesChatTurn } from "@/lib/types";
@@ -24,6 +25,10 @@ export interface ClovMessage {
   about?: ClovAbout[];
   /** The words of the documents it rests on. */
   links?: ClovLink[];
+  /** Changes it suggests to notes on the screen. */
+  edits?: ClovEdit[];
+  /** Things it made for the notes. */
+  blocks?: ClovBlock[];
   /** The reply is to go in place of the passage selected on this page. */
   rewriteOn?: string;
   /**
@@ -97,7 +102,7 @@ export function useClovThread({ userId, reads, onAnswer }: {
       setBusy(false);
       latest.current.onAnswer(answer);
     };
-    askIn(userId, { message, sources, quote, history, chat_id: latest.current.chatId }).then(res => {
+    askIn(userId, { message, sources, quote, history, chat_id: latest.current.chatId, rewrite: !!rewriteOn }).then(res => {
       if (mine === chat.current && res.chat_id) setChatId(res.chat_id);
       const card = crisisSupportIn(res) ?? undefined;
       // The card instead of an answer: `reply` is the same copy as text.
@@ -105,6 +110,7 @@ export function useClovThread({ userId, reads, onAnswer }: {
       const aside = cardOnly || !!res.integrity;
       land({
         role: "ai", text: cardOnly ? "" : res.reply, crisisSupport: card, aside, links: res.links,
+        edits: res.edits, blocks: res.blocks,
         rewriteOn: quote && !aside ? rewriteOn : undefined,
       });
     }).catch(err => {

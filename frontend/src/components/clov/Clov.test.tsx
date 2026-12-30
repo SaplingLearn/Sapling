@@ -32,9 +32,19 @@ const ORIGINAL = tab("a", "original");
 const NOTES = tab("a", "notes");
 
 const insert = vi.fn();
+const insertBlock = vi.fn();
+const suggest = vi.fn();
+const settle = vi.fn();
+/** The notes are the right half of the screen. */
+const aim = vi.fn((at: { x: number } | null) => !!at && at.x > 500);
 const from = { ask: (_: ClovAsk) => {} };
 function NotesPage({ of }: { of: ClovTab }) {
-  const askClovAbout = useClovPage({ ...of, text: () => "typed just now", insert });
+  const [waiting, setWaiting] = React.useState(0);
+  const askClovAbout = useClovPage({
+    ...of, text: () => "typed just now", insert, insertBlock, aim, waiting,
+    suggest: edits => { suggest(edits); setWaiting(edits.length); },
+    settle: accept => { settle(accept); setWaiting(0); },
+  });
   React.useEffect(() => { from.ask = askClovAbout; }, [askClovAbout]);
   return <div data-testid="page"><textarea aria-label="editor" /></div>;
 }
@@ -78,7 +88,7 @@ async function send(text: string) {
 
 beforeEach(() => {
   env.phone = false;
-  insert.mockReset();
+  [insert, insertBlock, suggest, settle].forEach(fn => fn.mockReset());
   openTab.mockReset();
   showWords.mockReset();
   ask.mockReset().mockResolvedValue({ reply: "Row swaps flip the sign." });
@@ -96,10 +106,10 @@ describe("what Clov reads", () => {
     fireEvent.click(screen.getByText("What's missing from my notes?"));
     await screen.findByTestId("clov-answer");
     expect(ask).toHaveBeenCalledWith("u1", {
-      message: "What's missing from my notes?", quote: null, history: [], chat_id: null,
+      message: "What's missing from my notes?", quote: null, history: [], chat_id: null, rewrite: false,
       sources: [
-        { document_id: "a", view: "notes", notes: "typed just now" },
-        { document_id: "a", view: "original", notes: null },
+        { document_id: "a", view: "notes", notes: "typed just now", editable: true },
+        { document_id: "a", view: "original", notes: null, editable: false },
       ],
     });
   });
@@ -151,7 +161,7 @@ describe("where an answer goes", () => {
     open([ORIGINAL, NOTES], [ORIGINAL.id, NOTES.id]);
     await send("Why?");
     fireEvent.click(screen.getByText("Add to Notes"));
-    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ text: "Row swaps flip the sign." }));
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ text: "Row swaps flip the sign." }), undefined);
   });
 
   it("is only to copy when no notes are on the page", async () => {
@@ -165,8 +175,8 @@ describe("where an answer goes", () => {
     open();
     act(() => from.ask({ quote: "a passage", message: "Improve it.", rewrite: true }));
     fireEvent.click(await screen.findByText("Replace Selection"));
-    expect(ask.mock.calls[0][1]).toMatchObject({ quote: "a passage", message: "Improve it." });
-    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ rewriteOn: NOTES.id }));
+    expect(ask.mock.calls[0][1]).toMatchObject({ quote: "a passage", message: "Improve it.", rewrite: true });
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ rewriteOn: NOTES.id }), undefined);
   });
 
   it("holds a passage until the question is written", async () => {
@@ -176,6 +186,54 @@ describe("where an answer goes", () => {
     expect(input()).toHaveFocus();
     expect((await send("What is this?")).quote).toBe("a passage");
     expect((await send("And now?")).quote).toBeNull();
+  });
+});
+
+describe("what it makes and changes", () => {
+  const edit = { document_id: "a", old: "one", new: "two", add: false };
+  const block = { kind: "question" as const, question: "Why?", answer: "Because." };
+
+  it("shows its changes in the notes, and decides on all of them from the chat", async () => {
+    ask.mockResolvedValue({ reply: "Two fixes.", edits: [edit, { ...edit, old: "three" }] });
+    open();
+    await send("Fix it");
+    expect(suggest).toHaveBeenCalledExactlyOnceWith([edit, { ...edit, old: "three" }]);
+    const changes = screen.getByTestId("clov-changes");
+    expect(changes).toHaveTextContent("2 changes wait in your notes");
+    expect(screen.queryByText("Add to Notes")).toBeNull();
+    fireEvent.click(within(changes).getByText("Accept All"));
+    expect(settle).toHaveBeenCalledExactlyOnceWith(true);
+    expect(screen.queryByTestId("clov-changes")).toBeNull();
+  });
+
+  it("shows a block small, and adds it at a click", async () => {
+    ask.mockResolvedValue({ reply: "Try this.", blocks: [block] });
+    open();
+    await send("Quiz me");
+    fireEvent.click(within(screen.getByTestId("clov-block")).getByText("Add to Notes"));
+    expect(insertBlock).toHaveBeenCalledExactlyOnceWith(block, undefined);
+  });
+
+  it("goes where it is dragged, and nowhere when it is dropped elsewhere or put back", async () => {
+    ask.mockResolvedValue({ reply: "Try this.", blocks: [block] });
+    open();
+    await send("Quiz me");
+    const drag = (x: number, end: () => void) => {
+      fireEvent.pointerDown(screen.getByText("Add to Notes"), { button: 0, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(document, { clientX: x, clientY: 80 });
+      expect(screen.getByTestId("clov-carried")).toBeTruthy();
+      end();
+      expect(screen.queryByTestId("clov-carried")).toBeNull();
+      expect(aim).toHaveBeenLastCalledWith(null);
+    };
+    drag(100, () => fireEvent.pointerUp(document, { clientX: 100, clientY: 80 }));
+    drag(700, () => fireEvent.keyDown(document, { key: "Escape" }));
+    expect(insertBlock).not.toHaveBeenCalled();
+    expect(thread()).toBeTruthy();
+    drag(700, () => fireEvent.pointerUp(document, { clientX: 700, clientY: 80 }));
+    expect(insertBlock).toHaveBeenCalledExactlyOnceWith(block, { x: 700, y: 80 });
+    // The click after a drag is swallowed; the next test clicks.
+    await act(() => new Promise(done => { setTimeout(done, 0); }));
   });
 });
 

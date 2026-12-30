@@ -1,6 +1,8 @@
 /** Clov in the Library: one question about whatever is open there (`/api/clov`). */
 import { fetchJSON } from "@/lib/api";
 import type { WithCrisisSupport } from "@/lib/crisisSupport";
+import type { ClovBlock } from "@/lib/notes/clovBlocks";
+import type { NoteEdit } from "@/lib/notes/suggestions";
 import type { NotesChatTurn } from "@/lib/types";
 
 /** A document the student has open, as Clov is to read it. */
@@ -9,6 +11,8 @@ export interface ClovSource {
   view: "notes" | "original";
   /** The notes as shown, with edits that are not saved yet; null: as saved. */
   notes: string | null;
+  /** They can be changed there, so Clov may suggest changes. */
+  editable?: boolean;
 }
 
 export interface ClovQuestion {
@@ -19,11 +23,16 @@ export interface ClovQuestion {
   history: NotesChatTurn[];
   /** The saved chat this goes on with; null starts one. */
   chat_id: string | null;
+  /** The answer goes in place of `quote`. */
+  rewrite?: boolean;
 }
 
 /** Words of a document that an answer rests on. The server has checked that
  *  they are there. */
 export interface ClovLink { document_id: string; name: string; quote: string }
+
+/** A change to the notes that Clov suggests. */
+export interface ClovEdit extends NoteEdit { document_id: string }
 
 export interface ClovChat { id: string; title: string; updated_at: string }
 
@@ -34,6 +43,7 @@ export interface ClovTurn {
   quote?: string | null;
   about?: { document_id: string | null; view: "notes" | "original" | "library"; name: string }[];
   links?: ClovLink[];
+  blocks?: ClovBlock[];
 }
 
 /**
@@ -45,7 +55,7 @@ export type ClovReply =
   {
     reply: string; integrity?: "refused" | "withheld";
     /** Absent on a card or a notice, which are never saved. */
-    links?: ClovLink[]; chat_id?: string | null;
+    links?: ClovLink[]; edits?: ClovEdit[]; blocks?: ClovBlock[]; chat_id?: string | null;
   } & WithCrisisSupport;
 
 /** As many documents as one question reads. */

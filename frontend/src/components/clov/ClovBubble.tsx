@@ -6,10 +6,14 @@ import React from "react";
 import { cn } from "@/lib/cn";
 
 import type { ClovLink } from "@/lib/clovApi";
+import type { ClovBlock } from "@/lib/notes/clovBlocks";
 
 import { Button } from "../ui/Button";
 import { CrisisSupportCard } from "../safety/CrisisSupportCard";
 import { Glyph } from "../workspace/icons";
+import { ClovBlockPreview } from "./ClovBlockPreview";
+import type { ClovPage, Point } from "./clovDesk";
+import type { Carry } from "./useCarry";
 import { canAct, type ClovAbout, type ClovMessage } from "./useClovThread";
 
 const SURFACE = "pointer-events-auto max-w-full border rounded-lg text-base wrap-break-word";
@@ -58,13 +62,47 @@ function Links({ links, onShow }: { links: ClovLink[]; onShow: (link: ClovLink) 
   );
 }
 
-export function ClovBubble({ m, about, onInsert, target, onShow }: {
+/** Click: below the caret. Drag: anywhere in notes on the screen. */
+function Add({ label, page, carry, put }: {
+  label: string; page: ClovPage; carry: Carry | null; put: (page: ClovPage, at?: Point) => void;
+}) {
+  return (
+    <Button
+      size="sm" variant="ghost" onClick={() => put(page)}
+      onPointerDown={carry ? e => carry(e, put) : undefined}
+      onDragStart={e => e.preventDefault()}
+      title={carry ? `Click to add to your notes on ${page.name}, or drag to a place in them` : `Goes into your notes on ${page.name}`}
+      className={carry ? "touch-none cursor-grab active:cursor-grabbing" : undefined}
+    >
+      {carry && <Glyph of="grip" size={12} />}
+      {label}
+    </Button>
+  );
+}
+
+const putBlock = (block: ClovBlock) => (page: ClovPage, at?: Point) => page.insertBlock?.(block, at);
+
+/** The suggestions are in the notes, where each has its own buttons. */
+function Changes({ count, onSettle }: { count: number; onSettle: (accept: boolean) => void }) {
+  return (
+    <div data-testid="clov-changes" className="flex flex-wrap items-center gap-1.5">
+      <span className="text-sm text-ink-600 mr-1">{count === 1 ? "1 change waits in your notes" : `${count} changes wait in your notes`}</span>
+      <Button size="sm" onClick={() => onSettle(true)}>{count === 1 ? "Accept" : "Accept All"}</Button>
+      <Button size="sm" variant="ghost" onClick={() => onSettle(false)}>{count === 1 ? "Reject" : "Reject All"}</Button>
+    </div>
+  );
+}
+
+export function ClovBubble({ m, about, into, carry, waiting = 0, onSettle, onShow }: {
   m: ClovMessage;
   /** Said under a question when it is not about the same as the one before. */
   about?: string;
-  /** Put the reply into `target`; absent when no notes are on the page. */
-  onInsert?: (m: ClovMessage) => void;
-  target?: string;
+  /** The notes the reply can go into; absent when none are on the screen. */
+  into?: ClovPage;
+  carry: Carry;
+  /** How many of its changes the student has still to decide on. */
+  waiting?: number;
+  onSettle: (accept: boolean) => void;
   /** Go to the words an answer rests on; absent where originals cannot be opened. */
   onShow?: (link: ClovLink) => void;
 }) {
@@ -86,12 +124,20 @@ export function ClovBubble({ m, about, onInsert, target, onShow }: {
         <div className={cn(ANSWER, ARRIVE, "py-3 px-4 flex flex-col gap-2.5")} data-testid="clov-answer">
           <span className="leading-[1.6] whitespace-pre-wrap text-pretty">{m.text}</span>
           {onShow && !!m.links?.length && <Links links={m.links} onShow={onShow} />}
+          {waiting > 0 && <Changes count={waiting} onSettle={onSettle} />}
+          {m.blocks?.map((block, i) => (
+            <ClovBlockPreview key={i} block={block}>
+              {into?.insertBlock && <span className="flex -ml-1.5"><Add label="Add to Notes" page={into} carry={carry} put={putBlock(block)} /></span>}
+            </ClovBlockPreview>
+          ))}
           {canAct(m) && (
             <div className="flex gap-1.5 -ml-1.5">
-              {onInsert && (
-                <Button size="sm" variant="ghost" title={target && `Goes into your notes on ${target}`} onClick={() => onInsert(m)}>
-                  {m.rewriteOn ? "Replace Selection" : "Add to Notes"}
-                </Button>
+              {/* What it made, or changed, is what goes in the notes. */}
+              {into?.insert && !m.blocks?.length && !m.edits?.length && (
+                <Add
+                  label={m.rewriteOn ? "Replace Selection" : "Add to Notes"} page={into}
+                  carry={m.rewriteOn ? null : carry} put={(page, at) => page.insert?.(m, at)}
+                />
               )}
               <Button
                 size="sm" variant="ghost"

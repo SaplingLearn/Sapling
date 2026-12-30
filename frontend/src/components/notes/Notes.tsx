@@ -40,8 +40,7 @@ import { ChartCard, useChartCard } from "./ChartCard";
 import { CodeLangMenu, useCodeLangMenu } from "./CodeLangMenu";
 import { usePane } from "../workspace/WorkspaceContext";
 import { Clov } from "../clov/Clov";
-import { ClovDesk } from "../clov/clovDesk";
-import type { ClovMessage } from "../clov/useClovThread";
+import { ClovDesk, type ClovAsk } from "../clov/clovDesk";
 import { MathPalette } from "./MathPalette";
 import { NotesConflict } from "./NotesConflict";
 import { NotesLoadError, NotesTitle } from "./NotesDocHead";
@@ -56,8 +55,11 @@ import { BlockTools } from "./BlockTools";
 import { TableTools } from "./TableTools";
 import { useDeckMaker } from "./useDeckMaker";
 import { useBlockTools } from "./useBlockTools";
+import { Suggestions } from "./Suggestions";
 import { useNotesClov } from "./useNotesClov";
+import { useNotesInto } from "./useNotesInto";
 import { useNotesTab } from "./useNotesTab";
+import { useSuggestions } from "./useSuggestions";
 import { useNotesWriting } from "./useNotesWriting";
 import { useTableTools } from "./useTableTools";
 import { useNoteLists } from "./useNoteLists";
@@ -247,47 +249,9 @@ function NotesPage({ documentId, create = false }: NotesProps) {
   }, [notes.loading, notes.error, writing.sections, afterInsert]);
 
   // ── Clov ────────────────────────────────────────────────────────────────
-  /** Where a "Replace Selection" reply should go. */
-  const rewriteRange = React.useRef<Range | null>(null);
-
-  const { locked: beingWritten } = writing;
-  const insertReply = React.useCallback((m: ClovMessage) => {
-    const ed = editorRef.current;
-    if (!ed || beingWritten) return;
-
-    if (m.rewriteOn && rewriteRange.current) {
-      ed.focus();
-      const sel = window.getSelection();
-      sel?.removeAllRanges();
-      sel?.addRange(rewriteRange.current);
-      document.execCommand("insertText", false, m.text);
-      rewriteRange.current = null;
-      notes.touch();
-      toast.flash("Replaced the selected text");
-      return;
-    }
-
-    // A reply goes in as a quote, below whatever block the caret was in, so
-    // it is visibly Clov's words until the student edits them.
-    const quote = document.createElement("blockquote");
-    quote.textContent = m.text;
-    let anchor = editor.lastRange.current && ed.contains(editor.lastRange.current.startContainer)
-      ? (editor.lastRange.current.startContainer as Node | null)
-      : null;
-    while (anchor && anchor.parentNode !== ed) anchor = anchor.parentNode;
-    if (anchor) (anchor as HTMLElement).after(quote);
-    else ed.appendChild(quote);
-
-    const sc = scrollRef.current;
-    if (sc) sc.scrollTop = Math.max(0, quote.offsetTop - 160);
-    notes.touch();
-    toast.flash(anchor ? "Added below your cursor" : "Added to the end of your notes");
-  }, [editor.lastRange, notes, toast, beingWritten]);
-
   const docTitle = notes.title || (doc ? titleOf(doc) : "Notes");
-  const askClov = useNotesClov({
-    documentId, name: docTitle, notes, editorRef, insert: locked ? undefined : insertReply,
-  });
+  /** Set once the parts it needs are, further down. */
+  const askClov = React.useRef<(ask: ClovAsk) => void>(() => {});
 
   // ── the selection bubble ────────────────────────────────────────────────
   const selection = useNotesSelection({
@@ -295,11 +259,11 @@ function NotesPage({ documentId, create = false }: NotesProps) {
     sectionRef,
     enabled: !locked,
     isCode: inCode,
-    onAsk: quote => askClov({ quote }),
-    onExplain: quote => askClov({ quote, message: "Explain this in simpler terms." }),
+    onAsk: quote => askClov.current({ quote }),
+    onExplain: quote => askClov.current({ quote, message: "Explain this in simpler terms." }),
     onImprove: (quote, range) => {
-      rewriteRange.current = range;
-      askClov({ quote, message: "Improve the wording of this passage. Rewrite it.", rewrite: true });
+      into.rewriteRange.current = range;
+      askClov.current({ quote, message: "Improve the wording of this passage. Rewrite it.", rewrite: true });
     },
     onHighlight: range => {
       const ed = editorRef.current;
@@ -343,6 +307,18 @@ function NotesPage({ documentId, create = false }: NotesProps) {
   useNoteGraphs({
     rootRef: editorRef, readOnly: locked, onChange: notes.touch, track: trackChart, onPart: chart.show, onDrag: chart.follow,
   });
+  const into = useNotesInto({
+    editorRef, boxRef: linkBoxRef, scrollRef, lastRange: editor.lastRange, readOnly: locked,
+    refresh: afterInsert, onChange: notes.touch, flash: toast.flash, ...history,
+  });
+  const suggestions = useSuggestions({
+    editorRef, boxRef: linkBoxRef, readOnly: locked, flash: toast.flash, ...history,
+  });
+  const ask = useNotesClov({
+    documentId, name: docTitle, notes, editorRef, locked, into, suggestions,
+  });
+  React.useEffect(() => { askClov.current = ask; }, [ask]);
+
   /** The toolbar's Undo and Redo take back what was done in code or to a table too. */
   const { history: tableHistory } = tables;
   const { exec: runCommand, lastRange } = editor;
@@ -628,6 +604,8 @@ function NotesPage({ documentId, create = false }: NotesProps) {
                     />
                     <TableTools tools={tables} editorRef={editorRef} />
                     <BlockTools tools={blockTools} editorRef={editorRef} />
+                    {into.drop && <div data-testid="notes-drop" className="absolute z-9 rounded-full bg-brand-forest pointer-events-none" style={into.drop} />}
+                    <Suggestions state={suggestions} />
                     <CodeLangMenu menu={codeLang} />
                     <ChartCard card={chart} />
                     {decks.dialog}

@@ -9,7 +9,7 @@ import React from "react";
 
 import { useUser } from "@/context/UserContext";
 import { cn } from "@/lib/cn";
-import type { ClovLink } from "@/lib/clovApi";
+import type { ClovEdit, ClovLink } from "@/lib/clovApi";
 import { useIsMobile } from "@/lib/useIsMobile";
 
 import { Glyph as Mark } from "../library/primitives";
@@ -19,7 +19,8 @@ import { Glyph } from "../workspace/icons";
 import { usePane } from "../workspace/WorkspaceContext";
 import { aboutLine, ANSWER, ClovBubble, Typing } from "./ClovBubble";
 import { ClovComposer } from "./ClovComposer";
-import { useClovDesk, type ClovPage } from "./clovDesk";
+import { useClovDesk, type ClovPage, type Point } from "./clovDesk";
+import { useCarry } from "./useCarry";
 import { useClovKey, useClovMode } from "./useClovMode";
 import { useClovSources, type ClovTab } from "./useClovSources";
 import { useClovThread, type ClovMessage } from "./useClovThread";
@@ -86,6 +87,35 @@ function intoOf(m: ClovMessage, pages: ReadonlyMap<string, ClovPage>, screen: st
   return m.rewriteOn ? open.find(page => page.id === m.rewriteOn) : open[0];
 }
 
+/** Hand suggested changes to the notes they are about. */
+function suggestIn(pages: ReadonlyMap<string, ClovPage>, edits: ClovEdit[] = []): void {
+  for (const docId of new Set(edits.map(edit => edit.document_id))) {
+    [...pages.values()].find(page => page.docId === docId && page.suggest)
+      ?.suggest?.(edits.filter(edit => edit.document_id === docId));
+  }
+}
+
+/** The changes that wait for the student; the last answer that suggested any
+ *  has the buttons for all of them. */
+function undecidedIn(pages: ReadonlyMap<string, ClovPage>, messages: ClovMessage[]) {
+  const undecided = [...pages.values()].filter(page => page.waiting);
+  const waiting = undecided.reduce((sum, page) => sum + (page.waiting ?? 0), 0);
+  const last = messages.findLast(m => m.edits?.length);
+  return {
+    waitingFor: (m: ClovMessage) => (m === last ? waiting : 0),
+    settle: (accept: boolean) => undecided.forEach(page => page.settle?.(accept)),
+  };
+}
+
+/** What is being carried, at the pointer. */
+function Carried({ at, over }: { at: Point | null; over: boolean }) {
+  return at && (
+    <div data-testid="clov-carried" className="fixed z-40 pointer-events-none py-1.5 px-3 border border-border-strong rounded-md bg-bg-panel shadow-lg text-md font-semibold text-ink-800" style={{ left: at.x + 12, top: at.y + 12 }}>
+      {over ? "Let go to add it here" : "Drag it onto your notes"}
+    </div>
+  );
+}
+
 /** How an answer's link goes to the words in the original; undefined without
  *  the workspace, where originals cannot be opened. */
 function useShowWords(before: () => void): ((link: ClovLink) => void) | undefined {
@@ -131,9 +161,11 @@ export function Clov({ tabs, screen }: ClovProps) {
       about: aboutOf(sources.chosen),
       sources: sources.chosen.map(({ id, docId, view }) => ({
         document_id: docId, view, notes: view === "notes" ? pages.get(id)?.text?.() ?? null : null,
+        editable: !!pages.get(id)?.suggest,
       })),
     }),
     onAnswer: answer => {
+      suggestIn(pages, answer.edits);
       if (answer.crisisSupport) { setMode("open"); return; }
       setMode(was => (was === "open" ? was : "peek"));
       setFresh(true);
@@ -198,6 +230,9 @@ export function Clov({ tabs, screen }: ClovProps) {
     else toast.error("This chat could not be opened. It may have been deleted.");
   };
 
+  const { at: carried, over, carry } = useCarry(shown.flatMap(id => pages.get(id) ?? []));
+  const { waitingFor, settle } = undecidedIn(pages, messages);
+
   const turns = (
     <>
       {messages.length === 0 && !busy && <Opening chosen={sources.chosen} onAsk={question => ask(question, { quote: passage })} />}
@@ -208,7 +243,8 @@ export function Clov({ tabs, screen }: ClovProps) {
         return (
           <ClovBubble
             key={i} m={m} about={before && aboutLine(before) === about ? undefined : about}
-            onInsert={into?.insert} target={into?.name} onShow={onShow}
+            into={into} carry={carry} onShow={onShow}
+            waiting={waitingFor(m)} onSettle={settle}
           />
         );
       })}
@@ -235,6 +271,7 @@ export function Clov({ tabs, screen }: ClovProps) {
       }}
       className="absolute inset-0 z-32 p-5 max-md:p-3 pointer-events-none flex flex-col justify-end items-end gap-2.5"
     >
+      <Carried at={carried} over={over} />
       {/* Said once, however much of Clov shows. */}
       <p role="status" className="sr-only">{answer?.text ? `Clov: ${answer.text}` : ""}</p>
       {isOpen && !phone && (
