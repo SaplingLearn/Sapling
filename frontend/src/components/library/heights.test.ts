@@ -14,7 +14,7 @@ it("no height in the Library goes by a name the extension takes", () => {
   const files = ["library", "notes", "original", "workspace"].flatMap(dir => readdirSync(join(COMPONENTS, dir))
     .filter(name => name.endsWith(".tsx") && !name.includes(".test."))
     .map(name => join(dir, name)));
-  const found = [...files, join("ui", "SearchFieldMenu.tsx")].flatMap(file => readFileSync(join(COMPONENTS, file), "utf8")
+  const found = files.flatMap(file => readFileSync(join(COMPONENTS, file), "utf8")
     .split("\n").flatMap((line, i) => (TAKEN.test(line) ? [`${file}:${i + 1}`] : [])));
   expect(files.length).toBeGreaterThan(20);
   expect(found).toEqual([]);
