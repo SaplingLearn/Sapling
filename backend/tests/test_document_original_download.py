@@ -255,6 +255,17 @@ def test_unreadable_or_no_store_is_unavailable(db, store, fail):
     assert set(_fields().values()) == {(False, "unavailable", False, None)}
 
 
+def test_a_malformed_store_address_still_lists(db, store, monkeypatch):
+    """Reading the store's settings raises then, before any lookup."""
+    _put(db)
+    db.doc("kept", blob_sha256=SHA)
+
+    def malformed():
+        raise ValueError("ORIGINALS_R2_ENDPOINT is not an https address")
+    monkeypatch.setattr(blob_store, "configured", malformed)
+    assert set(_fields().values()) == {(False, "unavailable", False, None)}
+
+
 def test_has_original_failure_still_lists(db, store):
     _put(db)
     db.doc("kept", blob_sha256=SHA)

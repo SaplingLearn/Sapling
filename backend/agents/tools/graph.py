@@ -124,6 +124,7 @@ class GraphUpdateInput(BaseModel):
 
 def _merge_concepts_sync(
     user_id: str, course_id: str | None, concept_names: list[str], limit: int | None,
+    achievements: bool = True,
 ) -> ConceptPlan:
     plan = plan_concepts(concept_names, course_concept_names_all(user_id, course_id), limit=limit)
     if plan.names:
@@ -131,6 +132,7 @@ def _merge_concepts_sync(
             user_id,
             {"new_nodes": [{"concept_name": name, "initial_mastery": 0.0} for name in plan.names]},
             course_id,
+            achievements=achievements,
         )
     return plan
 
@@ -141,12 +143,14 @@ async def merge_concepts_to_graph(
     concept_names: list[str],
     *,
     limit: int | None = MAX_NEW_CONCEPTS_PER_DOCUMENT,
+    achievements: bool = True,
 ) -> ConceptPlan:
     """Merge a document's (or note's) concepts into the user's course graph.
     Returns the plan it wrote: `.names`, each near-duplicate replaced by the
     course concept it repeats (services/concept_dedupe.py), at most `limit`
     of them new, and `.capped()` when the cap left some out. A caller that
-    links the concepts afterwards looks up `.names`.
+    links the concepts afterwards looks up `.names`. `achievements=False`
+    writes the same without awarding any (a document read again).
 
     Pure async — no Pydantic AI dependency, callable from routes directly.
     The read and `apply_graph_update` are sync, so they run in a thread to
@@ -154,16 +158,20 @@ async def merge_concepts_to_graph(
     """
     if not any(name and name.strip() for name in concept_names):
         return ConceptPlan(names=[], found=0, kept=0, similar=0, limit=limit)
-    return await asyncio.to_thread(_merge_concepts_sync, user_id, course_id, concept_names, limit)
+    return await asyncio.to_thread(
+        _merge_concepts_sync, user_id, course_id, concept_names, limit, achievements)
 
 
 async def apply_concepts_to_graph(
     user_id: str,
     course_id: str | None,
     concept_names: list[str],
+    *,
+    achievements: bool = True,
 ) -> int:
     """`merge_concepts_to_graph`, returning how many names were merged."""
-    return len((await merge_concepts_to_graph(user_id, course_id, concept_names)).names)
+    return len((await merge_concepts_to_graph(
+        user_id, course_id, concept_names, achievements=achievements)).names)
 
 
 _NON_WORD = re.compile(r"[\W_]+", re.UNICODE)

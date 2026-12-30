@@ -152,7 +152,9 @@ def _release(blob: dict) -> bool:
         "created_at": f"eq.{blob['created_at']}"}))
     if not gone:
         return False
-    keys = [originals.object_key(scope, sha), originals.thumbnail_key(scope, sha)]
+    # The preview first: with the object last, a failure leaves the original
+    # whole under the row that is put back, so a later upload may rely on it.
+    keys = [originals.thumbnail_key(scope, sha), originals.object_key(scope, sha)]
     try:
         if blob_store.delete(keys) is None:
             raise blob_store.BlobStoreError("no object store configured")
@@ -198,6 +200,7 @@ def sweep(stop: threading.Event | None = None, *, now: datetime | None = None,
     counts = {"scanned": 0, "released": 0, "failed": 0}
     if not blob_store.configured():
         return counts
+    originals.retry_preview_deletes()
     now = now or datetime.now(timezone.utc)
     cutoff = (now - timedelta(seconds=GRACE_SECONDS)).isoformat()
     candidates = _old_blobs(cutoff, start or secrets.token_hex(32), SCAN_LIMIT)

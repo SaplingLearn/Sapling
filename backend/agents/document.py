@@ -212,7 +212,7 @@ async def _step_cap_report(
 
 
 async def _step_apply_graph(
-    user_id: str, course_id: str | None, concept_names: list[str],
+    user_id: str, course_id: str | None, concept_names: list[str], achievements: bool = True,
 ) -> int:
     """Merge extracted concepts into the graph (the pipeline's one
     real-Supabase side effect besides persistence, which happens outside
@@ -222,22 +222,25 @@ async def _step_apply_graph(
     up on every call, so a test that reassigns
     `document_module.apply_concepts_to_graph` is seen here.
     """
-    return await apply_concepts_to_graph(user_id, course_id, concept_names)
+    return await apply_concepts_to_graph(
+        user_id, course_id, concept_names, achievements=achievements)
 
 
 async def _step_apply_prereqs(
-    user_id: str, course_id: str | None, concepts: BaseConceptList,
+    user_id: str, course_id: str | None, concepts: BaseConceptList, achievements: bool = True,
 ) -> int:
     """A118: write the extraction's prerequisite relations as edges, AFTER the
     node merge (`_step_apply_graph`) so the concepts are in scope. Reached
     after the merge (`run_document_agents`); best-effort inside
     `write_document_prerequisites` (never raises). Called by its
     module-global name, so a test can stub it."""
-    return await asyncio.to_thread(write_document_prerequisites, user_id, course_id, concepts)
+    return await asyncio.to_thread(
+        write_document_prerequisites, user_id, course_id, concepts, achievements=achievements)
 
 
 async def run_document_agents(
     text: str, deps: SaplingDeps, *, before_merge: BeforeMerge | None = None,
+    achievements: bool = True,
 ) -> AsyncGenerator[PipelineStep, None]:
     """The upload pipeline: classify first (it gates syllabus extraction),
     then summary + concepts (+ syllabus) in parallel, then merge the concepts
@@ -247,6 +250,7 @@ async def run_document_agents(
 
     `before_merge` (see `BeforeMerge`) is awaited once, after EXTRACTED and
     before the merge; what it raises ends the run with nothing merged.
+    `achievements=False`: the merge awards none (a document read again).
 
     Usage is recorded per agent run with the deps' user and request id (the
     worker and the SSE generator run outside the request contextvar).
@@ -278,8 +282,8 @@ async def run_document_agents(
         ))
     # Read before the merge: after it, every kept concept is an existing one.
     capped = await _step_cap_report(deps.user_id, deps.course_id, names)
-    merged = await _step_apply_graph(deps.user_id, deps.course_id, names)
-    await _step_apply_prereqs(deps.user_id, deps.course_id, concepts)
+    merged = await _step_apply_graph(deps.user_id, deps.course_id, names, achievements)
+    await _step_apply_prereqs(deps.user_id, deps.course_id, concepts, achievements)
     yield PipelineStep(MERGED, merged=merged)
     yield PipelineStep(DONE, merged=merged, result=DocumentProcessingResult(
         classification=classification,

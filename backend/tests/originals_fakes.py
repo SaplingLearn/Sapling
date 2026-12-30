@@ -118,6 +118,7 @@ def install(monkeypatch, *modules) -> OriginalsDB:
     db = OriginalsDB()
     for course, school in SCHOOLS.items():
         db.rows["courses"].append({"id": course, "school_id": school})
+    db.rows["schools"] = [{"id": s} for s in sorted({s for s in SCHOOLS.values() if s})]
     for module in modules:
         monkeypatch.setattr(module, "table", db)
     course_of = MagicMock(side_effect=lambda o: OFFERINGS.get(o))  # .cache_clear for conftest

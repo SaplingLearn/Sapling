@@ -354,6 +354,33 @@ def test_every_try_records_the_chunks_it_landed(db, events, visibility, monkeypa
     assert db.sources == [(("a", "b"), "doc-1"), (("a", "b", "c", "d"), "doc-1")]
 
 
+def test_a_complete_index_withdraws_what_an_earlier_text_left(db, events, visibility, monkeypatch):
+    _doc(db)
+    _rag(monkeypatch, _Chunks(2, 2, chunk_ids=("a", "b")))
+    assert index_document("doc-1").status == "indexed"
+    assert db.stale == [("doc-1", "CAS CS 132", ("a", "b"))]
+
+
+def test_an_index_that_cannot_withdraw_them_stays_in_the_queue(db, events, visibility, monkeypatch):
+    """Not `indexed`: the sweeper takes a `partial` row again, and that attempt
+    withdraws them."""
+    row = _doc(db)
+    db.stale_ok = False
+    _rag(monkeypatch, _Chunks(2, 2, chunk_ids=("a", "b")))
+    assert index_document("doc-1") == IndexOutcome("partial", 2, "stale_chunks")
+    assert (row["index_status"], row["index_error"]) == ("partial", "stale_chunks")
+
+    db.stale_ok = True
+    assert index_document("doc-1").status == "indexed"
+
+
+def test_a_short_index_withdraws_nothing(db, events, visibility, monkeypatch):
+    _doc(db)
+    _rag(monkeypatch, _Chunks(1, 2, embed_error="ServerError", chunk_ids=("a",)))
+    index_document("doc-1")
+    assert db.stale == []
+
+
 def test_a_document_deleted_mid_index_has_its_chunks_withdrawn(db, events,
                                                                visibility, monkeypatch):
     """`_load` only refuses a deleted row at the START. The delete path's

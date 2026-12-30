@@ -86,6 +86,11 @@ def db(monkeypatch):
     monkeypatch.setattr(di, "_observe_course_relevance", lambda *a, **k: None)
     fake.sources = []
     fake.withdrawn = []
+    fake.stale = []
+    fake.stale_ok = True
+    monkeypatch.setattr(di, "withdraw_stale_chunks",
+                        lambda row, partition, keep: fake.stale.append(
+                            (row["id"], partition, tuple(keep))) or fake.stale_ok)
     monkeypatch.setattr(di, "record_sources",
                         lambda ids, doc_id: fake.sources.append((tuple(ids), doc_id)))
     monkeypatch.setattr(di, "withdraw_document_chunks",

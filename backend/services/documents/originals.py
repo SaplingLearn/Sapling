@@ -78,11 +78,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import random
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterable, TypeVar
 
-from db.connection import table
+from db.connection import page_all, table
 from db.scope import service_scope
 from services import blob_store
 from services.encryption import decrypt_bytes, encrypt_bytes, object_binding
@@ -293,9 +295,54 @@ async def read_original(*, school_id: str | None, sha256: str) -> bytes | None:
     return await asyncio.to_thread(read_original_sync, school_id=school_id, sha256=sha256)
 
 
+#: Previews whose delete failed every try, by key: retried by the next render
+#: and the next GC pass of this process (:func:`retry_preview_deletes`).
+_undeleted_previews: set[str] = set()
+_PREVIEW_DELETE_WAITS = (0.0, 0.2, 1.0)
+_PREVIEW_RETRIES = 10  # most remembered deletes one caller tries
+
+
+def delete_preview(key: str) -> None:
+    """Delete a preview whose original's row is gone. No row leads back to it,
+    so a store failure is tried again here, then remembered, then raised. A
+    takedown run again finds it without either (takedown._delete_previews)."""
+    for wait in _PREVIEW_DELETE_WAITS:
+        time.sleep(wait)
+        try:
+            blob_store.delete([key])
+        except Exception:  # noqa: BLE001  (tried again, and raised after the last try)
+            _undeleted_previews.add(key)
+        else:
+            _undeleted_previews.discard(key)
+            return
+    raise blob_store.BlobStoreError("a preview could not be deleted")
+
+
+def retry_preview_deletes() -> None:
+    """Try some of the remembered deletes once more, any of them, so one that
+    keeps failing never holds up the others. Never raises. A preview drawn
+    again meanwhile is only drawn once more."""
+    keys = list(_undeleted_previews)
+    for key in random.sample(keys, min(len(keys), _PREVIEW_RETRIES)):
+        try:
+            blob_store.delete([key])
+        except Exception as exc:  # noqa: BLE001  (kept in the set for the next caller)
+            logger.error("document originals: a preview is still not deleted (%s)",
+                         type(exc).__name__)
+            continue
+        _undeleted_previews.discard(key)
+
+
+def known_scopes() -> list[str]:
+    """Every scope a blob can be held under: each school's, and no school's."""
+    rows = _svc(lambda: list(page_all(table("schools"), "id", order="id")))
+    return [NO_SCHOOL_SCOPE, *(school_scope(r["id"]) for r in rows if r.get("id"))]
+
+
 def delete_original_sync(*, school_id: str | None, sha256: str) -> bool:
-    """Delete the object and its preview, then the row, then the preview once
-    more (a render in flight may have put it back while the row was still
+    """Delete the preview and the object (in that order: a failure on the first
+    leaves the original whole under its row), then the row, then the preview
+    once more (a render in flight may have put it back while the row was still
     there; see the module docstring). True when the store was asked to
     delete it (an object already gone counts), False when no store is
     configured (the row is kept: the object may still be there). Raises on a
@@ -303,11 +350,11 @@ def delete_original_sync(*, school_id: str | None, sha256: str) -> bool:
     Whether any document still links the hash is the caller's to check."""
     scope = school_scope(school_id)
     preview = thumbnail_key(school_id, sha256)
-    if blob_store.delete([object_key(school_id, sha256), preview]) is None:
+    if blob_store.delete([preview, object_key(school_id, sha256)]) is None:
         return False
     _svc(lambda: table("document_blobs").delete(
         {"school_scope": f"eq.{scope}", "sha256": f"eq.{sha256}"}))
-    blob_store.delete([preview])
+    delete_preview(preview)
     return True
 
 
