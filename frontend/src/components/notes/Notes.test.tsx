@@ -689,15 +689,19 @@ describe("Notes: Ask Clov", () => {
     expect(vi.mocked(askDocumentNotes)).not.toHaveBeenCalled();
   });
 
-  it("closes and reopens, and remembers that it was closed", async () => {
+  it("starts as its button, and remembers whether it was left open", async () => {
     renderNotes();
     await screen.findByTestId("notes-editor");
+    const button = screen.getByTestId("notes-clov-open");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => expect(localStorage.getItem("sapling:clovClosedNotes")).toBe("0"));
 
     fireEvent.click(screen.getByLabelText("Hide Ask Clov"));
-    await waitFor(() => expect(localStorage.getItem("sapling:clovClosed")).toBe("1"));
-
-    fireEvent.click(screen.getByTestId("notes-clov-open"));
-    await waitFor(() => expect(localStorage.getItem("sapling:clovClosed")).toBe("0"));
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => expect(localStorage.getItem("sapling:clovClosedNotes")).toBe("1"));
   });
 });
 

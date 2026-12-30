@@ -31,6 +31,7 @@ test("the arrow, the tools and the actions are one row", async ({ page }) => {
   };
 
   // The narrowest common laptop with Clov open is the tightest it gets.
+  await page.getByRole("button", { name: "Show Ask Clov" }).click();
   await expect.poll(inLine).toBe(true);
   await expect(tools.getByRole("button")).toHaveCount(17);
   await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);

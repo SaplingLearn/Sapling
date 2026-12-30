@@ -353,7 +353,7 @@ Everything is behind the flag `library_workspace`, which is off until it is turn
 - `document_notes.draft_part` remembers the part that writing stopped in.
 - The extracted text has no page numbers yet. They come with `document_pages` in PR 6.
 - Ask Clov and Add to Notes on a selection in an original are not in PR 1. They come with PR 6.
-- **Added by the owner on 2026-12-29:** the same Ask Clov button and panel sit beside every original. The panel starts closed. The server reads the document's text, up to its first 24,000 characters, and tells Clov when it was cut. PR 5 replaces this panel with the floating Clov, and PR 6 sends the matching pages instead.
+- **Added by the owner on 2026-12-29:** the same Ask Clov button and panel sit beside every original. The panel starts closed, beside notes too. The server reads the document's text, up to its first 24,000 characters, and tells Clov when it was cut. PR 5 replaces this panel with the floating Clov, and PR 6 sends the matching pages instead.
 
 ### PR 2 as built
 

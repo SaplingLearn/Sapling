@@ -1,7 +1,7 @@
 "use client";
 /**
- * Whether Ask Clov is open, remembered in this browser. Beside notes it starts
- * open; beside an original it starts as its button, and is remembered apart.
+ * Whether Ask Clov is open, remembered in this browser: apart for notes and for
+ * originals. Beside both it starts as its button (owner, 2026-12-29).
  * With two windows side by side it covers its own, so there it always starts
  * closed and nothing is remembered.
  */
@@ -9,12 +9,12 @@ import React from "react";
 
 import { usePane } from "../workspace/WorkspaceContext";
 
-const KEYS = { notes: "sapling:clovClosed", original: "sapling:clovClosedOriginal" };
+const KEYS = { notes: "sapling:clovClosedNotes", original: "sapling:clovClosedOriginal" };
 
 export function useClovOpen(beside: keyof typeof KEYS) {
   const key = KEYS[beside];
   const { active, half } = usePane();
-  const [open, setOpen] = React.useState(beside === "notes");
+  const [open, setOpen] = React.useState(false);
 
   React.useEffect(() => {
     if (half) setOpen(false);
@@ -23,10 +23,9 @@ export function useClovOpen(beside: keyof typeof KEYS) {
     // Again on each return to this tab: another may have opened or closed it.
     if (!active || half) return;
     try {
-      const closed = localStorage.getItem(key);
-      setOpen(beside === "notes" ? closed !== "1" : closed === "0");
+      setOpen(localStorage.getItem(key) === "0");
     } catch { /* private mode */ }
-  }, [active, half, beside, key]);
+  }, [active, half, key]);
 
   const toggle = React.useCallback(() => {
     setOpen(was => {

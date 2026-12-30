@@ -258,6 +258,7 @@ describe("the design's measurements are the rebuild's", () => {
   });
 
   it("the Ask Clov panel is the design's 440px", async () => {
+    localStorage.setItem("sapling:clovClosedNotes", "0");
     await renderNotes();
     const panel = screen.getByTestId("notes-clov");
     expect(twStyle(panel).width).toBe("440px");
@@ -358,7 +359,7 @@ describe("the copy is the design's, verbatim", () => {
     // writes out are icons — so the window has to be the design's before the
     // copy can be compared with it.
     wideWindow();
-    localStorage.setItem("sapling:clovClosed", "1");
+    localStorage.setItem("sapling:clovClosedNotes", "1");
     const root = await renderNotes();
 
     // On the row itself: the page's own panel, the one action you came here
@@ -383,7 +384,7 @@ describe("the copy is the design's, verbatim", () => {
   });
 
   it("the Insert menu lists the design's blocks, with its descriptions", async () => {
-    localStorage.setItem("sapling:clovClosed", "1");
+    localStorage.setItem("sapling:clovClosedNotes", "1");
     await renderNotes();
     fireEvent.mouseDown(screen.getByTestId("notes-insert"));
     // A labelled GROUP of buttons, not a `role="menu"`: every item inserts
@@ -454,7 +455,7 @@ describe("the icons are the design's own path data", () => {
   ];
 
   it("the single-path strokes the Notes page renders are the design's", async () => {
-    localStorage.setItem("sapling:clovClosed", "1");
+    localStorage.setItem("sapling:clovClosedNotes", "1");
     const root = await renderNotes();
     // The toolbar's icons live in the design's `const P = {…}` table rather
     // than in its markup, so the whole file is the reference.

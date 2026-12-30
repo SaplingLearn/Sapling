@@ -87,7 +87,7 @@ describe("OriginalView: Ask Clov", () => {
   });
 
   it("is remembered apart from the one beside notes", async () => {
-    localStorage.setItem("sapling:clovClosed", "0");
+    localStorage.setItem("sapling:clovClosedNotes", "0");
     open();
     const button = await screen.findByTestId("notes-clov-open");
     expect(button.getAttribute("aria-expanded")).toBe("false");

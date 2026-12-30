@@ -1,6 +1,6 @@
 "use client";
 /**
- * Ask Clov, beside notes or an original: the 440px panel on the right, and the round button that brings it
+ * Ask Clov, beside notes or an original: the 440px panel on the right, and the button that brings it
  * back once it is closed.
  *
  * The panel does not unmount when it closes — its width animates to zero and
@@ -180,7 +180,7 @@ export function ClovButton({ open, onToggle }: {
       style={{ transition: `opacity var(--dur) ease ${open ? "0ms" : "var(--dur)"}, `
           + `transform var(--dur) var(--ease) ${open ? "0ms" : "var(--dur)"}, `
           + "background var(--dur-fast)" }}
-      className={cn("sapHoverTintStrong", "absolute top-3 right-5 z-6 w-10 h-10 grid place-items-center border-0 rounded-full bg-leaf-50 text-brand-forest cursor-pointer", open ? "opacity-0" : "opacity-100", open ? "pointer-events-none" : "pointer-events-auto", open ? "[transform:scale(0.6)]" : "[transform:scale(1)]")}
+      className={cn("sapHoverTintStrong", "absolute top-3 right-5 z-6 w-10 h-10 grid place-items-center border-0 rounded-md bg-leaf-50 text-brand-forest cursor-pointer", open ? "opacity-0" : "opacity-100", open ? "pointer-events-none" : "pointer-events-auto", open ? "[transform:scale(0.6)]" : "[transform:scale(1)]")}
     >
       <Glyph name="clov" size={22} fill="var(--brand-forest)" />
     </button>

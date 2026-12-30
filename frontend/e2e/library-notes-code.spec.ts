@@ -24,6 +24,7 @@ test("code is typed, indented, coloured, saved and reopened", async ({ page }) =
   await expect(editor.locator(":scope > p").first()).toBeVisible({ timeout: 30_000 });
 
   // Without its inline code button the bar is one line beside Clov's panel.
+  await page.getByRole("button", { name: "Show Ask Clov" }).click();
   const bar = page.getByTestId("notes-toolbar");
   await expect(bar.getByRole("button", { name: "Inline code" })).toHaveCount(0);
   await expect.poll(async () => (await bar.boundingBox())?.height).toBeLessThan(56);
