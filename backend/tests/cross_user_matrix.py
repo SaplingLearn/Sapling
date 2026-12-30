@@ -472,10 +472,6 @@ BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/documents/doc/{document_id}/notes/resolve"): {
         "user_id": SELF, "keep": "mine", "content": "<p>matrix probe</p>",
     },
-    # Likewise `ask`: an empty `message` is a 400 before ownership.
-    ("POST", "/api/documents/doc/{document_id}/notes/ask"): {
-        "user_id": SELF, "message": "matrix probe",
-    },
     ("POST", "/api/documents/course/{course_id}/scan-concepts"): {"user_id": SELF},
     ("PATCH", "/api/calendar/assignments/{assignment_id}"): {"user_id": SELF, "title": "matrix"},
     # The default scope_kind is "course", which refuses any scope_id (422)

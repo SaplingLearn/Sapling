@@ -1,0 +1,68 @@
+"""
+backend/routes/clov.py
+
+``/api/clov``: Clov in the Library, one conversation about whatever is open
+there. The bodies live in ``services/clov/`` (#118); a document that is not the
+student's is a 404 from the read itself (``services/clov/sources.py``).
+"""
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
+
+import services.clov as clov
+from models import CHAT_MESSAGE_MAX, Id
+from routes.documents import _session_or_self, _upload_request_id
+from services.crisis import support as crisis_support
+
+router = APIRouter()
+
+
+class Turn(BaseModel):
+    role: Literal["user", "ai"]
+    text: str
+
+
+class OpenDocument(BaseModel):
+    """One document the student has open."""
+
+    document_id: Id
+    view: Literal["notes", "original"]
+    #: The notes as they are on the page, with edits that are not saved yet.
+    #: None: read the saved ones. Never used for an original.
+    notes: str | None = None
+
+
+class AskBody(BaseModel):
+    """What Clov is asked. Only the message is capped here: the rest is
+    whatever is on screen, cut in ``services/clov`` to what the model gets."""
+
+    user_id: Id
+    message: str = Field(max_length=CHAT_MESSAGE_MAX)
+    #: The one being worked in first. None at all: the Library's list.
+    sources: list[OpenDocument] = Field(default=[], max_length=clov.MAX_SOURCES)
+    quote: str | None = None
+    history: list[Turn] = []
+
+
+@router.post("/ask")
+async def ask_clov(request: Request, body: AskBody):
+    """Ask Clov one question about what is open."""
+    # docs/safety/crisis-support.md: the typed message blocks, before every limit and budget
+    if crisis := await crisis_support.screen_async(
+        request, body.user_id, "document_notes_chat", body.message,
+    ):
+        return crisis_support.json_body(crisis)
+    user_id = await _session_or_self(body.user_id, request)
+    question = await clov.question(user_id, body.model_dump())
+    # ...the notes and the rest of what Clov reads never block: the card shows
+    # beside the reply, every turn, and is recorded once a day per document.
+    screen = await crisis_support.screen_content_async(
+        request, user_id, "document_notes_chat", *question.student_texts(),
+        once_a_day=question.document_ids(),
+    )
+    return await crisis_support.alongside(
+        screen, clov.answer(question, user_id, _upload_request_id(request)),
+    )

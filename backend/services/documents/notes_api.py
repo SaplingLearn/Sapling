@@ -2,49 +2,31 @@
 backend/services/documents/notes_api.py
 
 The handler bodies behind ``/api/documents/doc/{id}/notes`` — read (generating
-on the first request, outside the Library workspace), save, regenerate, go back to the notes a regenerate
-replaced, and Ask Clov.
+on the first request, outside the Library workspace), save, regenerate, and go
+back to the notes a regenerate replaced. Clov is services/clov/.
 
 The route is the HTTP surface only (#118); everything it does lives here. The
 storage boundary is ``doc_notes.py`` and ``note_versions.py``, which own the
-encryption; this owns the two agent runs and the shape of each answer.
+encryption; this owns the drafting run and the shape of each answer.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
 from typing import Literal
 
 from fastapi import HTTPException
 
 from agents import WORKER_LIMITS
 from agents.deps import SaplingDeps
-from agents.document_notes import document_notes_agent, document_notes_chat_agent
+from agents.document_notes import document_notes_agent
 from agents.usage import record_agent_usage
-from services import abuse_limits, integrity_guard
 from services.academics import offering_course_id
 from services.documents import doc_notes, note_progress, note_saves, note_versions
 from services.documents.library import read_owned_document
 from services.llm_budget import budget_error_in
-from services.note_guard import open_note_guard
-from services.request_limits import aenforce_abuse_limit
 
 logger = logging.getLogger(__name__)
-
-#: How many earlier turns Ask Clov is given. Enough to follow a thread,
-#: bounded so a long chat cannot grow the prompt without limit.
-_HISTORY_TURNS = 5
-
-#: Caps on what one question may carry.
-_MAX_QUOTE = 4_000
-_MAX_HISTORY = 6_000
-
-#: Asked about an original with no text in it, such as a photo of a page.
-UNREADABLE_REPLY = (
-    "I can't read any text in this file, so I can't answer questions about it. "
-    "If it is a scan or a photo, try uploading a version with selectable text."
-)
 
 
 def agent_failure(e: Exception, action: str) -> HTTPException:
@@ -317,113 +299,3 @@ async def restore(document_id: str, user_id: str) -> dict:
     are kept in turn, so this can be undone by doing it again."""
     notes = await note_versions.restore(document_id, user_id)
     return notes | await note_versions.choices(document_id, user_id)
-
-
-@dataclass(frozen=True)
-class Question:
-    """One question to Clov, cut to what the model will be given, so that what
-    is screened and guarded is exactly what is read."""
-
-    doc: dict
-    message: str
-    notes: str
-    quote: str
-    history: list[dict]
-    #: The original's text, when that is what is open and not the notes. It is
-    #: uploaded course material, which is neither screened nor guarded (the
-    #: reply is guarded as always).
-    original: str | None = None
-
-    def student_texts(self) -> tuple[str, ...]:
-        """The student's writing around the message: the document's name, the
-        notes, the passage and their own earlier turns (never Clov's)."""
-        return (
-            self.doc.get("file_name") or "", self.notes, self.quote,
-            *(h["text"] for h in self.history if h["role"] == "user"),
-        )
-
-    def guarded_texts(self) -> tuple[str, ...]:
-        """Everything the client sent that the model reads. Both sides of the
-        chat: the client supplies Clov's turns too, so a check pasted as one
-        is still a check the student brought here."""
-        return (
-            self.message, self.doc.get("file_name") or "", self.notes, self.quote,
-            *(h["text"] for h in self.history),
-        )
-
-    def prompt(self) -> str:
-        turns = "\n".join(
-            f"{'Student' if h['role'] == 'user' else 'Tutor'}: {h['text']}" for h in self.history
-        )[:_MAX_HISTORY]
-        return (
-            self._page()
-            + (f"\nEarlier in this chat:\n{turns}\n" if turns else "")
-            + (f'\nThe student selected this passage:\n"{self.quote}"\n'
-               if self.quote else "")
-            + f"\nStudent: {self.message}"
-        )
-
-    def _page(self) -> str:
-        """What the student has open, as the model reads it."""
-        name = self.doc.get("file_name") or "Untitled"
-        if self.original is None:
-            return (
-                f'The student is working in their notes document "{name}".\n\n'
-                'Their current notes:\n"""\n' + self.notes + '\n"""\n'
-            )
-        cut = len(self.original) > doc_notes.MAX_SOURCE_CHARS
-        return (
-            f'The student is reading "{name}", a document they uploaded. They '
-            "are not in their notes, so answer from the document.\n\n"
-            'The text of the document:\n"""\n'
-            + self.original[:doc_notes.MAX_SOURCE_CHARS] + '\n"""\n'
-            + ("\nThat is only the first part of a longer document. If the answer "
-               "is not in it, say that you could read only the first part.\n" if cut else "")
-        )
-
-
-async def question(document_id: str, user_id: str, body: dict) -> Question:
-    """The question an Ask Clov request carries.
-
-    The client sends the notes text it is actually showing, since the student
-    may have unsaved edits, along with the recent turns and the passage they
-    selected. About the original it sends no text, and any it does is dropped:
-    the document is read here.
-    """
-    message = (body.get("message") or "").strip()
-    if not message:
-        raise HTTPException(status_code=400, detail="Ask Clov a question first.")
-    about_original = body.get("about") == "original"
-    doc = await load_document(document_id, user_id, limit=None)
-    return Question(
-        doc=doc,
-        message=message,
-        original=(doc.get("_source_text") or "") if about_original else None,
-        notes="" if about_original else (body.get("notes") or "")[:doc_notes.MAX_SOURCE_CHARS],
-        quote=(body.get("quote") or "")[:_MAX_QUOTE],
-        history=[
-            {**h, "text": h["text"][:_MAX_HISTORY]}
-            for h in (body.get("history") or [])[-_HISTORY_TURNS:]
-        ],
-    )
-
-
-async def ask(asked: Question, user_id: str, request_id: str) -> dict:
-    """Clov's answer, behind the note chat's limit and integrity guard (spec
-    §13 A125): text quoting one of the student's open checks never reaches the
-    model, and a reply stating one's answer is never served. The crisis screen
-    is the route's, before any of this."""
-    await aenforce_abuse_limit(abuse_limits.NOTE_AI_ACTION, user_id)
-    guard = await open_note_guard(user_id, "document_notes_chat", asked.guarded_texts())
-    if guard.refused:
-        return {"reply": integrity_guard.REFUSED_REPLY, "integrity": "refused"}
-    if asked.original is not None and not asked.original.strip():
-        return {"reply": UNREADABLE_REPLY}
-    reply = (await run_agent(
-        document_notes_chat_agent, asked.prompt(),
-        _deps(user_id, asked.doc, request_id, "document_notes_chat"),
-        action="answer about",
-    )).strip()
-    if not await asyncio.to_thread(guard.screen, reply):
-        return {"reply": integrity_guard.WITHHELD_REPLY, "integrity": "withheld"}
-    return {"reply": reply}

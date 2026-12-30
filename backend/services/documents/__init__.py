@@ -37,6 +37,7 @@ every one of them.
 from __future__ import annotations
 
 from services.documents import blob_gc, originals, reextract, takedown
+from services.documents.doc_notes import MAX_SOURCE_CHARS, get_notes
 from services.documents.errors import (
     ConceptScanFailed,
     DocumentError,
@@ -51,6 +52,7 @@ from services.documents.library import (
     soft_delete_document,
     update_document_row,
 )
+from services.documents.notes_api import load_document, run_agent
 from services.documents.persistence import _existing_doc_by_request_id, _persist_document
 from services.documents.post_roll import (
     _index_then_check_items,
@@ -105,8 +107,12 @@ __all__ = [
     "_index_then_draft",
     "_persist_document",
     "_scan_concepts_for_course",
+    "MAX_SOURCE_CHARS",
     "drain_post_roll",
+    "get_notes",
     "list_user_documents",
+    "load_document",
+    "run_agent",
     "soft_delete_document",
     "update_document_row",
     "upload_event_stream",

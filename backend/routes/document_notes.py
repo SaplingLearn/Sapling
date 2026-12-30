@@ -14,36 +14,15 @@ from contextlib import aclosing
 from typing import Literal
 
 from fastapi import APIRouter, Body, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
-from models import CHAT_MESSAGE_MAX, Id
+from models import Id
 from routes.documents import _require_owned_document, _session_or_self, _upload_request_id
 from services.agent_events import SSE_CACHE_CONTROL, sapling_event_to_sse
-from services.crisis import support as crisis_support
 from services.documents import note_writer, notes_api
 
 router = APIRouter()
-
-
-class NotesTurn(BaseModel):
-    role: Literal["user", "ai"]
-    text: str
-
-
-class NotesAskBody(BaseModel):
-    """What Ask Clov sends. Only the message is capped here: the rest is
-    whatever is on screen, and `notes_api.question` cuts it to what the model
-    is given."""
-
-    user_id: Id
-    message: str = Field(max_length=CHAT_MESSAGE_MAX)
-    #: What the student has open. For their original nothing on screen is sent:
-    #: the server reads the document.
-    about: Literal["notes", "original"] = "notes"
-    notes: str = ""
-    quote: str | None = None
-    history: list[NotesTurn] = []
 
 
 class NotesResolveBody(BaseModel):
@@ -128,26 +107,4 @@ async def resolve_document_notes(document_id: str, request: Request, body: Notes
     await _require_owned_document(document_id, user_id)
     return await notes_api.resolve(
         document_id, user_id, keep=body.keep, title=body.title, content=body.content,
-    )
-
-
-@router.post("/doc/{document_id}/notes/ask")
-async def ask_document_notes(document_id: str, request: Request, body: NotesAskBody):
-    """Ask Clov one question about the notes on screen, or the original."""
-    # docs/safety/crisis-support.md: the typed message blocks, before every limit and budget
-    if crisis := await crisis_support.screen_async(
-        request, body.user_id, "document_notes_chat", body.message,
-    ):
-        return crisis_support.json_body(crisis)
-    user_id = await _session_or_self(body.user_id, request)
-    await _require_owned_document(document_id, user_id)
-    question = await notes_api.question(document_id, user_id, body.model_dump())
-    # ...the notes and the rest of what Clov reads never block: the card shows
-    # beside the reply, every turn, and is recorded once a day per document.
-    screen = await crisis_support.screen_content_async(
-        request, user_id, "document_notes_chat", *question.student_texts(),
-        once_a_day=(document_id,),
-    )
-    return await crisis_support.alongside(
-        screen, notes_api.ask(question, user_id, _upload_request_id(request)),
     )

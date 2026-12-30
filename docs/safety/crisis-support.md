@@ -171,7 +171,7 @@ PostHog, not to Logfire.
 | `note_send_to_tutor` | `POST /api/notes/{id}/send-to-tutor` | note title + body | beside handing the note to the tutor |
 | `note_summarize` | `POST /api/notes/{id}/summarize` | note title + body | beside the summary |
 | `note_extract_concepts` | `POST /api/notes/{id}/extract-concepts` | note title + body | beside concept extraction |
-| `document_notes_chat` | `POST /api/documents/doc/{id}/notes/ask` (Ask Clov on the Library's notes page) | `message` (first), then the document's name, `notes`, `quote` and the student's turns in `history` | the message: instead of a reply; the rest: beside the reply, recorded once a day per document (the notes are whatever is on screen, so there is no version to key on) |
+| `document_notes_chat` | `POST /api/clov/ask` (Clov in the Library) | `message` (first), then the open documents' names, the notes among them (as shown, else as saved), `quote` and the student's turns in `history` | the message: instead of a reply; the rest: beside the reply, recorded once a day per document (the notes are whatever is on screen, so there is no version to key on) |
 | `flashcard_set_suggest` | `POST /api/flashcards/sets/suggest` | `description` | instead of sorting a described set |
 | `flashcard_import_paste` | `POST /api/flashcards/import/generate` (`source: "paste"`) | `text` | instead of generating cards from pasted text |
 | `flashcard_import_cloze` | `POST /api/flashcards/import/cloze` | `paragraph` | instead of generating cloze cards |
@@ -187,8 +187,8 @@ this" panel (`AskPanel`), the study guide's "ask the tutor"
 (`useTutorHandoff`, a dialog; the tutor is not opened), the notetaker (chat
 inline, the reply under the card when the note matched; Summarize, Extract
 concepts and Send to tutor as a dialog over their result, or over the error
-toast when the answer was a 429 carrying the card), Ask Clov on a document's
-notes page (`ClovPanel`, inline; the card above the reply when the notes
+toast when the answer was a 429 carrying the card), Clov in the
+Library (`components/clov/`, inline; the card above the reply when the notes
 matched, and a turn the card answered is not sent as history), and the
 flashcards hero ("What do you want to study?"), AI-generate tab, cloze tab
 and the review start that generates cards (dialogs; a concept's cards that
@@ -215,7 +215,7 @@ never an integrity refusal.
 - `/api/graph/{user}/concept-description` takes a concept name off the
   student's map, not a message.
 - Uploaded course material is not screened: document uploads, the text of an
-  original that Ask Clov is asked about (`about: "original"`), library
+  original that Clov is asked about (a source with `view: "original"`), library
   documents (`import/generate` with `source: "library_doc"`), Anki / xlsx /
   URL / OCR imports (`import/parse`). Screening course readings would mostly
   flag the readings.

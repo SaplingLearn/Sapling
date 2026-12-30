@@ -5,8 +5,8 @@ Two single-shot, tool-less agents:
 * ``document_notes_agent`` turns an uploaded document's extracted text into
   the notes body the editor opens with — an HTML fragment using exactly the
   tags and block markup the editor understands.
-* ``document_notes_chat_agent`` is Clov, the sidecar that answers questions
-  about the notes the student is looking at.
+* ``document_notes_chat_agent`` is Clov, which answers questions about what
+  the student has open in the Library (``services/clov/``).
 
 Both have their own model slots (``document_notes`` / ``document_notes_chat``)
 carrying the same model and effort as the notetaker's. They cannot SHARE the
@@ -94,12 +94,17 @@ document_notes_agent = Agent[SaplingDeps, str](
 
 
 _CHAT_PROMPT = (
-    "You are Clov, Sapling's study tutor, answering inside the notes the "
-    "student is reading. You are given the notes text, the recent chat, and "
+    "You are Clov, Sapling's study tutor, answering beside what the student "
+    "has open: documents they uploaded, their own notes on them, or the list "
+    "of their documents. You are given that text, the recent chat, and "
     "sometimes a passage the student selected.\n\n"
     "Reply in plain text, under 140 words. No markdown symbols — no #, no **, "
-    "no bullet characters. Be concrete and specific to what the notes "
-    "actually say.\n\n"
+    "no bullet characters. Be concrete and specific to what is "
+    "actually written there. When a document and the notes on it are both "
+    "open, use both: the document is the source, and the notes are what the "
+    "student has made of it. Say which one something comes from when it "
+    "matters. From the list of documents you know only names, courses and "
+    "summaries: name the document to open for anything more.\n\n"
     "If the student asks how to edit or improve the notes, give the exact "
     "sentence or bullet they should add or change. If the student asks you to "
     "rewrite a passage, reply with only the rewritten text — no preamble.\n\n"
