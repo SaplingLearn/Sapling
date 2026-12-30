@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from dataclasses import dataclass
 
@@ -196,7 +196,7 @@ async def _answer(draft: Draft, out: asyncio.Queue[str | None]) -> None:
         out.put_nowait(None)
 
 
-async def _sections(draft: Draft) -> AsyncIterator[str]:
+async def _sections(draft: Draft) -> AsyncGenerator[str, None]:
     """The sections of the draft's current part. The model runs in a task of
     its own: a generator closed while suspended inside ``run_stream`` cannot
     leave it cleanly, and a task can simply be cancelled."""
@@ -211,7 +211,7 @@ async def _sections(draft: Draft) -> AsyncIterator[str]:
         await asyncio.wait({task})
 
 
-async def _write(draft: Draft) -> AsyncIterator[SaplingEvent]:
+async def _write(draft: Draft) -> AsyncGenerator[SaplingEvent, None]:
     total = len(draft.parts)
     while draft.part <= total:
         yield SaplingEvent(
@@ -247,7 +247,7 @@ async def _write(draft: Draft) -> AsyncIterator[SaplingEvent]:
     )
 
 
-async def stream(draft: Draft) -> AsyncIterator[SaplingEvent]:
+async def stream(draft: Draft) -> AsyncGenerator[SaplingEvent, None]:
     """The events of one run. It ends on ``done`` or on one ``error``, whose
     message is fit to show; what was written before it stays on the page."""
     try:
