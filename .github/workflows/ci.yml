@@ -27,7 +27,9 @@ jobs:
   backend:
     name: Backend (pytest)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The suite takes 11 to 15 minutes depending on the runner. At a limit of 15,
+    # slow runners were stopped at 99 to 100% with nothing failing.
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: ./backend
