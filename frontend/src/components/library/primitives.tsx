@@ -180,9 +180,39 @@ export const MENU_HEADING: React.CSSProperties = {
   color: "#6F6857",
 };
 
-/** A click-anywhere-else backdrop, under a popover and over everything else. */
-export function MenuScrim({ onClick, zIndex = 30 }: { onClick: () => void; zIndex?: number }) {
-  return <div onClick={onClick} className="fixed inset-0" style={{ zIndex }} />;
+/**
+ * A click-anywhere-else backdrop, under a popover and over everything else.
+ * Escape closes the menu too, before anything the menu stands in, and gives
+ * the focus back to `trigger`. So does a press in another window or on the
+ * tabs of the workspace, which lie over the backdrop.
+ */
+export function MenuScrim({ onClick, zIndex = 30, trigger }: {
+  onClick: () => void;
+  zIndex?: number;
+  trigger?: React.RefObject<HTMLElement | null>;
+}) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const close = React.useRef(onClick);
+  React.useEffect(() => { close.current = onClick; });
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      trigger?.current?.focus();
+      close.current();
+    };
+    const onPress = (e: PointerEvent) => {
+      const pane = ref.current?.closest("[data-workspace-pane]");
+      if (pane && !pane.contains(e.target as Node)) close.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", onPress, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", onPress, true);
+    };
+  }, [trigger]);
+  return <div ref={ref} onClick={onClick} className="fixed inset-0" style={{ zIndex }} />;
 }
 
 export const MENU_IN = "sapMenuIn 170ms cubic-bezier(0.2, 0.7, 0.2, 1) both";

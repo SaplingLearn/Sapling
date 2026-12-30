@@ -542,6 +542,9 @@ function NotesPage({ documentId, create = false }: NotesProps) {
                       contentEditable={!locked}
                       // Finished notes are still read, and scrolled, by keyboard.
                       tabIndex={0}
+                      role="textbox"
+                      aria-multiline="true"
+                      aria-readonly={locked}
                       aria-busy={writing.busy}
                       suppressContentEditableWarning
                       spellCheck={false}

@@ -108,8 +108,8 @@ describe("the header menus close on Escape", () => {
    * — Sort, Type and Upload — sharing `menu`/`onMenu`, which is why one
    * listener serves them. Sort and Type have since become
    * ui/SearchFieldMenu, and Radix binds Escape itself, so Upload is the only
-   * one the header's own listener is still responsible for. That is what
-   * this pins; the count is not pinned, because it has already moved once.
+   * one left here. Escape is `MenuScrim`'s now, so every menu that has one
+   * closes the same way.
    */
   it("the header's own menu closes on Escape", async () => {
     await renderLibrary();
@@ -129,6 +129,31 @@ describe("the header menus close on Escape", () => {
 
     fireEvent.keyDown(document, { key: "a" });
     expect(screen.queryByRole("menu")).not.toBeNull();
+  });
+
+  it("the course menu closes on Escape, and gives the focus back", async () => {
+    await renderLibrary();
+    const switcher = screen.getByTestId("library-course-switcher");
+    fireEvent.click(switcher);
+    const course = (await screen.findAllByRole("option"))[0];
+    course.focus();
+    fireEvent.keyDown(course, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("listbox", { name: "Course" })).toBeNull());
+    expect(document.activeElement).toBe(switcher);
+  });
+
+  it("a press in another window closes the course menu, one in its own does not", async () => {
+    render(<ToastProvider>
+      <div data-workspace-pane=""><Library /></div>
+      <div data-testid="other" data-workspace-pane="" />
+    </ToastProvider>);
+    await screen.findByTestId("library-doc-d1");
+    fireEvent.click(screen.getByTestId("library-course-switcher"));
+    const menu = await screen.findByRole("listbox", { name: "Course" });
+    fireEvent.pointerDown(menu);
+    expect(screen.queryByRole("listbox", { name: "Course" })).not.toBeNull();
+    fireEvent.pointerDown(screen.getByTestId("other"));
+    await waitFor(() => expect(screen.queryByRole("listbox", { name: "Course" })).toBeNull());
   });
 
   it("Escape with no menu open does not throw", async () => {

@@ -34,10 +34,26 @@ test("one click opens the file; notes are written on request, stopped and finish
   // ── The original ──────────────────────────────────────────────────────
   await row.click();
   await expect(page).toHaveURL(new RegExp(`/library/${id}$`));
-  await expect(page.locator(".textLayer").first()).toContainText(/\w/, { timeout: 30_000 });
+  const pages = page.getByTestId("library-document-pages");
+  await expect(pages).toContainText("The determinant of a square matrix", { timeout: 30_000 });
   await expect(page.getByTestId("library-document-notes")).toHaveText(/Create Notes/);
   expect(await notesRows(id), "looking at a file writes nothing").toHaveLength(0);
   await expectAccessible(page, "original");
+
+  // ── Found in the file, and larger ─────────────────────────────────────
+  await page.keyboard.press("Control+f");
+  await expect(page.getByTestId("original-find-input")).toBeFocused();
+  await page.keyboard.type("determinant");
+  await expect(page.getByTestId("original-find-count")).toHaveText(/^1 of \d+$/);
+  await expect(pages.locator("[data-testid=original-find-mark][data-now]").first()).toBeInViewport();
+  await expectAccessible(page, "original, find");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("original-find-input")).toHaveCount(0);
+  const width = async () => (await pages.locator("canvas").first().boundingBox())!.width;
+  const fitted = await width();
+  await page.getByTestId("original-zoom").click();
+  await page.getByRole("menuitemradio", { name: "200%" }).click();
+  await expect.poll(width).toBeGreaterThan(fitted * 1.5);
 
   // ── Written while the student watches, and stopped ────────────────────
   await page.getByTestId("library-document-notes").click();
@@ -109,6 +125,8 @@ test("tabs keep their place, their caret and Clov's writing, and come back after
   expect((await notesRows(id))[0].draft_part, "nothing was cut off").toBeNull();
 
   // ── The caret and the scroll are where they were left ─────────────────
+  // Low enough that these short notes scroll.
+  await page.setViewportSize({ width: 1280, height: 420 });
   await notes.click();
   const editor = page.getByTestId("notes-editor");
   await expect(editor.getByRole("heading", { name: LAST })).toHaveCount(1);
@@ -125,6 +143,8 @@ test("tabs keep their place, their caret and Clov's writing, and come back after
   await expect(editor.getByRole("heading", { name: `${LAST} before` })).toHaveCount(1);
   expect(Math.abs((await scroller.evaluate(el => el.scrollTop)) - top)).toBeLessThan(4);
   await expect(page.getByTestId("notes-save-state")).toHaveText("Saved", { timeout: 15_000 });
+
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // ── Dragged into another order, and the same after a reload ───────────
   const [from, to] = [(await notes.boundingBox())!, (await original.boundingBox())!];
@@ -217,8 +237,14 @@ test("a tab dragged onto the page is a window with tabs of its own, and both can
   await expect.poll(async () => (await notesRows(id)).length).toBe(1);
 
   // ── One window copied into the notes brings its text, not the window ──
-  await library.getByText("All Documents").first().click();
+  const courses = library.getByRole("listbox", { name: "Course" });
+  await library.getByTestId("library-course-switcher").click();
+  await expect(courses).toBeVisible();
+  await notes.getByTestId("notes-editor").click();
+  await expect(courses, "a press in the other window closes it").toHaveCount(0);
+  await library.getByTestId("library-course-switcher").click();
   await page.keyboard.press("Escape");
+  await expect(courses).toHaveCount(0);
   await page.keyboard.press("Control+a");
   expect(await page.evaluate(() => [...document.querySelectorAll("[data-workspace-pane]:not([inert])")]
     .filter(el => getSelection()!.containsNode(el, true)).length)).toBe(1);

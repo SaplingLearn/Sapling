@@ -88,9 +88,11 @@ function ScopeSwitcher({
   closing: boolean;
   options: ScopeOption[];
 }) {
+  const trigger = React.useRef<HTMLButtonElement>(null);
   return (
     <div className="relative shrink-0">
       <button
+        ref={trigger}
         data-testid="library-course-switcher"
         className="sapHoverWarmer inline-flex items-center gap-3 h-[--spacing(10)] -ml-3 py-0 px-3 border-0 rounded-md [background:transparent] font-serif text-2xl font-semibold tracking-[-0.01em] text-ink-800 whitespace-nowrap cursor-pointer"
         onClick={() => onOpen(!open)}
@@ -106,8 +108,8 @@ function ScopeSwitcher({
       </button>
       {open && (
         <>
-          <MenuScrim onClick={() => onOpen(false)} />
-          <div role="listbox" className="absolute left-0 top-12.5 z-31 w-70 [transform-origin:top_left] bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] p-1.5 flex flex-col gap-px" style={{ animation: closing ? MENU_OUT : MENU_IN }}>
+          <MenuScrim onClick={() => onOpen(false)} trigger={trigger} />
+          <div role="listbox" aria-label="Course" className="absolute left-0 top-12.5 z-31 w-70 [transform-origin:top_left] bg-bg-panel border border-border-strong rounded-md [box-shadow:var(--shadow-lg)] p-1.5 flex flex-col gap-px" style={{ animation: closing ? MENU_OUT : MENU_IN }}>
             {options.map(o => (
               <React.Fragment key={o.id}>
                 {o.trash && <MenuDivider />}

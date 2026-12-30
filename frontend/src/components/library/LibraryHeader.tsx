@@ -108,21 +108,6 @@ export function LibraryHeader(props: LibraryHeaderProps) {
   // Picks a whole folder; its files are sorted like any other pick.
   const folderRef = React.useRef<HTMLInputElement>(null);
 
-  // Escape closes whichever header menu is open. The design handoff binds
-  // Escape only inside text inputs, so a menu opened by keyboard could be
-  // dismissed only by clicking its scrim — which is a mouse-only exit from a
-  // keyboard-reachable control. One listener covers all three menus because
-  // they share `menu`/`onMenu`, and it closes through the same exit animation
-  // a scrim click does.
-  React.useEffect(() => {
-    if (!menu) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.stopPropagation(); onMenu(null); }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [menu, onMenu]);
-
   return (
     <header className="relative z-20 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both] [grid-column:1] [grid-row:1] flex items-center gap-4 mb-6 max-md:flex-wrap max-md:gap-y-3 half:flex-wrap half:gap-y-3">
       <div className="flex flex-col gap-3.5 shrink-0">
