@@ -168,6 +168,8 @@ export function ClovButton({ open, onToggle }: {
 }) {
   const ref = React.useRef<HTMLButtonElement>(null);
   useHandOff(ref, open, false);
+  // `size-10`, not `h-10`: a browser extension was found giving that name 10% of
+  // the height, which took the button's tile away here and stretched it elsewhere.
   return (
     <button
       ref={ref}
@@ -180,7 +182,7 @@ export function ClovButton({ open, onToggle }: {
       style={{ transition: `opacity var(--dur) ease ${open ? "0ms" : "var(--dur)"}, `
           + `transform var(--dur) var(--ease) ${open ? "0ms" : "var(--dur)"}, `
           + "background var(--dur-fast)" }}
-      className={cn("sapHoverTintStrong", "absolute top-3 right-5 z-6 w-10 h-10 grid place-items-center border-0 rounded-md bg-leaf-50 text-brand-forest cursor-pointer", open ? "opacity-0" : "opacity-100", open ? "pointer-events-none" : "pointer-events-auto", open ? "[transform:scale(0.6)]" : "[transform:scale(1)]")}
+      className={cn("sapHoverTintStrong", "absolute top-3 right-5 z-6 size-10 grid place-items-center border-0 rounded-md bg-leaf-50 text-brand-forest cursor-pointer", open ? "opacity-0" : "opacity-100", open ? "pointer-events-none" : "pointer-events-auto", open ? "[transform:scale(0.6)]" : "[transform:scale(1)]")}
     >
       <Glyph name="clov" size={22} fill="var(--brand-forest)" />
     </button>
