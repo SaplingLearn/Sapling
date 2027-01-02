@@ -93,8 +93,8 @@ function Notice({ doc, userId, pages, onAgree, onRetry, onAdded }: Omit<PagesPan
         <EmptyState
           testid="library-document-office"
           icon="file"
-          title="Pages can only be shown for a PDF"
-          body="This is an Office file. Download it to open it on your computer."
+          title="These pages cannot be shown"
+          body="Download the file to open it on your computer. Its summary and concepts are still here."
           action={<FileLink doc={doc}>Download the file</FileLink>}
         />
       );
@@ -115,6 +115,26 @@ function Notice({ doc, userId, pages, onAgree, onRetry, onAdded }: Omit<PagesPan
   }
 }
 
+/** Said only when it is slow: pages already made arrive at once. */
+const SAY_AFTER_MS = 1500;
+
+function Loading({ made }: { made: boolean }) {
+  const [slow, setSlow] = React.useState(false);
+  React.useEffect(() => {
+    if (!made) return;
+    const timer = setTimeout(() => setSlow(true), SAY_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [made]);
+  return (
+    <div className="relative h-full bg-bg-soft p-5">
+      <Skeleton height="100%" />
+      <p role="status" className="absolute inset-x-0 top-1/3 m-0 px-6 text-center text-md text-text-dim">
+        {slow && "Preparing the pages. This takes a few seconds the first time."}
+      </p>
+    </div>
+  );
+}
+
 export function PagesPane(props: PagesPaneProps) {
   const { doc, userId, pages, text, target, named, onAgree, onRetry, onAdded } = props;
   const loading = pages.kind === "loading" || text.status === "loading";
@@ -125,7 +145,7 @@ export function PagesPane(props: PagesPaneProps) {
   return (
     <div ref={pane} tabIndex={-1} aria-busy={loading} data-testid="library-document-pane" data-pages={pages.kind} className="size-full outline-none">
       <p role="status" className="sr-only">{loading ? "Loading the pages" : pages.kind === "ready" ? "Pages loaded" : ""}</p>
-      {loading && <div className="h-full bg-bg-soft p-5"><Skeleton height="100%" /></div>}
+      {loading && <Loading made={pages.kind === "loading" && pages.made} />}
       {pages.kind === "ready" && <PageViewer pdf={pages.pdf} title={titleOf(doc)} target={target} named={named} />}
       {text.status === "ready" && (
         <TextPages

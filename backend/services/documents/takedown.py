@@ -119,12 +119,12 @@ def _delete_blobs(sha256: str, result: TakedownResult) -> None:
 
 
 def _delete_previews(sha256: str, result: TakedownResult) -> None:
-    """The hash's preview in EVERY scope, held or not: once a blob's row is
-    gone nothing else names its preview, so this is what lets a re-run remove
-    one that a failed delete left behind."""
+    """The hash's previews in EVERY scope, held or not: once a blob's row is
+    gone nothing else names them, so this is what lets a re-run remove one
+    that a failed delete left behind."""
     try:
-        asked = blob_store.delete([originals.thumbnail_key(scope, sha256)
-                                   for scope in originals.known_scopes()])
+        asked = blob_store.delete([key for scope in originals.known_scopes()
+                                   for key in originals.copy_keys(scope, sha256)])
         if asked is None and not result.blobs_remaining:
             result.blobs_remaining += 1  # no object store configured here
     except Exception as exc:  # noqa: BLE001  (counted; the admin re-runs the takedown)

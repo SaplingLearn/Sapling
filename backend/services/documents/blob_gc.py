@@ -48,8 +48,8 @@ linking documents (paged), one read of every blob row of those hashes.
 Safe under concurrency (at-least-once, idempotent). The row is deleted
 FIRST, by compare-and-set on the ``created_at`` the pass read: an upload that
 renewed it meanwhile wins and the blob stays; a row already gone (another
-pass, a takedown) is skipped. Then the object and its page-one preview
-(originals.thumbnail_key; a render that finishes later sees the row gone and
+pass, a takedown) is skipped. Then the object and what was made from it
+(originals.copy_keys; a render that finishes later sees the row gone and
 removes its own). If the object delete fails the
 row is put back as it was (same ``created_at``, so the next pass retries it),
 so "a row means the object exists" holds throughout. One narrow race remains:
@@ -143,7 +143,7 @@ def releasable(blob: dict, linked: set[Any], all_blobs: list[dict]) -> bool:
 
 
 def _release(blob: dict) -> bool:
-    """Row (compare-and-set on created_at), then object and preview. True once
+    """Row (compare-and-set on created_at), then object and previews. True once
     all are gone; False when the row changed or vanished meanwhile. Raises when the
     object could not be deleted (the row is put back first)."""
     scope, sha = blob["school_scope"], blob["sha256"]
@@ -152,9 +152,9 @@ def _release(blob: dict) -> bool:
         "created_at": f"eq.{blob['created_at']}"}))
     if not gone:
         return False
-    # The preview first: with the object last, a failure leaves the original
+    # The previews first: with the object last, a failure leaves the original
     # whole under the row that is put back, so a later upload may rely on it.
-    keys = [originals.thumbnail_key(scope, sha), originals.object_key(scope, sha)]
+    keys = [*originals.copy_keys(scope, sha), originals.object_key(scope, sha)]
     try:
         if blob_store.delete(keys) is None:
             raise blob_store.BlobStoreError("no object store configured")

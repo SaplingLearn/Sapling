@@ -12,6 +12,8 @@ code already off the event loop, the queued worker and sweepers):
     sha256_hex(data) -> str
     OBJECT_KEY = "originals/{school_scope}/{sha256}";  object_key(school_id, sha256)
     THUMBNAIL_KEY = "thumbs/{school_scope}/{sha256}";  thumbnail_key(school_id, sha256)
+    PAGES_KEY = "pages/{school_scope}/{sha256}";  pages_key(school_id, sha256)
+    copy_keys(school_id, sha256) -> list[str];  keep_copy(key, school_id, sha256, data) -> bool
     school_scope(school_id) -> str                ("none" for a schoolless course)
     school_scope_for_offering(offering_id) -> str | None      (+ aschool_scope_for_offering)
     await store_original(*, user_id, school_id, data, mime_type) -> str | None
@@ -56,8 +58,9 @@ Rules
   another hash's key does not open. Always v2: nothing older than this code
   reads originals, so there is no rollback reader to wait for (unlike a
   column, whose v2 switch ENCRYPTION_WRITE_V2 waits for every reader).
-* A blob's page-one preview (thumbnails.py) lives and dies with it: every
-  delete of an original takes ``thumbnail_key`` too. A render in flight puts
+* A blob's page-one preview (thumbnails.py) and an Office file's pages
+  (office_pages.py), "previews" below, live and die with it: every delete of an
+  original takes :func:`copy_keys` too. A render in flight puts
   its preview and THEN looks for the row, so a delete removes the preview
   once more after the row is gone: whichever comes second cleans up.
 * The blocklist is global (a takedown holds in every school). ``store_original``
@@ -96,6 +99,7 @@ T = TypeVar("T")
 NO_SCHOOL_SCOPE = "none"
 OBJECT_KEY = "originals/{school_scope}/{sha256}"
 THUMBNAIL_KEY = "thumbs/{school_scope}/{sha256}"
+PAGES_KEY = "pages/{school_scope}/{sha256}"
 
 _SHA256_HEX = frozenset("0123456789abcdef")
 
@@ -126,6 +130,15 @@ def object_key(school_id: str | None, sha256: str) -> str:
 
 def thumbnail_key(school_id: str | None, sha256: str) -> str:
     return THUMBNAIL_KEY.format(school_scope=school_scope(school_id), sha256=_check_sha(sha256))
+
+
+def pages_key(school_id: str | None, sha256: str) -> str:
+    return PAGES_KEY.format(school_scope=school_scope(school_id), sha256=_check_sha(sha256))
+
+
+def copy_keys(school_id: str | None, sha256: str) -> list[str]:
+    """Everything made from an original: what every delete of it takes too."""
+    return [thumbnail_key(school_id, sha256), pages_key(school_id, sha256)]
 
 
 def _svc(call: Callable[[], T]) -> T:
@@ -318,6 +331,19 @@ def delete_preview(key: str) -> None:
     raise blob_store.BlobStoreError("a preview could not be deleted")
 
 
+def keep_copy(key: str, school_id: str | None, sha256: str, data: bytes) -> bool:
+    """Store what was made from an original while the original is held; False
+    (and nothing left behind) when it went away meanwhile (module docstring)."""
+    held = False
+    try:
+        put_sealed(key, data)
+        held = blob_exists(school_id=school_id, sha256=sha256)
+    finally:
+        if not held:
+            delete_preview(key)
+    return held
+
+
 def retry_preview_deletes() -> None:
     """Try some of the remembered deletes once more, any of them, so one that
     keeps failing never holds up the others. Never raises. A preview drawn
@@ -340,21 +366,22 @@ def known_scopes() -> list[str]:
 
 
 def delete_original_sync(*, school_id: str | None, sha256: str) -> bool:
-    """Delete the preview and the object (in that order: a failure on the first
-    leaves the original whole under its row), then the row, then the preview
-    once more (a render in flight may have put it back while the row was still
+    """Delete the previews and the object (in that order: a failure on the first
+    leaves the original whole under its row), then the row, then the previews
+    once more (a render in flight may have put one back while the row was still
     there; see the module docstring). True when the store was asked to
     delete it (an object already gone counts), False when no store is
     configured (the row is kept: the object may still be there). Raises on a
     database or store failure, row untouched if the object delete failed.
     Whether any document still links the hash is the caller's to check."""
     scope = school_scope(school_id)
-    preview = thumbnail_key(school_id, sha256)
-    if blob_store.delete([preview, object_key(school_id, sha256)]) is None:
+    previews = copy_keys(school_id, sha256)
+    if blob_store.delete([*previews, object_key(school_id, sha256)]) is None:
         return False
     _svc(lambda: table("document_blobs").delete(
         {"school_scope": f"eq.{scope}", "sha256": f"eq.{sha256}"}))
-    delete_preview(preview)
+    for preview in previews:
+        delete_preview(preview)
     return True
 
 

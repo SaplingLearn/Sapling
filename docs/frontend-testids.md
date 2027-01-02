@@ -1314,7 +1314,7 @@ by a double-click or Enter on its row and by the row menu's Open.
 | `library-document-loading` | the page in outline while the list loads |
 | `library-document-failed` / `library-document-trashed` / `library-document-unknown` | there is no document to show: the Library did not load, it is in the Trash, or it is not this student's. `library-document-failed` is also the pages' own "did not load" |
 | `library-document-facts` | under the title: course, type, pages, date |
-| `library-document-original` / `library-document-read-again` | the header's View original link and Read again button (both only while the file is saved; the button is `aria-disabled` during a reading) |
+| `library-document-original` / `library-document-read-again` | the header's View original link (Download original for an Office file) and Read again button (both only while the file is saved; the button is `aria-disabled` during a reading) |
 | `library-document-notes` | the document page's button to its notes: Notes, or in the workspace Create Notes, Continue Notes or Open Notes |
 | `original-words` | the words of one page, unseen over its picture so they can be selected; in the workspace only |
 | `original-zoom` / `original-zoom-out` / `original-zoom-in` | the zoom menu over the pages, showing the percentage, and a step either way (hidden where the page is narrow); in the workspace only |
@@ -1322,7 +1322,7 @@ by a double-click or Enter on its row and by the row menu's Open.
 | `library-document-text` / `library-document-text-add` | the text read from a file whose pages cannot be shown, and its Add the file button; in the workspace only |
 | `library-document-pane` | the pages' side; `data-pages` = `loading` / `ready` / `ask` / `failed` / `office` / `missing` / `removed` / `unavailable` |
 | `library-document-pages` / `library-document-page` | the scrolling column of pages, and the page number field above it |
-| `library-document-ask` / `library-document-office` / `library-document-removed` / `library-document-unavailable` | why the pages are not shown: over 25 MB (asks first), an Office file, taken down, or no file kept |
+| `library-document-ask` / `library-document-office` / `library-document-removed` / `library-document-unavailable` | why the pages are not shown: over 25 MB (asks first), an Office file the server could not draw (`GET /api/documents/doc/{id}/pages`), taken down, or no file kept |
 | `library-document-add` | the document has no file yet: the drop area. Inside: `library-document-add-pick` (the button), `library-document-add-input` (use `setInputFiles`), `library-document-add-status` (progress and refusals), `library-document-rights` / `library-document-rights-confirm` (the upload rights notice, `upload/UploadRightsNotice.tsx`) |
 | `library-document-found` | the summary, the key concepts and the next steps (`library-next`) |
 | `library-document-concept` | one key concept; a button inside it only when the file names it. After a reading its chip carries `data-change` = `added` / `kept` / `not_found` |

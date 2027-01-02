@@ -37,12 +37,13 @@ function NotesButton({ doc }: { doc: Doc }) {
   return <Link className="btn btn--primary" data-testid="library-document-notes" href={href} onClick={open}>{label}</Link>;
 }
 
-function Facts({ doc, course }: { doc: Doc; course: EnrolledCourse | null }) {
+function Facts({ doc, course, made }: { doc: Doc; course: EnrolledCourse | null; made: boolean }) {
   const facts = [
     course ? courseLabel(course) : "No course",
     TYPES[doc.category].label,
     ...(doc.page_count ? [`${doc.page_count} ${doc.page_count === 1 ? "page" : "pages"}`] : []),
     `Added ${addedLabel(doc.created_at)}`,
+    ...(made ? ["Fonts may differ from the original"] : []),
   ];
   return (
     <span className="flex flex-wrap items-center gap-x-2" data-testid="library-document-facts">
@@ -52,12 +53,15 @@ function Facts({ doc, course }: { doc: Doc; course: EnrolledCourse | null }) {
   );
 }
 
-export function DocumentHeader({ doc, course, busy, office, onReadAgain, readAgainRef }: {
+export function DocumentHeader({ doc, course, busy, office, made, onReadAgain, readAgainRef }: {
   doc: Doc;
   course: EnrolledCourse | null;
   /** A reading is under way. */
   busy: boolean;
+  /** A file the browser cannot show, only download. */
   office: boolean;
+  /** Its pages were drawn by Sapling, not by the program that made it. */
+  made: boolean;
   onReadAgain: () => void;
   readAgainRef: React.Ref<HTMLButtonElement>;
 }) {
@@ -66,7 +70,7 @@ export function DocumentHeader({ doc, course, busy, office, onReadAgain, readAga
     <TopBar
       className={DOCUMENT_BAR}
       title={<span className="[overflow-wrap:anywhere]">{titleOf(doc)}</span>}
-      subtitle={<Facts doc={doc} course={course} />}
+      subtitle={<Facts doc={doc} course={course} made={made} />}
       actions={
         <>
           {stored && (

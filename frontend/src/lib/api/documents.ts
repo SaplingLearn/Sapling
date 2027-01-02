@@ -165,6 +165,7 @@ export interface AttachedOriginal {
   has_original: boolean;
   original_state: OriginalState;
   has_preview: boolean;
+  has_pages?: boolean;
   original_size: number | null;
   page_count: number | null;
 }
@@ -181,8 +182,18 @@ export async function attachDocumentOriginal(documentId: string, file: File): Pr
 }
 
 /** The uploaded file's bytes, for drawing its pages here. */
-export async function fetchDocumentOriginal(documentId: string, signal?: AbortSignal): Promise<Blob> {
-  const res = await fetch(documentOriginalUrl(documentId), { signal, credentials: 'include' });
+export const fetchDocumentOriginal = (documentId: string, signal?: AbortSignal) =>
+  fetchFile(documentOriginalUrl(documentId), signal);
+
+/**
+ * A Word, PowerPoint or Excel file as a PDF, for a document with `has_pages`.
+ * The first request makes it, which takes seconds. 404 when it cannot be made.
+ */
+export const fetchDocumentPages = (documentId: string, signal?: AbortSignal) =>
+  fetchFile(`${API_URL}${docPath(documentId)}/pages`, signal);
+
+async function fetchFile(url: string, signal?: AbortSignal): Promise<Blob> {
+  const res = await fetch(url, { signal, credentials: 'include' });
   if (!res.ok) throw apiErrorOf(res, await res.text().catch(() => ''));
   return res.blob();
 }

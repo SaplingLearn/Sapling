@@ -87,7 +87,8 @@ def test_the_file_is_kept_and_linked(db, store, doc):
     r = post()
     assert r.status_code == 200, r.text
     assert r.json() == {"document_id": "doc-1", "has_original": True, "original_state": "stored",
-                        "has_preview": True, "original_size": len(DATA), "page_count": 2}
+                        "has_preview": True, "has_pages": False,
+                        "original_size": len(DATA), "page_count": 2}
     row = db.rows["documents"][0]
     assert row["blob_sha256"] == SHA and row["page_count"] == 2 and row["summary"] == "kept"
     assert set(row) == set(doc)  # nothing else was written

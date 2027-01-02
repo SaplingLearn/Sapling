@@ -47,6 +47,7 @@ class OriginalNotFound(DocumentError):
 
     DETAIL = "Original not found."
     THUMBNAIL_DETAIL = "Preview not found."
+    PAGES_DETAIL = "Pages not found."
     TEXT_DETAIL = "Document not found."
 
 
@@ -70,4 +71,5 @@ class OriginalUnavailable(DocumentError):
     type only."""
 
     DETAIL = "Couldn't open the original right now. Please try again in a moment."
+    PAGES_DETAIL = "These pages are still being prepared. Please try again in a moment."
     THUMBNAIL_DETAIL = "Couldn't load the preview right now. Please try again in a moment."
