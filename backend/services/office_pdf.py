@@ -48,7 +48,6 @@ from services.archive_limits import (
     ArchiveTooLarge,
     check_office_xml,
 )
-from services import office_gridlines, office_prepare
 from services.office_sandbox import UNCONFINED
 from services.upload_validation import DOCX, PPTX, XLSX
 
@@ -65,6 +64,8 @@ TIMEOUT_S = 60.0
 MAX_PDF_BYTES = 100 * MiB
 
 _BACKEND_DIR = Path(__file__).resolve().parents[1]
+#: Run as scripts of their own, in the child's folder (module docstrings).
+_PREPARE, _GRIDLINES = "office_prepare.py", "office_gridlines.py"
 #: LibreOffice's "start me again": a new profile was set up.
 _START_AGAIN = 81
 _SOCKET_DIR = "/tmp"  # noqa: S108  (LibreOffice's own, see office_sandbox.py)
@@ -202,9 +203,8 @@ class _Job:
         self.work, self.kind = work, kind
         self.deadline = time.monotonic() + TIMEOUT_S
         Path(self.path("upload")).write_bytes(data)
-        for script in (office_prepare, office_gridlines):
-            source = Path(script.__file__)
-            Path(self.path(source.name)).write_bytes(source.read_bytes())
+        for script in (_PREPARE, _GRIDLINES):
+            Path(self.path(script)).write_bytes((_BACKEND_DIR / "services" / script).read_bytes())
         profile = Path(work, "profile", "user")
         profile.mkdir(parents=True)
         (profile / "registrymodifications.xcu").write_text(_PROFILE, encoding="utf-8")
@@ -246,7 +246,7 @@ def _refuse_from_now_on() -> None:
 def _grey_gridlines(job: _Job, pdf: bytes) -> bytes:
     """The same pages with lighter lines; the black ones if that fails."""
     try:
-        job.script("office_gridlines.py", job.path("file.pdf"), job.path("grey.pdf"))
+        job.script(_GRIDLINES, job.path("file.pdf"), job.path("grey.pdf"))
         return _take(job.path("grey.pdf"))
     except Unconvertible as exc:
         logger.info("office pages: gridlines stay black (%s)", exc)
@@ -262,7 +262,7 @@ def convert(data: bytes, mime_type: str) -> bytes:
     _check(data, kind.max_markup)
     with tempfile.TemporaryDirectory(prefix="office-") as work:
         job = _Job(work, data, kind)
-        if code := job.script("office_prepare.py", job.path("upload"), job.ready):
+        if code := job.script(_PREPARE, job.path("upload"), job.ready):
             raise Unconvertible(f"the file cannot be prepared (exit {code})")
         if job.draw() == _START_AGAIN:
             job.draw()
