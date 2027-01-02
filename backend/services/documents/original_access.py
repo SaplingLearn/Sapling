@@ -181,7 +181,10 @@ async def open_owned_pages(document_id: str, user_id: str) -> OriginalFile:
             _held, sha256, doc.get("offering_id"), office_pages.convertible)
         pdf = await office_pages.load(
             sha256, held[0]["mime_type"], [r["school_scope"] for r in held],
-            opened=True) if held else None
+            opened_by=user_id) if held else None
+    except office_pages.Busy as exc:
+        logger.warning("document originals: no pages of document %s yet (%s)", document_id, exc)
+        raise OriginalUnavailable(OriginalUnavailable.PAGES_DETAIL) from None
     except Exception as exc:  # noqa: BLE001  (any failure is the fixed 503; logged by type)
         logger.error("document originals: no pages of document %s (%s)",
                      document_id, type(exc).__name__)

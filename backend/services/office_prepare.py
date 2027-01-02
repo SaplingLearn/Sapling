@@ -1,7 +1,16 @@
-"""A workbook laid out to be read on a screen, before LibreOffice draws it
-(services/office_pdf.py).
+"""An Office file made ready for LibreOffice (services/office_pdf.py), which runs
+this as a script of its own inside the converter's confinement:
+``python office_prepare.py <upload> <ready file>``. The patterns below read a
+stranger's XML, and some XML makes them slow, so they run where time and memory
+are bounded and never in the server. It imports nothing of the app's.
 
-Drawn as it would print, a sheet is cut wherever a letter page ends, columns
+Every file: only an Office file passes, so that one in another format under an
+Office name never reaches LibreOffice, and every relationship that points
+outside the file is taken out (linked pictures, templates, workbooks, objects),
+and so is ``aFChunk``, which hands LibreOffice a second document in another
+format. A hyperlink stays: nothing opens it here.
+
+A workbook is also laid out to be read on a screen. Drawn as it would print, a sheet is cut wherever a letter page ends, columns
 included. Here every page of the workbook is as wide as its widest sheet needs,
 so a row is never cut, and a long sheet goes on over more pages. Each page has
 what Excel's window shows around the cells: the column letters, the row numbers
@@ -15,7 +24,12 @@ from __future__ import annotations
 import io
 import posixpath
 import re
+import sys
 import zipfile
+from xml.etree import ElementTree
+
+# Written back with no prefix, as Office writes it.
+ElementTree.register_namespace("", "http://schemas.openxmlformats.org/package/2006/relationships")
 
 #: Points. A narrow sheet keeps a letter page's width, so it is not blown up;
 #: past the widest, the sheet is made smaller.
@@ -27,6 +41,9 @@ _MIN_HEIGHT = 792.0
 _AROUND = 90.0
 _MM = 25.4 / 72
 
+_TYPES_PART = "[Content_Types].xml"
+#: What an OpenDocument file is known by. Its links are not relationships.
+_OPEN_DOCUMENT = frozenset({"mimetype", "content.xml", "meta-inf/manifest.xml"})
 _SHEET_PART = re.compile(r"^xl/worksheets/[^/]+\.xml$", re.IGNORECASE)
 _WORKBOOK_PART = "xl/workbook.xml"
 
@@ -55,6 +72,48 @@ _DRAWING = re.compile(rb'Target="([^"]*/drawings/[^"/]+\.xml)"')
 _TO = re.compile(rb"<(?:\w+:)?to>\s*<(?:\w+:)?col>(\d+)<")
 _PLACED = re.compile(
     rb"<(?:\w+:)?oneCellAnchor\b.*?<(?:\w+:)?col>(\d+)<.*?<(?:\w+:)?ext\b[^>]*?\bcx=\"(\d+)\"", re.DOTALL)
+
+
+class NotOffice(ValueError):
+    """The file is not the Office file its name says."""
+
+
+def _points_outside(rel: ElementTree.Element) -> bool:
+    kind = rel.get("Type", "").rsplit("/", 1)[-1].lower()
+    external = rel.get("TargetMode", "").lower() == "external"
+    return kind == "afchunk" or (external and kind != "hyperlink")
+
+
+def _inward_rels(rels: bytes) -> bytes | None:
+    """A ``.rels`` part without what points outside; None when nothing does."""
+    root = ElementTree.fromstring(rels)  # check_office_xml refused a DTD
+    inward = [rel for rel in root if not _points_outside(rel)]
+    if len(inward) == len(root):
+        return None
+    root[:] = inward
+    return ElementTree.tostring(root, encoding="UTF-8", xml_declaration=True)
+
+
+def without_outside_links(data: bytes) -> bytes:
+    """The file with no relationship to anything outside it. The same bytes
+    when it had none. Raises NotOffice."""
+    with zipfile.ZipFile(io.BytesIO(data)) as source:
+        names = source.namelist()
+        if _TYPES_PART not in names or _OPEN_DOCUMENT & {n.lower() for n in names}:
+            raise NotOffice("not an Office file")
+        changed: dict[str, bytes] = {}
+        for name in names:
+            if name.lower().endswith(".rels"):
+                inward = _inward_rels(source.read(name))
+                if inward is not None:
+                    changed[name] = inward
+        if not changed:
+            return data
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as copy:
+            for info in source.infolist():
+                copy.writestr(info.filename, changed.get(info.filename) or source.read(info))
+    return out.getvalue()
 
 
 def _attribute(tag: bytes, name: bytes) -> bytes | None:
@@ -104,7 +163,7 @@ def _sheet_width(source: zipfile.ZipFile, names: set[str], part: str) -> float:
     rels = f"{folder}/_rels/{name}.rels"
     if rels not in names:
         return width
-    for target in _DRAWING.findall(source.read(rels)):
+    for target in set(_DRAWING.findall(source.read(rels))):
         path = target.decode("utf-8", "replace")
         drawing = posixpath.normpath(posixpath.join(folder, path)).lstrip("/")
         if path.startswith("/"):
@@ -112,8 +171,13 @@ def _sheet_width(source: zipfile.ZipFile, names: set[str], part: str) -> float:
         if drawing not in names:
             continue
         placed = source.read(drawing)
-        width = max([width, *(columns.end(int(c) + 1) for c in _TO.findall(placed)),
-                     *(columns.end(int(c)) + int(cx) / _EMU for c, cx in _PLACED.findall(placed))])
+        furthest = max((int(c) + 1 for c in _TO.findall(placed)), default=0)
+        reach: dict[int, int] = {}  # the widest picture placed at each column
+        for column, size in _PLACED.findall(placed):
+            at = min(int(column), _LAST_COLUMN)
+            reach[at] = max(reach.get(at, 0), int(size))
+        width = max([width, columns.end(furthest),
+                     *(columns.end(at) + size / _EMU for at, size in reach.items())])
     return width
 
 
@@ -177,3 +241,16 @@ def paged(data: bytes) -> bytes:
                 part = _PRINT_AREA.sub(b"", part)
             copy.writestr(info.filename, part)
     return out.getvalue()
+
+
+def main(source: str, target: str) -> None:
+    with open(source, "rb") as upload:
+        ready = without_outside_links(upload.read())
+    if target.endswith(".xlsx"):
+        ready = paged(ready)
+    with open(target, "wb") as out:
+        out.write(ready)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

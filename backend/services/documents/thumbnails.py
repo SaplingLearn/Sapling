@@ -170,7 +170,7 @@ async def load(sha256: str, mime_type: str, scopes: list[str]) -> bytes | None:
         return ready
     pages = None
     if mime_type != PDF:
-        pages = await office_pages.load(sha256, mime_type, scopes, opened=False)
+        pages = await office_pages.load(sha256, mime_type, scopes, opened_by=None)
         if pages is None:
             return None
         if len(pages) > PREVIEW_MAX_BYTES:

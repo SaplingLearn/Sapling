@@ -8,24 +8,25 @@ The file is a stranger's and LibreOffice reads a great deal more of it than our
 own parsers do, so:
 
 * ``archive_limits.check_office_xml`` bounds it first, as for every parser.
-* Every relationship that points outside the file is taken out (linked pictures,
-  templates, workbooks, objects), and so is ``aFChunk``, which hands LibreOffice
-  a second document in another format. A hyperlink stays: nothing opens it here.
-* LibreOffice runs with macros off and links never updated, in a folder and
-  profile of its own that are deleted afterwards, with none of the server's
-  environment, inside services/office_sandbox.py's limits (its own files only,
-  no network, bounded memory and time). Where the kernel cannot confine it,
-  nothing is converted and :func:`available` turns false.
+* Everything else that reads it runs inside services/office_sandbox.py's limits
+  (its own folder only, no network, bounded memory and processor time), with
+  none of the server's environment, and all of it within one
+  :data:`TIMEOUT_S`. Where the system cannot confine it, nothing is converted
+  and :func:`available` turns false.
+* office_prepare.py takes out every link to the outside. LibreOffice is told
+  which format to expect, runs with macros off and links never updated, in a
+  folder and profile of its own that are deleted afterwards.
+* This process writes into that folder only before any of it runs, and takes
+  back one ordinary file, never what a link points to.
 
 A slide is a page, hidden ones too, so page numbers are the deck's. A sheet is
-laid out for a screen, as wide as it is (office_sheets.py), with its gridlines
+laid out for a screen, as wide as it is (office_prepare.py), with its gridlines
 as grey as Excel's (office_gridlines.py).
 The fonts Office names and Debian does not have are matched in
 ``office/fonts.conf``.
 """
 from __future__ import annotations
 
-import io
 import json
 import logging
 import os
@@ -34,9 +35,11 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
+import zlib
+from dataclasses import dataclass
 from pathlib import Path
-from xml.etree import ElementTree
 
 from services.archive_limits import (
     MAX_PPTX_MARKUP,
@@ -45,7 +48,7 @@ from services.archive_limits import (
     ArchiveTooLarge,
     check_office_xml,
 )
-from services import office_gridlines, office_sheets
+from services import office_gridlines, office_prepare
 from services.office_sandbox import UNCONFINED
 from services.upload_validation import DOCX, PPTX, XLSX
 
@@ -66,16 +69,25 @@ _BACKEND_DIR = Path(__file__).resolve().parents[1]
 _START_AGAIN = 81
 _SOCKET_DIR = "/tmp"  # noqa: S108  (LibreOffice's own, see office_sandbox.py)
 
-#: Type -> (extension, export filter, its options, most markup).
-_KINDS: dict[str, tuple[str, str, dict[str, bool], int]] = {
-    DOCX: ("docx", "writer_pdf_Export", {}, MAX_XML_MARKUP),
-    PPTX: ("pptx", "impress_pdf_Export", {"ExportHiddenSlides": True}, MAX_PPTX_MARKUP),
-    XLSX: ("xlsx", "calc_pdf_Export", {"UseTaggedPDF": False}, MAX_XLSX_MARKUP),
+
+@dataclass(frozen=True)
+class _Kind:
+    extension: str
+    reads: str    # LibreOffice's import filter: this format or nothing
+    writes: str   # its PDF export filter
+    options: dict[str, bool]
+    max_markup: int
+
+
+_KINDS = {
+    DOCX: _Kind("docx", "MS Word 2007 XML", "writer_pdf_Export", {}, MAX_XML_MARKUP),
+    PPTX: _Kind("pptx", "Impress MS PowerPoint 2007 XML", "impress_pdf_Export",
+                {"ExportHiddenSlides": True}, MAX_PPTX_MARKUP),
+    XLSX: _Kind("xlsx", "Calc MS Excel 2007 XML", "calc_pdf_Export",
+                {"UseTaggedPDF": False}, MAX_XLSX_MARKUP),
 }
 TYPES = frozenset(_KINDS)
 
-# Written back with no prefix, as Office writes it.
-ElementTree.register_namespace("", "http://schemas.openxmlformats.org/package/2006/relationships")
 _SETTING = ('<item oor:path="/org.openoffice.Office.{}"><prop oor:name="{}" oor:op="fuse">'
             "<value>{}</value></prop></item>")
 _SETTINGS = (
@@ -113,48 +125,10 @@ def available() -> bool:
     return not _unconfined and os.path.exists(PROGRAM)
 
 
-def _points_outside(rel: ElementTree.Element) -> bool:
-    kind = rel.get("Type", "").rsplit("/", 1)[-1].lower()
-    external = rel.get("TargetMode", "").lower() == "external"
-    return kind == "afchunk" or (external and kind != "hyperlink")
-
-
-def _inward_rels(rels: bytes) -> bytes | None:
-    """A ``.rels`` part without what points outside; None when nothing does."""
-    root = ElementTree.fromstring(rels)  # check_office_xml refused a DTD
-    gone = [rel for rel in root if _points_outside(rel)]
-    if not gone:
-        return None
-    for rel in gone:
-        root.remove(rel)
-    return ElementTree.tostring(root, encoding="UTF-8", xml_declaration=True)
-
-
-def without_outside_links(data: bytes) -> bytes:
-    """The file with no relationship to anything outside it (module docstring).
-    The same bytes when it had none."""
-    with zipfile.ZipFile(io.BytesIO(data)) as source:
-        changed: dict[str, bytes] = {}
-        for name in source.namelist():
-            if name.lower().endswith(".rels"):
-                inward = _inward_rels(source.read(name))
-                if inward is not None:
-                    changed[name] = inward
-        if not changed:
-            return data
-        out = io.BytesIO()
-        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as copy:
-            for info in source.infolist():
-                copy.writestr(info.filename, changed.get(info.filename) or source.read(info))
-    return out.getvalue()
-
-
-def _safe_copy(data: bytes, mime_type: str, max_markup: int) -> bytes:
+def _check(data: bytes, max_markup: int) -> None:
     try:
         check_office_xml(data, max_markup=max_markup)
-        safe = without_outside_links(data)
-        return office_sheets.paged(safe) if mime_type == XLSX else safe
-    except (ArchiveTooLarge, zipfile.BadZipFile, ElementTree.ParseError, ValueError,
+    except (ArchiveTooLarge, zipfile.BadZipFile, zlib.error, ValueError,
             OSError, RuntimeError, NotImplementedError) as exc:
         raise Unconvertible(f"the file cannot be read safely ({type(exc).__name__})") from exc
 
@@ -175,9 +149,9 @@ def _remove_sockets(since: set[str]) -> None:
             pass
 
 
-def _run(command: list[str], work: str) -> int:
+def _run(command: list[str], work: str, deadline: float) -> int:
     """The child's exit code. Unconvertible, and everything it started killed,
-    past the time it has."""
+    past the deadline."""
     environment = {"PATH": "/usr/bin:/bin", "HOME": work, "TMPDIR": work, "LANG": "C.UTF-8",
                    "PYTHONDONTWRITEBYTECODE": "1"}
     before = _sockets()
@@ -185,7 +159,7 @@ def _run(command: list[str], work: str) -> int:
         command, cwd=_BACKEND_DIR, env=environment, start_new_session=True,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        return child.wait(timeout=TIMEOUT_S)
+        return child.wait(timeout=max(0.0, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
         raise Unconvertible("the file took too long to draw") from None
     finally:
@@ -199,71 +173,99 @@ def _run(command: list[str], work: str) -> int:
 
 def _confined(work: str) -> list[str]:
     return [sys.executable, "-m", "services.office_sandbox",
-            work, str(MEMORY_LIMIT_BYTES), str(int(TIMEOUT_S))]
+            work, str(MEMORY_LIMIT_BYTES), str(int(TIMEOUT_S) + 1)]
 
 
-def _grey_gridlines(work: str, pdf: bytes) -> bytes:
-    """The same pages with lighter lines; the black ones if that fails."""
-    script = os.path.join(work, "gridlines.py")
-    Path(script).write_bytes(Path(office_gridlines.__file__).read_bytes())
-    target = Path(work, "grey.pdf")
+def _take(path: str) -> bytes:
+    """A PDF the children left. They own the folder, so a link, a pipe or
+    anything else in its place is refused, not followed."""
     try:
-        code = _run([*_confined(work), sys.executable, script,
-                     os.path.join(work, "file.pdf"), str(target)], work)
-        return _read_pdf(target, code)
-    except Unconvertible as exc:
-        logger.info("office pages: gridlines stay black (%s)", exc)
-        return pdf
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    except OSError as exc:
+        raise Unconvertible(f"no PDF was made ({type(exc).__name__})") from None
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise Unconvertible("no PDF was made (not a file)")
+    with os.fdopen(fd, "rb") as file:
+        pdf = file.read(MAX_PDF_BYTES + 1)
+    if len(pdf) > MAX_PDF_BYTES or not pdf.startswith(b"%PDF-"):
+        raise Unconvertible(f"no PDF we keep was made ({len(pdf)} bytes)")
+    return pdf
 
 
-def _command(work: str, source: str, export: str, options: dict[str, bool]) -> list[str]:
-    wanted = {name: {"type": "boolean", "value": str(on).lower()} for name, on in options.items()}
-    return [
-        *_confined(work), PROGRAM,
-        "--headless", "--norestore", "--nolockcheck", f"-env:UserInstallation=file://{work}/profile",
-        "--convert-to", f"pdf:{export}:{json.dumps(wanted)}", "--outdir", work, source,
-    ]
+class _Job:
+    """One file in a folder of its own. Every file the children need is
+    written here, before the first of them runs."""
+
+    def __init__(self, work: str, data: bytes, kind: _Kind) -> None:
+        self.work, self.kind = work, kind
+        self.deadline = time.monotonic() + TIMEOUT_S
+        Path(self.path("upload")).write_bytes(data)
+        for script in (office_prepare, office_gridlines):
+            source = Path(script.__file__)
+            Path(self.path(source.name)).write_bytes(source.read_bytes())
+        profile = Path(work, "profile", "user")
+        profile.mkdir(parents=True)
+        (profile / "registrymodifications.xcu").write_text(_PROFILE, encoding="utf-8")
+
+    def path(self, name: str) -> str:
+        return os.path.join(self.work, name)
+
+    @property
+    def ready(self) -> str:
+        return self.path(f"file.{self.kind.extension}")
+
+    def run(self, *command: str) -> int:
+        code = _run([*_confined(self.work), *command], self.work, self.deadline)
+        if code == UNCONFINED:
+            _refuse_from_now_on()
+            raise ConverterUnavailable("LibreOffice cannot be confined here")
+        return code
+
+    def script(self, name: str, *arguments: str) -> int:
+        return self.run(sys.executable, self.path(name), *arguments)
+
+    def draw(self) -> int:
+        wanted = {name: {"type": "boolean", "value": str(on).lower()}
+                  for name, on in self.kind.options.items()}
+        return self.run(
+            PROGRAM, "--headless", "--norestore", "--nolockcheck",
+            f"-env:UserInstallation=file://{self.work}/profile", f"--infilter={self.kind.reads}",
+            "--convert-to", f"pdf:{self.kind.writes}:{json.dumps(wanted)}",
+            "--outdir", self.work, self.ready)
 
 
 def _refuse_from_now_on() -> None:
     global _unconfined
     _unconfined = True
-    logger.error("office pages: this system cannot confine LibreOffice (no Landlock); "
-                 "Office files are shown as text")
+    logger.error("office pages: this system cannot confine LibreOffice (no Landlock or "
+                 "seccomp); Office files are shown as text")
+
+
+def _grey_gridlines(job: _Job, pdf: bytes) -> bytes:
+    """The same pages with lighter lines; the black ones if that fails."""
+    try:
+        job.script("office_gridlines.py", job.path("file.pdf"), job.path("grey.pdf"))
+        return _take(job.path("grey.pdf"))
+    except Unconvertible as exc:
+        logger.info("office pages: gridlines stay black (%s)", exc)
+        return pdf
 
 
 def convert(data: bytes, mime_type: str) -> bytes:
-    """The file as a PDF. Blocks for seconds: call it off the event loop, one
-    at a time. Raises Unconvertible or ConverterUnavailable."""
+    """The file as a PDF. Blocks for seconds: call it off the event loop.
+    Raises Unconvertible or ConverterUnavailable."""
     if not available():
         raise ConverterUnavailable("no LibreOffice here")
-    extension, export, options, max_markup = _KINDS[mime_type]
-    safe = _safe_copy(data, mime_type, max_markup)
+    kind = _KINDS[mime_type]
+    _check(data, kind.max_markup)
     with tempfile.TemporaryDirectory(prefix="office-") as work:
-        source = os.path.join(work, f"file.{extension}")
-        Path(source).write_bytes(safe)
-        profile = Path(work, "profile", "user")
-        profile.mkdir(parents=True)
-        (profile / "registrymodifications.xcu").write_text(_PROFILE, encoding="utf-8")
-        command = _command(work, source, export, options)
-        code = _run(command, work)
-        if code == _START_AGAIN:
-            code = _run(command, work)
-        if code == UNCONFINED:
-            _refuse_from_now_on()
-            raise ConverterUnavailable("LibreOffice cannot be confined here")
-        pdf = _read_pdf(Path(work, "file.pdf"), code)
-        return _grey_gridlines(work, pdf) if mime_type == XLSX else pdf
-
-
-def _read_pdf(path: Path, code: int) -> bytes:
-    """LibreOffice exits 0 for a file it could not read; only the PDF tells."""
-    try:
-        size = path.stat().st_size
-        if size <= MAX_PDF_BYTES:
-            pdf = path.read_bytes()
-            if pdf.startswith(b"%PDF-"):
-                return pdf
-    except FileNotFoundError:
-        raise Unconvertible(f"LibreOffice made no PDF (exit {code})") from None
-    raise Unconvertible(f"LibreOffice made no PDF we keep ({size} bytes)")
+        job = _Job(work, data, kind)
+        if code := job.script("office_prepare.py", job.path("upload"), job.ready):
+            raise Unconvertible(f"the file cannot be prepared (exit {code})")
+        if job.draw() == _START_AGAIN:
+            job.draw()
+        # LibreOffice exits 0 for a file it could not read; only the PDF tells.
+        pdf = _take(job.path("file.pdf"))
+        return _grey_gridlines(job, pdf) if mime_type == XLSX else pdf

@@ -217,10 +217,10 @@ def test_a_file_being_opened_never_waits_for_previews(stored, made):
     async def run():
         made.answer = lambda: started.set() or hold.wait(10) and PDF_BYTES
         preview = asyncio.create_task(office_pages.load(
-            originals.sha256_hex(other), PPTX, ["school-1"], opened=False))
+            originals.sha256_hex(other), PPTX, ["school-1"], opened_by=None))
         assert await asyncio.to_thread(started.wait, 5)
         made.answer = PDF_BYTES
-        opened = await asyncio.wait_for(_load(opened=True), 5)
+        opened = await asyncio.wait_for(_load(opened_by="u1"), 5)
         assert not preview.done()
         hold.set()
         return opened, await preview
@@ -230,23 +230,56 @@ def test_a_file_being_opened_never_waits_for_previews(stored, made):
 
 def test_a_preview_behind_a_long_line_is_made_but_not_waited_for(stored, store, made, monkeypatch):
     monkeypatch.setattr(office_pages, "PREVIEWS_AWAITED_MAX", 0)
-    assert asyncio.run(_load(opened=False)) is None
+    assert asyncio.run(_load(opened_by=None)) is None
     office_pages._previews.submit(lambda: None).result(5)  # its turn has come and gone
     assert store.get(KEY) and office_pages._previews_queued == 0
-    assert asyncio.run(_load(opened=False)) == PDF_BYTES
+    assert asyncio.run(_load(opened_by=None)) == PDF_BYTES
 
 
 def test_the_line_has_an_end(stored, made, monkeypatch):
     monkeypatch.setattr(office_pages, "PREVIEWS_QUEUED_MAX", 0)
-    assert asyncio.run(_load(opened=False)) is None
+    assert asyncio.run(_load(opened_by=None)) is None
     assert made.seen == []
-    assert asyncio.run(_load(opened=True)) == PDF_BYTES
+    assert asyncio.run(_load(opened_by="u1")) == PDF_BYTES
 
 
 def test_twins_share_one_conversion(stored, made):
     async def run():
-        return await asyncio.gather(*(_load(opened=True) for _ in range(3)))
+        return await asyncio.gather(*(_load(opened_by="u1") for _ in range(3)))
     assert asyncio.run(run()) == [PDF_BYTES] * 3
+    assert len(made.seen) == 1
+
+
+def test_one_student_cannot_hold_everybody_up(stored, made, monkeypatch):
+    monkeypatch.setattr(office_pages, "OPENING_MAX", 1)
+    hold, started = threading.Event(), threading.Event()
+    put(data=b"PK slow")
+    slow = originals.sha256_hex(b"PK slow")
+
+    async def run():
+        made.answer = lambda: started.set() or hold.wait(10) and PDF_BYTES
+        first = asyncio.create_task(office_pages.load(slow, PPTX, ["school-1"], opened_by="u2"))
+        assert await asyncio.to_thread(started.wait, 5)
+        made.answer = PDF_BYTES
+        with pytest.raises(office_pages.Busy):
+            await _load(opened_by="u2")
+        mine = await asyncio.wait_for(_load(opened_by="u1"), 5)
+        hold.set()
+        return mine, await first
+
+    assert asyncio.run(run()) == (PDF_BYTES, PDF_BYTES)
+    assert office_pages._opening == {}
+
+
+def test_a_slow_file_is_a_503_and_ready_at_the_next_try(stored, made, monkeypatch):
+    hold = threading.Event()
+    made.answer = lambda: hold.wait(10) and PDF_BYTES
+    monkeypatch.setattr(office_pages, "OPEN_WAIT_S", 0.05)
+    r = client.get(URL)
+    assert r.status_code == 503 and "still being prepared" in r.json()["detail"]
+    hold.set()
+    monkeypatch.setattr(office_pages, "OPEN_WAIT_S", 5)
+    assert client.get(URL).status_code == 200
     assert len(made.seen) == 1
 
 
