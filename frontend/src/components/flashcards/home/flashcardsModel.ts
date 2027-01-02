@@ -378,7 +378,7 @@ export function resolveSet(concepts: unknown[], columns: MapColumn[]): { names: 
 export function describeNote(matched: number, considered: number): string {
   if (!matched) return "Nothing on this course's map matched that, so your selection is as it was. Try naming the concepts or the exam.";
   const total = Math.max(considered, matched);
-  return `Sorted ${matched} of ${plural(total, "concept")} into this set. Tick or untick to adjust, then save.`;
+  return `Sorted ${matched} of ${plural(total, "concept")} into this set. Tick or untick to adjust.`;
 }
 
 export const setOptions = (set: Pick<FlashcardSet, "options">) => ({
@@ -386,12 +386,12 @@ export const setOptions = (set: Pick<FlashcardSet, "options">) => ({
   shuffle: set.options?.shuffle ?? true,
 });
 
-// ── the tray's draft ─────────────────────────────────────────────────────────
+// ── the dialog's draft ─────────────────────────────────────────────────────────
 
 export type PerConcept = 3 | 5 | 10;
 export const PER_CONCEPT: PerConcept[] = [3, 5, 10];
 
-/** What the tray holds: the selection, its options, and the set it came from. */
+/** What the set dialog holds: the selection, its options, and the set it came from. */
 export interface Draft {
   selected: string[];
   onlyDue: boolean;
@@ -430,9 +430,11 @@ export type DraftAction =
   /** "Add your own concept", and its remove control. */
   | { type: "custom"; name: string }
   | { type: "uncustom"; name: string }
+  /** "Studying for": the exam (or, with none, the whole course) and the
+   *  concepts it suggests. A loaded set stays loaded: its exam changes. */
+  | { type: "scope"; names: string[]; examId: string | null }
   /** "Sort it": the described concepts that are on the map, and its name. */
   | { type: "describe"; names: string[]; name: string }
-  | { type: "clear" }
   /** `names`: the set's concepts; `custom`: those not on the map. */
   | { type: "load"; set: FlashcardSet; names: string[]; custom: string[] }
   | { type: "option"; patch: Partial<Pick<Draft, "onlyDue" | "shuffle" | "perConcept">> }
@@ -457,12 +459,6 @@ function detached(draft: Draft, selected: string[], examId: string | null): Draf
     givenName: setsName ? null : draft.givenName,
   };
 }
-
-const reselected = (draft: Draft, selected: string[]): Draft => ({
-  ...draft,
-  selected,
-  examId: selected.length ? draft.examId : null,
-});
 
 /** A described selection is new (not a loaded set). Its suggested name fills
  *  the name field only when the field is empty or still holds a name the page
@@ -492,17 +488,17 @@ type DraftHandlers = {
 
 const DRAFT_HANDLERS: DraftHandlers = {
   toggle: (draft, { name }) =>
-    reselected(draft, hasName(draft.selected, name) ? withoutNames(draft.selected, [name]) : withNames(draft.selected, [name])),
+    ({ ...draft, selected: hasName(draft.selected, name) ? withoutNames(draft.selected, [name]) : withNames(draft.selected, [name]) }),
   many: (draft, { names, on, custom = [] }) =>
     (on
-      ? { ...reselected(draft, withNames(draft.selected, names)), custom: withNames(draft.custom, custom) }
-      : reselected(draft, withoutNames(draft.selected, names))),
+      ? { ...draft, selected: withNames(draft.selected, names), custom: withNames(draft.custom, custom) }
+      : { ...draft, selected: withoutNames(draft.selected, names) }),
   custom: (draft, { name }) =>
-    ({ ...reselected(draft, withNames(draft.selected, [name])), custom: withNames(draft.custom, [name]) }),
+    ({ ...draft, selected: withNames(draft.selected, [name]), custom: withNames(draft.custom, [name]) }),
   uncustom: (draft, { name }) =>
-    ({ ...reselected(draft, withoutNames(draft.selected, [name])), custom: withoutNames(draft.custom, [name]) }),
+    ({ ...draft, selected: withoutNames(draft.selected, [name]), custom: withoutNames(draft.custom, [name]) }),
+  scope: (draft, { names, examId }) => ({ ...draft, selected: uniqueNames(names), examId }),
   describe: (draft, { names, name }) => described(draft, names, name),
-  clear: draft => detached(draft, [], null),
   load: (draft, { set, names, custom }) => loaded(draft, set, names, custom),
   option: (draft, { patch }) => ({ ...draft, ...patch }),
   name: (draft, { value }) => ({ ...draft, name: value }),
@@ -552,7 +548,7 @@ export interface SaveState {
  *  server refuses more than `SET_CONCEPTS_MAX`). 0: it fits. */
 export const overSetLimit = (selected: string[]): number => Math.max(0, selected.length - SET_CONCEPTS_MAX);
 
-/** What the tray says of a selection too large to save. It can still be reviewed. */
+/** What the dialog says of a selection too large to save. It can still be reviewed. */
 export function setLimitNote(over: number): string {
   return over > 0 ? `A set holds up to ${SET_CONCEPTS_MAX} concepts. Untick ${over} to save this one.` : "";
 }
@@ -561,7 +557,7 @@ export function setLimitNote(over: number): string {
  *  it cannot be saved as a set, else what Start will do about the concepts
  *  with no cards ("" when every one has some). */
 export function selectionLine(summary: { concepts: number; missing: string[] }, onlyDue: boolean, over: number): string {
-  if (!summary.concepts) return "Tick concepts or a whole column.";
+  if (!summary.concepts) return "Tick at least one concept to see its cards.";
   if (over) return setLimitNote(over);
   const bare = summary.missing.length;
   if (!bare) return "";
@@ -571,7 +567,7 @@ export function selectionLine(summary: { concepts: number; missing: string[] }, 
     : `${bare} ${verb} no cards yet and will be generated.`;
 }
 
-/** What the tray's save button does for this draft. */
+/** What saving does for this draft. */
 export function saveState(draft: Draft, sets: FlashcardSet[] | null): SaveState {
   const valid = draft.name.trim().length > 0 && draft.selected.length > 0 && !overSetLimit(draft.selected);
   const loaded = (sets ?? []).find(s => s.id === draft.setId);

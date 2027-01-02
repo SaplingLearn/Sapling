@@ -1,6 +1,6 @@
 /**
- * The list's rules, without rendering: the builder's colours, which decks
- * there are, what ticked decks come to, and Make cards' examples.
+ * The list's rules, without rendering: which decks there are, what
+ * ticked decks come to, and the dialog's examples.
  */
 import { describe, it, expect } from "vitest";
 import type { FlashcardSet } from "@/lib/flashcardSetsApi";
@@ -8,12 +8,7 @@ import type { Concept, Status } from "../../study/studyModel";
 import {
   ALL_DECK_ID,
   DUE_DECK_ID,
-  PALETTES,
-  PALETTE_ALL,
   buildDecks,
-  columnPalette,
-  selectionMix,
-  SET_PALETTES,
   examplePrompts,
   firstUnit,
   mixOf,
@@ -50,32 +45,6 @@ const modelOf = (cards: Card[], concepts = CONCEPTS) =>
   homeModel({ cards, courseId: "c1", courseName: "Intro to CS", concepts, now: NOW });
 const decksOf = (sets: FlashcardSet[] | null, cards = CARDS, concepts = CONCEPTS) =>
   buildDecks({ sets, model: modelOf(cards, concepts), exams: EXAMS, courseLabel: "CS101" });
-
-describe("a deck's colour", () => {
-  it("the set colours are palettes the stylesheet has, and not the olive of Your own", () => {
-    expect(SET_PALETTES).not.toContain(PALETTE_ALL);
-    for (const p of SET_PALETTES) expect(PALETTES).toContain(p);
-  });
-
-  it("the builder's columns take the set colours left to right, and Your own is olive", () => {
-    expect(["Basics", "Memory", "Algorithms", "Structures", "More"].map(columnPalette)).toEqual(["blue", "amber", "plum", "clay", "blue"]);
-    expect(columnPalette("Your own", 1)).toBe("green");
-  });
-
-  it("the selection divides over the columns that have something ticked, in the map's order", () => {
-    const item = (name: string) => ({ id: name, name, cards: 0, due: 0, status: null, custom: false });
-    const columns = [
-      { label: "Basics", items: [item("Variables"), item("Loops")] },
-      { label: "Memory", items: [item("Pointers")] },
-      { label: "Your own", items: [item("Big O")] },
-    ] as unknown as Parameters<typeof selectionMix>[0];
-    expect(selectionMix(columns, [])).toEqual([]);
-    expect(selectionMix(columns, ["loops", "Variables", "Big O", "Not on the map"])).toEqual([
-      { palette: "blue", label: "Basics", count: 2 },
-      { palette: "green", label: "Your own", count: 1 },
-    ]);
-  });
-});
 
 describe("the decks", () => {
   it("lead with everything on the map, then each saved set", () => {
@@ -182,7 +151,7 @@ describe("ticked decks together", () => {
   });
 });
 
-describe("the hero's examples", () => {
+describe("the describe field's examples", () => {
   const today = new Date(2026, 10, 12);
 
   it("the next exam is the nearest one still ahead; today counts", () => {

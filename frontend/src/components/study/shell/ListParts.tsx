@@ -14,6 +14,7 @@
  *   ListRow .......... a 40px ring badge, a two-line name and meta, a chip and
  *                      a link or button on the right
  *   DashedAddRow ..... the list's last row: a dashed "+" circle and a label
+ *   DashedAddTile .... the same in a grid of cards: a dashed card that adds one
  *
  * Headings follow the shell (useShellHeadings): the title is an h2 under the
  * sidebar's "Study" h1, and section labels an h3.
@@ -40,14 +41,14 @@ export function ListHeader({ title, meta, backHref, actions }: {
 }) {
   const { title: H } = useShellHeadings();
   return (
-    <header className="flex min-w-0 items-center gap-3 border-b border-border pb-4">
+    <header className="flex min-w-0 flex-wrap items-center gap-3 border-b border-border pb-4">
       {backHref && (
         <Link href={backHref} aria-label="Back to Study" data-testid="study-list-back"
           className="grid size-8 shrink-0 place-items-center rounded-md text-text-dim no-underline transition-colors duration-(--dur-fast) hover:bg-bg-subtle hover:text-text">
           <Icon name="chev-left" size={16} />
         </Link>
       )}
-      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+      <div className="flex min-w-0 grow basis-48 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
         <H className="h-serif m-0 text-4xl leading-tight tracking-[-0.01em] text-text">{title}</H>
         {meta && <span data-testid="study-list-meta" className="text-sm text-text-muted">{meta}</span>}
       </div>
@@ -322,6 +323,21 @@ export function DashedAddRow({ label, onClick, testId }: { label: string; onClic
           <Icon name="plus" size={14} />
         </span>
         <span className="text-base font-semibold text-text transition-colors duration-(--dur-fast) group-hover:text-brand-forest">{label}</span>
+      </button>
+    </li>
+  );
+}
+
+/** A card grid's last tile: a dashed card that says what it adds. A real button. */
+export function DashedAddTile({ label, note, onClick, testId }: { label: string; note: string; onClick: () => void; testId?: string }) {
+  return (
+    <li className="flex min-w-0">
+      <button type="button" data-testid={testId} onClick={onClick}
+        className="group flex min-h-60 flex-1 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border-strong bg-transparent p-5 text-center transition-colors duration-(--dur-fast) hover:border-brand-forest">
+        <span className="inline-flex items-center gap-2 text-base font-semibold text-text transition-colors duration-(--dur-fast) group-hover:text-brand-forest">
+          <Icon name="plus" size={14} />{label}
+        </span>
+        <span className="text-sm text-text-muted">{note}</span>
       </button>
     </li>
   );

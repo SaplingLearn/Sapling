@@ -101,6 +101,11 @@ export const reads = {
     key: `/api/flashcards/sets/${enc(u)}${query({ course_id: courseId })}`,
     read: () => listFlashcardSets(u, courseId),
   }),
+  /** The sets of every course (the Flashcards page's "Other courses"). */
+  allFlashcardSets: (u: string) => ({
+    key: `/api/flashcards/sets/${enc(u)}`,
+    read: () => listFlashcardSets(u),
+  }),
   quizAttempts: (u: string, limit: number) => ({
     key: `/api/quiz/attempts${query({ user_id: u, limit: String(limit) })}`,
     read: () => listAttempts(u, { limit }),

@@ -38,7 +38,7 @@ export function offerCopy(offer: Pick<GuideOffer, "exam" | "examsAhead">, course
 const MINI = { box: 16, r: 6.5, stroke: 2 } as const;
 
 /** A concept's mastery as a small ring, white on the green. */
-function MiniRing({ m }: { m: number }) {
+export function MiniRing({ m }: { m: number }) {
   const c = MINI.box / 2;
   return (
     <svg width={MINI.box} height={MINI.box} viewBox={`0 0 ${MINI.box} ${MINI.box}`} aria-hidden="true" className="shrink-0 -rotate-90">

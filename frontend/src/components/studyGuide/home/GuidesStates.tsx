@@ -46,9 +46,9 @@ function GhostCard() {
 }
 
 /** The grid while the list loads: cards in outline. */
-export function GuidesSkeleton() {
+export function GuidesSkeleton({ label = "Loading your study guides", testId = "guides-loading" }: { label?: string; testId?: string }) {
   return (
-    <ul className={GUIDE_GRID} aria-busy="true" aria-label="Loading your study guides" data-testid="guides-loading">
+    <ul className={GUIDE_GRID} aria-busy="true" aria-label={label} data-testid={testId}>
       {Array.from({ length: 3 }).map((_, i) => <GhostCard key={i} />)}
     </ul>
   );

@@ -21,12 +21,13 @@ function describe(bars: SectionBar[]): string {
   return `Share of the guide per section: ${parts.join("; ")}`;
 }
 
-/** How a guide spends its space: one segment per section, coloured by mastery. */
-export function SpaceBar({ bars, legend = false }: { bars: SectionBar[]; legend?: boolean }) {
+/** How a guide spends its space: one segment per section, coloured by mastery.
+ *  `label`: what the bar says when it is not a guide's (a flashcard set's). */
+export function SpaceBar({ bars, legend = false, label }: { bars: SectionBar[]; legend?: boolean; label?: string }) {
   if (bars.length === 0) return null;
   return (
     <div className={s.wrap} data-testid="guide-space-bar">
-      <div className={s.bar} role="img" aria-label={describe(bars)}>
+      <div className={s.bar} role="img" aria-label={label ?? describe(bars)}>
         {bars.map((bar, i) => (
           <span
             key={`${i}-${bar.title}`}

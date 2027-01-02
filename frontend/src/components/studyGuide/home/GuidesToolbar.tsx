@@ -18,8 +18,9 @@ export interface GuidesToolbarProps {
   onSavedOnly: (savedOnly: boolean) => void;
 }
 
-/** Pressed, the lists keep only the guides saved to the Library. */
-const SAVED = cn(
+/** A toolbar's pressed filter (here: only the guides saved to the Library;
+ *  the Flashcards page's toolbar draws its own the same way). */
+export const FILTER_BUTTON = cn(
   "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border-strong bg-bg-panel px-3",
   "text-md font-semibold whitespace-nowrap text-text transition-colors duration-(--dur-fast) hover:bg-bg-subtle",
   "aria-pressed:border-accent-border aria-pressed:bg-accent-soft aria-pressed:text-brand-forest",
@@ -53,7 +54,7 @@ export function GuidesToolbar({ query, onQuery, sort, onSort, savedOnly, onSaved
       />
       <button
         type="button"
-        className={SAVED}
+        className={FILTER_BUTTON}
         data-testid="guides-saved-only"
         aria-pressed={savedOnly}
         title="Show only the guides saved to your Library"

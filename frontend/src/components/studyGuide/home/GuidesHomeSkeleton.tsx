@@ -7,8 +7,9 @@ import { SkeletonBlock as B } from "@/components/SkeletonBlock";
 import { StudyShellSkeleton } from "../../study/shell";
 import { GuidesSkeleton } from "./GuidesStates";
 
-/** The green block, its contents faint, split as the real one is. */
-function Next() {
+/** The green block, its contents faint, split as the real one is (the
+ *  Flashcards page's too). */
+export function GuidesNextSkeleton() {
   // The shimmer is a gradient image: off, so the wash shows.
   const faint = "bg-none bg-sidenav-wash animate-none";
   return (
@@ -45,7 +46,7 @@ export function GuidesHomeSkeleton() {
           <B className="size-8 rounded-md" />
           <div aria-hidden className="h-serif m-0 text-4xl leading-tight tracking-[-0.01em] text-text">Study guides</div>
         </div>
-        <Next />
+        <GuidesNextSkeleton />
         <div className="flex flex-col gap-3 border-t border-border pt-4">
           <div className="flex min-h-9 items-center justify-between">
             <B className="h-3 w-20 rounded-xs" />

@@ -47,9 +47,10 @@ export type FlashcardSetPatch = Partial<Pick<NewFlashcardSet, "name" | "concepts
 
 const BASE = "/api/flashcards/sets";
 
-export const listFlashcardSets = (userId: string, courseId: string) =>
+/** One course's sets; with no course, the student's sets in every course. */
+export const listFlashcardSets = (userId: string, courseId?: string) =>
   fetchJSON<{ sets: FlashcardSet[] }>(
-    `${BASE}/${encodeURIComponent(userId)}?course_id=${encodeURIComponent(courseId)}`,
+    `${BASE}/${encodeURIComponent(userId)}${courseId ? `?course_id=${encodeURIComponent(courseId)}` : ""}`,
   );
 
 export const createFlashcardSet = (userId: string, set: NewFlashcardSet) =>

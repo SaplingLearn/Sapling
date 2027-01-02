@@ -19,7 +19,7 @@ const FULL_WIDTH = { display: "block" } as const;
  * a link with no class); the Study hub names its class in the header instead.
  */
 export function ClassField({
-  courses, ready, failed, onRetry, value, onChange,
+  courses, ready, failed, onRetry, value, onChange, testId = "guide-new-class",
 }: {
   courses: EnrolledCourse[];
   /** The course list has answered. */
@@ -29,24 +29,25 @@ export function ClassField({
   onRetry: () => void;
   value: string;
   onChange: (courseId: string) => void;
+  testId?: string;
 }) {
   const none = ready && courses.length === 0;
   return (
     <Field label="Class" aside={none ? <span className={FIELD_NOTE}>Add a class first to make a guide.</span> : undefined}>
       <CustomSelect
         value={value}
-        options={courseSelectOptions(courses).map(option => ({ ...option, testId: `guide-new-class-option-${option.value}` }))}
+        options={courseSelectOptions(courses).map(option => ({ ...option, testId: `${testId}-option-${option.value}` }))}
         onChange={onChange}
         placeholder={failed ? "Not available" : ready ? "Choose a class" : "Loading…"}
         ariaLabel="Class"
         disabled={courses.length === 0}
         style={FULL_WIDTH}
-        testId="guide-new-class"
+        testId={testId}
       />
       {failed && (
         <p className={cn(FIELD_NOTE, "m-0")} role="alert">
           Couldn&apos;t load your classes.{" "}
-          <button type="button" className={TEXT_ACTION} data-testid="guide-new-class-retry" onClick={onRetry}>Try again</button>
+          <button type="button" className={TEXT_ACTION} data-testid={`${testId}-retry`} onClick={onRetry}>Try again</button>
         </p>
       )}
     </Field>
@@ -70,7 +71,7 @@ function arrowTarget(key: string, at: number, count: number): number | null {
  * past three rows. A radio group: one tab stop, arrows move the choice.
  */
 export function ScopeTiles({
-  scopes, placeholder, value, onChange,
+  scopes, placeholder, value, onChange, testId = "guide-new-scope",
 }: {
   scopes: ScopeOption[];
   /** What the field says while the class has no scopes to offer. */
@@ -78,6 +79,7 @@ export function ScopeTiles({
   /** The chosen scope's key (`scopeKey`), "" when there is none. */
   value: string;
   onChange: (key: string) => void;
+  testId?: string;
 }) {
   const labelId = React.useId();
   const refs = React.useRef<(HTMLButtonElement | null)[]>([]);
@@ -92,12 +94,12 @@ export function ScopeTiles({
   return (
     <Field label="Studying for" labelId={labelId}>
       {scopes.length === 0 ? (
-        <p className={cn(FIELD_NOTE, "m-0")} data-testid="guide-new-scope">{placeholder}</p>
+        <p className={cn(FIELD_NOTE, "m-0")} data-testid={testId}>{placeholder}</p>
       ) : (
         <div
           role="radiogroup"
           aria-labelledby={labelId}
-          data-testid="guide-new-scope"
+          data-testid={testId}
           className="grid max-h-56 grid-cols-3 gap-2 overflow-y-auto overscroll-contain p-0.5"
         >
           {scopes.map((scope, i) => {
@@ -111,7 +113,7 @@ export function ScopeTiles({
                 role="radio"
                 aria-checked={on}
                 tabIndex={on || (chosen < 0 && i === 0) ? 0 : -1}
-                data-testid={`guide-new-scope-option-${key}`}
+                data-testid={`${testId}-option-${key}`}
                 onClick={() => onChange(key)}
                 onKeyDown={event => onKeyDown(event, i)}
                 className={cn(

@@ -2,8 +2,8 @@
  * Pure rules of the Flashcards PAGE (screens/Flashcards.tsx): what the URL
  * asked for on arrival, which of the page's states is showing, and what the
  * header says about it. The page's state and effects are in
- * useFlashcardsPage.ts; the home's and the builder's own rules are in
- * flashcardsModel.ts and decksModel.ts.
+ * useFlashcardsPage.ts; the list's own rules are in listModel.ts and
+ * decksModel.ts, the set dialog's in newSetModel.ts and flashcardsModel.ts.
  */
 import type { EnrolledCourse } from "@/lib/api";
 import { CARDS_OPTION_PARAMS, CONCEPTS_PARAM, START_PARAM, decodeConcepts } from "@/lib/toolHrefs";
@@ -22,7 +22,7 @@ export interface Arrival {
   start: boolean;
   /** A reload inside a review (reviewSession.ts). */
   review: boolean;
-  /** A reload inside the set builder (buildSession.ts). */
+  /** A reload with the set dialog open (buildSession.ts). */
   build: boolean;
   /** What a starting link asked of the review (toolHrefs
    *  `CARDS_OPTION_PARAMS`: the Study hub's Flashcards setup). Only what the
@@ -79,7 +79,7 @@ export function parseArrival(params: Pick<URLSearchParams, "get">): Arrival {
   };
 }
 
-/** A link that names concepts without `start` opens the builder on them. */
+/** A link that names concepts without `start` opens the set dialog on them. */
 export const opensBuilder = (arrival: Arrival): boolean => arrival.concepts.length > 0 && !arrival.start;
 
 /**
@@ -140,8 +140,9 @@ export const courseAccent = (course: EnrolledCourse | undefined): string =>
 
 // ── which state is showing ───────────────────────────────────────────────────
 
-/** Where a review was started from: a deck on the home, the builder's Start,
- *  or the URL's `start=1`. */
+/** Where a review was started from: the list (a set's card, or the dialog
+ *  that has just saved one), the dialog with nothing saved to go back to, or
+ *  the URL's `start=1`. */
 export type ReviewFrom = "home" | "build" | "link";
 
 export interface OpenReview {
@@ -150,9 +151,13 @@ export interface OpenReview {
   from: ReviewFrom;
 }
 
-/** BUILD is open (over the home); `note` is what a sort said on the way in. */
+/** The set dialog is open (over the list); `note` is what a merge or a sort
+ *  said on the way in. */
 export interface OpenBuild {
   note: string;
+  /** Opened on nothing chosen yet: it takes the course's own suggestion
+   *  (newSetModel.ts `firstScope`) once the course's concepts are in. */
+  fresh?: boolean;
 }
 
 /** Which of the page's states is showing, with what that state is of. */
@@ -182,22 +187,21 @@ export function pageView(is: {
 
 // ── the header ───────────────────────────────────────────────────────────────
 
-/** What the header shows where the course field is on the home, and the way
- *  back that replaces Import. null: the home (course field, Import). */
+/** What a review's header shows, and the way back. null: the list, or a
+ *  review on its way. */
 export interface Place {
-  /** What is being reviewed or built. */
+  /** What is being reviewed. */
   label: string;
   back: string;
   backLabel?: string;
 }
 
-export function headerPlace(view: View, draft: Pick<Draft, "setId" | "givenName">): Place | null {
+export function headerPlace(view: View): Place | null {
   if (view.kind === "review") {
     return view.review.from === "build"
       ? { label: view.review.title, back: "Back", backLabel: "Back to your selection" }
       : { label: view.review.title, back: "All sets" };
   }
-  if (view.kind === "build") return { label: draft.setId ? draft.givenName || "Edit set" : "New set", back: "All sets" };
   return null;
 }
 
