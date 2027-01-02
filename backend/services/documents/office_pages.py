@@ -14,8 +14,10 @@ does (``originals.keep_copy``, ``originals.copy_keys``).
 A conversion takes seconds and some 200 MB, so there are two lines, one file at
 a time in each: one for a file somebody has opened, one for previews, so a
 Library full of new files never holds up the one being read. Past
-:data:`PREVIEWS_WAITING_MAX` a preview is not waited for: the Library shows the
-file without one, and it is asked for again on the next visit.
+:data:`PREVIEWS_AWAITED_MAX` a request does not wait for its preview (a browser
+has few connections to spare): the Library shows the file without one, and it
+is made in its turn for the next visit. Past :data:`PREVIEWS_QUEUED_MAX` it is
+not queued either.
 
 A file LibreOffice cannot draw is remembered for a while (per process) and
 answers None: the page shows its text instead.
@@ -28,7 +30,7 @@ import logging
 import threading
 import time
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 
 from services import office_pdf
 from services.documents import originals
@@ -39,16 +41,17 @@ MiB = 1024 * 1024
 #: Largest original converted. Sealed text, decoded text and plaintext are held
 #: together for a moment, ~5x this.
 CONVERT_MAX_BYTES = 50 * MiB
-PREVIEWS_WAITING_MAX = 3
+PREVIEWS_AWAITED_MAX = 3
+PREVIEWS_QUEUED_MAX = 50
 
 REFUSED_TTL_S = 6 * 60 * 60
 _REFUSED_MAX = 1024
 _refused: OrderedDict[str, float] = OrderedDict()
-_lock = threading.Lock()  # _refused and _previews_waiting
+_lock = threading.Lock()  # _refused and _previews_queued
 
 _opened = ThreadPoolExecutor(max_workers=1, thread_name_prefix="office-pages")
 _previews = ThreadPoolExecutor(max_workers=1, thread_name_prefix="office-previews")
-_previews_waiting = 0
+_previews_queued = 0
 
 
 def convertible(blob: dict) -> bool:
@@ -108,32 +111,38 @@ def _make(sha256: str, mime_type: str, scopes: list[str]) -> bytes | None:
     return None
 
 
-async def _run(line: ThreadPoolExecutor, *args) -> bytes | None:
+def _submit(line: ThreadPoolExecutor, *args) -> Future[bytes | None]:
     context = contextvars.copy_context()
-    return await asyncio.get_running_loop().run_in_executor(
-        line, lambda: context.run(_make, *args))
+    return line.submit(lambda: context.run(_make, *args))
+
+
+def _preview_done(future: Future[bytes | None]) -> None:
+    global _previews_queued
+    with _lock:
+        _previews_queued -= 1
+    if not future.cancelled() and (exc := future.exception()) is not None:
+        logger.warning("office pages: a preview was not made (%s)", type(exc).__name__)
 
 
 async def load(sha256: str, mime_type: str, scopes: list[str], *, opened: bool) -> bytes | None:
     """The PDF of the file held under ``sha256`` in ``scopes`` (the ones to
     try, best first), made now if it never was. ``opened``: somebody is waiting
     to read it, not to see its preview. None when it cannot be drawn, its
-    original is gone, or too many previews are waiting. Raises on a database or
+    original is gone, or it is a preview with too many before it. Raises on a database or
     store failure."""
-    global _previews_waiting
+    global _previews_queued
     if _was_refused(sha256):
         return None
     ready = await asyncio.to_thread(_stored, sha256, scopes)
     if ready is not None:
         return ready
     if opened:
-        return await _run(_opened, sha256, mime_type, scopes)
+        return await asyncio.wrap_future(_submit(_opened, sha256, mime_type, scopes))
     with _lock:
-        if _previews_waiting >= PREVIEWS_WAITING_MAX:
+        before = _previews_queued
+        if before >= PREVIEWS_QUEUED_MAX:
             return None
-        _previews_waiting += 1
-    try:
-        return await _run(_previews, sha256, mime_type, scopes)
-    finally:
-        with _lock:
-            _previews_waiting -= 1
+        _previews_queued += 1
+    preview = _submit(_previews, sha256, mime_type, scopes)
+    preview.add_done_callback(_preview_done)
+    return None if before >= PREVIEWS_AWAITED_MAX else await asyncio.wrap_future(preview)

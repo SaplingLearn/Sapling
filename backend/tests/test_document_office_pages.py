@@ -228,8 +228,16 @@ def test_a_file_being_opened_never_waits_for_previews(stored, made):
     assert asyncio.run(run()) == (PDF_BYTES, PDF_BYTES)
 
 
-def test_a_preview_is_not_waited_for_behind_a_long_line(stored, made, monkeypatch):
-    monkeypatch.setattr(office_pages, "PREVIEWS_WAITING_MAX", 0)
+def test_a_preview_behind_a_long_line_is_made_but_not_waited_for(stored, store, made, monkeypatch):
+    monkeypatch.setattr(office_pages, "PREVIEWS_AWAITED_MAX", 0)
+    assert asyncio.run(_load(opened=False)) is None
+    office_pages._previews.submit(lambda: None).result(5)  # its turn has come and gone
+    assert store.get(KEY) and office_pages._previews_queued == 0
+    assert asyncio.run(_load(opened=False)) == PDF_BYTES
+
+
+def test_the_line_has_an_end(stored, made, monkeypatch):
+    monkeypatch.setattr(office_pages, "PREVIEWS_QUEUED_MAX", 0)
     assert asyncio.run(_load(opened=False)) is None
     assert made.seen == []
     assert asyncio.run(_load(opened=True)) == PDF_BYTES
