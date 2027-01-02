@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { Skeleton } from "@/components/Skeleton";
 import { Button } from "@/components/ui";
 import { useTabScroll } from "@/components/workspace/WorkspaceContext";
+import { cn } from "@/lib/cn";
 
 // The markdown code is heavy, and only this kind of document needs it.
 const MarkdownChat = dynamic(
@@ -53,7 +54,11 @@ export function TextPages({ why, text, title, download, addFile }: {
         </div>
         {why === "missing" && adding && <div className="pt-5">{addFile}</div>}
         {/* "inert": uploaded text fetches no picture and embeds nothing. */}
-        <div className="pt-5 font-serif text-lg text-text wrap-break-word" data-original-text="">
+        <div
+          // A line of a slide is a line of its own; Markdown would run them together.
+          className={cn("pt-5 font-serif text-lg text-text wrap-break-word", why === "office" && "[&_p]:whitespace-pre-line")}
+          data-original-text=""
+        >
           <MarkdownChat profile="inert">{text}</MarkdownChat>
         </div>
       </div>

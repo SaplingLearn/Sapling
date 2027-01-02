@@ -179,9 +179,12 @@ describe("a file whose pages cannot be shown", () => {
   });
 
   it("shows the text of an Office file with its download", async () => {
-    mocks.getDocumentText.mockResolvedValue({ text: "Slide one." });
+    mocks.getDocumentText.mockResolvedValue({ text: "Slide one.\nIts first point." });
     await open({ file_name: "Week 3.pptx" });
-    expect(await screen.findByText("Slide one.", {}, LOADS)).toBeInTheDocument();
+    const words = await screen.findByText(/Slide one\./, {}, LOADS);
+    // Each line of the slide stays on its own line.
+    expect(words.textContent).toBe("Slide one.\nIts first point.");
+    expect(words.closest("[data-original-text]")).toHaveClass("[&_p]:whitespace-pre-line");
     expect(screen.getByRole("link", { name: /Download the file/ })).toHaveAttribute("href", expect.stringContaining("/doc/d1/original"));
   });
 
