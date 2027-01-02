@@ -202,6 +202,8 @@ export interface Document {
   original_state?: OriginalState;
   /** The server can draw page one (`documentThumbnailUrl`). */
   has_preview?: boolean;
+  /** An Office file the server can show as pages (`fetchDocumentPages`). */
+  has_pages?: boolean;
   /** The stored file's size in bytes, when it is known. */
   original_size?: number | null;
 }

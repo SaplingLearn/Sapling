@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { navigation } from "@/test-utils/mockNavigation";
 
 const mocks = vi.hoisted(() => ({
-  getDocuments: vi.fn(), getCourses: vi.fn(), fetchDocumentOriginal: vi.fn(), getTrashedDocuments: vi.fn(), openPdf: vi.fn(),
+  getDocuments: vi.fn(), getCourses: vi.fn(), fetchDocumentOriginal: vi.fn(), fetchDocumentPages: vi.fn(), getTrashedDocuments: vi.fn(), openPdf: vi.fn(),
 }));
 vi.mock("next/navigation", async () => (await import("@/test-utils/mockNavigation")).navigation);
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1", userReady: true }) }));
@@ -34,6 +34,7 @@ beforeEach(() => {
   mocks.getCourses.mockResolvedValue({ courses: [COURSE] });
   mocks.getTrashedDocuments.mockResolvedValue({ documents: [] });
   mocks.fetchDocumentOriginal.mockReset().mockResolvedValue(PDF);
+  mocks.fetchDocumentPages.mockReset().mockResolvedValue(PDF);
   mocks.openPdf.mockReset().mockResolvedValue(pagesOf({ Determinants: ON_PAGE_TWO }));
 });
 
@@ -130,6 +131,51 @@ describe("the file's pages", () => {
     mocks.fetchDocumentOriginal.mockResolvedValue(new Blob(["x"], { type: "application/vnd.ms-powerpoint" }));
     render(<DocumentScreen docId="d2" />);
     expect(await screen.findByTestId("library-document-office")).toBeInTheDocument();
+  });
+
+  describe("an Office file the server can draw", () => {
+    const deck = { file_name: "Plan.pptx", has_pages: true };
+
+    it("shows its pages, downloads the file itself, and says what may differ", async () => {
+      // The file's own size is not what is downloaded here, so nothing is asked.
+      show({ ...deck, original_size: 61_000_000 });
+      await openDocument();
+      expect(await screen.findByTestId("library-document-pages")).toBeInTheDocument();
+      expect(mocks.fetchDocumentPages).toHaveBeenCalledWith("d1", expect.any(AbortSignal));
+      expect(mocks.fetchDocumentOriginal).not.toHaveBeenCalled();
+      const original = screen.getByTestId("library-document-original");
+      expect(original).toHaveTextContent("Download original");
+      expect(original).toHaveAttribute("href", expect.stringContaining("/doc/d1/original"));
+      expect(screen.getByTestId("library-document-facts")).toHaveTextContent("Fonts may differ from the original");
+    });
+
+    it("offers the download when its pages cannot be made", async () => {
+      show(deck);
+      mocks.fetchDocumentPages.mockRejectedValue(new ApiError("{}", 404));
+      await openDocument();
+      expect(await screen.findByTestId("library-document-office")).toBeInTheDocument();
+      expect(screen.getByTestId("library-document-facts")).not.toHaveTextContent("Fonts may differ");
+    });
+
+    it("offers another try when its pages did not arrive", async () => {
+      show(deck);
+      mocks.fetchDocumentPages.mockRejectedValueOnce(new ApiError("{}", 503));
+      await openDocument();
+      const failed = await screen.findByTestId("library-document-failed");
+      await userEvent.click(within(failed).getByRole("button", { name: "Try again" }));
+      expect(await screen.findByTestId("library-document-pages")).toBeInTheDocument();
+    });
+
+    it("says why it is slow the first time, and only then", async () => {
+      show(deck);
+      let arrive!: (file: Blob) => void;
+      mocks.fetchDocumentPages.mockReturnValue(new Promise<Blob>(resolve => { arrive = resolve; }));
+      await openDocument();
+      expect(screen.queryByText(/Preparing the pages/)).toBeNull();
+      expect(await screen.findByText(/Preparing the pages/, {}, { timeout: 4000 })).toBeInTheDocument();
+      arrive(PDF);
+      await waitFor(() => expect(screen.queryByText(/Preparing the pages/)).toBeNull());
+    });
   });
 
   it.each([

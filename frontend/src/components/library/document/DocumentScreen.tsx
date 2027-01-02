@@ -101,8 +101,8 @@ function OpenDocument({ doc, course, userId, again, handle }: {
     dismiss();
     setAdded(false);
   };
-  const onAdded = ({ has_original, original_state, has_preview, original_size, page_count }: AttachedOriginal) => {
-    handle.patch({ has_original, original_state, has_preview, original_size, page_count });
+  const onAdded = ({ has_original, original_state, has_preview, has_pages, original_size, page_count }: AttachedOriginal) => {
+    handle.patch({ has_original, original_state, has_preview, has_pages, original_size, page_count });
     setAdded(true);
     notice.current?.focus();
   };
@@ -113,7 +113,8 @@ function OpenDocument({ doc, course, userId, again, handle }: {
         doc={doc}
         course={course}
         busy={running}
-        office={pages.kind === "office"}
+        office={pages.kind === "office" || !!doc.has_pages}
+        made={pages.kind === "ready" && pages.made}
         onReadAgain={() => setAsking(true)}
         readAgainRef={readAgain}
       />
