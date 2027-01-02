@@ -17,6 +17,8 @@ import React from "react";
 
 import { Skeleton } from "../Skeleton";
 import { CONTROL_H } from "./primitives";
+import { usePane } from "../workspace/WorkspaceContext";
+
 import { listColumns } from "./rowModel";
 
 /** Which columns the list has: the scope's (rowModel.listColumns). */
@@ -24,6 +26,7 @@ interface Columns {
   cols: string;
   showCourse: boolean;
   isTrash: boolean;
+  half: boolean;
 }
 function Bar(props: {
   width: number | string;
@@ -47,7 +50,7 @@ function Bar(props: {
 const RESTORE_BAR = { width: 72, height: CONTROL_H / 2, radius: 6 };
 const MENU_DOTS_BAR = { width: 20, height: 6, radius: 3 };
 
-function SkeletonRow({ cols, showCourse, isTrash }: Columns) {
+function SkeletonRow({ cols, showCourse, isTrash, half }: Columns) {
   return (
     <div className="grid gap-3 items-center py-3 px-3.5 rounded-[12px]" style={{ gridTemplateColumns: cols }}>
       <Bar width={20} height={20} radius={5} />
@@ -59,8 +62,8 @@ function SkeletonRow({ cols, showCourse, isTrash }: Columns) {
         </div>
       </div>
       {showCourse && <Bar width={80} height={12} radius={6} />}
-      <Bar width={70} height={12} radius={6} />
-      <Bar width={24} height={12} radius={6} style={{ justifySelf: "end" }} />
+      {!half && <Bar width={70} height={12} radius={6} />}
+      {!half && <Bar width={24} height={12} radius={6} style={{ justifySelf: "end" }} />}
       <Bar width={44} height={12} radius={6} style={{ justifySelf: "end" }} />
       <Bar {...(isTrash ? RESTORE_BAR : MENU_DOTS_BAR)} style={{ justifySelf: "end" }} />
     </div>
@@ -83,7 +86,7 @@ function SkeletonCard() {
 
 export function LibrarySkeleton({
   view,
-  showCourse = true,
+  showCourse: wanted = true,
   isTrash = false,
 }: {
   view: "list" | "panel";
@@ -92,9 +95,11 @@ export function LibrarySkeleton({
   isTrash?: boolean;
   /** Pause the fade (inside its delay): the documents are not here yet. */
 }) {
-  const columns: Columns = { cols: listColumns({ isTrash, showCourse }), showCourse, isTrash };
+  const { half } = usePane();
+  const showCourse = wanted && !half;
+  const columns: Columns = { cols: listColumns({ isTrash, showCourse, half }), showCourse, isTrash, half };
   return (
-    <div aria-hidden="true" data-testid="library-skeleton" className="absolute inset-0 z-40 bg-ink-0 pt-9 pr-16 pb-0 pl-14 box-border flex flex-col pointer-events-none">
+    <div aria-hidden="true" data-testid="library-skeleton" className="absolute inset-0 z-40 bg-ink-0 pt-9 pr-16 pb-0 pl-14 half:px-6 box-border flex flex-col pointer-events-none">
       <div className="flex items-center gap-4 mb-6">
         <div className="flex flex-col gap-3.5 shrink-0">
           <Bar width={124} height={40} radius={10} style={{ flexShrink: 0 }} />
@@ -127,8 +132,8 @@ export function LibrarySkeleton({
             <Bar width={20} height={20} radius={5} />
             <Bar width={48} height={11} radius={5} />
             {showCourse && <Bar width={52} height={11} radius={5} />}
-            <Bar width={38} height={11} radius={5} />
-            <Bar width={40} height={11} radius={5} style={{ justifySelf: "end" }} />
+            {!half && <Bar width={38} height={11} radius={5} />}
+            {!half && <Bar width={40} height={11} radius={5} style={{ justifySelf: "end" }} />}
             <Bar width={44} height={11} radius={5} style={{ justifySelf: "end" }} />
             <span />
           </div>

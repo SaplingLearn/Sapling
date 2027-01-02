@@ -12,8 +12,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 
 import { BLOCKS } from "@/lib/notes/blocks";
 import { ApiError } from "@/lib/apiError";
-import type { CrisisSupport } from "@/lib/crisisSupport";
-import crisisFixture from "@/test-utils/crisisSupport.json";
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock("@/context/UserContext", () => ({
@@ -22,6 +20,7 @@ vi.mock("@/context/UserContext", () => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/context/FlagsContext", () => ({
   useFlagMap: () => ({ flags: {}, ready: true }),
+  useFlag: () => "off",
 }));
 // KaTeX is loaded lazily by the math hook and is not what these pin.
 vi.mock("@/lib/notes/useNoteMath", () => ({
@@ -40,12 +39,15 @@ vi.mock("@/lib/notesApi", () => ({
   saveDocumentNotes: vi.fn(),
   regenerateDocumentNotes: vi.fn(),
   restoreDocumentNotes: vi.fn(),
-  askDocumentNotes: vi.fn(),
+}));
+vi.mock("@/lib/clovApi", async original => ({
+  ...(await original<typeof import("@/lib/clovApi")>()), askClov: vi.fn(),
 }));
 
+import { askClov } from "@/lib/clovApi";
 import { getCourses, getDocuments, type EnrolledCourse } from "@/lib/api";
 import {
-  askDocumentNotes, getDocumentNotes, regenerateDocumentNotes, restoreDocumentNotes,
+  getDocumentNotes, regenerateDocumentNotes, restoreDocumentNotes,
   saveDocumentNotes,
 } from "@/lib/notesApi";
 import { Notes } from "./Notes";
@@ -91,7 +93,7 @@ beforeEach(() => {
     ...NOTES, content: "<h2>Fresh</h2>", has_earlier: true,
   });
   vi.mocked(restoreDocumentNotes).mockResolvedValue({ ...NOTES, has_earlier: true });
-  vi.mocked(askDocumentNotes).mockResolvedValue({ reply: "Row swaps flip the sign." });
+  vi.mocked(askClov).mockResolvedValue({ reply: "Row swaps flip the sign." });
 });
 
 afterEach(() => {
@@ -595,108 +597,46 @@ describe("Notes: regenerate", () => {
   });
 });
 
-describe("Notes: Ask Clov", () => {
-  it("sends the question with the notes as context, and shows the reply", async () => {
+describe("Notes: a page pasted in", () => {
+  const PAGE = '<main style="color:red"><button>Create Notes</button><p>Lecture\n 1</p></main>';
+  const data = { getData: (type: string) => (type === "text/html" ? PAGE : "Create Notes\n\nLecture 1") };
+  const run = vi.fn(() => true);
+  beforeEach(() => { run.mockClear(); Object.assign(document, { execCommand: run }); });
+
+  it("is one line of text in the title, and nothing is dropped there", async () => {
     renderNotes();
-    await screen.findByTestId("notes-editor");
-
-    const input = screen.getByTestId("notes-clov-input");
-    fireEvent.change(input, { target: { value: "Why does a row swap flip the sign?" } });
-    fireEvent.click(screen.getByTestId("notes-clov-send"));
-
-    await waitFor(() => expect(vi.mocked(askDocumentNotes)).toHaveBeenCalled());
-    const body = vi.mocked(askDocumentNotes).mock.calls[0][2];
-    expect(body.message).toBe("Why does a row swap flip the sign?");
-    expect(body).toHaveProperty("notes");
-
-    expect(await screen.findByText("Row swaps flip the sign.")).toBeTruthy();
+    const title = await screen.findByTestId("notes-title");
+    expect(title).toHaveAttribute("contenteditable", "plaintext-only");
+    expect(fireEvent.paste(title, { clipboardData: data })).toBe(false);
+    expect(run).toHaveBeenCalledExactlyOnceWith("insertText", false, "Create Notes Lecture 1");
+    expect(fireEvent.drop(title, { dataTransfer: data })).toBe(false);
   });
 
-  it("says so when Clov cannot answer, instead of hanging", async () => {
-    vi.mocked(askDocumentNotes).mockRejectedValueOnce(new Error("503"));
+  it("is only its writing in the notes, pasted or dropped", async () => {
     renderNotes();
-    await screen.findByTestId("notes-editor");
-
-    fireEvent.change(screen.getByTestId("notes-clov-input"), { target: { value: "Hi" } });
-    fireEvent.click(screen.getByTestId("notes-clov-send"));
-    expect(await screen.findByText(/couldn't answer that just now/i)).toBeTruthy();
+    const editor = await screen.findByTestId("notes-editor");
+    expect(fireEvent.paste(editor, { clipboardData: data })).toBe(false);
+    expect(fireEvent.drop(editor, { dataTransfer: data })).toBe(false);
+    expect(run.mock.calls).toEqual(Array(2).fill(["insertHTML", false, "<p>Lecture\n 1</p>"]));
   });
+});
 
-  const askClov = async (text: string) => {
-    fireEvent.change(screen.getByTestId("notes-clov-input"), { target: { value: text } });
-    const before = vi.mocked(askDocumentNotes).mock.calls.length;
-    fireEvent.click(screen.getByTestId("notes-clov-send"));
-    await waitFor(() =>
-      expect(vi.mocked(askDocumentNotes)).toHaveBeenCalledTimes(before + 1));
-    return vi.mocked(askDocumentNotes).mock.calls[before][2];
-  };
-  const CARD = crisisFixture as CrisisSupport;
+describe("Notes: Clov", () => {
+  it("reads the notes as shown, and puts an answer into them", async () => {
+    renderNotes();
+    const editor = await screen.findByTestId("notes-editor");
+    // jsdom has no innerText.
+    Object.defineProperty(editor, "innerText", { get: () => editor.textContent });
+    fireEvent.click(screen.getByTestId("clov-button"));
+    fireEvent.change(screen.getByTestId("clov-input"), { target: { value: "Why does a row swap flip the sign?" } });
+    fireEvent.click(screen.getByTestId("clov-send"));
 
-  it("shows the crisis card instead of a reply, and leaves that turn out of the next one", async () => {
-    vi.mocked(askDocumentNotes).mockResolvedValueOnce({
-      reply: "the card as text", crisis_support: CARD,
+    fireEvent.click(await screen.findByText("Add to Notes"));
+    expect(vi.mocked(askClov).mock.calls[0][1]).toMatchObject({
+      message: "Why does a row swap flip the sign?",
+      sources: [{ document_id: "d1", view: "notes", notes: expect.stringContaining("What a determinant measures.") }],
     });
-    renderNotes();
-    await screen.findByTestId("notes-editor");
-    await askClov("something hard");
-    expect(await screen.findByTestId("crisis-support-card")).toBeTruthy();
-    expect(screen.queryByText("the card as text")).toBeNull();
-    expect(screen.queryByText("Add to Notes")).toBeNull();
-
-    expect((await askClov("What is a minor?")).history).toEqual([]);
-  });
-
-  it("shows the crisis card beside the reply when it was the notes that matched", async () => {
-    vi.mocked(askDocumentNotes).mockResolvedValueOnce({
-      reply: "Row swaps flip the sign.", crisis_support: CARD, crisis_support_alongside: true,
-    });
-    renderNotes();
-    await screen.findByTestId("notes-editor");
-    await askClov("Why?");
-    expect(await screen.findByTestId("crisis-support-card")).toBeTruthy();
-    expect(screen.getByText("Row swaps flip the sign.")).toBeTruthy();
-    expect(screen.getByText("Add to Notes")).toBeTruthy();
-  });
-
-  it("shows the crisis card an error carries", async () => {
-    vi.mocked(askDocumentNotes).mockRejectedValueOnce(
-      Object.assign(new Error("429"), { body: { crisis_support: CARD } }));
-    renderNotes();
-    await screen.findByTestId("notes-editor");
-    await askClov("Why?");
-    expect(await screen.findByTestId("crisis-support-card")).toBeTruthy();
-    expect(screen.getByText(/couldn't answer that just now/i)).toBeTruthy();
-  });
-
-  it("does not let one refused question refuse the ones after it", async () => {
-    vi.mocked(askDocumentNotes).mockResolvedValueOnce({
-      reply: "That's one of your open learning checks.", integrity: "refused",
-    });
-    renderNotes();
-    await screen.findByTestId("notes-editor");
-    await askClov("a pasted check");
-    expect(await screen.findByText("That's one of your open learning checks.")).toBeTruthy();
-    expect(screen.queryByText("Add to Notes")).toBeNull();
-
-    expect((await askClov("What is a minor?")).history).toEqual([]);
-  });
-
-  it("sends nothing for an empty box", async () => {
-    renderNotes();
-    await screen.findByTestId("notes-editor");
-    fireEvent.click(screen.getByTestId("notes-clov-send"));
-    expect(vi.mocked(askDocumentNotes)).not.toHaveBeenCalled();
-  });
-
-  it("closes and reopens, and remembers that it was closed", async () => {
-    renderNotes();
-    await screen.findByTestId("notes-editor");
-
-    fireEvent.click(screen.getByLabelText("Hide Ask Clov"));
-    await waitFor(() => expect(localStorage.getItem("sapling:clovClosed")).toBe("1"));
-
-    fireEvent.click(screen.getByTestId("notes-clov-open"));
-    await waitFor(() => expect(localStorage.getItem("sapling:clovClosed")).toBe("0"));
+    expect(editor.textContent).toContain("Row swaps flip the sign.");
   });
 });
 

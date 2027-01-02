@@ -20,15 +20,18 @@ import { useRouter } from "next/navigation";
 
 import { FullHeightScreen } from "../FullHeightScreen";
 import { useToast } from "../ToastProvider";
+import { useFlag } from "@/context/FlagsContext";
 import { useUser } from "@/context/UserContext";
+import type { Document as Doc } from "@/lib/types";
 
 import { DocMenu } from "./DocMenu";
 import { BulkBar, BulkBarReveal, UndoToast } from "./LibraryBits";
+import { notesHref } from "@/lib/original/notesAction";
 import { LibraryBody } from "./LibraryBody";
 import { LibraryHeader } from "./LibraryHeader";
 import { LibraryScopeBar } from "./LibraryScopeBar";
 import { LibrarySkeleton } from "./LibrarySkeleton";
-import { courseLabel, dedupeCourses, notesHref, openHref, titleOf } from "./libraryModel";
+import { courseLabel, dedupeCourses, documentHref, fromFile, openHref, titleOf, viewOf } from "./libraryModel";
 import { scopeLabels, scopeOptions } from "./scopeText";
 import { UploadWhereModal } from "./UploadWhereModal";
 import { useLibraryActions } from "./useLibraryActions";
@@ -38,6 +41,7 @@ import { useLibraryScope } from "./useLibraryScope";
 import { useLibraryUi } from "./useLibraryUi";
 import { useLibraryUpload } from "./useLibraryUpload";
 import { filesFromDrop } from "@/lib/upload/folderFiles";
+import { usePane } from "../workspace/WorkspaceContext";
 import { useRowProps } from "./useRowProps";
 
 export function Library() {
@@ -60,11 +64,23 @@ export function Library() {
     ui, data.documents, data.trash, data.folders, courses, courseById,
   );
 
-  // Opening a document (double-click, or Enter on a focused row) goes to its
-  // page. A row in the Trash opens nothing: Restore is its only action.
+  // Opening a document goes to its page, in a tab when there are tabs. A row
+  // in the Trash opens nothing: Restore is its only action.
+  const workspace = useFlag("library_workspace") === "on";
+  const { workspace: tabs, active } = usePane();
   const openDoc = React.useCallback((doc: Doc) => {
-    if (!scope.isTrash) router.push(openHref(doc));
-  }, [scope.isTrash, router]);
+    if (scope.isTrash) return;
+    if (tabs) tabs.open(doc.id, viewOf(doc)); else router.push(openHref(doc));
+  }, [scope.isTrash, router, tabs]);
+  /** To its notes. A document without any has them written there. */
+  const openNotes = React.useCallback((doc: Doc) => {
+    const write = workspace && !doc.has_notes && fromFile(doc);
+    if (tabs) tabs.open(doc.id, "notes", { write });
+    else router.push(`${notesHref(doc.id)}${write ? "?create=1" : ""}`);
+  }, [router, workspace, tabs]);
+  const readAgain = React.useCallback((doc: Doc) => {
+    if (tabs) tabs.open(doc.id, "original", { again: true }); else router.push(documentHref(doc.id, { again: true }));
+  }, [router, tabs]);
 
   // Checking rows takes over from the single current row: it clears, so it
   // does not come back when the checks are cleared.
@@ -94,6 +110,8 @@ export function Library() {
     isTrash: scope.isTrash,
     sectionRef,
     openDoc,
+    openNotes,
+    workspace,
   });
 
   const notifySyllabus = React.useCallback(
@@ -114,6 +132,7 @@ export function Library() {
     ids: React.useMemo(() => scope.rows.map(d => d.id), [scope.rows]),
     searchRef,
     setSelected: ui.setSelected,
+    enabled: active,
   });
 
   const labels = scopeLabels({
@@ -170,7 +189,7 @@ export function Library() {
           });
         }}
         onScroll={() => { if (ui.docMenu) ui.closeAllMenus(); }}
-        className="relative flex-1 min-w-0 grid grid-cols-[minmax(0,_1fr)] grid-rows-[auto_auto] [align-content:start] overflow-y-auto overflow-x-hidden pt-0 pr-16 pb-0 pl-14 box-border bg-ink-0 text-ink-800 text-[15px] leading-[1.45] [-webkit-font-smoothing:antialiased]"
+        className="relative flex-1 min-w-0 grid grid-cols-[minmax(0,_1fr)] grid-rows-[auto_auto] [align-content:start] overflow-y-auto overflow-x-hidden pt-0 pr-16 pb-0 pl-14 half:px-6 box-border bg-ink-0 text-ink-800 text-[15px] leading-[1.45] [-webkit-font-smoothing:antialiased]"
       >
         {/* Only until the first documents arrive: a revisit has them cached. */}
         {data.loading && <LibrarySkeleton view={ui.view} />}
@@ -334,12 +353,14 @@ export function Library() {
               sub={ui.docMenu.sub}
               onSub={ui.setDocMenuSub}
               onClose={ui.closeAllMenus}
+              onOpen={() => { ui.closeAllMenus(); openDoc(menuDoc); }}
               onRename={() => {
                 ui.closeAllMenus();
                 ui.startEdit(menuDoc.id, "doc", titleOf(menuDoc));
               }}
-              // The exports live on the notes page, so this opens it.
-              onDownload={() => { ui.closeAllMenus(); router.push(notesHref(menuDoc.id)); }}
+              onNotes={() => { ui.closeAllMenus(); openNotes(menuDoc); }}
+              onReadAgain={() => { ui.closeAllMenus(); readAgain(menuDoc); }}
+              workspace={workspace}
               onMoveCourse={id => { ui.closeAllMenus(); act.moveToCourse([menuDoc.id], id); }}
               onMoveFolder={id => { ui.closeAllMenus(); act.moveToFolder([menuDoc.id], id); }}
               onType={c => { ui.closeAllMenus(); void data.setCategory(menuDoc.id, c); }}
@@ -375,4 +396,3 @@ export function Library() {
     </FullHeightScreen>
   );
 }
-import type { Document as Doc } from "@/lib/types";

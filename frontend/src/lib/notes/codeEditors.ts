@@ -53,6 +53,7 @@ const OPENED = ".code-lang[aria-expanded]";
 /** What a graph draws for the moment: a "Name this axis", and what the pointer is over. */
 const PASSING = ".ch-empty, .pl-trace";
 const TIP = ".ch-tip[style]";
+const DRAWING = ".pl-svg, .ch-svg";
 
 /** The note as it is stored. */
 export function notesHtml(root: HTMLElement): string {
@@ -62,6 +63,18 @@ export function notesHtml(root: HTMLElement): string {
   copy.querySelectorAll(TIP).forEach(n => { n.textContent = ""; n.removeAttribute("style"); });
   copy.querySelectorAll(OPENED).forEach(n => n.removeAttribute("aria-expanded"));
   restDecks(copy);
+  return copy.innerHTML;
+}
+
+/** The note as it stands, to tell whether it has changed since. A graph is
+ *  drawn again when its place gets wider or narrower, which is no change to
+ *  the note: what it shows is in its rows. */
+export function notesPage(root: HTMLElement): string {
+  const html = notesHtml(root);
+  if (!root.querySelector(DRAWING)) return html;
+  const copy = document.createElement("template");
+  copy.innerHTML = html;
+  copy.content.querySelectorAll(DRAWING).forEach(n => { n.replaceChildren(); n.removeAttribute("viewBox"); });
   return copy.innerHTML;
 }
 

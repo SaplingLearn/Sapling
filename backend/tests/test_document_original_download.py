@@ -271,3 +271,27 @@ def test_has_original_failure_still_lists(db, store):
     db.doc("kept", blob_sha256=SHA)
     db.fail.add(("document_blobs", "select"))
     assert _list() == {"kept": False}
+
+
+# ── GET .../text: a document whose pages cannot be shown ─────────────────────
+
+TEXT_URL = "/api/documents/doc/doc-1/text"
+
+
+def test_the_text_needs_no_kept_file_and_no_store(db, session):
+    db.doc("doc-1", extracted_text="Volume.")
+    assert client.get(TEXT_URL).json() == {"text": "Volume."}
+
+
+def test_a_document_nothing_was_read_from_has_empty_text(db, session):
+    db.doc("doc-1")
+    assert client.get(TEXT_URL).json() == {"text": ""}
+
+
+def test_the_text_of_someone_elses_or_a_trashed_document_is_404(db, session):
+    row = db.doc("doc-1", extracted_text="Volume.")
+    session["user"] = "u2"
+    assert client.get(TEXT_URL).status_code == 404
+    session["user"] = "u1"
+    row["deleted_at"] = "2026-12-01T00:00:00+00:00"
+    assert client.get(TEXT_URL).status_code == 404

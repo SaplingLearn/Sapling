@@ -10,7 +10,7 @@
  * so the caret and any formatting come along.
  */
 import { checkBoxHTML } from "./checklistKeys";
-import { notesHtml } from "./codeEditors";
+import { notesPage } from "./codeEditors";
 
 export type ListKind = "check" | "ul" | "ol";
 
@@ -323,7 +323,7 @@ export function setList(root: Element, selection: Range, kind: ListKind): ListCh
     if (!lines.length) return null;
   }
 
-  const before = notesHtml(root as HTMLElement);
+  const before = notesPage(root as HTMLElement);
   const kept = keep(root, holder, lines, range);
   const { startContainer, startOffset, endContainer, endOffset } = range;
   const moved: Moved = new Map();

@@ -41,7 +41,7 @@ const same = (a: Box | null, b: Box | null) => (a && b
   ? a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height : a === b);
 
 /** Where to draw the line that says where a block will land. */
-function lineFor({ target, where }: Drop, box: HTMLElement): Box {
+export function lineFor({ target, where }: Drop, box: HTMLElement): Box {
   const r = boxOf(target.getBoundingClientRect(), box);
   if (where === "left") return { left: r.left - 10, top: r.top, width: LINE, height: r.height };
   if (where === "right") return { left: r.left + r.width + 7, top: r.top, width: LINE, height: r.height };

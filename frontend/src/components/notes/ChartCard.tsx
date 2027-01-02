@@ -60,6 +60,8 @@ function sideOf(key: string, at: Element): Open["side"] {
 export interface ChartCardState {
   open: Open | null;
   show: (blk: HTMLElement, key: string, at: Element) => void;
+  /** The chart is changed by dragging it while the card is open. */
+  follow: (blk: HTMLElement, stage: "start" | "move" | "end") => void;
   change: (change: PartChange) => void;
   colorAll: () => void;
   remove: () => void;
@@ -92,6 +94,15 @@ export function useChartCard(input: {
     setOpen({ blk, part, colorOnly, from, anchor: holdOn(at), side: sideOf(key, at) });
   }, [latest]);
 
+  const follow = React.useCallback((blk: HTMLElement, stage: "start" | "move" | "end") => {
+    if (open?.blk !== blk) return;
+    // The drag is an undo step of its own, between two of the card's.
+    if (stage === "start") { commit.current?.(); commit.current = null; }
+    if (stage === "end") commit.current = latest.current.track(blk);
+    const part = readPart(blk, open.part.key);
+    if (part) setOpen(was => was && { ...was, part });
+  }, [open, latest]);
+
   /** Change the chart, and show in the card what it became. */
   const edit = React.useCallback((run: (blk: HTMLElement, part: ChartPart) => void) => {
     if (!open?.blk.isConnected) return;
@@ -103,7 +114,7 @@ export function useChartCard(input: {
   }, [open, latest]);
 
   return {
-    open, show, close,
+    open, show, close, follow,
     change: change => edit((blk, part) => writePart(blk, part.key, change)),
     colorAll: () => edit((blk, part) => colorAll(blk, part.color)),
     remove: () => {

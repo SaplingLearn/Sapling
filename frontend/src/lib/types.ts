@@ -190,6 +190,11 @@ export interface Document {
    */
   has_original?: boolean;
   /**
+   * The document has notes. Only the Library workspace (flag
+   * `library_workspace`) is told; absent otherwise.
+   */
+  has_notes?: boolean;
+  /**
    * Where the uploaded file is: `stored`; `missing` (never kept, and the
    * student can add it); `removed` (taken down or collected, never re-added);
    * `unavailable` (nothing can be shown or added here).
@@ -233,6 +238,13 @@ export interface DocumentNotes {
   has_earlier?: boolean;
   /** False for a New Document, which has nothing to draft notes from. */
   can_regenerate?: boolean;
+  /**
+   * In the Library workspace a read never writes notes: false says there are
+   * none yet, and Create Notes makes them. Absent outside it.
+   */
+  exists?: boolean;
+  /** Create Notes stopped part way, and can carry on. */
+  unfinished?: boolean;
   created_at: string;
   updated_at: string;
 }

@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { colorAll, numberLabels, readPart, removePart, rowsOf, wordLabels, writePart } from "./chartParts";
-import { notesHtml } from "./codeEditors";
+import { notesHtml, notesPage } from "./codeEditors";
 import type { ChartKind } from "./charts";
 import { drawGraph, graphHTML, trackGraph } from "./useNoteGraphs";
 
@@ -44,6 +44,19 @@ describe("a part of a chart", () => {
     tip.textContent = "Mon: 3";
     tip.style.opacity = "1";
     expect(notesHtml(root)).toBe(before);
+  });
+
+  it("is the same page when it is drawn again in a narrower place, and not when a value changes", () => {
+    const before = notesPage(root);
+    const svg = blk().querySelector(".ch-svg")!;
+    const was = svg.innerHTML;
+    Object.defineProperty(svg, "clientWidth", { value: 330, configurable: true });
+    drawGraph(blk());
+    expect(svg.innerHTML).not.toBe(was);
+    expect(notesHtml(root)).not.toBe(before);
+    expect(notesPage(root)).toBe(before);
+    writePart(blk(), "row-1", { value: "9" });
+    expect(notesPage(root)).not.toBe(before);
   });
 
   it("saves no prompt nobody answered", () => {

@@ -97,7 +97,7 @@ describe("the file's own pages", () => {
   beforeEach(() => {
     close.mockClear();
     vi.mocked(openPdf).mockResolvedValue({
-      pageCount: 35, pageSize: async () => ({ width: 800, height: 450 }), render: async () => {}, find: async () => null, close,
+      pageCount: 35, pageSize: async () => ({ width: 800, height: 450 }), render: async () => {}, layWords: async () => {}, find: async () => null, findOn: async () => [], close,
     });
   });
   const started = { busy: true, rows: rows({ status: "uploading", step: "extract" }) };

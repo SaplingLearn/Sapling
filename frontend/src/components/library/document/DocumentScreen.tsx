@@ -9,15 +9,18 @@ import { useRouter } from "next/navigation";
 
 import { FullHeightScreen } from "@/components/FullHeightScreen";
 import { TopBar } from "@/components/TopBar";
+import { PassageBar } from "@/components/original/PassageBar";
+import { useDocumentText } from "@/components/original/useDocumentText";
 import { Button, EmptyState } from "@/components/ui";
+import { usePane } from "@/components/workspace/WorkspaceContext";
 import { useUser } from "@/context/UserContext";
 import type { AttachedOriginal, EnrolledCourse } from "@/lib/api";
 import type { TextMatch } from "@/lib/pdf/openPdf";
 import type { Document as Doc } from "@/lib/types";
 
-import { documentHref, originalStateOf, titleOf } from "../libraryModel";
+import { documentHref, originalStateOf, titleOf, viewOf } from "../libraryModel";
 import { DocumentBody } from "./DocumentBody";
-import { DOCUMENT_BAR, DOCUMENT_PAGE, DocumentHeader, LIBRARY_BACK } from "./DocumentHeader";
+import { DOCUMENT_BAR, DOCUMENT_PAGE, DocumentHeader, LibraryBack } from "./DocumentHeader";
 import { DocumentNotice } from "./DocumentNotice";
 import { DocumentSkeleton } from "./DocumentSkeleton";
 import { FoundPane } from "./FoundPane";
@@ -27,10 +30,13 @@ import { ReadAgainDialog } from "./ReadAgainDialog";
 import { RunPanel } from "./RunPanel";
 import { useConceptPages, type ConceptPages } from "./useConceptPages";
 import { useDocument, type DocumentHandle } from "./useDocument";
+import { useDocumentTab } from "./useDocumentTab";
 import { useOriginalPages } from "./useOriginalPages";
 import { useReadAgain } from "./useReadAgain";
 
 const NO_PAGES: ConceptPages = new Map();
+/** Why there are no pages, when the text can stand in for them. */
+const NO_PAGES_KINDS: ReadonlySet<string> = new Set(["missing", "removed", "unavailable", "office"]);
 /** A course that has no colour of its own takes the tree's green. */
 const PLAIN_COLOR = "var(--accent)";
 
@@ -51,7 +57,9 @@ function OpenDocument({ doc, course, userId, again, handle }: {
   again: boolean;
   handle: DocumentHandle;
 }) {
-  const { pages, agree, retry } = useOriginalPages(doc);
+  const { workspace } = usePane();
+  const { pages, agree, retry } = useOriginalPages(doc, !!workspace);
+  const text = useDocumentText(doc.id, !!workspace && NO_PAGES_KINDS.has(pages.kind));
   const { run, start, cancel, finish, dismiss } = useReadAgain(doc);
   const pdf = pages.kind === "ready" ? pages.pdf : null;
   const stored = originalStateOf(doc) === "stored";
@@ -75,6 +83,8 @@ function OpenDocument({ doc, course, userId, again, handle }: {
   useFocusAfterRun(run.phase, notice);
 
   const pick = (name: string, match: TextMatch) => setPicked({ name, target: { ...match } });
+  const body = React.useRef<HTMLDivElement>(null);
+  useDocumentTab(titleOf(doc), () => { if (stored) setAsking(true); });
   // Opened by a link, the dialog has no control to give the focus back to.
   const closed = linked && !asking && run.phase === "idle";
   React.useEffect(() => {
@@ -109,16 +119,16 @@ function OpenDocument({ doc, course, userId, again, handle }: {
       />
       <DocumentNotice ref={notice} run={run} added={added} onReadAgain={() => setAsking(true)} onDismiss={clearNotice} />
       <p role="status" className="sr-only">
-        {picked && `${picked.name} is marked on page ${picked.target.page}`}
+        {picked && `${picked.name || "The passage"} is marked on page ${picked.target.page}`}
       </p>
-      <div className="md:min-h-0 md:flex-1">
+      <div ref={body} className="relative md:min-h-0 md:flex-1">
         <DocumentBody
-          tall={!running && (pages.kind === "ready" || pages.kind === "loading")}
+          tall={!running && (pages.kind === "ready" || pages.kind === "loading" || text.status === "loading" || text.status === "ready")}
           pages={running
             ? <RunPanel doc={doc} course={course} pdf={pdf} run={run} onCancel={cancel} onFinish={finish} />
             : (
               <PagesPane
-                doc={doc} userId={userId} pages={pages} target={picked?.target ?? null} named={named}
+                doc={doc} userId={userId} pages={pages} text={text} target={picked?.target ?? null} named={named}
                 onAgree={agree} onRetry={() => { retry(); handle.reload(); }} onAdded={onAdded}
               />
             )}
@@ -129,11 +139,12 @@ function OpenDocument({ doc, course, userId, again, handle }: {
               color={course?.color ?? PLAIN_COLOR}
               pages={conceptPages}
               changes={run.phase === "done" ? run.changes : null}
-              picked={picked?.name ?? null}
+              picked={picked?.name || null}
               onPick={pick}
             />
           }
         />
+        {workspace && <PassageBar docId={doc.id} name={titleOf(doc)} pages={pages} pageRef={body} onFound={match => pick("", match)} />}
       </div>
       <ReadAgainDialog open={asking && stored} title={titleOf(doc)} onClose={() => setAsking(false)} onConfirm={confirm} />
     </FullHeightScreen>
@@ -149,7 +160,7 @@ const ABSENT = {
 function Absent({ status, retry }: { status: keyof typeof ABSENT; retry: () => void }) {
   return (
     <FullHeightScreen className={DOCUMENT_PAGE}>
-      <TopBar className={DOCUMENT_BAR} title="Document" actions={LIBRARY_BACK} />
+      <TopBar className={DOCUMENT_BAR} title="Document" actions={<LibraryBack />} />
       <div className="overflow-y-auto p-6">
         <EmptyState
           {...ABSENT[status]}
@@ -169,13 +180,22 @@ export function DocumentScreen({ docId, again = false }: { docId: string; again?
   const router = useRouter();
   const handle = useDocument(userReady ? userId : "", docId);
 
+  const { workspace, tabId } = usePane();
+
   // Asked once: a reload or a step back must not ask again.
   React.useEffect(() => {
-    if (again) router.replace(documentHref(docId), { scroll: false });
-  }, [again, docId, router]);
+    if (!again) return;
+    if (workspace && tabId) workspace.started(tabId);
+    else router.replace(documentHref(docId), { scroll: false });
+  }, [again, docId, router, workspace, tabId]);
 
   const { read } = handle;
-  if (read.status === "loading") return <DocumentSkeleton />;
+  // A page written in Sapling is only its notes.
+  const written = !!workspace && read.status === "ready" && viewOf(read.doc) === "notes";
+  React.useEffect(() => {
+    if (written && workspace && tabId) workspace.showInstead(tabId, docId, "notes");
+  }, [written, workspace, tabId, docId]);
+  if (read.status === "loading" || written) return <DocumentSkeleton />;
   if (read.status !== "ready") return <Absent status={read.status} retry={handle.reload} />;
   return <OpenDocument doc={read.doc} course={read.course} userId={userId} again={again} handle={handle} />;
 }

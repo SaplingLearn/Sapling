@@ -8,6 +8,7 @@
  *
  * Every literal here — label, hex, order — is the design handoff's own.
  */
+import { notesHref } from "@/lib/original/notesAction";
 import type { Document as Doc, DocFolder, OriginalState } from "@/lib/types";
 import type { EnrolledCourse } from "@/lib/api";
 
@@ -229,17 +230,19 @@ export function documentHref(id: string, opts?: { again?: boolean }): string {
   return `/library/${encodeURIComponent(id)}${opts?.again ? "?again=1" : ""}`;
 }
 
-/** A document's notes. */
-export function notesHref(id: string): string {
-  return `/library/${encodeURIComponent(id)}/notes`;
-}
-
 /**
  * Whether a document came from a file. A page the student made in Sapling has
  * none, and nothing was read out of it: it is only its notes.
  */
 export const fromFile = (doc: Doc): boolean =>
   !!(doc.has_original || doc.summary || doc.concept_notes?.length);
+
+/**
+ * What the Library workspace opens a document on: its file, unless it is a
+ * page made in Sapling, which is only its notes.
+ */
+export const viewOf = (doc: Doc): "original" | "notes" =>
+  fromFile(doc) || !doc.has_notes ? "original" : "notes";
 
 /** What opening a document goes to: its own page, or a written page's notes. */
 export const openHref = (doc: Doc): string => (fromFile(doc) ? documentHref(doc.id) : notesHref(doc.id));

@@ -12,10 +12,6 @@ import { H, PALETTE, W, esc, fmt, nice } from "./graphs";
 
 export type ChartKind = "bar" | "line" | "scatter" | "pie";
 
-/** How wide a chart is drawn: narrower beside its list of rows, so that its
- *  words are the same size there as they are once it is done. */
-export const chartWidth = (editing: boolean) => (editing ? 500 : W);
-
 /** What a student may choose for one bar, dot or slice. */
 export interface ChartLook {
   color?: string;
@@ -34,6 +30,10 @@ export interface ChartOptions {
   line?: string;
   /** False once it is done: no prompts, no "+", nothing to click. */
   editing?: boolean;
+  /** How wide it is shown, which is how wide it is drawn. */
+  width?: number;
+  /** The scale it was last drawn on, kept while it still suits the values. */
+  was?: Partial<ChartFreeze>;
 }
 
 /** The colours on offer, by name, in the order a pie's slices take them: no two
@@ -134,7 +134,7 @@ function pieLabels(slices: { it: Item; mid: number; pct: number }[], { cx, cy, r
     const mine = slices.filter(s => (Math.cos(s.mid) >= 0 ? 1 : -1) === side)
       .sort((a, b) => Math.sin(a.mid) - Math.sin(b.mid));
     // Its share goes under a name where there is little room beside the pie.
-    const under = cx < W / 2 && mine.length <= 8;
+    const under = mine.length <= 8;
     const ys = spread(mine.map(s => cy + (r + 16) * Math.sin(s.mid)), under ? 42 : 24);
     const room = Math.floor((cx - r - 28) / 8) - (under ? 0 : 5);
     mine.forEach(({ it, mid, pct }, n) => {
@@ -151,7 +151,7 @@ function pieLabels(slices: { it: Item; mid: number; pct: number }[], { cx, cy, r
 }
 
 function drawPie({ items, editing, width }: Input): Drawing {
-  const [cx, cy, r] = [width / 2, H / 2 + 18, Math.min(132, width / 5)];
+  const [cx, cy, r] = [width / 2, H / 2 + 18, Math.min(112, width / 5)];
   const shown = items.filter(it => it.value > 0);
   const total = shown.reduce((a, it) => a + it.value, 0);
   if (!total) return { svg: "", model: null };
@@ -198,13 +198,24 @@ interface Frame {
   toValue: (py: number) => number;
 }
 
+interface Scale { lo: number; hi: number; step: number }
+
 /** A round scale that takes in `values`. */
-function scale(values: number[], parts: number): { lo: number; hi: number; step: number } {
+function scale(values: number[], parts: number): Scale {
   const lo = Math.min(...values);
   let hi = Math.max(...values);
   if (hi === lo) hi = lo + 1;
   const step = nice((hi - lo) / parts);
   return { lo: Math.floor(lo / step) * step, hi: Math.ceil(hi / step) * step, step };
+}
+
+/** The scale it had, unless a value is off it or it is twice what they need:
+ *  one bar changed does not redraw all the others. */
+function settle(was: { lo?: number; hi?: number; step?: number }, now: Scale): Scale {
+  const { lo, hi, step } = was;
+  if (lo === undefined || hi === undefined || !step) return now;
+  const suits = now.lo >= lo && now.hi <= hi && (now.hi - now.lo) * 2 > hi - lo;
+  return suits ? { lo, hi, step } : now;
 }
 
 /** The axis names, the value lines and their numbers, over `under` for labels. */
@@ -213,7 +224,7 @@ function drawFrame({ items, freeze, options, editing, width }: Input, under = 40
   const left = 54 + (named(options.y) ? 26 : 0);
   const bottom = H - under - (named(options.x) ? 26 : 0);
   const [right, top] = [width - 24, 54];
-  const { lo, hi, step } = freeze ?? scale([0, ...items.map(it => it.value)], 5);
+  const { lo, hi, step } = freeze ?? settle(options.was ?? {}, scale([0, ...items.map(it => it.value)], 5));
   const sy = (v: number) => bottom - (v - lo) / (hi - lo) * (bottom - top);
 
   const midY = (top + bottom) / 2;
@@ -255,12 +266,12 @@ function trend(points: [number, number][], f: Frame, sx: (x: number) => number, 
 }
 
 function drawScatter(input: Input): Drawing {
-  const { freeze, editing } = input;
+  const { freeze, editing, options: { was } } = input;
   const items = input.items.filter(it => Number.isFinite(parseFloat(it.label)));
   if (!items.length) return { svg: "", model: null };
   const f = drawFrame({ ...input, items });
   const xOf = (it: Item) => parseFloat(it.label);
-  const s = scale(items.map(xOf), 6);
+  const s = settle({ lo: was?.xLo, hi: was?.xHi, step: was?.xStep }, scale(items.map(xOf), 6));
   const [xLo, xHi, xStep] = [freeze?.xLo ?? s.lo, freeze?.xHi ?? s.hi, freeze?.xStep ?? s.step];
   const wide = f.right - f.left;
   const sx = (x: number) => f.left + (x - xLo) / (xHi - xLo) * wide;
@@ -293,7 +304,7 @@ function drawScatter(input: Input): Drawing {
 }
 
 function bars({ items, editing }: Input, f: Frame, cx: number[], slot: number): string {
-  const w = Math.min(64, slot * 0.62);
+  const w = Math.min(48, slot * 0.62);
   let g = items.map((it, n) => {
     const [y0, y1] = [f.sy(0), f.sy(it.value)];
     const says = `${it.label}: ${fmt(it.value)}`;
@@ -331,8 +342,8 @@ function line({ items, options, editing }: Input, f: Frame, cx: number[]): strin
 }
 
 function drawColumns(input: Input): Drawing {
-  const { kind, items, editing, freeze } = input;
-  const slots = items.length + (kind === "bar" && editing && !freeze ? 1 : 0);
+  const { kind, items, editing } = input;
+  const slots = items.length + (kind === "bar" && editing ? 1 : 0);
   // Labels that do not fit side by side are tilted, all of them.
   const longest = Math.max(...items.map(it => it.label.length));
   const tilt = longest * 8 > (input.width - 100) / slots;
@@ -361,7 +372,7 @@ export function renderChart(
       i, label, value, name: look?.name ?? "", color: rowColor(kind, i, look?.color, options.line),
     }))
     .filter(it => it.label !== "" && Number.isFinite(it.value));
-  const width = chartWidth(editing);
+  const width = options.width ?? W;
   const head = nameText({
     editing, key: "title", text: title, prompt: "Add a title", cls: "ch-ttl",
     at: `x="${width / 2}" y="32" text-anchor="middle"`,

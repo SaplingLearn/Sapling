@@ -101,7 +101,7 @@ export function ViewSwitcher<K extends string>({
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className="relative flex gap-0.5 p-1 h-10 shrink-0 box-border bg-ink-50 rounded-[12px]" style={{ ...style }}
+      className="relative flex gap-0.5 p-1 h-[--spacing(10)] shrink-0 box-border bg-ink-50 rounded-[12px]" style={{ ...style }}
     >
       {thumb && (
         <span

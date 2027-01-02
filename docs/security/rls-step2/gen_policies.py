@@ -96,7 +96,7 @@ BUCKETS = {
         "issue_reports", "user_achievements", "user_cosmetics", "user_roles", "xp_events",
         "friend_requests", "friendships",
         "flashcard_sets",
-        "document_folders", "document_notes",
+        "document_folders", "document_notes", "clov_chats",
         "flashcard_sets", "course_concept_exclusions", "tutor_artifacts",
     ],
     "B_via_parent": [

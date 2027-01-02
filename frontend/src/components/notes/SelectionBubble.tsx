@@ -1,7 +1,7 @@
 "use client";
 /**
- * The bubble that appears over a text selection: Ask Clov, Explain, Improve
- * Wording, and a highlighter.
+ * The bubble that appears over a text selection: Ask Clov, Explain, and in
+ * notes Improve Wording and a highlighter, in an original Add to Notes.
  *
  * `onMouseDown` is swallowed on the bubble itself — pressing a button must
  * not collapse the selection it is about to act on.
@@ -16,14 +16,15 @@ export interface SelectionBubbleProps {
   y: number;
   onAsk: () => void;
   onExplain: () => void;
-  onImprove: () => void;
-  onHighlight: () => void;
+  onImprove?: () => void;
+  onHighlight?: () => void;
+  onAdd?: () => void;
   /** Rewording and highlighting are for prose, so code is offered neither. */
   inCode: boolean;
 }
 
 export function SelectionBubble(props: SelectionBubbleProps) {
-  const { x, y, onAsk, onExplain, onImprove, onHighlight, inCode } = props;
+  const { x, y, onAsk, onExplain, onImprove, onHighlight, onAdd, inCode } = props;
 
   return (
     <div
@@ -39,10 +40,11 @@ export function SelectionBubble(props: SelectionBubbleProps) {
         Ask Clov
       </button>
       <button className="sapHoverOnDark h-8.5 py-0 px-3 border-0 rounded-md [background:transparent] text-sidenav-fg [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold cursor-pointer" onClick={onExplain}>Explain</button>
-      {!inCode && (
+      {onAdd && <button data-testid="original-add-passage" className="sapHoverOnDark h-8.5 py-0 px-3 border-0 rounded-md [background:transparent] text-sidenav-fg [font-family:inherit] text-base font-semibold cursor-pointer" onClick={onAdd}>Add to Notes</button>}
+      {!inCode && onImprove && (
         <>
           <button className="sapHoverOnDark h-8.5 py-0 px-3 border-0 rounded-md [background:transparent] text-sidenav-fg [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold cursor-pointer" onClick={onImprove}>Improve Wording</button>
-          <span className="w-px h-5 my-0 mx-0.5 bg-[color-mix(in_srgb,_var(--text-on-fill)_20%,_transparent)]" />
+          <span className="w-px h-[--spacing(5)] my-0 mx-0.5 bg-[color-mix(in_srgb,_var(--text-on-fill)_20%,_transparent)]" />
           <button
             className="sapHoverOnDark w-8.5 h-8.5 grid place-items-center border-0 rounded-md [background:transparent] cursor-pointer"
             onClick={onHighlight}

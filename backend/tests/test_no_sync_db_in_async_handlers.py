@@ -55,7 +55,7 @@ ROUTES = BACKEND / "routes"
 DOMAIN_PACKAGES = tuple(
     BACKEND / "services" / name
     for name in (
-        "admin", "ai_plans", "auth", "documents", "flashcards", "gradebook",
+        "admin", "ai_plans", "auth", "clov", "documents", "flashcards", "gradebook",
         "gradescope", "grounding", "journal", "loop", "mcp", "profile", "quiz", "social", "study",
         "study_guides", "tutor", "tutor_artifacts",
     )

@@ -7,6 +7,8 @@ routes/documents.py (which is at its 600-line cap):
 - ``GET /doc/{document_id}/original``: the student's own uploaded file,
   decrypted by the backend and handed back after the ownership check.
 - ``GET /doc/{document_id}/thumbnail``: its first page as WebP.
+- ``GET /doc/{document_id}/text``: the text read from it, for a document whose
+  pages cannot be shown.
 - ``POST /doc/{document_id}/original``: add the file to an older document
   that has none.
 
@@ -34,6 +36,7 @@ from services.documents.errors import (
 )
 from services.documents.original_access import (
     open_owned_original,
+    owned_text,
     owned_thumbnail_source,
     read_thumbnail,
 )
@@ -77,6 +80,16 @@ async def document_thumbnail(document_id: str, request: Request) -> Response:
     return Response(content=webp, media_type=thumbnails.MEDIA_TYPE, headers={
         "ETag": source.etag, "Cache-Control": thumbnails.CACHE_CONTROL,
         "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/doc/{document_id}/text")
+async def document_text(document_id: str, request: Request) -> dict:
+    """The text Sapling read from one of the session user's documents."""
+    user_id = await guard_off_loop(get_session_user_id, request)
+    try:
+        return {"text": await owned_text(document_id, user_id)}
+    except DocumentError as exc:
+        raise _http(exc) from None
 
 
 @router.post("/doc/{document_id}/original")

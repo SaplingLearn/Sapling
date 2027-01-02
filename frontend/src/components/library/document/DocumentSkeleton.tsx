@@ -4,13 +4,13 @@ import { FullHeightScreen } from "@/components/FullHeightScreen";
 import { TopBar } from "@/components/TopBar";
 
 import { DocumentBody } from "./DocumentBody";
-import { DOCUMENT_BAR, DOCUMENT_PAGE, LIBRARY_BACK } from "./DocumentHeader";
+import { DOCUMENT_BAR, DOCUMENT_PAGE, LibraryBack } from "./DocumentHeader";
 
 /** The page in outline, for the route's first paint and while the list loads. */
 export function DocumentSkeleton() {
   return (
     <FullHeightScreen className={DOCUMENT_PAGE}>
-      <TopBar className={DOCUMENT_BAR} title={<Skeleton width="14ch" height="1em" />} subtitle={<Skeleton width="30ch" height="1em" />} actions={LIBRARY_BACK} />
+      <TopBar className={DOCUMENT_BAR} title={<Skeleton width="14ch" height="1em" />} subtitle={<Skeleton width="30ch" height="1em" />} actions={<LibraryBack />} />
       <div role="status" aria-busy="true" aria-label="Loading the document" data-testid="library-document-loading" className="md:min-h-0 md:flex-1">
         <DocumentBody
           tall

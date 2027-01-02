@@ -79,6 +79,9 @@ FOLDER_NAME = "MATRIX-FOLDER-0d5e only A filed this"
 #: A lesson artifact the Tutor made for A (the Tutor's artifacts pane, §13 A154).
 ARTIFACT_ID = "rich-matrix-artifact-a"
 ARTIFACT_TOPIC = "MATRIX-ARTIFACT-5e2d only A asked for this sheet"
+#: The saved chat with Clov the matrix lane gives A.
+CLOV_CHAT_ID = "rich-matrix-clov-chat-a"
+CLOV_CHAT_TITLE = "MATRIX-CHAT-81b3 only A asked Clov this"
 #: A check question in A's seeded study guide (db/seed_local_rich
 #: GUIDE_CS_MIDTERM, "rich-guide-cs-f25-mid"; "s3-i3" is its other one). The
 #: block routes are probed with a block that exists, so only the guide's
@@ -116,6 +119,7 @@ A_PRIVATE_MARKERS: tuple[str, ...] = (
     FLASHCARD_SET_NAME,                                  # flashcard_sets.name
     FOLDER_NAME,                                         # document_folders.name
     ARTIFACT_TOPIC,                                      # tutor_artifacts.topic
+    CLOV_CHAT_TITLE,                                     # clov_chats.title
 )
 
 
@@ -202,6 +206,8 @@ ID_SOURCES: dict[str, IdSource] = {
     "set_id": _owned("SELECT id::text FROM flashcard_sets WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     # /api/learn/artifacts/{artifact_id} (the Tutor's lesson artifacts, §13 A154)
     "artifact_id": _owned("SELECT id::text FROM tutor_artifacts WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
+    # /api/clov: a saved chat with Clov in the Library
+    "chat_id": _owned("SELECT id FROM clov_chats WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     "node_id": _owned(_NODE),
     "concept_node_id": _owned(_NODE),
     "anchor_node_id": _owned(_NODE),
@@ -468,9 +474,9 @@ BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
     },
     ("POST", "/api/documents/doc/{document_id}/notes/regenerate"): {"user_id": SELF},
     ("POST", "/api/documents/doc/{document_id}/notes/restore"): {"user_id": SELF},
-    # Likewise `ask`: an empty `message` is a 400 before ownership.
-    ("POST", "/api/documents/doc/{document_id}/notes/ask"): {
-        "user_id": SELF, "message": "matrix probe",
+    ("POST", "/api/documents/doc/{document_id}/notes/create"): {"user_id": SELF, "resume": False},
+    ("POST", "/api/documents/doc/{document_id}/notes/resolve"): {
+        "user_id": SELF, "keep": "mine", "content": "<p>matrix probe</p>",
     },
     ("POST", "/api/documents/course/{course_id}/scan-concepts"): {"user_id": SELF},
     ("PATCH", "/api/calendar/assignments/{assignment_id}"): {"user_id": SELF, "title": "matrix"},
@@ -512,6 +518,7 @@ BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
     # 1-100 rule (422) before the exam's ownership is looked at.
     ("POST", "/api/flashcards/sets"): {"name": "Matrix set", "concepts": ["Matrix probe"]},
     ("PATCH", "/api/flashcards/sets/{set_id}"): {"name": "matrix"},
+    ("PATCH", "/api/clov/chats/{chat_id}"): {"title": "matrix"},
     ("POST", "/api/gradebook/courses/{course_id}/categories"): {"name": "Matrix", "weight": 10},
     ("PATCH", "/api/gradebook/courses/{course_id}/categories"):
         {"categories": [{"name": "Matrix", "weight": 100}]},

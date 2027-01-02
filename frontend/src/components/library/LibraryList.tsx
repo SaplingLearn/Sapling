@@ -42,6 +42,31 @@ export function RenameInput({
   );
 }
 
+/** Enter on the row itself, not on a button or the rename box inside it. */
+export const isRowEnter = (e: React.KeyboardEvent) =>
+  e.key === "Enter" && e.target === e.currentTarget;
+
+/** The document has notes; press it to open them. */
+export function NotesMark({ onClick, className }: {
+  onClick: (e: React.MouseEvent) => void;
+  className?: string;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      title="Open Notes"
+      data-testid="library-notes-mark"
+      className={cn("sapHoverChip h-7 px-2.5 shrink-0 inline-flex items-center gap-1.5 border-0 rounded-sm bg-leaf-50 text-leaf-800 [font-family:inherit] text-md font-bold cursor-pointer", className)}
+    >
+      <svg
+        width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+        strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+      ><path d="M10.5 2.5l3 3-8 8H2.5v-3z" /></svg>
+      Notes
+    </button>
+  );
+}
+
 export interface ListHeaderProps {
   columns: string;
   showCourse: boolean;
@@ -71,8 +96,8 @@ export function ListHeader({ columns, showCourse, allChecked, onToggleAll }: Lis
       </Cell>
       <span role="columnheader">Name</span>
       {showCourse && <span role="columnheader">Course</span>}
-      <span role="columnheader">Type</span>
-      <span role="columnheader" className="text-right">Pages</span>
+      <span role="columnheader" className="half:hidden">Type</span>
+      <span role="columnheader" className="text-right half:hidden">Pages</span>
       <span role="columnheader" className="text-right">Added</span>
       <span role="columnheader" aria-label="Actions" />
     </div>
@@ -114,7 +139,7 @@ export function FolderRow(props: FolderRowProps) {
       className={cn("sapRow", "[animation:sapSlideUp_420ms_cubic-bezier(0.2,_0.7,_0.2,_1)_0ms_both] grid gap-3 min-w-0 items-center py-2.5 px-3.5 rounded-md cursor-pointer", dragOver ? "[box-shadow:inset_0_0_0_var(--sp-1)_var(--brand-forest-bright)]" : selected ? "[box-shadow:inset_0_0_0_calc(var(--sp-1)_/_2)_color-mix(in_srgb,_var(--brand-forest)_25%,_transparent)]" : "shadow-none")}
       onClick={onSelect}
       onDoubleClick={onOpen}
-      onKeyDown={e => { if (e.key === "Enter") onOpen(); }}
+      onKeyDown={e => { if (isRowEnter(e)) onOpen(); }}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
@@ -136,8 +161,8 @@ export function FolderRow(props: FolderRowProps) {
         </div>
       </div>
       {showCourse && <span role="gridcell" />}
-      <span role="gridcell" className="text-base text-ink-600">Folder</span>
-      <span role="gridcell" className="text-base text-ink-400 text-right">—</span>
+      <span role="gridcell" className="text-base text-ink-600 half:hidden">Folder</span>
+      <span role="gridcell" className="text-base text-ink-400 text-right half:hidden">—</span>
       <span role="gridcell" className="flex justify-end text-text-muted">
         <ChevronRight size={12} />
       </span>
@@ -163,6 +188,10 @@ export interface DocRowProps {
   onCancel: () => void;
   onSelect: () => void;
   onOpen: () => void;
+  /** Absent where one click opens the row. */
+  onDoubleClick?: () => void;
+  /** To the document's notes; absent when it has none. */
+  onNotes?: (e: React.MouseEvent) => void;
   onCheck: (e: React.MouseEvent) => void;
   onMenu: (e: React.MouseEvent) => void;
   onRestore: (e: React.MouseEvent) => void;
@@ -173,8 +202,8 @@ export interface DocRowProps {
 export function DocRow(props: DocRowProps) {
   const {
     view, doc, columns, showCourse, isTrash, selected, checked, dimmed, menuOpen,
-    editing, draft, onDraft, onCommit, onCancel, onSelect, onOpen, onCheck, onMenu,
-    onRestore, onDragStart, onDragEnd,
+    editing, draft, onDraft, onCommit, onCancel, onSelect, onOpen, onDoubleClick,
+    onNotes, onCheck, onMenu, onRestore, onDragStart, onDragEnd,
   } = props;
 
   return (
@@ -194,7 +223,7 @@ export function DocRow(props: DocRowProps) {
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onClick={onSelect}
-      onDoubleClick={e => { if (onRowItself(e)) onOpen(); }}
+      onDoubleClick={e => { if (onRowItself(e)) onDoubleClick?.(); }}
       onKeyDown={e => { if (e.key === "Enter" && onRowItself(e)) onOpen(); }}
       style={{ animation: view.anim, animationDelay: view.delay, gridTemplateColumns: columns }}
     >
@@ -220,11 +249,12 @@ export function DocRow(props: DocRowProps) {
           </div>
           <div className="text-base whitespace-nowrap overflow-hidden text-ellipsis" style={{ color: view.subColor }}>{view.sub}</div>
         </div>
+        {onNotes && <NotesMark onClick={onNotes} className="ml-auto" />}
       </div>
 
       {showCourse && (
         <span role="gridcell" className="flex items-center min-w-0 text-base">
-          <span className={cn("inline-flex items-center gap-2 min-w-0 max-w-full h-5 leading-5", view.courseColor ? "text-ink-800" : "text-text-muted")}>
+          <span className={cn("inline-flex items-center gap-2 min-w-0 max-w-full h-[--spacing(5)] leading-5", view.courseColor ? "text-ink-800" : "text-text-muted")}>
             <span className={cn("w-2 h-2 rounded-[50%] box-border shrink-0", view.courseColor ? "border-0" : "border-[1.5px] border-dashed border-ink-400")} style={{ background: view.courseColor || "transparent" }} />
             <span className="whitespace-nowrap overflow-hidden text-ellipsis">
               {view.courseLabel}
@@ -233,8 +263,8 @@ export function DocRow(props: DocRowProps) {
         </span>
       )}
 
-      <span role="gridcell" className="text-base text-ink-600">{view.typeLabel}</span>
-      <span role="gridcell" className={cn("text-base text-right tabular-nums", view.pages ? "text-ink-600" : "text-ink-400")}>{view.pages || "—"}</span>
+      <span role="gridcell" className="text-base text-ink-600 half:hidden">{view.typeLabel}</span>
+      <span role="gridcell" className={cn("text-base text-right tabular-nums half:hidden", view.pages ? "text-ink-600" : "text-ink-400")}>{view.pages || "—"}</span>
       <span role="gridcell" className="text-base text-text-muted text-right">{view.added}</span>
 
       {isTrash ? (

@@ -5,7 +5,7 @@ import { NotesSkeleton } from "./NotesSkeleton";
 
 /**
  * The Notes page before it has mounted (the route's loading.tsx): the page's
- * frame, with the skeleton it opens on over it. Clov is drawn open because
+ * frame, with the skeleton it opens on over it. Clov is drawn closed because
  * that is the page's own default.
  */
 export function NotesLoading() {
@@ -18,7 +18,7 @@ export function NotesLoading() {
         aria-busy="true"
         aria-label="Loading your notes"
       >
-        <NotesSkeleton clovOpen hold />
+        <NotesSkeleton hold />
       </div>
     </FullHeightScreen>
   );

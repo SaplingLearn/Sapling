@@ -20,6 +20,7 @@ import { cn } from "@/lib/cn";
 import { FOLDER_INPUT_PROPS } from "@/lib/upload/folderFiles";
 import { SearchField } from "@/components/ui/SearchField";
 import { SearchFieldDivider, SearchFieldMenu, type SearchFieldMenuOption } from "@/components/ui/SearchFieldMenu";
+import { usePane } from "../workspace/WorkspaceContext";
 
 /**
  * The header's one hand-built popover, the Upload split button's New menu.
@@ -82,7 +83,7 @@ function GuidesButton() {
     <Link
       href={studyGuideHref()}
       data-testid="library-guides"
-      className="btn btn--sm py-0 px-4 text-md mr-2 max-md:mr-0 whitespace-nowrap shrink-0 no-underline"
+      className="btn btn--sm py-0 px-4 text-md mr-2 max-md:mr-0 half:mr-0 whitespace-nowrap shrink-0 no-underline"
       style={{ height: CONTROL_H }}
     >
       <span aria-hidden="true" className="grid" style={{ color: TOOL.guide.fg }}>
@@ -102,27 +103,13 @@ export function LibraryHeader(props: LibraryHeaderProps) {
     query, onQuery, searchRef, fileRef, onFiles, onNewDocument, onNewFolder,
     sort, onSort, type, onType, typeCounts, scopedCount, menu, onMenu, menuClosing, canUpload, canNewDocument,
   } = props;
+  const { active } = usePane();
   const menuAnim = menuClosing ? MENU_OUT : MENU_IN;
   // Picks a whole folder; its files are sorted like any other pick.
   const folderRef = React.useRef<HTMLInputElement>(null);
 
-  // Escape closes whichever header menu is open. The design handoff binds
-  // Escape only inside text inputs, so a menu opened by keyboard could be
-  // dismissed only by clicking its scrim — which is a mouse-only exit from a
-  // keyboard-reachable control. One listener covers all three menus because
-  // they share `menu`/`onMenu`, and it closes through the same exit animation
-  // a scrim click does.
-  React.useEffect(() => {
-    if (!menu) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.stopPropagation(); onMenu(null); }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [menu, onMenu]);
-
   return (
-    <header className="relative z-20 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both] [grid-column:1] [grid-row:1] flex items-center gap-4 mb-6 max-md:flex-wrap max-md:gap-y-3">
+    <header className="relative z-20 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both] [grid-column:1] [grid-row:1] flex items-center gap-4 mb-6 max-md:flex-wrap max-md:gap-y-3 half:flex-wrap half:gap-y-3">
       <div className="flex flex-col gap-3.5 shrink-0">
         <h1 className="m-0 font-serif text-[34px] font-semibold tracking-[-0.02em] leading-[1.15] shrink-0">Library</h1>
 
@@ -135,8 +122,8 @@ export function LibraryHeader(props: LibraryHeaderProps) {
         onChange={onQuery}
         label="Search documents"
         placeholder="Search titles, summaries, and concepts"
-        shortcut="/"
-        className="flex-1 max-w-210 ml-6 max-md:order-last max-md:basis-full max-md:ml-0 max-md:max-w-none"
+        shortcut={active ? "/" : undefined}
+        className="flex-1 max-w-210 ml-6 max-md:order-last max-md:basis-full max-md:ml-0 max-md:max-w-none half:order-last half:basis-full half:ml-0 half:max-w-none"
         trailing={
           <>
             <SearchFieldMenu
@@ -157,7 +144,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
           </>
         }
       />
-        <div className="flex items-center gap-2.5 shrink-0 ml-auto max-md:relative max-md:flex-wrap max-md:max-w-full">
+        <div className="flex items-center gap-2.5 shrink-0 ml-auto max-md:relative max-md:flex-wrap max-md:max-w-full half:flex-wrap half:max-w-full">
           <GuidesButton />
           {/* Below md the menu opens from the row's left edge, not the button's:
               beside Study Guide the button starts too far right for it to fit. */}

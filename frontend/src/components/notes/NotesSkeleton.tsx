@@ -1,8 +1,7 @@
 "use client";
 /**
  * The Notes page's loading skeleton: the top bar with its tools, the title
- * and paragraphs, a block, and the Clov panel — in the layout the content
- * will take, so nothing shifts when it arrives.
+ * and paragraphs, and a block, in the layout the content will take, so nothing shifts when it arrives.
  *
  * It fades out at 720 ms while the content underneath runs its own entrance,
  * exactly as the Library's does. The route's loading.tsx passes `hold`: it has
@@ -13,6 +12,7 @@ import React from "react";
 import { cn } from "@/lib/cn";
 
 import { Skeleton } from "../Skeleton";
+import { usePane } from "../workspace/WorkspaceContext";
 
 function Bar({
   width, height, radius, className,
@@ -33,12 +33,12 @@ function Bar({
   );
 }
 
-export function NotesSkeleton({ clovOpen, hold = false }: { clovOpen: boolean; hold?: boolean }) {
+export function NotesSkeleton({ hold = false }: { hold?: boolean }) {
   return (
     <div aria-hidden="true" data-testid="notes-skeleton" className={cn("absolute inset-0 z-40 bg-ink-0 flex flex-col pointer-events-none", !hold && "[animation:sapSkelOut_var(--dur)_ease_var(--notes-reveal)_both]")}>
       <div className="flex-1 min-h-0 flex">
         <div className="flex-1 min-w-0">
-          <div className="h-15 box-border flex items-center justify-between gap-2 px-3 bg-bg-panel border-b border-b-border">
+          <div className="h-[--spacing(15)] box-border flex items-center justify-between gap-2 px-3 bg-bg-panel border-b border-b-border">
             <Bar width={34} height={34} radius={10} />
             <Bar width={520} height={28} radius={8} />
             <Bar width={100} height={34} radius={10} />
@@ -57,18 +57,15 @@ export function NotesSkeleton({ clovOpen, hold = false }: { clovOpen: boolean; h
             <Bar width="64%" height={13} radius={6} />
           </div>
         </div>
-
-        {clovOpen && (
-          <div className="w-110 shrink-0 border-l border-l-border py-5 px-6 box-border flex flex-col gap-3.5">
-            <Bar width={120} height={22} radius={8} className="mb-2.5" />
-            <Bar width="80%" height={72} radius={14} />
-            <Bar width="60%" height={48} radius={14} className="self-end" />
-            <Bar width="85%" height={96} radius={14} />
-            <span className="flex-1" />
-            <Bar width="100%" height={52} radius={14} className="mb-5" />
-          </div>
-        )}
       </div>
     </div>
   );
+}
+
+/** Over the page while it opens. A tab shows its notes the moment they are
+ *  here; outside the workspace the skeleton keeps the design's beat. */
+export function NotesCover({ loading, booted }: { loading: boolean; booted: boolean }) {
+  const { workspace } = usePane();
+  if (workspace) return loading ? <NotesSkeleton hold /> : null;
+  return booted ? null : <NotesSkeleton />;
 }

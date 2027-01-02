@@ -16,7 +16,7 @@ import {
   type PlotModel, type PlotRow, type Trace, type View,
 } from "./graphs";
 import {
-  CHART_DATA, chartWidth, renderChart, type ChartFreeze, type ChartKind, type ChartModel, type ChartRow,
+  CHART_DATA, renderChart, type ChartFreeze, type ChartKind, type ChartModel, type ChartRow,
 } from "./charts";
 import {
   ROW_NOUN, chartOptions, chartRow, chartRows, chartTitle, dressRows, isEditing, kindOf,
@@ -91,6 +91,31 @@ interface BlockState {
 
 const STATE = new WeakMap<HTMLElement, BlockState>();
 
+/** Narrower than this a graph is shown smaller, not drawn narrower. */
+const LEAST_W = 280;
+
+/** How wide a drawing is, in the pixels it is drawn in. */
+const drawnWidth = (svg: Element) => Number(svg.getAttribute("viewBox")?.split(" ")[2]) || W;
+
+/** Draw a graph again when its place gets wider or narrower: its half of a row
+ *  is resized, or Ask Clov opens. */
+const watcher = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(seen => {
+  seen.forEach(({ target }) => {
+    const block = target.closest<HTMLElement>(".blk");
+    if (block && target.clientWidth && fitted(target) !== drawnWidth(target)) drawGraph(block);
+  });
+});
+
+/** The width to draw at: what is shown, or as it was where nothing is. */
+const fitted = (svg: Element) => (svg.clientWidth ? Math.max(LEAST_W, svg.clientWidth) : drawnWidth(svg));
+
+function fit(svg: Element): number {
+  const width = fitted(svg);
+  svg.setAttribute("viewBox", `0 0 ${width} ${H}`);
+  watcher?.observe(svg);
+  return width;
+}
+
 const plotRows = (b: HTMLElement): PlotRow[] =>
   [...b.querySelectorAll<HTMLElement>(".pl-row")].map(r => ({
     src: r.querySelector<HTMLInputElement>(".pl-expr")?.value ?? "",
@@ -139,7 +164,7 @@ function drawPlot(b: HTMLElement, trace?: Trace): void {
   const svg = b.querySelector(".pl-svg");
   if (!svg) return;
   const { svg: body, model } = renderPlot(
-    plotRows(b), parseView(b.dataset.view), paramValues(b), trace,
+    plotRows(b), parseView(b.dataset.view), paramValues(b), trace, fit(svg),
   );
   svg.innerHTML = body;
   STATE.set(b, { ...STATE.get(b), plot: model });
@@ -152,10 +177,10 @@ function drawChart(b: HTMLElement): void {
   if (!svg) return;
   const state = STATE.get(b);
   dressRows(b);
-  const { svg: body, model } = renderChart(
-    kindOf(b), chartTitle(b), chartRows(b), state?.freeze, chartOptions(b),
-  );
-  svg.setAttribute("viewBox", `0 0 ${chartWidth(isEditing(b))} ${H}`);
+  const kind = kindOf(b);
+  const { svg: body, model } = renderChart(kind, chartTitle(b), chartRows(b), state?.freeze, {
+    ...chartOptions(b), width: fit(svg), was: state?.chart?.kind === kind ? state.chart : undefined,
+  });
   svg.innerHTML = body;
   STATE.set(b, { ...state, chart: model });
 }
@@ -210,6 +235,9 @@ export interface NoteGraphsInput {
   track: (block: HTMLElement) => () => void;
   /** A part of a chart was clicked: open its card. */
   onPart: (block: HTMLElement, key: string, at: Element) => void;
+  /** A part of a chart is dragged: before its first change, after each, and once
+   *  it is let go. A card open on the chart stays open meanwhile. */
+  onDrag?: (block: HTMLElement, stage: "start" | "move" | "end") => void;
 }
 
 /** `track`, over the note's own undo steps. */
@@ -245,12 +273,15 @@ export function useNoteGraphs(input: NoteGraphsInput): void {
     const root = rootRef.current;
     if (!root) return;
 
-    const svgPoint = (svg: SVGSVGElement, e: PointerEvent) => {
+    /** How large a drawing is shown: 1, but in a very narrow place. */
+    const shownAt = (svg: Element, r: DOMRect) => Math.min(r.width / drawnWidth(svg), r.height / H) || 1;
+
+    const svgPoint = (svg: Element, e: MouseEvent) => {
       const r = svg.getBoundingClientRect();
-      const wide = svg.classList.contains("ch-svg") ? chartWidth(true) : W;
+      const k = shownAt(svg, r);
       return {
-        px: (e.clientX - r.left) / r.width * wide,
-        py: (e.clientY - r.top) / r.height * H,
+        px: (e.clientX - r.left - r.width / 2) / k + drawnWidth(svg) / 2,
+        py: (e.clientY - r.top - r.height / 2) / k + H / 2,
       };
     };
 
@@ -339,8 +370,7 @@ export function useNoteGraphs(input: NoteGraphsInput): void {
     /** Panning the plot background. */
     const panTo = (drag: Drag, e: PointerEvent): void => {
       if (!drag.pan) return;
-      const r = drag.svg.getBoundingClientRect();
-      const k = W / r.width;
+      const k = 1 / shownAt(drag.svg, drag.svg.getBoundingClientRect());
       const { view } = drag.pan;
       drag.block.dataset.view = viewAttr({
         cx: view.cx - (e.clientX - drag.pan.x) * k * view.s,
@@ -449,13 +479,17 @@ export function useNoteGraphs(input: NoteGraphsInput): void {
       if (drag.pan) { panTo(drag, e); return; }
       const { item } = drag;
       if (!item) return;
-      item.moved ||= Math.hypot(e.clientX - item.from.x, e.clientY - item.from.y) >= DRAG_FROM;
-      if (!item.moved) return;
+      if (!item.moved) {
+        item.moved = Math.hypot(e.clientX - item.from.x, e.clientY - item.from.y) >= DRAG_FROM;
+        if (!item.moved) return;
+        latest.current.onDrag?.(drag.block, "start");
+      }
 
       const p = svgPoint(drag.svg, e);
       if (item.curve) dragCurve(drag, p);
       else if (item.point) dragPoint(drag, p);
       else dragChart(drag, p);
+      latest.current.onDrag?.(drag.block, "move");
     };
 
     /** Open the card of the part named `key`. */
@@ -479,6 +513,7 @@ export function useNoteGraphs(input: NoteGraphsInput): void {
         return;
       }
       commit?.();
+      if (item) latest.current.onDrag?.(drag.block, "end");
       latest.current.onChange();
     };
 
@@ -502,11 +537,9 @@ export function useNoteGraphs(input: NoteGraphsInput): void {
       const block = svg.closest(".blk") as HTMLElement | null;
       if (!block || !isEditing(block)) return;
       e.preventDefault();
-      const r = svg.getBoundingClientRect();
-      const px = (e.clientX - r.left) / r.width * W;
-      const py = (e.clientY - r.top) / r.height * H;
+      const { px, py } = svgPoint(svg, e);
       block.dataset.view = viewAttr(
-        zoomView(parseView(block.dataset.view), Math.exp(e.deltaY * 0.0015), px, py),
+        zoomView(parseView(block.dataset.view), Math.exp(e.deltaY * 0.0015), px, py, drawnWidth(svg)),
       );
       drawPlot(block);
       if (wheelTimer) clearTimeout(wheelTimer);

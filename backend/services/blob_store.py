@@ -24,6 +24,10 @@ Backends
   Any of the four unset = not configured: ``put``/``get``/``delete`` do nothing
   and return None, logged once per process (a partial set names the missing
   variables, never a value).
+* ``LocalBlobStore``: a folder on this computer, for development and the E2E
+  stack. Used when the four are unset, ``ORIGINALS_LOCAL_DIR`` names a folder
+  and APP_ENV is a local one; a deployed server ignores it, since its disk
+  does not outlive a deploy.
 * ``MemoryBlobStore``: a dict, for tests (``use(MemoryBlobStore())``).
 
 Why plain httpx with a hand-written SigV4 signature and not boto3. The house
@@ -50,8 +54,10 @@ import hmac
 import logging
 import os
 import re
+import tempfile
 import threading
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Iterable, Protocol
 from urllib.parse import quote, urlsplit
 
@@ -65,6 +71,7 @@ ENV_SECRET_ACCESS_KEY = "ORIGINALS_R2_SECRET_ACCESS_KEY"
 ENV_BUCKET = "ORIGINALS_R2_BUCKET"
 ENV_ENDPOINT = "ORIGINALS_R2_ENDPOINT"
 _ENV_NAMES = (ENV_ACCOUNT_ID, ENV_ACCESS_KEY_ID, ENV_SECRET_ACCESS_KEY, ENV_BUCKET)
+ENV_LOCAL_DIR = "ORIGINALS_LOCAL_DIR"
 
 #: R2's S3 region is always "auto".
 R2_REGION = "auto"
@@ -120,6 +127,51 @@ class MemoryBlobStore:
     def delete(self, keys: Iterable[str]) -> None:
         for key in keys:
             self.objects.pop(check_key(key), None)
+
+
+# ── A folder on this computer (development, E2E) ────────────────────────────
+
+
+class LocalBlobStore:
+    """One file per object under ``root``. The keys are the same as R2's, and
+    the bytes are as encrypted, so a developer's disk holds no plain upload."""
+
+    def __init__(self, root: str | Path) -> None:
+        self.root = Path(root).expanduser().resolve()
+
+    def __repr__(self) -> str:
+        return f"LocalBlobStore({str(self.root)!r})"
+
+    def put(self, key: str, data: bytes) -> None:
+        path = self.root / check_key(key)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # Written beside it and renamed, so a read never finds half a file.
+            fd, part = tempfile.mkstemp(dir=path.parent, prefix=".part-")
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(data)
+                os.replace(part, path)
+            except BaseException:
+                Path(part).unlink(missing_ok=True)
+                raise
+        except OSError as exc:
+            raise BlobStoreError(f"local store: put failed ({type(exc).__name__})") from None
+
+    def get(self, key: str) -> bytes | None:
+        try:
+            return (self.root / check_key(key)).read_bytes()
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise BlobStoreError(f"local store: get failed ({type(exc).__name__})") from None
+
+    def delete(self, keys: Iterable[str]) -> None:
+        for key in keys:
+            try:
+                (self.root / check_key(key)).unlink(missing_ok=True)
+            except OSError as exc:
+                raise BlobStoreError(f"local store: delete failed ({type(exc).__name__})") from None
 
 
 # ── Cloudflare R2 (S3 API) ──────────────────────────────────────────────────
@@ -254,16 +306,23 @@ def _env() -> tuple[str, ...]:
     return tuple((os.getenv(name) or "").strip() for name in _ENV_NAMES)
 
 
+def _local_dir() -> str:
+    from config import IS_LOCAL
+
+    return (os.getenv(ENV_LOCAL_DIR) or "").strip() if IS_LOCAL else ""
+
+
 def backend() -> BlobStore | None:
     """The store calls go to: the override, else R2 when all four env vars
-    are set (rebuilt if they change), else None."""
+    are set, else the local folder in development (rebuilt if they change),
+    else None."""
     global _built
     with _lock:
         if _override is not None:
             return _override
-        env = _env()
+        env, local = _env(), _local_dir()
         endpoint = (os.getenv(ENV_ENDPOINT) or "").strip()
-        if _built is not None and _built[0] == (*env, endpoint):
+        if _built is not None and _built[0] == (*env, endpoint, local):
             return _built[1]
         store: BlobStore | None = None
         if all(env):
@@ -271,6 +330,8 @@ def backend() -> BlobStore | None:
             store = R2BlobStore(account_id=account_id, access_key_id=access_key_id,
                                 secret_access_key=secret, bucket=bucket,
                                 endpoint=endpoint)
+        elif local and not any(env):
+            store = LocalBlobStore(local)
         elif env not in _warned:
             _warned.add(env)
             missing = [n for n, v in zip(_ENV_NAMES, env, strict=True) if not v]
@@ -279,7 +340,7 @@ def backend() -> BlobStore | None:
             else:
                 logger.warning("blob_store: R2 partly configured (missing %s); "
                                "document originals are not stored", ", ".join(missing))
-        _built = ((*env, endpoint), store)
+        _built = ((*env, endpoint, local), store)
         return store
 
 

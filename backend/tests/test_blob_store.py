@@ -179,6 +179,42 @@ def test_a_transport_failure_is_a_blob_store_error():
         store.put(KEY, b"x")
 
 
+# ── The local folder (development, E2E) ─────────────────────────────────────
+
+
+@pytest.fixture
+def local_dir(monkeypatch, tmp_path):
+    monkeypatch.setenv("ORIGINALS_LOCAL_DIR", str(tmp_path / "kept"))
+    monkeypatch.setattr("config.IS_LOCAL", True)
+    return tmp_path / "kept"
+
+
+def test_the_local_folder_keeps_and_deletes_objects(local_dir):
+    assert blob_store.put(KEY, b"sealed") is True
+    assert (local_dir / KEY).read_bytes() == b"sealed"
+    assert blob_store.get(KEY) == b"sealed"
+    assert [p.name for p in (local_dir / KEY).parent.iterdir()] == ["c" * 64], "no part file left"
+    assert blob_store.delete([KEY, KEY]) == 2
+    assert blob_store.get(KEY) is None
+
+
+def test_the_local_folder_is_ignored_by_a_deployed_server(local_dir, monkeypatch):
+    monkeypatch.setattr("config.IS_LOCAL", False)
+    assert not blob_store.configured()
+
+
+def test_r2_wins_over_the_local_folder_even_when_it_is_only_partly_set(local_dir, monkeypatch):
+    monkeypatch.setenv("ORIGINALS_R2_ACCOUNT_ID", "acct")
+    assert not blob_store.configured()
+    for name in ("ACCESS_KEY_ID", "SECRET_ACCESS_KEY", "BUCKET"):
+        monkeypatch.setenv(f"ORIGINALS_R2_{name}", "x")
+    assert isinstance(blob_store.backend(), R2BlobStore)
+
+
+def test_a_key_cannot_leave_the_local_folder(local_dir):
+    for key in ("../x", "originals/../../x", "/etc/x", "C:/x"):
+        with pytest.raises(ValueError):
+            blob_store.put(key, b"x")
 def _configure(monkeypatch, endpoint):
     for name in blob_store._ENV_NAMES:
         monkeypatch.setenv(name, "x")

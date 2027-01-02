@@ -136,6 +136,7 @@ source_modules =
     services.admin
     services.ai_plans
     services.auth
+    services.clov
     services.documents
     services.flashcards
     services.gradebook
@@ -155,6 +156,7 @@ forbidden_modules =
     services.admin.*
     services.ai_plans.*
     services.auth.*
+    services.clov.*
     services.documents.*
     services.flashcards.*
     services.gradebook.*

@@ -5,6 +5,7 @@ import React from "react";
 import { fetchDocumentOriginal } from "@/lib/api";
 import { statusOf } from "@/lib/errorMessage";
 import { openPdf, type PdfPages } from "@/lib/pdf/openPdf";
+import { openPicture, PICTURE_TYPES } from "@/lib/pdf/openPicture";
 import type { Document as Doc } from "@/lib/types";
 
 import { fmtOf, originalStateOf } from "../libraryModel";
@@ -31,7 +32,7 @@ function settledBy(doc: Doc, agreed: boolean): Pages | null {
   return bytes > ASK_ABOVE_BYTES && !agreed ? { kind: "ask", bytes } : null;
 }
 
-async function open(docId: string, signal: AbortSignal): Promise<Pages> {
+async function open(docId: string, pictures: boolean, signal: AbortSignal): Promise<Pages> {
   let file: Blob;
   try {
     file = await fetchDocumentOriginal(docId, signal);
@@ -39,16 +40,17 @@ async function open(docId: string, signal: AbortSignal): Promise<Pages> {
     return { kind: "failed", why: statusOf(err) === 404 ? "gone" : "download" };
   }
   // A renamed file can lose its extension; the server's type is the truth.
-  if (file.type && file.type !== PDF_TYPE && file.type !== "application/octet-stream") return { kind: "office" };
+  const picture = pictures && PICTURE_TYPES.has(file.type);
+  if (!picture && file.type && file.type !== PDF_TYPE && file.type !== "application/octet-stream") return { kind: "office" };
   try {
-    return { kind: "ready", pdf: await openPdf(file) };
+    return { kind: "ready", pdf: await (picture ? openPicture(file) : openPdf(file)) };
   } catch (err) {
     console.error("could not open the document's pages", err);
     return { kind: "failed", why: "open" };
   }
 }
 
-export function useOriginalPages(doc: Doc): { pages: Pages; agree: () => void; retry: () => void } {
+export function useOriginalPages(doc: Doc, pictures = false): { pages: Pages; agree: () => void; retry: () => void } {
   const [agreed, setAgreed] = React.useState(false);
   const [attempt, setAttempt] = React.useState(0);
   const settled = settledBy(doc, agreed);
@@ -60,7 +62,7 @@ export function useOriginalPages(doc: Doc): { pages: Pages; agree: () => void; r
     const ac = new AbortController();
     let mine: Pages | null = null;
     setFetched({ kind: "loading" });
-    void open(doc.id, ac.signal).then(pages => {
+    void open(doc.id, pictures, ac.signal).then(pages => {
       mine = pages;
       if (!ac.signal.aborted) setFetched(pages);
       else if (pages.kind === "ready") pages.pdf.close();
@@ -69,7 +71,7 @@ export function useOriginalPages(doc: Doc): { pages: Pages; agree: () => void; r
       ac.abort();
       if (mine?.kind === "ready") mine.pdf.close();
     };
-  }, [doc.id, wanted, attempt]);
+  }, [doc.id, wanted, attempt, pictures]);
 
   return {
     pages: settled ?? fetched,

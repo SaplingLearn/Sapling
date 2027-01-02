@@ -12,7 +12,7 @@
  */
 import React from "react";
 
-import { notesHtml } from "@/lib/notes/codeEditors";
+import { notesPage } from "@/lib/notes/codeEditors";
 import {
   addCols, addRows, cellsIn, clearCells, colCount, placeCaretInCell, removeCols, removeRows,
   setColWidth, setRowHeight, spareCols, spareRows, type CellSpan,
@@ -21,8 +21,7 @@ import { useLatest } from "@/lib/notes/useLatest";
 
 export type Axis = "col" | "row";
 
-/** The note as it stands, to tell whether the page has changed since. */
-const pageOf = (ed: HTMLElement | null) => (ed ? notesHtml(ed) : "");
+const pageOf = (ed: HTMLElement | null) => (ed ? notesPage(ed) : "");
 
 /** Where a table and its borders are. `cols[i]` is the left of column i, and
  *  the last entry the table's right side; `rows` the same downwards. */

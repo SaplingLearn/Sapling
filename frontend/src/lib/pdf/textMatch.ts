@@ -193,6 +193,30 @@ export function matchLetters(page: PageText, text: string): { from: number; to: 
   return null;
 }
 
+/**
+ * Everywhere the text stands on a page, for a student who is still typing it:
+ * inside words too. Where a space is typed, the page has a space, a hyphen or
+ * a line break, so "art is" is not found in "artist".
+ */
+export function matchEvery(page: PageText, text: string): { from: number; to: number }[] {
+  const typed = text.trim().normalize("NFKC");
+  const { flat } = flatten(typed);
+  if (!flat) return [];
+  const cuts: boolean[] = [];
+  let cut = false;
+  for (const ch of typed) {
+    if (SPACE.test(ch) || HYPHEN.test(ch)) { cut = true; continue; }
+    for (let u = 0; u < lowered(ch).length; u++) cuts.push(u === 0 && cut);
+    cut = false;
+  }
+  const hits: { from: number; to: number }[] = [];
+  for (let from = page.flat.indexOf(flat); from >= 0; from = page.flat.indexOf(flat, from + 1)) {
+    const same = cuts.every((c, i) => i === 0 || page.letters[from + i].gap === (c ? Gap.Soft : Gap.None));
+    if (same && from >= (hits.at(-1)?.to ?? 0)) hits.push({ from, to: from + flat.length });
+  }
+  return hits;
+}
+
 /** With nothing to measure with, every character is as wide as the next. */
 export const evenWidths: MeasureRun = (_run, str, index) => index / Math.max(1, str.length);
 

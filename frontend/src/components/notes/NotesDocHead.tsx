@@ -11,6 +11,7 @@
  */
 import React from "react";
 
+import { oneLine } from "@/lib/notes/pasted";
 import { editedLabel } from "@/lib/notes/useDocumentNotes";
 
 export function NotesLoadError({ onRetry }: { onRetry: () => void }) {
@@ -44,11 +45,16 @@ export interface NotesTitleProps {
   courseName: string;
   courseColor: string;
   editedAt: number | null;
+  /** There are no notes yet, so there is no last edit to name. */
+  unwritten?: boolean;
 }
 
 export function NotesTitle({
   titleRef, editorRef, final, locked, onTitle, courseName, courseColor, editedAt,
+  unwritten,
 }: NotesTitleProps) {
+  /** Words of the title are being dragged. */
+  const moving = React.useRef(false);
   return (
     <div className="flex items-start gap-5 mb-5.5">
       <div className="flex-1 min-w-0">
@@ -57,10 +63,19 @@ export function NotesTitle({
           data-title=""
           data-testid="notes-title"
           data-placeholder="Untitled"
-          contentEditable={!locked}
+          contentEditable={locked ? false : "plaintext-only"}
           suppressContentEditableWarning
           spellCheck={false}
           onInput={e => onTitle(e.currentTarget.textContent || "")}
+          // Text only, on one line: a page pasted in brought its layout along.
+          onPaste={e => {
+            e.preventDefault();
+            document.execCommand("insertText", false, oneLine(e.clipboardData.getData("text/plain")));
+          }}
+          // Words can be moved within the title. Nothing else is dropped in it.
+          onDragStart={() => { moving.current = true; }}
+          onDragEnd={() => { moving.current = false; }}
+          onDrop={e => { if (!moving.current) e.preventDefault(); }}
           onKeyDown={e => {
             if (e.key !== "Enter") return;
             // Enter in the title moves into the body rather than putting a
@@ -85,8 +100,10 @@ export function NotesTitle({
             <span className="w-2 h-2 rounded-[50%]" style={{ background: courseColor }} />
             {courseName}
           </span>
-          <span>·</span>
-          <span>{editedLabel(editedAt, "today")}</span>
+          {!unwritten && <>
+            <span>·</span>
+            <span>{editedLabel(editedAt, "today")}</span>
+          </>}
           {final && (
             <span className="inline-flex items-center gap-1 h-6 py-0 px-2 rounded-full bg-leaf-50 text-leaf-800 text-sm font-bold">
               <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">

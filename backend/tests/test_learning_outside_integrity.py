@@ -451,20 +451,23 @@ def test_note_chat_instructions_carry_the_integrity_rule():
     assert "ACADEMIC INTEGRITY" not in _PROMPT
 
 
-# ── Ask Clov (/api/documents/doc/{id}/notes/ask) ─────────────────────────────
+# ── Clov in the Library (/api/clov/ask) ──────────────────────────────────────
 
 
 def _ask_clov(message: str = "Can you explain this?", *, reply: str = "Here is a quick answer.",
-              file_name: str = "Week 3.pdf", user: str = "u1", **sent):
+              file_name: str = "Week 3.pdf", user: str = "u1", source: str = "",
+              view: str = "notes", notes: str = "", **sent):
     run = AsyncMock(return_value=reply)
     with (
-        patch("services.documents.notes_api.run_agent", run),
-        patch("services.documents.notes_api.load_document",
-              AsyncMock(return_value={"file_name": file_name, "course_id": "c1"})),
+        patch("services.clov.asking.run_agent", run),
+        patch("services.clov.sources.load_document",
+              AsyncMock(return_value={"file_name": file_name, "course_id": "c1", "_source_text": source})),
         patch("routes.documents._validate_user"),
-        patch("routes.document_notes._require_owned_document", AsyncMock()),
     ):
-        r = client.post("/api/documents/doc/d1/notes/ask", json={"user_id": user, "message": message, **sent})
+        r = client.post("/api/clov/ask", json={
+            "user_id": user, "message": message,
+            "sources": [{"document_id": "d1", "view": view, "notes": notes}], **sent,
+        })
     return r, run
 
 
@@ -486,6 +489,11 @@ def test_an_open_check_never_reaches_ask_clov(posed, records, sent):
     assert records.event.call_args.kwargs["surface"] == "document_notes_chat"
 
 
+def test_ask_clov_guards_the_reply_about_an_original_too(posed, records):
+    r, _ = _ask_clov(view="original", reply=LEAKING_REPLY, source="Course text.")
+    assert r.json() == {"reply": WITHHELD_REPLY, "integrity": "withheld"}
+
+
 def test_ask_clov_withholds_a_reply_stating_an_open_key(posed, records):
     r, run = _ask_clov(reply=LEAKING_REPLY)
     assert r.json() == {"reply": WITHHELD_REPLY, "integrity": "withheld"}
@@ -495,7 +503,7 @@ def test_ask_clov_withholds_a_reply_stating_an_open_key(posed, records):
 
 def test_ask_clov_answers_an_unrelated_question(posed, records):
     r, _run = _ask_clov("How do I study for the midterm?", notes="Hash tables.")
-    assert r.json() == {"reply": "Here is a quick answer."}
+    assert r.json()["reply"] == "Here is a quick answer."
     records.help.assert_not_called()
 
 

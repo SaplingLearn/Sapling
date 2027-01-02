@@ -28,6 +28,7 @@ vi.mock("@/context/UserContext", () => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/context/FlagsContext", () => ({
   useFlagMap: () => ({ flags: {}, ready: true }),
+  useFlag: () => "off",
 }));
 vi.mock("@/lib/notes/useNoteMath", () => ({
   useNoteMath: () => ({
@@ -266,12 +267,50 @@ const LIBRARY_ONLY_DEVIATIONS = [
  * it. The tools are in the header now, which is the column's own first row, so
  * its size and insets, the skeleton's breadcrumb, where the menus and the Ask
  * Clov button hang and the page's own clearance are no longer the handoff's.
+ * What hangs under the bar is in the notes' column (2026-12-29), so it moves
+ * with it and has no slide of its own.
+ *
+ * A finished graph has the padding it has while it is edited, so that Done does
+ * not change its height (owner, 2026-12-29).
  */
 const NOTES_ONLY_DEVIATIONS = [
   /^height: 76px$/, /^padding: 0 28px 0 32px$/, /^margin: 0 -10px 0 -8px$/, /^min-width: 36px$/,
   /^top: (46|86)px$/, /^margin-bottom: 26px$/, /^width: (96|160)px$/,
   /^transition: padding(-top)? 380ms cubic-bezier\(0\.3, 0\.7, 0\.2, 1\)(, background 120ms)?$/,
+  /^transition: right 380ms cubic-bezier\(0\.3, 0\.7, 0\.2, 1\)$/, /^padding: 7px 0$/,
 ];
+
+/**
+ * The handoff's Ask Clov panel, and its shape in the skeleton. Clov is one for
+ * the whole screen now, floating over it with no panel (owner, 2026-12-29), and
+ * lives in components/clov. Everything here was declared by that panel alone.
+ */
+const CLOV_PANEL = new Set([
+  "-webkit-line-clamp: 3",
+  "align-self: flex-end",
+  "animation: sapFadeIn 420ms cubic-bezier(0.2, 0.7, 0.2, 1) 920ms both",
+  "background: #F7FAF3",
+  "border-left: 1px solid rgba(42,39,31,0.10)",
+  "border-radius: 14px 14px 4px 14px",
+  "field-sizing: content",
+  "gap: 18px",
+  "height: 72px",
+  "height: 96px",
+  "margin: auto 0",
+  "max-height: 140px",
+  "max-width: 86%",
+  "padding: 0 20px 0 12px",
+  "padding: 20px 24px",
+  "padding: 4px 24px 16px",
+  "padding: 6px 6px 6px 14px",
+  "resize: none",
+  "right: 20px",
+  "transition: width 380ms cubic-bezier(0.3, 0.7, 0.2, 1), border-color 380ms",
+  "width: 120px",
+  "width: 60%",
+  "width: 80%",
+  "width: 85%",
+]);
 
 /** The rebuild's own source: components, hooks, and the ported stylesheet. */
 function sourceText(): string {
@@ -411,7 +450,8 @@ describe("every design declaration was ported", () => {
     await screen.findByTestId("notes-editor");
     await waitFor(() =>
       expect(screen.getByTestId("notes-title").textContent).toBe("Determinants"));
-    expect(dropped(NOTES_DESIGN, view.container as HTMLElement, NOTES_ONLY_DEVIATIONS))
+    expect(dropped(NOTES_DESIGN, view.container as HTMLElement, NOTES_ONLY_DEVIATIONS)
+      .filter(declared => !CLOV_PANEL.has(declared)))
       .toEqual([]);
   });
 });

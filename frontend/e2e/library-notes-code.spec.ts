@@ -19,7 +19,7 @@ test("code is typed, indented, coloured, saved and reopened", async ({ page }) =
 
   const editor = page.getByTestId("notes-editor");
 
-  // Without its inline code button the bar is one line beside Clov's panel.
+  // Without its inline code button the bar is one line.
   const bar = page.getByTestId("notes-toolbar");
   await expect(bar.getByRole("button", { name: "Inline code" })).toHaveCount(0);
   await expect.poll(async () => (await bar.boundingBox())?.height).toBeLessThan(56);

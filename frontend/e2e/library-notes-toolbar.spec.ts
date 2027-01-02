@@ -26,22 +26,23 @@ test("the arrow, the tools and the actions are one row", async ({ page }) => {
       && title.y > bar.y + bar.height;
   };
 
-  // The narrowest common laptop with Clov open is the tightest it gets.
+  // Clov floats over the page and takes no room from the bar.
+  await page.getByRole("button", { name: "Ask Clov" }).click();
   await expect.poll(inLine).toBe(true);
   await expect(tools.getByRole("button")).toHaveCount(17);
   await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
-  await expectAccessible(page, "notes: the top bar beside Clov");
+  await expectAccessible(page, "notes: the top bar with Clov open");
 
-  await page.getByRole("button", { name: "Hide Ask Clov" }).click();
-  await expect(page.getByRole("button", { name: "Show Ask Clov" })).toBeFocused();
+  await page.getByRole("button", { name: "Close Clov" }).click();
+  await expect(page.getByTestId("clov-thread")).toHaveCount(0);
   await expect(tools.getByText("Normal text")).toBeVisible();
   await expect.poll(inLine).toBe(true);
   await expect(tools.getByRole("button")).toHaveCount(17);
 
-  // Left closed it opens closed, and the page does not start on its button.
+  // Clov starts as its button, and the page does not start on it.
   await page.reload();
   await expect(tools.getByText("Normal text")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("button", { name: "Show Ask Clov" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask Clov" })).toBeVisible();
   await expect(page.locator("body")).toBeFocused();
 
   // The menus still open over the page.
@@ -60,12 +61,10 @@ test("the arrow, the tools and the actions are one row", async ({ page }) => {
   await page.getByTestId("notes-finalize").click();
   await expect(tools).toBeVisible();
 
-  // With less room than that the tools take a second line, not the title's.
-  await page.setViewportSize({ width: 1024, height: 900 });
-  await page.getByRole("button", { name: "Show Ask Clov" }).click();
-  await expect(page.getByRole("button", { name: "Hide Ask Clov" })).toBeFocused();
+  // With less room than that the tools take a line of their own, not the title's.
+  await page.setViewportSize({ width: 800, height: 900 });
   await expect.poll(async () => {
     const [bar, title, done] = await Promise.all(["notes-toolbar", "notes-title", "notes-finalize"].map(box));
-    return bar.height > 40 && title.y > bar.y + bar.height && bar.x + bar.width <= done.x;
+    return bar.y >= done.y + done.height && bar.x + bar.width <= 800 && title.y > bar.y + bar.height;
   }).toBe(true);
 });

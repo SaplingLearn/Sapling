@@ -60,9 +60,34 @@ describe("a chart", () => {
 });
 
 describe("a bar chart", () => {
-  it("offers a + slot, but not while a bar is dragged", () => {
-    expect(draw("bar", DAYS).svg).toContain("ch-add");
-    expect(renderChart("bar", "t", DAYS, { lo: 0, hi: 6, step: 2 }).svg).not.toContain("ch-add");
+  const bars = (svg: string) => [...svg.matchAll(/class="ch-hit ch-drag" data-i="\d" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/g)]
+    .map(m => [m[1], m[2]]);
+
+  it("offers a + slot, and keeps it while a bar is dragged, so that no bar moves or widens", () => {
+    const held = renderChart("bar", "T", DAYS, { lo: 0, hi: 6, step: 2 }).svg;
+    expect(held).toContain("ch-add");
+    expect(bars(held)).toHaveLength(2);
+    expect(bars(held)).toEqual(bars(draw("bar", DAYS).svg));
+  });
+
+  it("is drawn as wide as it is shown, with its bars no wider for it", () => {
+    const [narrow, wide] = [550, 780].map(width => Number(bars(draw("bar", DAYS, { width }).svg)[0][1]));
+    expect(wide).toBe(narrow);
+  });
+});
+
+describe("a chart's scale", () => {
+  const was = { lo: 0, hi: 100, step: 20 };
+  const top = (value: number) => draw("line", [["a", value], ["b", 10]], { was }).model?.hi;
+
+  it("stays as it was while the values suit it", () => {
+    expect(top(88)).toBe(100);
+    expect(top(62)).toBe(100);
+  });
+
+  it("changes for a value that is off it, or when it is far too long", () => {
+    expect(top(140)).toBeGreaterThan(139);
+    expect(top(30)).toBeLessThan(50);
   });
 });
 

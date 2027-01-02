@@ -13,7 +13,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist/legacy/build/pdf
 
 import { pdfDecoderUrl, pdfWorkerUrl } from "./pdfAssets";
 import {
-  boxesFor, evenWidths, matchLetters, readPage, type MeasureRun, type PageBox, type PageText, type TextRun,
+  boxesFor, evenWidths, matchEvery, matchLetters, readPage, type MeasureRun, type PageBox, type PageText, type TextRun,
 } from "./textMatch";
 
 export type { PageBox } from "./textMatch";
@@ -29,8 +29,14 @@ export interface PdfPages {
   pageSize(page: number): Promise<{ width: number; height: number }>;
   /** Draws a page `cssWidth` wide. The canvas keeps its old picture until the new one is whole. */
   render(page: number, canvas: HTMLCanvasElement, cssWidth: number, signal?: AbortSignal): Promise<void>;
+  /** Lays a page's words over its picture, unseen, so they can be selected. */
+  layWords(page: number, holder: HTMLElement, signal?: AbortSignal): Promise<void>;
   /** The first place the words stand on a page, or null. Never a near miss. */
   find(text: string): Promise<TextMatch | null>;
+  /** Everywhere the text stands on one page, inside words too: its boxes, in reading order. */
+  findOn(page: number, text: string): Promise<PageBox[][]>;
+  /** A picture's own width in CSS pixels: it is not enlarged past it unless asked to be. */
+  ownWidth?: number;
   close(): void;
 }
 
@@ -83,12 +89,15 @@ function measureWith(families: Record<string, { fontFamily?: string }>): Measure
 
 interface ReadablePage { text: PageText; measure: MeasureRun }
 
+/** How large to draw a page `cssWidth` wide: sharp on this screen, and no larger than a canvas can be. */
+export function drawScale(size: { width: number; height: number }, cssWidth: number): number {
+  const ratio = Math.min(MAX_PIXEL_RATIO, globalThis.devicePixelRatio || 1);
+  return Math.min((cssWidth * ratio) / size.width, Math.sqrt(MAX_CANVAS_PIXELS / (size.width * size.height)));
+}
+
 async function drawPage(page: PDFPageProxy, canvas: HTMLCanvasElement, cssWidth: number, signal?: AbortSignal) {
   const size = page.getViewport({ scale: 1 });
-  const ratio = Math.min(MAX_PIXEL_RATIO, globalThis.devicePixelRatio || 1);
-  const wanted = (cssWidth * ratio) / size.width;
-  const scale = Math.min(wanted, Math.sqrt(MAX_CANVAS_PIXELS / (size.width * size.height)));
-  const viewport = page.getViewport({ scale });
+  const viewport = page.getViewport({ scale: drawScale(size, cssWidth) });
 
   // Drawn aside and copied over, so a resize never flashes an empty page and
   // two draws never meet on one canvas (pdf.js refuses that).
@@ -152,6 +161,17 @@ class OpenPdf implements PdfPages {
     await drawPage(page, canvas, cssWidth, signal);
   }
 
+  async layWords(n: number, holder: HTMLElement, signal?: AbortSignal) {
+    const page = await this.page(n);
+    const { TextLayer } = await loadPdfJs();
+    if (signal?.aborted) return;
+    const layer = new TextLayer({
+      textContentSource: page.streamTextContent(), container: holder, viewport: page.getViewport({ scale: 1 }),
+    });
+    signal?.addEventListener("abort", () => layer.cancel(), { once: true });
+    await layer.render();
+  }
+
   async find(text: string): Promise<TextMatch | null> {
     for (let n = 1; n <= this.pageCount && !this.closed; n++) {
       // A page whose text cannot be read is a page without the words.
@@ -162,6 +182,15 @@ class OpenPdf implements PdfPages {
       return { page: n, boxes: boxesFor(read.text, hit, frame, read.measure) };
     }
     return null;
+  }
+
+  async findOn(n: number, text: string): Promise<PageBox[][]> {
+    // A page whose text cannot be read is a page without the words.
+    const read = await this.text(n).catch(() => null);
+    const hits = read && !this.closed ? matchEvery(read.text, text) : [];
+    if (!read || !hits.length) return [];
+    const frame = (await this.page(n)).getViewport({ scale: 1 });
+    return hits.map(hit => boxesFor(read.text, hit, frame, read.measure));
   }
 
   close() {

@@ -30,6 +30,7 @@ vi.mock("@/context/UserContext", () => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/context/FlagsContext", () => ({
   useFlagMap: () => ({ flags: {}, ready: true }),
+  useFlag: () => "off",
 }));
 vi.mock("@/lib/notes/useNoteMath", () => ({
   useNoteMath: () => ({
@@ -255,12 +256,6 @@ describe("the design's measurements are the rebuild's", () => {
     expect(twStyle(title).letterSpacing).toBe("-0.02em");
     expect(twStyle(title).fontFamily).toContain("--font-serif");
   });
-
-  it("the Ask Clov panel is the design's 440px", async () => {
-    await renderNotes();
-    const panel = screen.getByTestId("notes-clov");
-    expect(twStyle(panel).width).toBe("440px");
-  });
 });
 
 // ── copy ────────────────────────────────────────────────────────────────────
@@ -357,12 +352,12 @@ describe("the copy is the design's, verbatim", () => {
     // writes out are icons — so the window has to be the design's before the
     // copy can be compared with it.
     wideWindow();
-    localStorage.setItem("sapling:clovClosed", "1");
     const root = await renderNotes();
 
-    // On the row itself: the page's own panel, the one action you came here
-    // to take, and the editor's Insert.
-    for (const text of ["Ask Clov", "Finalize", "Insert"]) {
+    // On the row itself: the one action you came here to take, and the
+    // editor's Insert. The design's Ask Clov panel is now Clov's own layer
+    // over the whole screen (components/clov).
+    for (const text of ["Finalize", "Insert"]) {
       expect(declares(NOTES_DESIGN, text), `design copy: ${text}`).toBe(true);
       expect(root.textContent).toContain(text);
     }
@@ -382,7 +377,6 @@ describe("the copy is the design's, verbatim", () => {
   });
 
   it("the Insert menu lists the design's blocks, with its descriptions", async () => {
-    localStorage.setItem("sapling:clovClosed", "1");
     await renderNotes();
     fireEvent.mouseDown(screen.getByTestId("notes-insert"));
     // A labelled GROUP of buttons, not a `role="menu"`: every item inserts
@@ -453,7 +447,6 @@ describe("the icons are the design's own path data", () => {
   ];
 
   it("the single-path strokes the Notes page renders are the design's", async () => {
-    localStorage.setItem("sapling:clovClosed", "1");
     const root = await renderNotes();
     // The toolbar's icons live in the design's `const P = {…}` table rather
     // than in its markup, so the whole file is the reference.
@@ -560,14 +553,13 @@ describe("the animations are the design's", () => {
     expect(twStyle(row).animation).toContain("sapSlideUp 420ms");
   });
 
-  it("the toolbar and the Clov panel share one curve", async () => {
+  it("the toolbar keeps the design's curve", async () => {
     await renderNotes();
     // Written as a Tailwind arbitrary value, so the spaces are underscores
     // in the class and spaces again once twStyle resolves it.
     const curve = "var(--dur-slow) var(--ease)"; // the design's 380ms easing
-    expect(twStyle(screen.getByTestId("notes-clov")).transition).toContain(curve);
-    // The tools are in the page's top bar (2026-12-28), which is part of the
-    // column the panel squeezes: only the controls' own sizes are animated.
+    // The tools are in the page's top bar (2026-12-28): only the controls'
+    // own sizes are animated.
     const header = screen.getByTestId("notes-back").closest("header")!;
     const toolbar = screen.getByTestId("notes-toolbar");
     expect(header).toContainElement(toolbar);

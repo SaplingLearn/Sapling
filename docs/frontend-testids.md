@@ -90,6 +90,7 @@ renders the element.
 | Study rooms | `social` | `frontend/src/components/screens/Social.tsx` (rooms sidebar, chat, overview, study match, directory — added with the #394 two-context journey) |
 | Dashboard | `dashboard` | `frontend/src/components/screens/Dashboard.tsx` (rendered by `(shell)/dashboard/page.tsx`) |
 | Library | `library` | `frontend/src/components/library/` (the `/library` document screen, rebuilt in #717 — header, course switcher, folders, document rows, the upload dialog) |
+| Original document | `original` | `frontend/src/components/original/` (the `/library/{docId}` page, flag `library_workspace`: the bar, the PDF, image and text views, the page list and find) |
 | Study guide reader | `guide` | `frontend/src/components/studyGuide/reader/**` (the `/study/guide/{guideId}` screen: `GuideReader.tsx` mounts `ReaderTopBar`, `GuideHeader` + `GuideMenu`, `GenerationBanner`, `SectionView` + `Prose`, one file per block type under `blocks/` inside the shared `BlockFrame`, `Sources`, `FeedbackRow` and the rail under `rail/`); `guide-space-bar` is `studyGuide/shared/SpaceBar.tsx`. The ids on `ui/Toggle`, `ui/AnswerOption` and `ui/InlineBanner` are passed in as a `testid` prop |
 | Study guides page | `guides` | `frontend/src/components/studyGuide/home/GuidesHome.tsx` (the `/study/guide` screen, a Study list page in `components/study/shell/StudyListShell`) + `GuidesNext.tsx`, `GuidesLists.tsx`, `GuidesToolbar.tsx`, `GuideCard.tsx`, `GuidesStates.tsx`, `GuidesHomeSkeleton.tsx`. The header's `study-list-back` / `study-list-meta` are the shell's (`shell/ListParts.tsx`) |
 | New study guide dialog | `guide-new` | `frontend/src/components/studyGuide/home/NewGuideModal.tsx` (opened from the home) + `ScopeFields.tsx`, `ChoiceFields.tsx`, `MaterialTiles.tsx`, `PlannedOutline.tsx`. The ids on `CustomSelect`, `ui/Toggle` and `ui/Switch` are passed in as a `testId` / `testid` prop |
@@ -1285,10 +1286,11 @@ under its Saved toggle).
 | `library-folder-{folderId}` | one folder row / tile |
 | `library-doc-{docId}` | one document row (list view) / tile (panel view); its subtitle is the summary |
 | `library-doc-menu` | a document's menu (summary, key concepts, actions) |
+| `library-notes-mark` | the "Notes" button on a row or card whose file has notes (flag `library_workspace`): opens them, where a click elsewhere on the row opens the original |
+| `library-doc-notes` | that menu's notes item, for a document that came from a file: Notes, or with flag `library_workspace` Open Notes / Create Notes |
 | `library-detail-scan` / `library-detail-delete` | that menu's concept scan and delete |
-| `library-doc-original` | that menu's "View original" link: the uploaded file, `GET /api/documents/doc/{id}/original`, in a new tab (#1087). Only while flag `document_originals` is on and the document has `has_original` |
+| `library-doc-original` | that menu's "View original" link: the uploaded file, `GET /api/documents/doc/{id}/original`, in a new tab (#1087). Only while the document has `has_original`, and never with flag `library_workspace`, where Open is the original |
 | `library-doc-open` / `library-doc-again` | that menu's "Open" (a link to `/library/{id}`) and "Read again" (`/library/{id}?again=1`, which asks first; only while the file is saved, `original_state` = `stored`) |
-| `library-doc-notes` | the row menu's Notes, for a document that came from a file |
 | `library-preview-{docId}` | the document's first page on its row or card (`library/PagePreview.tsx`), only with `has_preview`; `data-phase` = `waiting` / `shown`. Gone when it fails to load |
 | `library-bulk-reveal` / `library-bulk-bar` / `library-bulk-menu` | the selection bar for checked rows and its menu |
 | `library-empty` / `library-empty-trash` | the empty state / "Empty Trash" |
@@ -1313,7 +1315,11 @@ by a double-click or Enter on its row and by the row menu's Open.
 | `library-document-failed` / `library-document-trashed` / `library-document-unknown` | there is no document to show: the Library did not load, it is in the Trash, or it is not this student's. `library-document-failed` is also the pages' own "did not load" |
 | `library-document-facts` | under the title: course, type, pages, date |
 | `library-document-original` / `library-document-read-again` | the header's View original link and Read again button (both only while the file is saved; the button is `aria-disabled` during a reading) |
-| `library-document-notes` | the document page's button to its notes |
+| `library-document-notes` | the document page's button to its notes: Notes, or in the workspace Create Notes, Continue Notes or Open Notes |
+| `original-words` | the words of one page, unseen over its picture so they can be selected; in the workspace only |
+| `original-zoom` / `original-zoom-out` / `original-zoom-in` | the zoom menu over the pages, showing the percentage, and a step either way (hidden where the page is narrow); in the workspace only |
+| `original-find` | the button that opens find (Ctrl+F too); in the workspace only. Inside the bar: `original-find-input`, `original-find-count`, `original-find-previous`, `original-find-next`, `original-find-close`. `original-find-mark` is one marked place on a page, `data-now` on the one in front |
+| `library-document-text` / `library-document-text-add` | the text read from a file whose pages cannot be shown, and its Add the file button; in the workspace only |
 | `library-document-pane` | the pages' side; `data-pages` = `loading` / `ready` / `ask` / `failed` / `office` / `missing` / `removed` / `unavailable` |
 | `library-document-pages` / `library-document-page` | the scrolling column of pages, and the page number field above it |
 | `library-document-ask` / `library-document-office` / `library-document-removed` / `library-document-unavailable` | why the pages are not shown: over 25 MB (asks first), an Office file, taken down, or no file kept |
@@ -1324,6 +1330,47 @@ by a double-click or Enter on its row and by the row menu's Open.
 | `library-document-confirm` / `library-document-confirm-go` | the "Read this file again?" dialog and its Read it again button |
 | `library-document-run` | the reading in the pages' place. Inside: `library-document-run-stage` (the stage's words), `library-document-run-bar` (`UploadStageBar`), `library-document-scene` (`ReadingScene`), `library-document-run-stop` (Cancel, then See what changed) |
 | `library-document-notice` | the strip under the header (a `StatusSlot`), showing one of `library-document-changed`, `library-document-run-failed`, `library-document-stopped`, `library-document-added` |
+
+### `workspace`
+
+The Library's tabs (flag `library_workspace`). `{tab}` is `original:{docId}` or
+`notes:{docId}`, or `library:1`, `library:2`, … for a Library tab. Up to five tabs stay in the
+page, so a page's own testids can match more than once: scope them to the pane.
+
+| testid | element |
+| --- | --- |
+| `workspace-tabs`, `workspace-tabs-2` … `-4` | a window's tab row (absent below 768px): the left column from the top, then the right one |
+| `workspace-tab-{tab}` | one tab (`role="tab"`, `aria-selected`) |
+| `workspace-tab-writing` / `workspace-tab-failed` | inside a tab: Clov is writing; a save failed or was refused |
+| `workspace-close-{tab}` | its close button, for the pointer only (Delete and the menu close it too) |
+| `workspace-add`, `workspace-add-2` … `-4` | the row's plus: a new Library tab in that window |
+| `workspace-drop` | where a tab held out of its row would land: `data-in` is `edge` (a new window; `data-edge` says where), `page` or `row`, and `data-at` the number of the window, from 0 |
+| `workspace-divider` / `workspace-divider-row` | between the columns, and between the two windows of one (`role="separator"`) |
+| `workspace-menu-window-left` / `-right` / `-top` / `-bottom` | a tab's menu, from 1000px: a window of its own there, where there is room for one |
+| `workspace-menu-to-{name}` / `workspace-menu-merge` | the same with several: to the window of that name (`left`, `top-right`), or all tabs in one |
+| `workspace-menu-close` / `-close-others` / `-reopen` / `-left` / `-right` | a tab's menu |
+| `workspace-pane-{tab}` | the tab's page; `inert` while it is not shown. `data-half` when its window has half of the width |
+| `workspace-keep-open` / `workspace-close-anyway` | the question asked before closing notes that could not be saved |
+| `notes-conflict` / `notes-conflict-mine` / `notes-conflict-newer` | the notes were changed in another window; the two ways to end it |
+
+Clov, one for the whole screen (`components/clov/`); without the flag, on the notes page only.
+
+| testid | element |
+| --- | --- |
+| `clov` | its layer over the page, which lets clicks through everywhere but on its own parts |
+| `clov-button` | the button in the bottom right corner (`aria-expanded`); Alt+C does the same |
+| `clov-thread` | the conversation, only while it is open; `clov-sheet` instead of it below 768px |
+| `clov-answer` | one answer |
+| `clov-peek` | the latest answer cut short, while the student works in the page |
+| `clov-reads` / `clov-add` | what a question will read, and the menu that adds another open document |
+| `clov-input` / `clov-send` | the box and Send |
+| `clov-link` | words of an original that an answer rests on; opens it there. Not without the workspace |
+| `clov-chats` | the clock that lists past chats; `clov-chat-confirm` is Rename or Delete Chat in its dialog |
+| `clov-block` | a block Clov made, small, with Add to Notes (click it, or drag it into notes) |
+| `clov-changes` | how many of its changes wait in the notes, with Accept All and Reject All |
+| `clov-carried` | what is being dragged into notes, at the pointer |
+| `notes-suggestion` | a change Clov suggests, under its line in the notes, with Accept and Reject; never part of what is saved |
+| `original-add-passage` | Add to Notes over a passage selected in an original (the bar is `notes-selection-bubble`, as in notes) |
 
 ### `guide`
 

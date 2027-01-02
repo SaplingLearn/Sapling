@@ -16,7 +16,9 @@
  *    shown only while the document has one (`has_original`), a link to
  *    `GET /api/documents/doc/{id}/original` in a new tab. Older documents
  *    have no original (their bytes were cleared after processing).
- *    **Download Notes** opens the notes page, where the exports are.
+ *    **Download Notes** opens the notes page, where the exports are. In the
+ *    workspace (flag `library_workspace`) Open is the original, so there is
+ *    no View original, and this item is **Open Notes** or **Create Notes**.
  *  - The **summary and the key concepts** the pipeline extracted. v2 drops the
  *    preview panel they used to live in, and the prototype's menu does not
  *    show them — but they are the old Library's content, and the handoff is
@@ -29,8 +31,10 @@ import Link from "next/link";
 
 import type { DocFolder, Document as Doc } from "@/lib/types";
 import { documentOriginalUrl, type EnrolledCourse } from "@/lib/api";
+import { usePane } from "@/components/workspace/WorkspaceContext";
 import { LibraryDocNext } from "./LibraryDocNext";
-import { TYPE_ORDER, TYPES, courseLabelWithName, documentHref, fromFile, notesHref, openHref, originalStateOf } from "./libraryModel";
+import { notesHref } from "@/lib/original/notesAction";
+import { TYPE_ORDER, TYPES, courseLabelWithName, documentHref, fromFile, openHref, originalStateOf } from "./libraryModel";
 import { FolderIcon, Glyph, MENU_IN, MENU_OUT, MenuDivider, MenuScrim } from "./primitives";
 import { cn } from "@/lib/cn";
 
@@ -77,6 +81,7 @@ export function menuPositionFor(button: HTMLElement, section: HTMLElement): Menu
 
 /** A plain action row (Rename, View original). */
 const ACTION_ITEM = "sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer";
+const LINK_ITEM = cn(ACTION_ITEM, "no-underline");
 
 export type DocMenuSub = "course" | "folder" | "type" | null;
 
@@ -89,8 +94,13 @@ export interface DocMenuProps {
   sub: DocMenuSub;
   onSub: (s: DocMenuSub) => void;
   onClose: () => void;
+  onOpen: () => void;
+  onReadAgain: () => void;
   onRename: () => void;
-  onDownload: () => void;
+  /** To the notes, writing them first in the workspace when there are none. */
+  onNotes: () => void;
+  /** Flag `library_workspace`: Open shows the original. */
+  workspace: boolean;
   onMoveCourse: (courseId: string | null) => void;
   onMoveFolder: (folderId: string | null) => void;
   onType: (c: Doc["category"]) => void;
@@ -141,12 +151,21 @@ function DocumentFacts({ doc }: { doc: Doc }) {
 
 export function DocMenu(props: DocMenuProps) {
   const {
-    doc, position, closing, courses, folders, sub, onSub, onClose, onRename,
-    onDownload, onMoveCourse, onMoveFolder, onType, onScan, scanState, onTrash,
+    doc, position, closing, courses, folders, sub, onSub, onClose, onOpen, onRename,
+    onNotes, onReadAgain, workspace, onMoveCourse, onMoveFolder, onType, onScan, scanState, onTrash,
   } = props;
 
   const anim = closing ? MENU_OUT : MENU_IN;
-  const originalShown = doc.has_original === true;
+  // In the workspace Open is the original.
+  const originalShown = doc.has_original === true && !workspace;
+  const notesLabel = !workspace ? "Notes" : doc.has_notes ? "Open Notes" : "Create Notes";
+  const { workspace: tabs } = usePane();
+  /** In the workspace a plain click goes to a tab; a new browser tab still can. */
+  const follow = (go: () => void, always = false) => (e: React.MouseEvent) => {
+    if ((!tabs && !always) || e.ctrlKey || e.metaKey || e.shiftKey) { onClose(); return; }
+    e.preventDefault();
+    go();
+  };
   // A folder lives inside a course, so only this document's course offers any.
   const ownFolders = folders.filter(f => (f.course_id || null) === (doc.course_id || null));
 
@@ -204,24 +223,12 @@ export function DocMenu(props: DocMenuProps) {
               between them are not menu items), so every menuitem has the
               parent ARIA requires. `display: contents` keeps the layout. */}
           <div role="menu" aria-label="Document actions" className="contents">
-          <Link
-            role="menuitem"
-            data-testid="library-doc-open"
-            href={openHref(doc)}
-            className={cn(ACTION_ITEM, "no-underline")}
-            onClick={onClose}
-          >
+          <Link role="menuitem" data-testid="library-doc-open" href={openHref(doc)} className={LINK_ITEM} onClick={follow(onOpen)}>
             Open
           </Link>
           {fromFile(doc) && (
-            <Link
-              role="menuitem"
-              data-testid="library-doc-notes"
-              href={notesHref(doc.id)}
-              className={cn(ACTION_ITEM, "no-underline")}
-              onClick={onClose}
-            >
-              Notes
+            <Link role="menuitem" data-testid="library-doc-notes" href={notesHref(doc.id)} className={LINK_ITEM} onClick={follow(onNotes, workspace)}>
+              {notesLabel}
             </Link>
           )}
           {originalShown && (
@@ -231,34 +238,25 @@ export function DocMenu(props: DocMenuProps) {
               href={documentOriginalUrl(doc.id)}
               target="_blank"
               rel="noopener noreferrer"
-              className={cn(ACTION_ITEM, "no-underline")}
+              className={LINK_ITEM}
               onClick={onClose}
             >
               View original<span className="sr-only"> (opens in a new tab)</span>
             </a>
           )}
           {originalStateOf(doc) === "stored" && (
-            <Link
-              role="menuitem"
-              data-testid="library-doc-again"
-              href={documentHref(doc.id, { again: true })}
-              className={cn(ACTION_ITEM, "no-underline")}
-              onClick={onClose}
-            >
+            <Link role="menuitem" data-testid="library-doc-again" href={documentHref(doc.id, { again: true })} className={LINK_ITEM} onClick={follow(onReadAgain)}>
               Read again
             </Link>
           )}
           <button role="menuitem" className={ACTION_ITEM} onClick={onRename}>
             Rename
           </button>
-          <button
-            role="menuitem"
-            className="sapHoverMenu flex items-center gap-2.5 py-2 px-2.5 border-0 rounded-sm [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer"
-            onClick={onDownload}
-            title="Opens the notes, where you can download them"
-          >
-            Download Notes
-          </button>
+          {!workspace && (
+            <button role="menuitem" className={ACTION_ITEM} onClick={onNotes} title="Opens the notes, where you can download them">
+              Download Notes
+            </button>
+          )}
 
           <MenuDivider />
 

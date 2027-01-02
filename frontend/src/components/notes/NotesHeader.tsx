@@ -9,13 +9,14 @@
  * "⋯". Finished notes have no tools, and sharing, printing and downloading are
  * what is left to do with them, so those are buttons that say so.
  *
- * It is the editor column's first row, in normal flow: Ask Clov narrows it
+ * It is the editor column's first row, in normal flow: a small window narrows it
  * with the column, and it cannot cover the document.
  */
 import React from "react";
 
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/Menu";
 import { cn } from "@/lib/cn";
+import { usePane } from "../workspace/WorkspaceContext";
 
 export type HeaderMenu = "actions" | "download" | null;
 
@@ -26,6 +27,10 @@ export interface NotesHeaderProps {
   narrow: boolean;
   final: boolean;
   onBack: () => void;
+  /** To the file these notes are about; absent when there is none. */
+  onOriginal?: () => void;
+  /** There is nothing to save or act on yet: no notes, or Clov is writing them. */
+  bare?: boolean;
   onShare: () => void;
   onPrint: () => void;
   onToggleFinal: () => void;
@@ -48,6 +53,7 @@ const PATHS = {
   print: ["M4.5 5.5v-3h7v3", "M4.5 11.5h-2v-6h11v6h-2", "M4.5 9.5h7v4h-7z"],
   download: ["M8 2.5V10M5 7l3 3 3-3M3 13.5h10"],
   chevron: ["M4.5 6.5L8 10l3.5-3.5"],
+  original: ["M4 2h5.5L12.5 5v9H4z", "M9.5 2v3h3"],
 };
 
 function Glyph({ of, size = 16 }: { of: keyof typeof PATHS; size?: number }) {
@@ -99,6 +105,24 @@ function FinishedActions({ onShare, onPrint, downloads, menu, onMenu }: NotesHea
   );
 }
 
+function OriginalButton({ onClick, wordless }: { onClick: () => void; wordless: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      title="Open Original"
+      aria-label="Open Original"
+      data-testid="notes-original"
+      className={cn(
+        "sapHoverWarm h-8.5 shrink-0 inline-flex items-center justify-center gap-1.5 border-0 rounded-md bg-transparent text-ink-600 [font-family:inherit] text-base font-semibold cursor-pointer",
+        wordless ? "w-8.5" : "px-2.5",
+      )}
+    >
+      <Glyph of="original" />
+      {!wordless && "Original"}
+    </button>
+  );
+}
+
 /** A tick, and the word beside it where there is room. */
 function SaveState({ state, narrow }: { state: string; narrow: boolean }) {
   const lost = state === "Not saved";
@@ -126,13 +150,16 @@ function SaveState({ state, narrow }: { state: string; narrow: boolean }) {
 
 export function NotesHeader(props: NotesHeaderProps) {
   const {
-    saveState, narrow, final, onBack, onShare, onPrint,
+    saveState, narrow, final, onBack, onOriginal, bare, onShare, onPrint,
     onToggleFinal, onRegenerate, regenerating, onRestore, replacing, menu, onMenu, downloads,
     tools,
   } = props;
+  const inTab = usePane().workspace !== null;
 
   return (
-    <header className={cn("[animation:sapFadeIn_var(--dur)_var(--ease)_var(--notes-arrive)_both] relative z-20 shrink-0 min-h-15 flex items-center gap-2 py-2 bg-bg-panel border-b border-b-border", narrow ? "px-2" : "px-3")}>
+    // Measured, for the tools to take a row of their own when one is too short.
+    <div className="@container relative z-20 shrink-0">
+    <header className={cn("[animation:sapFadeIn_var(--dur)_var(--ease)_var(--notes-arrive)_both] min-h-15 flex items-center gap-x-2 gap-y-1 py-2 @max-[760px]:flex-wrap bg-bg-panel border-b border-b-border", narrow ? "px-2" : "px-3")}>
       {/* The two ends share what is left, so the tools sit over the middle of
           the page until there is no room to. */}
       <div className="flex-[1_1_0] flex items-center">
@@ -141,7 +168,8 @@ export function NotesHeader(props: NotesHeaderProps) {
         title="Back to Library"
         aria-label="Back to Library"
         data-testid="notes-back"
-        className="sapHoverMint w-8.5 h-8.5 shrink-0 grid place-items-center border-0 rounded-md [background:transparent] text-brand-forest cursor-pointer"
+        // Above a phone's width the tab row has the Library.
+        className={cn("sapHoverMint w-8.5 h-8.5 shrink-0 grid place-items-center border-0 rounded-md [background:transparent] text-brand-forest cursor-pointer", inTab && "md:hidden")}
       >
         <svg
           width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor"
@@ -150,12 +178,14 @@ export function NotesHeader(props: NotesHeaderProps) {
           <path d="M11 4L6 9l5 5" />
         </svg>
       </button>
-
+      {/* The word goes only when the tools need its room. */}
+      {onOriginal && <OriginalButton onClick={onOriginal} wordless={narrow && !bare} />}
       </div>
 
-      {tools}
+      {tools && <div className="min-w-0 @max-[760px]:order-last @max-[760px]:basis-full">{tools}</div>}
 
       <div className="flex-[1_1_0] flex items-center justify-end gap-1.5">
+        {!bare && <>
         <SaveState state={saveState} narrow={narrow} />
         {final ? <FinishedActions {...props} /> : <Menu
           open={menu === "actions"}
@@ -250,7 +280,9 @@ export function NotesHeader(props: NotesHeaderProps) {
             </>
           )}
         </button>
+        </>}
       </div>
     </header>
+    </div>
   );
 }

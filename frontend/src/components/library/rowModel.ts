@@ -121,8 +121,10 @@ export function pagePreview(doc: Doc): PagePreview {
   return { heading: titleOf(doc), lines, accent: first };
 }
 
-/** The grid track list the header and every row share, per scope. */
-export function listColumns(opts: { isTrash: boolean; showCourse: boolean }): string {
+/** The grid track list the header and every row share, per scope. In half of the
+ *  page there is room for the name and the date only. */
+export function listColumns(opts: { isTrash: boolean; showCourse: boolean; half?: boolean }): string {
+  if (opts.half) return `24px minmax(0, 1fr) 64px ${opts.isTrash ? 96 : 40}px`;
   if (opts.isTrash) return "24px minmax(0, 1fr) 120px 120px 56px 64px 96px";
   if (opts.showCourse) return "24px minmax(0, 1fr) 120px 120px 56px 64px 40px";
   return "24px minmax(0, 1fr) 140px 64px 72px 40px";

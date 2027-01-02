@@ -187,6 +187,10 @@ export async function fetchDocumentOriginal(documentId: string, signal?: AbortSi
   return res.blob();
 }
 
+/** What Sapling read from the document, for one whose pages cannot be shown. */
+export const getDocumentText = (documentId: string) =>
+  fetchJSON<{ text: string }>(`${docPath(documentId)}/text`);
+
 /** Page one as an image, for the owner of a document with `has_preview`. */
 export const documentThumbnailUrl = (documentId: string) => `${API_URL}${docPath(documentId)}/thumbnail`;
 

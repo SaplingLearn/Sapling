@@ -30,6 +30,14 @@ describe("openPdf", () => {
     pdf.close();
   });
 
+  it("finds what is typed on one page at a time", async () => {
+    const line = (text: string) => ({ lines: [{ text, x: 72, y: 700 }] });
+    const pdf = await openPdf(new Blob([makePdf([line("A heap of heaps"), line("Trees")])]));
+    expect(await pdf.findOn(1, "heap")).toHaveLength(2);
+    expect(await pdf.findOn(2, "heap")).toEqual([]);
+    pdf.close();
+  });
+
   it("leaves the caller's buffer alone", async () => {
     const data = notesPdf();
     const pdf = await openPdf(data);

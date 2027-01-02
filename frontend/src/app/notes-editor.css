@@ -40,6 +40,8 @@
 [data-notes] a { color: var(--c-sky); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--c-sky) 40%, transparent); text-underline-offset: 0.15em; cursor: pointer; }
 [data-notes] a:hover { text-decoration-color: currentColor; }
 /* The words the link panel is about to act on, while it has the focus. */
+/* What Clov suggests to take out (components/notes/useSuggestions.ts). */
+::highlight(notes-suggested) { color: var(--text-muted); text-decoration: line-through; }
 ::highlight(notes-link) { background-color: color-mix(in srgb, var(--c-sky) 20%, transparent); }
 /* The app's reset takes every list's markers away; a note's lists need them. */
 [data-notes] ul { list-style: disc; } [data-notes] ol { list-style: decimal; }
@@ -53,9 +55,12 @@
 [data-notes][contenteditable="false"] .blk-handle, [data-notes][contenteditable="false"] .g-edit, [data-notes][contenteditable="false"] .ch-add, [data-notes][contenteditable="false"] .tbl-bar:not(:has(.sbtn[data-act="open"])) { display: none !important; }
 [data-notes][contenteditable="false"] .math, [data-notes][contenteditable="false"] .imath { cursor: default; } [data-notes][contenteditable="false"] .math:hover, [data-notes][contenteditable="false"] .imath:hover { background: transparent; }
 [data-notes] .meta { font-family: var(--font-sans); font-size: var(--fs-base); color: var(--text-muted); margin: 0 0 var(--sp-9); }
-[data-chatlist]::-webkit-scrollbar, [data-edscroll]::-webkit-scrollbar { width: 10px; }
-[data-chatlist]::-webkit-scrollbar-thumb, [data-edscroll]::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--brand-forest) 30%, transparent); border-radius: var(--r-sm); border: 2px solid transparent; background-clip: padding-box; }
-[data-chatlist]::-webkit-scrollbar-button, [data-edscroll]::-webkit-scrollbar-button { display: none; }
+[data-edscroll]::-webkit-scrollbar { width: 10px; }
+[data-edscroll]::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--brand-forest) 30%, transparent); border-radius: var(--r-sm); border: 2px solid transparent; background-clip: padding-box; }
+[data-edscroll]::-webkit-scrollbar-button { display: none; }
+/* A block's lists: the page's own scrollbar. The browser's can be dark on this page. */
+[data-notes] :is(.fc-list, .ch-rows)::-webkit-scrollbar { width: 10px; }
+[data-notes] :is(.fc-list, .ch-rows)::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--brand-forest) 30%, transparent); border-radius: var(--r-sm); border: 2px solid transparent; background-clip: padding-box; }
 textarea::placeholder { color: var(--ink-400); }
 /* A block sits directly in the document now, with no card around it: no
    product studied (Notion, Linear, Craft) draws a border, a panel fill, a
@@ -253,7 +258,7 @@ textarea::placeholder { color: var(--ink-400); }
 [data-notes] .fc-side { display: none; }
 [data-notes] .blk[data-blk="card"][data-editing="1"] { max-width: none; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--sp-5) var(--sp-6); } [data-notes] .blk[data-editing="1"] > .blk-body:has(> .fc-card) { padding: 0; }
 [data-notes] .blk[data-editing="1"] > .fc-side { display: block; position: relative; } [data-notes] .fc-side-in { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
-[data-notes] .fc-list { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; padding: var(--sp-1); margin: calc(-1 * var(--sp-1)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+[data-notes] .fc-list { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; padding: var(--sp-1); margin: calc(-1 * var(--sp-1)); overflow-y: auto; overscroll-behavior: contain; }
 [data-notes] .fc-item { flex-shrink: 0; display: flex; align-items: center; border-radius: var(--r-sm); background: var(--bg-soft); } [data-notes] .fc-item:hover { background: var(--bg-subtle); } [data-notes] .fc-item[data-on] { background: var(--sap-100); }
 [data-notes] .fc-pick { flex: 1; min-width: 0; height: 36px; padding: 0 var(--sp-2) 0 var(--sp-5); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-800); font: inherit; font-size: var(--fs-md); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; } [data-notes] .fc-item[data-on] .fc-pick { font-weight: 600; color: var(--leaf-800); }
 [data-notes] .fc-pick b { display: inline-block; min-width: 20px; font-weight: 400; color: var(--text-dim); }
@@ -316,12 +321,12 @@ textarea::placeholder { color: var(--ink-400); }
 [data-notes] .gx[data-final="1"] .g-body { grid-template-columns: minmax(0, 1fr) !important; }
 [data-notes] .gx:not([data-kind="fn"]) .g-side { position: relative; } [data-notes] .ch-side { position: absolute; inset: 0; }
 [data-notes] .gx[data-final="1"] .g-side, [data-notes] .gx[data-final="1"] .pl-zoom { display: none; }
-[data-notes] .gx[data-final="1"] { background: transparent; border-color: transparent; padding: var(--sp-3) 0; }
+[data-notes] .gx[data-final="1"] { background: transparent; border-color: transparent; padding: var(--sp-6) 0; }
 [data-notes] .gx[data-kind="fn"] .ch-side, [data-notes] .gx[data-kind="fn"] .ch-svg, [data-notes] .gx[data-kind="fn"] .ch-tip { display: none; }
 [data-notes] .gx:not([data-kind="fn"]) .fn-side, [data-notes] .gx:not([data-kind="fn"]) .pl-svg, [data-notes] .gx:not([data-kind="fn"]) .pl-zoom, [data-notes] .gx:not([data-kind="fn"]) .pl-legend { display: none; }
 [data-notes] .g-side, [data-notes] .fn-side, [data-notes] .ch-side { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 [data-notes] .pl-list { display: flex; flex-direction: column; gap: var(--sp-3); }
-[data-notes] .ch-rows { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; padding: var(--sp-1); margin: calc(-1 * var(--sp-1)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+[data-notes] .ch-rows { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; padding: var(--sp-1); margin: calc(-1 * var(--sp-1)); overflow-y: auto; overscroll-behavior: contain; }
 [data-notes] .pl-row, [data-notes] .ch-row { display: flex; align-items: center; gap: var(--sp-3); }
 [data-notes] .ch-title { flex: none; height: 36px; padding: 0 var(--sp-5); border: 1px solid transparent; border-radius: var(--r-sm); background: var(--bg-subtle); font-family: var(--font-sans); font-size: var(--fs-base); font-weight: 700; color: var(--ink-800); outline: none; box-sizing: border-box; }
 [data-notes] .ch-row { flex-shrink: 0; gap: 0; padding: 0 var(--sp-2); border-radius: var(--r-sm); background: var(--bg-subtle); }
@@ -342,14 +347,15 @@ textarea::placeholder { color: var(--ink-400); }
 [data-notes] .pl-sl { display: grid; grid-template-columns: 16px minmax(0, 1fr) 38px; align-items: center; gap: var(--sp-5); padding: var(--sp-3) var(--sp-5); border-radius: var(--r-sm); background: var(--bg-subtle); font-family: var(--font-mono); font-size: var(--fs-md); color: var(--ink-800); }
 [data-notes] .pl-sl input { width: 100%; accent-color: var(--brand-forest); margin: 0; } [data-notes] .pl-sl output { text-align: right; }
 [data-notes] .pl-canvas { position: relative; min-width: 0; }
-[data-notes] .pl-svg, [data-notes] .ch-svg { display: block; width: 100%; height: auto; border-radius: var(--r-md); background: var(--bg-panel); border: 1px solid var(--border); touch-action: none; user-select: none; }
+/* Always as tall, and drawn as wide as it is (`fit` in useNoteGraphs): the 420
+   it is drawn in, and its border. */
+[data-notes] .pl-svg, [data-notes] .ch-svg { display: block; box-sizing: border-box; width: 100%; height: 422px; border-radius: var(--r-md); background: var(--bg-panel); border: 1px solid var(--border); touch-action: none; user-select: none; }
 [data-notes] .pl-svg { cursor: grab; } [data-notes] .gx.dragging .pl-svg, [data-notes] .gx.dragging .pl-svg * { cursor: grabbing !important; } [data-notes] .gx[data-final="1"] .pl-svg { cursor: crosshair; }
 [data-notes] .pl-vis { fill: none; stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; transition: stroke-width var(--dur-fast); pointer-events: none; }
 [data-notes] .pl-hit { fill: none; stroke: transparent; stroke-width: 18; pointer-events: stroke; cursor: move; } [data-notes] .pl-hit-x { cursor: ew-resize; }
 [data-notes] .gx[data-final="0"] .pl-fg:hover .pl-vis { stroke-width: 4.5; } [data-notes] .gx[data-final="1"] .pl-hit { pointer-events: none; }
 [data-notes] .pl-pt { stroke: var(--bg-panel); stroke-width: 2; transition: r var(--dur-fast); } [data-notes] .gx[data-final="0"] .pl-drag { cursor: move; } [data-notes] .gx[data-final="0"] .pl-drag:hover { r: 9px; }
 [data-notes] .pl-num { font-family: var(--font-mono); font-size: var(--fs-xs); fill: var(--ink-400); } [data-notes] .pl-lab { font-family: var(--font-sans); font-size: var(--fs-md); font-weight: 600; fill: var(--ink-600); pointer-events: none; } [data-notes] .pl-tip { font-family: var(--font-mono); font-size: var(--fs-sm); fill: var(--bg-panel); }
-/* The drawing is shown at about four fifths of its size. */
 [data-notes] .ch-num, [data-notes] .ch-lab, [data-notes] .ch-ax { font-family: var(--font-sans); font-size: var(--fs-base); fill: var(--ink-600); }
 [data-notes] .ch-lab { font-size: var(--fs-lg); fill: var(--ink-800); } [data-notes] .ch-pct { fill: var(--ink-600); } [data-notes] .ch-ax { font-size: var(--fs-lg); font-weight: 600; }
 [data-notes] .ch-svg .ch-empty { fill: var(--text-muted); font-weight: 400; } [data-notes][data-reading] .ch-empty { display: none; }
@@ -383,14 +389,9 @@ textarea::placeholder { color: var(--ink-400); }
 
 /* The design pairs this one with an ink shift, not a background alone. */
 .sapHoverWarmerInk:hover   { background: var(--bg-soft) !important; color: var(--ink-800) !important; }
-.sapHoverAsh:hover         { background: var(--bg-soft) !important; }
 .sapHoverMint:hover        { background: var(--sap-50) !important; }
 .sapHoverTintStrong:hover  { background: var(--sap-100) !important; }
 .sapHoverForestLight:hover { background: var(--brand-forest-bright) !important; border-color: var(--brand-forest-bright) !important; }
-/* the Clov close button tints its icon too */
-.sapHoverClov:hover        { background: var(--sap-50) !important; color: var(--brand-forest) !important; }
-/* the Clov empty-state suggestions */
-.sapHoverSuggest:hover     { border-color: var(--brand-forest-bright) !important; background: var(--moss-25) !important; }
 /* the selection bubble's buttons, on the dark pill */
 .sapHoverOnDark:hover      { background: color-mix(in srgb, var(--text-on-fill) 12%, transparent) !important; }
 
@@ -463,14 +464,18 @@ textarea::placeholder { color: var(--ink-400); }
 [data-notes] .col > .blk:first-child { margin-top: 0; }
 [data-notes]:not([contenteditable="false"]) .col > p:only-child:has(> br:only-child)::before { content: "Type here"; float: left; height: 0; color: var(--text-muted); pointer-events: none; }
 /* Half a page is too narrow for a list beside a chart or a card: a chart's
-   goes under it and a deck's over it, and the kinds of chart are icons. */
-@container (max-width: 520px) {
-  [data-notes] .gx { padding: 0; } [data-notes] .gx .g-head { padding: 0 0 var(--sp-3); }
+   goes under it and a deck's over it, and the kinds of chart are icons. A
+   chart's half is that at its widest too, so resizing one never moves its list. */
+[data-notes] .gx { container-type: inline-size; } [data-notes] .col .gx { padding: 0; }
+@container (max-width: 560px) {
+  [data-notes] .gx .g-head { padding: 0 0 var(--sp-3); }
   [data-notes] .gx .g-kinds button { gap: 0; padding: 0 var(--sp-4); font-size: 0; }
   [data-notes] .gx .g-side { order: 1; }
   [data-notes] .blk.gx > .g-body { padding: 0; }
   [data-notes] .gx .g-body, [data-notes] .gx:not([data-kind="fn"]) .g-body { grid-template-columns: minmax(0, 1fr); }
   [data-notes] .ch-side { position: static; max-height: 180px; }
+}
+@container (max-width: 520px) {
   [data-notes] .blk[data-blk="card"][data-editing="1"] { grid-template-columns: minmax(0, 1fr); }
   [data-notes] .fc-side-in { position: static; max-height: 150px; }
   [data-notes] .fc-face { min-height: 200px; padding: var(--sp-14) var(--sp-10); font-size: var(--fs-xl); }

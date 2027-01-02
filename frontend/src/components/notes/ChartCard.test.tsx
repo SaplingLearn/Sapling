@@ -16,7 +16,7 @@ const track = vi.fn(() => commit);
 function Note({ kind, readOnly = false }: { kind: ChartKind | "fn"; readOnly?: boolean }) {
   const rootRef = React.useRef<HTMLDivElement>(null);
   const card = useChartCard({ readOnly, onChange, track });
-  useNoteGraphs({ rootRef, readOnly, onChange, track, onPart: card.show });
+  useNoteGraphs({ rootRef, readOnly, onChange, track, onPart: card.show, onDrag: card.follow });
   const [html] = React.useState({ __html: graphHTML({ kind }) });
   return (
     <>
@@ -57,6 +57,26 @@ describe("a chart's card", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(commit).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows what a drag made of the slice while it is open, and types over that", () => {
+    render(<Note kind="pie" />);
+    const list = () => [...screen.getByTestId("note").querySelectorAll<HTMLInputElement>(".ch-v")].map(v => v.value);
+    fireEvent.click(part("row-0"));
+    const [before] = list();
+    expect(box("Value")).toHaveValue(before);
+    const handle = screen.getByTestId("note").querySelector(".pie-h")!;
+    const svg = handle.closest("svg")!;
+    fireEvent.pointerDown(handle, { clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(svg, { clientX: 10, clientY: 300 });
+    expect(list()[0]).not.toBe(before);
+    expect(box("Value")).toHaveValue(list()[0]);
+    fireEvent.pointerUp(svg, { clientX: 10, clientY: 300 });
+    expect(box("Value")).toHaveValue(list()[0]);
+    // The card's step, then the drag's; and the card's next one has begun.
+    expect([commit.mock.calls.length, track.mock.calls.length]).toEqual([2, 3]);
+    fireEvent.change(box("Value"), { target: { value: `${list()[0]}5` } });
+    expect(box("Value")).toHaveValue(list()[0]);
   });
 
   it("names an axis, and Enter finishes", async () => {
