@@ -11,8 +11,8 @@
 #           request path, and the job queue that would have moved them off it
 #           was dropped on 2026-12-20.
 #   full    the API's command on the heavy image: the api's packages plus
-#           requirements-worker.txt (the OCR stack, CPU torch) and Chromium for
-#           BU SSO. What Railway has always built, and THE DEFAULT.
+#           requirements-worker.txt (the OCR stack, CPU torch), Chromium for
+#           BU SSO and LibreOffice for Office files' pages. What Railway has always built, and THE DEFAULT.
 #
 # Choosing one: `docker build --target api|full backend`, or (Railway,
 # which has no build-target setting) the SAPLING_IMAGE_TARGET build argument,
@@ -66,7 +66,7 @@ EXPOSE 5000
 
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "5000"]
 
-# ── heavy: the OCR stack and Chromium (the base of `full`) ───────────────────
+# ── heavy: the OCR stack, LibreOffice and Chromium (the base of `full`) ───────────────────
 FROM python:3.13.18-slim AS heavy
 
 # tesseract needed by pytesseract (legacy OCR fallback);
@@ -76,6 +76,31 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 \
     libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
+
+# LibreOffice draws Word, PowerPoint and Excel files as pages
+# (services/office_pdf.py), and the fonts are the nearest free ones to
+# Office's: office/fonts.conf says which stands in for which. Without them a
+# file still opens, as its text. Its own layer: it is large and rarely changes.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libreoffice-writer-nogui \
+    libreoffice-calc-nogui \
+    libreoffice-impress-nogui \
+    libreoffice-math-nogui \
+    fonts-crosextra-carlito \
+    fonts-crosextra-caladea \
+    fonts-liberation \
+    fonts-liberation-sans-narrow \
+    fonts-dejavu-core \
+    fonts-inter \
+    fonts-roboto-unhinted \
+    fonts-open-sans \
+    fonts-urw-base35 \
+    fonts-ebgaramond \
+    fonts-noto-cjk \
+    fonts-noto-color-emoji \
+    && rm -rf /var/lib/apt/lists/*
+COPY office/fonts.conf /etc/fonts/local.conf
+RUN fc-cache -f
 
 WORKDIR /app
 

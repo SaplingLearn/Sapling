@@ -299,7 +299,7 @@ def test_renders_run_one_at_a_time_and_twins_share_one(stored, monkeypatch):
 
     async def both():
         return await asyncio.gather(*(
-            thumbnails.load(sha, ["school-1"]) for sha in (SHA, other, SHA, other)))
+            thumbnails.load(sha, "application/pdf", ["school-1"]) for sha in (SHA, other, SHA, other)))
     assert asyncio.run(both()) == [b"webp"] * 4
     assert most[0] == 1 and len(drawn) == 2
 

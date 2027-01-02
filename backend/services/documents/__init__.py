@@ -23,6 +23,8 @@ backend/services/documents/ — the documents domain (#118).
   bodies and the Library's ``has_original`` / ``original_state``).
 - ``thumbnails``: an original's page one as WebP, rendered once and kept
   sealed beside it.
+- ``office_pages``: an Office original as a PDF, made once and kept sealed
+  beside it.
 - ``attach``: adding a file to a live document that has none.
 - ``blob_gc``: the daily GC of originals no document links any more.
 - ``takedown``: admin takedown of an original by hash (blocklist, objects,

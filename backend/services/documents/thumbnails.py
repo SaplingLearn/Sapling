@@ -9,6 +9,9 @@ Rendered on the first request, never while listing, then kept sealed in the
 object store beside its original (``originals.thumbnail_key``), so there is
 nothing to migrate or backfill and each file is drawn once.
 
+An Office file is drawn from its pages (office_pages.py), made first when it has
+none yet.
+
 Memory. Only a PDF within :data:`PREVIEW_MAX_BYTES` is drawn, by pdfium in
 the capped child process (services/pdf_sandbox.py) with a much lower ceiling
 than a scan gets (measured: a 10 MB 300 dpi page needs ~80 MB there), and one
@@ -40,7 +43,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
 
-from services.documents import originals
+from services.documents import office_pages, originals
 from services.http_cache import make_etag
 from services.image_safety import ImageTooLarge
 from services.pdf_sandbox import MiB, PdfUnreadable, SandboxedPdf
@@ -75,6 +78,8 @@ _renderer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="thumbnail")
 
 def previewable(blob: dict) -> bool:
     """Whether a ``document_blobs`` row's file is one this module draws."""
+    if office_pages.convertible(blob):
+        return True
     size = blob.get("byte_size")
     return (blob.get("mime_type") == PDF
             and isinstance(size, int) and 0 < size <= PREVIEW_MAX_BYTES)
@@ -125,18 +130,15 @@ def _draw(pdf_bytes: bytes) -> bytes:
 def _store(sha256: str, scope: str, webp: bytes) -> bool:
     """Keep the preview while its original is held; False (and nothing left
     behind) when the original went away meanwhile. See the module docstring."""
-    key = originals.thumbnail_key(scope, sha256)
-    held = False
-    try:
-        originals.put_sealed(key, webp)
-        held = originals.blob_exists(school_id=scope, sha256=sha256)
-    finally:
-        if not held:
-            originals.delete_preview(key)
-    return held
+    return originals.keep_copy(originals.thumbnail_key(scope, sha256), scope, sha256, webp)
 
 
-def _render(sha256: str, scopes: list[str]) -> bytes | None:
+def _pdf_of(sha256: str, scope: str, pages: bytes | None) -> bytes | None:
+    """The PDF to draw: the original, or the ``pages`` made from it."""
+    return pages or originals.open_sealed(originals.object_key(scope, sha256))
+
+
+def _render(sha256: str, scopes: list[str], pages: bytes | None = None) -> bytes | None:
     originals.retry_preview_deletes()
     if _known_undrawable(sha256):
         return None
@@ -144,7 +146,7 @@ def _render(sha256: str, scopes: list[str]) -> bytes | None:
     if ready is not None:
         return ready  # the render queued before this one made it
     for scope in scopes:
-        data = originals.open_sealed(originals.object_key(scope, sha256))
+        data = _pdf_of(sha256, scope, pages)
         if data is None:
             continue
         try:
@@ -157,15 +159,23 @@ def _render(sha256: str, scopes: list[str]) -> bytes | None:
     return None
 
 
-async def load(sha256: str, scopes: list[str]) -> bytes | None:
+async def load(sha256: str, mime_type: str, scopes: list[str]) -> bytes | None:
     """The preview of the file held under ``sha256`` in ``scopes`` (the ones
     to try, best first), drawn now if it never was. None when it cannot be
-    drawn or its original is gone. Raises on a database or store failure."""
+    drawn (or not yet: office_pages.load) or its original is gone. Raises on a database or store failure."""
     if _known_undrawable(sha256):
         return None
     ready = await asyncio.to_thread(_stored, sha256, scopes)
     if ready is not None:
         return ready
+    pages = None
+    if mime_type != PDF:
+        pages = await office_pages.load(sha256, mime_type, scopes, opened=False)
+        if pages is None:
+            return None
+        if len(pages) > PREVIEW_MAX_BYTES:
+            _remember_undrawable(sha256)
+            return None
     context = contextvars.copy_context()
     return await asyncio.get_running_loop().run_in_executor(
-        _renderer, lambda: context.run(_render, sha256, scopes))
+        _renderer, lambda: context.run(_render, sha256, scopes, pages))

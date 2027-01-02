@@ -47,6 +47,7 @@ class OriginalNotFound(DocumentError):
 
     DETAIL = "Original not found."
     THUMBNAIL_DETAIL = "Preview not found."
+    PAGES_DETAIL = "Pages not found."
     TEXT_DETAIL = "Document not found."
 
 

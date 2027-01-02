@@ -30,7 +30,7 @@ import logging
 
 from db.connection import table
 from services import events_service
-from services.documents import intake, originals, thumbnails
+from services.documents import intake, office_pages, originals, thumbnails
 from services.documents.errors import (
     OriginalConflict,
     OriginalNotFound,
@@ -125,9 +125,11 @@ async def attach_original(doc: dict, *, filename: str, data: bytes, content_type
                  "file_type": _FORMATS[content_type], "byte_size": len(data),
                  "page_count": pages},
     )
+    blob = {"mime_type": content_type, "byte_size": len(data)}
     return {
         "document_id": doc["id"], "has_original": True, "original_state": "stored",
-        "has_preview": thumbnails.previewable({"mime_type": content_type, "byte_size": len(data)}),
+        "has_preview": thumbnails.previewable(blob),
+        "has_pages": office_pages.convertible(blob),
         "original_size": len(data),
         "page_count": doc.get("page_count") if pages is None else pages,
     }

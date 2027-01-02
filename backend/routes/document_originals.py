@@ -6,6 +6,7 @@ routes/documents.py (which is at its 600-line cap):
 
 - ``GET /doc/{document_id}/original``: the student's own uploaded file,
   decrypted by the backend and handed back after the ownership check.
+- ``GET /doc/{document_id}/pages``: a Word, PowerPoint or Excel file as a PDF.
 - ``GET /doc/{document_id}/thumbnail``: its first page as WebP.
 - ``GET /doc/{document_id}/text``: the text read from it, for a document whose
   pages cannot be shown.
@@ -36,6 +37,7 @@ from services.documents.errors import (
 )
 from services.documents.original_access import (
     open_owned_original,
+    open_owned_pages,
     owned_text,
     owned_thumbnail_source,
     read_thumbnail,
@@ -65,9 +67,20 @@ async def download_original(document_id: str, request: Request) -> Response:
                     headers=original.headers)
 
 
+@router.get("/doc/{document_id}/pages")
+async def document_pages(document_id: str, request: Request) -> Response:
+    """The session user's Office file as a PDF, made on the first request."""
+    user_id = await guard_off_loop(get_session_user_id, request)
+    try:
+        pages = await open_owned_pages(document_id, user_id)
+    except DocumentError as exc:
+        raise _http(exc) from None
+    return Response(content=pages.data, media_type=pages.media_type, headers=pages.headers)
+
+
 @router.get("/doc/{document_id}/thumbnail")
 async def document_thumbnail(document_id: str, request: Request) -> Response:
-    """Page one of the session user's PDF, drawn on the first request."""
+    """Page one of the session user's file, drawn on the first request."""
     user_id = await guard_off_loop(get_session_user_id, request)
     try:
         source = await owned_thumbnail_source(document_id, user_id)

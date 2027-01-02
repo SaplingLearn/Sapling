@@ -2,7 +2,7 @@
 backend/services/documents/original_access.py
 
 A student's own original (#1087): the bodies of
-``GET /api/documents/doc/{id}/original`` and ``/thumbnail``
+``GET /api/documents/doc/{id}/original``, ``/pages`` and ``/thumbnail``
 (routes/document_originals.py) and what the Library says about each
 original.
 
@@ -26,8 +26,10 @@ Download rules
   no uploaded file ever renders as a page on the app's origin;
   ``Cache-Control: private, no-store``; ``X-Content-Type-Options: nosniff``.
 
-The thumbnail (thumbnails.py) follows the same rules; a file that is not a
-PDF, is past the preview size cap or cannot be drawn is one more 404.
+The thumbnail (thumbnails.py) follows the same rules; a file that is neither a
+PDF nor an Office file, is past the preview size cap or cannot be drawn is one
+more 404. So do the pages (office_pages.py): an Office file as a PDF, 404 for
+every other type.
 
 The text (``owned_text``) is the owner's too, and needs no store: it is what
 the page shows of a file whose pages it cannot.
@@ -45,7 +47,8 @@ The Library's fields (the cheap honest rule)
   Claude), no object store is configured, or a read failed.
 
 ``has_original`` is ``stored``; ``has_preview`` is ``stored`` and a file
-thumbnails.py draws; ``original_size`` is the stored file's bytes.
+thumbnails.py draws; ``has_pages`` is ``stored`` and an Office file this server
+converts; ``original_size`` is the stored file's bytes.
 
 Two reads for the whole list, never one per row: the links and sources of
 the student's documents, then ``document_blobs`` (one read per 50 hashes,
@@ -57,14 +60,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import PurePath
 from urllib.parse import quote
 
 from db.connection import table
-from services.documents import originals, thumbnails
+from services.documents import office_pages, originals, thumbnails
 from services.documents.errors import OriginalNotFound, OriginalUnavailable
 from services.documents.library import read_owned_document
 from services.encryption import bind, decrypt_if_present
+from services.upload_validation import PDF
 
 logger = logging.getLogger(__name__)
 
@@ -156,21 +162,47 @@ async def owned_text(document_id: str, user_id: str) -> str:
         doc.get("extracted_text"), bind=bind("documents", "extracted_text", document_id)) or ""
 
 
+def _held(sha256: str, offering_id: str | None, usable: Callable[[dict], bool]) -> list[dict]:
+    """The hash's blob rows that are ``usable``, the document's school first."""
+    rows = originals.scopes_first(originals.blob_rows([sha256]), _scope_of(offering_id))
+    return [r for r in rows if usable(r)]
+
+
+def _pages_name(file_name: str | None) -> str:
+    return f"{PurePath((file_name or '').strip()).stem or 'pages'}.pdf"
+
+
+async def open_owned_pages(document_id: str, user_id: str) -> OriginalFile:
+    """One of ``user_id``'s live Office documents as a PDF, made now if it
+    never was. Raises OriginalNotFound / OriginalUnavailable."""
+    doc, sha256 = await _owned_link(document_id, user_id)
+    try:
+        held = await asyncio.to_thread(
+            _held, sha256, doc.get("offering_id"), office_pages.convertible)
+        pdf = await office_pages.load(
+            sha256, held[0]["mime_type"], [r["school_scope"] for r in held],
+            opened=True) if held else None
+    except Exception as exc:  # noqa: BLE001  (any failure is the fixed 503; logged by type)
+        logger.error("document originals: no pages of document %s (%s)",
+                     document_id, type(exc).__name__)
+        raise OriginalUnavailable(OriginalUnavailable.DETAIL) from None
+    if pdf is None:
+        raise OriginalNotFound(OriginalNotFound.PAGES_DETAIL)
+    return OriginalFile(data=pdf, media_type=PDF,
+                        headers=response_headers(_pages_name(doc.get("file_name")), PDF))
+
+
 @dataclass(frozen=True)
 class ThumbnailSource:
-    """A held PDF the student may see page one of."""
+    """A held file the student may see page one of."""
     document_id: str
     sha256: str
+    mime_type: str
     scopes: list[str]
 
     @property
     def etag(self) -> str:
         return thumbnails.etag(self.sha256)
-
-
-def _drawable_scopes(sha256: str, offering_id: str | None) -> list[str]:
-    rows = originals.scopes_first(originals.blob_rows([sha256]), _scope_of(offering_id))
-    return [r["school_scope"] for r in rows if thumbnails.previewable(r)]
 
 
 def _thumbnail_failure(document_id: str, exc: Exception) -> OriginalUnavailable:
@@ -185,18 +217,20 @@ async def owned_thumbnail_source(document_id: str, user_id: str) -> ThumbnailSou
     while the original stands. Raises OriginalNotFound / OriginalUnavailable."""
     doc, sha256 = await _owned_link(document_id, user_id)
     try:
-        scopes = await asyncio.to_thread(_drawable_scopes, sha256, doc.get("offering_id"))
+        held = await asyncio.to_thread(
+            _held, sha256, doc.get("offering_id"), thumbnails.previewable)
     except Exception as exc:  # noqa: BLE001  (any failure is the fixed 503; logged by type)
         raise _thumbnail_failure(document_id, exc) from None
-    if not scopes:
+    if not held:
         raise OriginalNotFound(OriginalNotFound.THUMBNAIL_DETAIL)
-    return ThumbnailSource(document_id, sha256, scopes)
+    return ThumbnailSource(document_id, sha256, held[0]["mime_type"],
+                           [r["school_scope"] for r in held])
 
 
 async def read_thumbnail(source: ThumbnailSource) -> bytes:
     """Page one as WebP. Raises OriginalNotFound / OriginalUnavailable."""
     try:
-        webp = await thumbnails.load(source.sha256, source.scopes)
+        webp = await thumbnails.load(source.sha256, source.mime_type, source.scopes)
     except Exception as exc:  # noqa: BLE001  (any failure is the fixed 503; logged by type)
         raise _thumbnail_failure(source.document_id, exc) from None
     if webp is None:
@@ -206,7 +240,7 @@ async def read_thumbnail(source: ThumbnailSource) -> bytes:
 
 #: A Library row's fields when nothing is known about its original.
 _UNAVAILABLE = {"has_original": False, "original_state": "unavailable",
-                "has_preview": False, "original_size": None}
+                "has_preview": False, "has_pages": False, "original_size": None}
 
 
 def _links(user_id: str) -> dict[str, dict]:
@@ -232,7 +266,8 @@ def _fields(link: dict | None, offering_id: str | None, held: dict[str, dict]) -
     if blob is None:
         return {**_UNAVAILABLE, "original_state": "removed"}
     return {"has_original": True, "original_state": "stored",
-            "has_preview": thumbnails.previewable(blob), "original_size": blob.get("byte_size")}
+            "has_preview": thumbnails.previewable(blob),
+            "has_pages": office_pages.convertible(blob), "original_size": blob.get("byte_size")}
 
 
 def _original_fields(user_id: str, docs: list[dict]) -> list[dict]:
@@ -248,8 +283,8 @@ def _original_fields(user_id: str, docs: list[dict]) -> list[dict]:
 
 
 async def attach_original_fields(user_id: str, docs: list[dict]) -> None:
-    """Set ``has_original``, ``original_state``, ``has_preview`` and
-    ``original_size`` on every Library row."""
+    """Set ``has_original``, ``original_state``, ``has_preview``,
+    ``has_pages`` and ``original_size`` on every Library row."""
     fields = [_UNAVAILABLE] * len(docs)
     if docs:
         try:  # `enabled` too: it raises on a malformed store address

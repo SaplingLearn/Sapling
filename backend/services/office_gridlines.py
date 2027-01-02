@@ -26,10 +26,13 @@ def greyed(content: bytes) -> bytes:
 
 def main(source: str, target: str) -> None:
     from pypdf import PdfWriter
+    from pypdf.generic import StreamObject
 
     pdf = PdfWriter(clone_from=source)
     for page in pdf.pages:
-        drawing = page["/Contents"].get_object()  # LibreOffice writes one a page
+        drawing = page["/Contents"].get_object()
+        if not isinstance(drawing, StreamObject):  # LibreOffice writes one a page
+            continue
         before = drawing.get_data()
         after = greyed(before)
         if after != before:
