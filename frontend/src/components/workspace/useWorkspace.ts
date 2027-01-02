@@ -152,6 +152,8 @@ export function useWorkspace(userId: string) {
   const infosNow = React.useRef(infos);
   React.useInsertionEffect(() => { infosNow.current = infos; }, [infos]);
   const [notes, setNotes] = React.useState<Record<string, NotesState>>({});
+  /** `notes` as last reported, to compare with outside a state update. */
+  const notesSaid = React.useRef<Record<string, NotesState>>({});
   const handles = React.useRef(new Map<string, TabHandle>());
   /** Tabs opened to do something: write notes, or read a file again. */
   const [starts, setStarts] = React.useState<ReadonlySet<string>>(() => new Set(
@@ -230,12 +232,14 @@ export function useWorkspace(userId: string) {
     report: (tabId, info) => setInfos(prev => (
       prev[tabId] && same(prev[tabId], info) ? prev : { ...prev, [tabId]: info }
     )),
-    reportNotes: (docId, state) => setNotes(prev => {
-      if (prev[docId] === state) return prev;
+    reportNotes: (docId, state) => {
+      const before = notesSaid.current[docId];
+      if (before === state) return;
+      notesSaid.current[docId] = state;
+      setNotes(prev => ({ ...prev, [docId]: state }));
       // The Library's row has a mark for a document with notes.
-      if (prev[docId] !== undefined) void reloadNow.current();
-      return { ...prev, [docId]: state };
-    }),
+      if (before !== undefined) void reloadNow.current();
+    },
     started: tabId => setStarts(prev => (
       prev.has(tabId) ? new Set([...prev].filter(id => id !== tabId)) : prev
     )),

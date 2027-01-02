@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const env = vi.hoisted(() => ({
-  documents: [] as { id: string; file_name: string }[], saved: true, width: 1440, mounts: 0,
+  documents: [] as { id: string; file_name: string }[], saved: true, width: 1440, mounts: 0, reload: vi.fn(),
 }));
 
 vi.mock("next/navigation", async () => {
@@ -38,7 +38,7 @@ vi.mock("@/lib/screenReads", () => ({ reads: { documents: () => "documents", cou
 vi.mock("@/lib/readCache", () => ({
   useRead: (key: string) => ({
     data: key === "documents" ? { documents: env.documents } : { courses: [] },
-    refreshing: false, error: null, reload: vi.fn(),
+    refreshing: false, error: null, reload: env.reload,
   }),
 }));
 
@@ -77,7 +77,13 @@ vi.mock("../notes/Notes", async () => {
         workspace?.report(tabId!, { name: `Notes ${documentId}`, unsaved: !env.saved, failed: !env.saved });
         return workspace?.handle(tabId!, { saved: async () => env.saved, start: () => {} });
       }, [workspace, tabId, documentId]);
-      return <textarea aria-label={`editor ${documentId} ${create ? "write" : ""}`} />;
+      return (
+        <>
+          <textarea aria-label={`editor ${documentId} ${create ? "write" : ""}`} />
+          <button onClick={() => workspace?.reportNotes(documentId, "none")}>no notes</button>
+          <button onClick={() => workspace?.reportNotes(documentId, "ready")}>notes made</button>
+        </>
+      );
     },
   };
 });
@@ -104,6 +110,7 @@ async function open(path = "/library", ...docs: string[]) {
 }
 
 beforeEach(() => {
+  env.reload.mockClear();
   Object.assign(env, {
     saved: true, width: 1440, mounts: 0,
     documents: ["a", "b", "c", "d", "e", "f", "g"].map(id => ({
@@ -173,6 +180,15 @@ describe("opening and switching", () => {
     fireEvent.click(await screen.findByText("notes of a"));
     expect(await screen.findByLabelText("editor a write")).toBeTruthy();
     await waitFor(() => expect(names()).toEqual(["Doc a", "Notes a notes", "Doc b"]));
+  });
+
+  it("reads the documents again when notes are made, once, and not while drawing", async () => {
+    await open("/library/a/notes");
+    fireEvent.click(screen.getByRole("button", { name: "no notes" }));
+    expect(env.reload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "notes made" }));
+    fireEvent.click(screen.getByRole("button", { name: "notes made" }));
+    expect(env.reload).toHaveBeenCalledTimes(1);
   });
 
   it("ignores the keys while a character is being typed with AltGr", async () => {
